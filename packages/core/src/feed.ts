@@ -235,7 +235,8 @@ export interface FeedCardData {
   conflicting?: true;
   /** The readings at a glance (B03 §11) — `thicknessSummaryOf`. Absent when nothing was measured. */
   thickness?: ThicknessSummary;
-  /** The same, a way of checking at a time, as the card says it (`thicknessFoundOf`). Absent on an older card. */
+  /** The same, a way of checking at a time, as the card says it (`thicknessForCard`). Absent on an older card,
+   *  and where the thin-ice warning says all there is. */
   thicknessFound?: ThicknessFound[];
   /** The thin-ice warning (D502) — `thinIceOf`. Absent when there is none, which says nothing about the ice. */
   thinIce?: ThinIce;
@@ -376,13 +377,19 @@ export interface PostCardData {
    * up-front read naming it and a shown member's own flag (`latestFeedSections`, D292), not this.
    */
   isFavorite: boolean;
-  /** Never empty: a Post with no matching Report is not in the page. */
+  /** Empty only with `notLoaded`: a Post with no matching Report is not in the page. */
   reports: FeedCardData[];
   omittedCount: number;
   /** Its lakes that are under another of the list's headings (`postInGroup`). Never the server's. */
   elsewhereCount?: number;
   /** Only on the item a page ends with when it was asked for one, which is no post (`leftOutItem`). */
   leftOut?: LeftOutReport[];
+  /**
+   * The Post came without its Reports, because reading them failed even on their own (D705). One of its
+   * Reports, to open it by, that Report's lake, and whether it holds others. Only a client that asks for
+   * such a page is sent one.
+   */
+  notLoaded?: { reportId: string; bodyName: string; others: boolean };
 }
 
 /** A report a page read past because none of its readings reaches the thickness asked for, and its warnings. */
@@ -424,7 +431,8 @@ export function omittedReportsLabel(count: number): string | null {
 /**
  * The Posts minus the Reports the recommended strip already shows (D50: a permissive-filter viewer
  * must not see one twice). A member the strip took is removed from its Post; a Post left with no
- * member is dropped. Not counted as omitted — the reader saw it, one card up.
+ * member is dropped. Not counted as omitted — the reader saw it, one card up. A Post that came without
+ * its Reports stays: it says so, and where to read it.
  */
 export function withoutRecommended(
   posts: readonly PostCardData[],
@@ -433,7 +441,7 @@ export function withoutRecommended(
   const out: PostCardData[] = [];
   for (const post of posts) {
     const reports = post.reports.filter((r) => !recommendedReportIds.has(r.reportId));
-    if (reports.length === 0) continue;
+    if (reports.length === 0 && post.notLoaded === undefined) continue;
     out.push(reports.length === post.reports.length ? post : { ...post, reports });
   }
   return out;
@@ -470,7 +478,8 @@ export function buildPostCardView(
       title !== null ||
       body !== null ||
       reports.length + (data.elsewhereCount ?? 0) > 1 ||
-      data.omittedCount > 0,
+      data.omittedCount > 0 ||
+      data.notLoaded !== undefined,
     title,
     body,
     relativeTime: formatRelativeTime(data.latestSkateEndTime, now),
@@ -521,7 +530,7 @@ export interface FeedCardView {
   thinIceLabel: string | null;
   /** The hazards its author marked, the worst named and the rest counted (`cardHazardLabels`). */
   hazardLabels: string[];
-  /** `3″ · measured once`: what the author found, or nothing where the thin-ice mark says it (D628). */
+  /** `3″ · measured once`: all its author found, or nothing where the thin-ice mark says it all (D628, D704). */
   thicknessLabels: string[];
   /** `3 in, and 1.75 in near the inlet`, under a thickness filter only part of it reaches (D676). */
   thicknessSpread: string | null;
@@ -662,6 +671,16 @@ export function groupFeedSections<T>(
 }
 
 /**
+ * How thick its author found it, a chip for each way. Beside a thin-ice warning for a reading it's the whole
+ * range (D704), unless the filter's line already gives its two ends. Beside one their mark on the map
+ * brings there's none (D657): a thicker figure there would read as the ice they marked.
+ */
+function thicknessBeside(data: FeedCardData, units: Units): string[] {
+  const said = data.thinIce ? data.filterFit?.thinnest !== undefined : data.thinIceMarked === true;
+  return said ? [] : thicknessLabels(data.thicknessFound, units, data.filterFit?.floorCm);
+}
+
+/**
  * Compose the render-ready feed card from a server item + the current time. Pure: no I/O, no
  * date-now — `now` is injected so the relative label is deterministic and stays live on the client.
  */
@@ -701,9 +720,7 @@ export function buildFeedCardView(
     sightingLabels: describeSightings(data),
     isDontGo: audience === 'dont_go',
     thinIceLabel: thinLabel,
-    // Said once: a report with the warning has its thinnest there, and nothing softer beside it. One whose
-    // author marked thin ice and gave no thin figure has a warning too, and no figure to go by on its card.
-    thicknessLabels: thinLabel === null ? thicknessLabels(data.thicknessFound, units) : [],
+    thicknessLabels: thicknessBeside(data, units),
     hazardLabels: cardHazardLabels(data.hazardTypes, data.hazardsUnread),
     thicknessSpread: thicknessSpreadLine(data.filterFit, units),
     accidentLabel: data.wentThrough ? ACCIDENT_MARK : null,

@@ -192,7 +192,7 @@ a 1–3 m ridge.
 
 ### Lake cameras (Phase B10, building)
 
-Public cameras that look at a lake. Staff add each one by hand (D730); no source is imported. The plan and the
+Public cameras that look at a lake. Staff add each one by hand (D741); no source is imported. The plan and the
 launch list are [`phases/B10-lake-cams.md`](./phases/B10-lake-cams.md).
 
 | Source | Role | Terms and limits |

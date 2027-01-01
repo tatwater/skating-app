@@ -7,8 +7,8 @@
  * ⚠️ **Phase 03 (2026-07-16, D3):** a **block NEVER hides a report** — an interpersonal block must
  * not pull a safety observation off the map/feed. So report reads gate on moderation alone; the
  * block set instead hides **comments** by a blocked author, hides **profiles** both ways, and
- * de-emphasizes a blocked author's report line (a "Blocked" chip — a *display* concern the read paths
- * annotate, not a gate). `loadBlockedAuthorIds` below is the single source of that block set.
+ * de-emphasizes the report line of somebody the viewer blocked themselves (a "Blocked" chip — a *display*
+ * concern the read paths annotate, not a gate). `loadBlockSets` below is the single source of both sets.
  */
 
 import { accidentForReaders, canViewReport, isLeaving } from '@skating/core';
@@ -17,31 +17,49 @@ import type { QueryCtx } from '../_generated/server';
 import { hasCapability } from './auth';
 import { defaultSampleAnchor } from './sampling';
 
-/**
- * The set of author profile ids blocked from `viewerId`, unioned across **both** directions — I
- * blocked them OR they blocked me (D32). Feeds comment filtering, profile access, and the report
- * author-line "Blocked" chip. An unauthenticated viewer (`''`) has no block set.
- */
-export async function loadBlockedAuthorIds(
+/** A viewer's two block sets. Only `byViewer` may ever be *shown*: nobody is told who blocked them. */
+export interface BlockSets {
+  /** Blocked either way (D32): what's left out of comments, counts, names and notices. */
+  blocked: Set<string>;
+  /** The ones they blocked themselves: who wears the "Blocked" chip (D719). */
+  byViewer: Set<string>;
+}
+
+/** Both of a viewer's block sets. An unauthenticated viewer (`''`) has none. */
+export async function loadBlockSets(
   ctx: QueryCtx,
   viewerId: Id<'profiles'> | '',
-): Promise<Set<string>> {
-  if (viewerId === '') return new Set<string>();
+): Promise<BlockSets> {
   const blocked = new Set<string>();
+  const byViewer = new Set<string>();
+  if (viewerId === '') return { blocked, byViewer };
   // Users I blocked.
   const asBlocker = await ctx.db
     .query('blocks')
     .withIndex('by_blocker', (q) => q.eq('blockerId', viewerId))
     .collect();
-  for (const b of asBlocker) blocked.add(b.blockedId);
+  for (const b of asBlocker) {
+    blocked.add(b.blockedId);
+    byViewer.add(b.blockedId);
+  }
   // Users who blocked me (bidirectional — a block hides both ways, D32).
   const asBlocked = await ctx.db
     .query('blocks')
     .withIndex('by_blocked', (q) => q.eq('blockedId', viewerId))
     .collect();
   for (const b of asBlocked) blocked.add(b.blockerId);
-  return blocked;
+  return { blocked, byViewer };
 }
+
+/**
+ * The set of author profile ids blocked from `viewerId`, unioned across **both** directions — I
+ * blocked them OR they blocked me (D32). Feeds comment filtering, name lines and notices, where leaving
+ * something out says nothing of why. Never for a chip or a word about a block ({@link loadBlockSets}).
+ */
+export const loadBlockedAuthorIds = async (
+  ctx: QueryCtx,
+  viewerId: Id<'profiles'> | '',
+): Promise<Set<string>> => (await loadBlockSets(ctx, viewerId)).blocked;
 
 /**
  * How much of a person a viewer may browse (D13, D32, D62) — the one rule behind a profile page and

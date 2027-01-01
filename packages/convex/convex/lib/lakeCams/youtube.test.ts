@@ -47,6 +47,16 @@ const source = (...matchWords: string[]): YouTubeSource => ({
 });
 
 describe('asking about the streams we hold', () => {
+  test('a name of any length or make is kept as plain text, and no longer than a name is', async () => {
+    const title = `<img src=x onerror=alert(1)>${'x'.repeat(5_000)}`;
+    const snippet = { ...item().snippet, title, channelTitle: title };
+    answer({ items: [item({ snippet })] });
+    const got = await liveAmong(call, [ID]);
+    const [live] = got.ok ? got.found : [];
+    expect(live?.title).toBe(title.slice(0, 200));
+    expect(live?.channelTitle).toBe(title.slice(0, 200));
+  });
+
   test('one call, the key in a header and never in the address', async () => {
     const fetch = answer({ items: [item()] });
     expect(await liveAmong(call, [ID, OTHER])).toEqual({
@@ -56,6 +66,8 @@ describe('asking about the streams we hold', () => {
     const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
     expect(url).not.toContain(KEY);
     expect(init.headers).toEqual({ 'X-Goog-Api-Key': KEY });
+    // A redirect would take the key along.
+    expect(init.redirect).toBe('error');
     expect(new URL(url).pathname).toBe('/youtube/v3/videos');
     expect(new URL(url).searchParams.get('id')).toBe(`${ID},${OTHER}`);
   });

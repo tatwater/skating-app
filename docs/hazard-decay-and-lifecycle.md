@@ -296,8 +296,9 @@ where a report is lake-level.
 So the name follows the consent the skater already gave. A `public` profile is **named**; a
 private one is **counted and not named**, so the count is always the honest number even when the
 list is shorter than it. Minors are forced private (D41), so they are never named by
-construction. A blocked author's name isn't specially suppressed: blocks hide profiles and
-comments, never safety content (D3).
+construction. Across a [block](./user-reputation.md#blocking-mute), either way, a confirmer is
+**counted and not named** too (D719): the hazard, its count and every answer stay, because a block
+never hides safety content (D3). Staff who read content still see who.
 
 The hazard's **author** is excluded from the named list even when they voted `still_there` —
 that vote restarts the clock but counts toward no threshold, so naming them would print more

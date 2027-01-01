@@ -370,7 +370,10 @@ export const collect = internalQuery({
       gpsActivities: activities,
       waterBodyFavorites: favorites,
       // Nor the automatic flag one was counted on: a moderator's matter, about somebody else's post.
-      reportRatings: ratings.map(({ countedFlagId: _countedOn, ...rating }) => rating),
+      // And nor whether it was counted: the answer is theirs, and what it came to isn't said anywhere (D730).
+      reportRatings: ratings.map(
+        ({ countedFlagId: _countedOn, uncounted: _uncounted, ...rating }) => rating,
+      ),
       pointEvents: points,
       // Who pinned or retracted an alert is a moderator's (or their own) internal id: dropped, the
       // times kept (B07-4).

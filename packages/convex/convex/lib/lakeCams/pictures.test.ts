@@ -148,6 +148,13 @@ describe('a road feed', () => {
     expect([...camerasOnline('<cctvStatus netId="V"></cctvStatus>junk')]).toEqual([]);
   });
 
+  test('a status list of nothing but opening tags is given up on at once', () => {
+    const started = performance.now();
+    expect([...camerasOnline('<cctvStatus id="A">'.repeat(50_000))]).toEqual([]);
+    expect([...camerasOnline(`${'<cctvStatus id="A">'.repeat(50_000)}</cctvStatus>`)]).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   test('reads the same pictures however the feed is cut up', () => {
     const wanted = new Set(['A', 'C']);
     const text = `<?xml?>${snapshot('A', 'ay')}<cctvSnapshot netId="x"></cctvSnapshot>${snapshot('B', 'b'.repeat(50))}${snapshot('C', 'sea')}${snapshot('D', 'd')}`;

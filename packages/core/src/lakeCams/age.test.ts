@@ -70,15 +70,24 @@ describe('pictureAge', () => {
 describe('cameraClock', () => {
   it('a page’s slow clock never makes a picture younger than the server found it', () => {
     fc.assert(
-      fc.property(anyTime, anyTime, anyTime, (changedAt, clientNow, servedAt) => {
+      fc.property(anyTime, anyTime, anyTime, anyTime, (changedAt, clientNow, servedAt, got) => {
         fc.pre(Number.isFinite(servedAt) && Number.isFinite(changedAt) && changedAt <= servedAt);
-        const shown = pictureAge(changedAt, cameraClock(clientNow, servedAt));
+        const shown = pictureAge(changedAt, cameraClock(clientNow, servedAt, got));
         expect(rank(shown)).toBeGreaterThanOrEqual(rank(pictureAge(changedAt, servedAt)));
       }),
     );
   });
   it('is the page’s own clock when the server’s is missing', () => {
-    expect(cameraClock(NOW, Number.NaN)).toBe(NOW);
+    expect(cameraClock(NOW, Number.NaN, NOW)).toBe(NOW);
+  });
+  it('still ages an open page whose clock runs slow', () => {
+    const slow = NOW - 24 * HOUR;
+    const changedAt = NOW - 5 * HOUR;
+    const shown = (open: number) => pictureAge(changedAt, cameraClock(slow + open, NOW, slow));
+    expect([0, HOUR, 19 * HOUR, 67 * HOUR].map(shown)).toEqual(['fresh', 'last', 'old', 'gone']);
+    // Set back while the page is open, it only stops adding.
+    expect(cameraClock(slow - HOUR, NOW, slow)).toBe(NOW);
+    expect(cameraClock(slow, NOW, Number.NaN)).toBe(NOW);
   });
 });
 

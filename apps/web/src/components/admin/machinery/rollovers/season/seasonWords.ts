@@ -178,6 +178,7 @@ export const REASON_WORDS = {
   curated: 'A boost',
   favorited: 'A favorite',
   put_in: 'A put-in',
+  lake_cam: 'A lake cam',
 } as const;
 /** The first key reads as the sentence's start (*Kept by use since 1 Jul 2024*). */
 export const keptBy = (label: string) =>
@@ -189,7 +190,10 @@ export const SPLIT_LABEL = 'What kept each active body, and what goes dormant';
 
 export const NOTE_PUT_INS = 'Put-ins';
 export const notePutIns = (kept: number) =>
-  `A saved put-in keeps a body active, as a boost or a favorite does. ${n(kept)} stay for that alone.`;
+  `A saved put-in keeps a body active, as a boost or a favorite does. ${n(kept)} ${kept === 1 ? 'stays' : 'stay'} for that, with no use, boost or favorite.`;
+export const NOTE_LAKE_CAMS = 'Lake cams';
+export const noteLakeCams = (kept: number) =>
+  `A lake cam keeps a body active too, unless it was taken down or hidden, or hasn’t worked for a year. ${n(kept)} ${kept === 1 ? 'stays' : 'stay'} for that alone.`;
 export const NOTE_BACK = 'Coming back';
 export const NOTE_BACK_TEXT =
   'One report brings a dormant body back: it returns the moment someone reports on it, records a skate there or adds a put-in.';
@@ -225,8 +229,9 @@ export const NEXT = 'Next';
 export const LAST = 'Last';
 export const LIST_ORDER =
   'Largest first within each page. The pages run in the order the walk reached the bodies, up to 500 a page.';
-export const listWhy = (from: string) =>
-  `None has a report, skate or hazard since ${from}, a boost, a favorite or a put-in.`;
+/** `cams`: the walk counted lake cams too. One from before they counted doesn't claim to have looked. */
+export const listWhy = (from: string, cams: boolean) =>
+  `None has a report, skate or hazard since ${from}, a boost, a favorite${cams ? ', a put-in or a lake cam that counts' : ' or a put-in'}.`;
 export const LIST_SWEPT_DRY = `This list is gone: a dry run’s list is kept ${DORMANT_DRY_KEEP_MS / DAY_MS} days after it’s written.`;
 export const LIST_SWEPT_APPLIED = `This list is gone: the July pass’s list is kept ${DORMANT_APPLIED_KEEP_MS / DAY_MS} days after it’s written.`;
 export const LIST_NONE_KEPT = 'This run kept no list of its bodies.';

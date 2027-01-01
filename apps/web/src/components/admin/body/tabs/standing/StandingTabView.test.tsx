@@ -49,6 +49,7 @@ describe('StandingTabView', () => {
       'Map boost0.3 · 19 SepHolds',
       'Favorites9 skatersHolds',
       'Saved put-ins3 put-insHolds',
+      'Lake cams2 camerasHolds',
       'On the water10 Oct · a reportUntil the 1 Jul 2030 rollover',
     ]);
     expect(

@@ -171,7 +171,8 @@ export type SplitPart = {
 
 /**
  * **The walk's split of the active bodies**, in the order the rule counts them (core's
- * `RETENTION_REASONS`: use first, a put-in last, so *A put-in* is the bodies only a put-in kept),
+ * `RETENTION_REASONS`, so each is the bodies it kept that nothing before it did; lake cams only on a
+ * walk that counted them, D740),
  * then the undecided (amber, only when there are any), then the dormant — `null` when the walk
  * never wrote its active count (a split of nothing is never drawn).
  */
@@ -180,6 +181,7 @@ export function splitOf(walk: StandingRunRow, season: number | null): SplitPart[
   const from = season === null ? null : windowFromWords(season);
   const parts: SplitPart[] = [];
   for (const reason of RETENTION_REASONS) {
+    if (reason === 'lake_cam' && walk.retainedBy.lake_cam === undefined) continue;
     const label =
       reason === 'activity'
         ? from === null
@@ -339,8 +341,10 @@ export type StandingView =
       meta: string;
       state: WalkState;
       split: SplitPart[] | null;
-      /** *Put-ins* names the count only a put-in kept (from the split); `null` when unrecorded. */
+      /** *Put-ins* names the count a put-in kept and nothing before it did (from the split); `null` when unrecorded. */
       putInsKept: number | null;
+      /** The same for *Lake cams*; `null` also for a walk from before they counted. */
+      lakeCamsKept: number | null;
       list: ListFacts;
     };
 
@@ -371,7 +375,10 @@ function listFacts(walk: StandingRunRow, state: WalkState, season: number | null
     dormant,
     pages: walk.dormantPages,
     kind,
-    why: season === null ? null : W.listWhy(windowFromWords(season)),
+    why:
+      season === null
+        ? null
+        : W.listWhy(windowFromWords(season), walk.retainedBy.lake_cam !== undefined),
     dormantNowHref: walk.applied ? overviewHref({ kind: 'corpus', lane: 'inactive' }) : null,
   };
 }
@@ -397,6 +404,7 @@ export function standingViewOf(
     state,
     split,
     putInsKept: split === null ? null : (walk.retainedBy.put_in ?? 0),
+    lakeCamsKept: split === null ? null : (walk.retainedBy.lake_cam ?? null),
     list: listFacts(walk, state, season),
   };
 }

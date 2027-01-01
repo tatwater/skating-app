@@ -1,4 +1,4 @@
-import { type FeedCardData, type PostCardData, thicknessFoundOf, thinIceOf } from '@skating/core';
+import { type FeedCardData, type PostCardData, thicknessForCard, thinIceOf } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
@@ -183,10 +183,89 @@ export const Post: Story = {
     await expect(
       within(post).getByRole('heading', { name: 'Two stops on the way home' }),
     ).toBeVisible();
-    const blocks = within(post).getAllByRole('link');
+    const blocks = [...post.querySelectorAll<HTMLElement>('[data-slot="report-card"]')];
     await expect(blocks).toHaveLength(2);
     for (const block of blocks) await expect(getComputedStyle(block).borderRadius).toBe('0px');
     await expect(within(post).getByText('Hike-in')).toBeVisible();
+  },
+};
+
+const told = fn();
+
+/** A post's title and its words open its first report; *Read more* only unfolds them. */
+export const WordsOpenIt: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="32rem">
+      {() => (
+        <div className="w-[30rem] px-(--space-7) py-(--space-5)">
+          <FeedCard
+            post={{
+              ...POST_ANA,
+              body: 'Crystal first, for an hour before the sun got to it. Smooth from the beach to the point, and a skin of snow past that. Then over the hill to the other one, where the walk in took longer than the skate did and we had the whole of it to ourselves until dark. Bring the wider blades if it snows again.',
+            }}
+            now={BOARD_NOW}
+            reportHref={(id) => `/latest?report=${id}`}
+            onOpenReport={(id) => told(id)}
+            last
+          />
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    told.mockClear();
+    const quad = must(canvasElement.querySelector<HTMLElement>('[data-theme-pair] > section'));
+    const title = within(quad).getByRole('link', { name: 'Two stops on the way home' });
+    await expect(title).toHaveAttribute('href', '/latest?report=r4');
+    await userEvent.click(title);
+    await expect(told).toHaveBeenLastCalledWith('r4');
+    await userEvent.click(within(quad).getByRole('button', { name: 'Read more' }));
+    await expect(told).toHaveBeenCalledTimes(1);
+    // No link is in another, and a keyboard goes from the title to *Read more* to the second lake.
+    await expect(quad.querySelector('a a, a button')).toBeNull();
+    title.focus();
+    await userEvent.tab();
+    await expect(within(quad).getByRole('button', { name: 'Show less' })).toHaveFocus();
+    await userEvent.tab();
+    await expect(document.activeElement).toHaveAttribute('href', '/latest?report=r5');
+  },
+};
+
+/** A post that couldn't be read whole: its words, and in place of its lakes the way to them. At a phone's width. */
+export const NotLoaded: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="22rem">
+      {() => (
+        <div className="w-[22.5rem] px-(--space-4) py-(--space-5)">
+          <FeedCard
+            post={{
+              ...POST_ANA,
+              reports: [],
+              notLoaded: { reportId: 'r9', bodyName: 'Goose Pond', others: true },
+            }}
+            now={BOARD_NOW}
+            reportHref={(id) => `/latest?report=${id}`}
+            onOpenReport={(id) => opened(id)}
+            onTryAgain={(id) => told(id)}
+            last
+          />
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    told.mockClear();
+    const quad = must(canvasElement.querySelector<HTMLElement>('[data-theme-pair] > section'));
+    const link = within(quad).getByRole('link', { name: /Goose Pond/ });
+    await expect(link).toHaveAttribute('href', '/latest?report=r9');
+    await expect(link).toHaveTextContent('Goose Pond and others');
+    await expect(link).toHaveTextContent('any warnings in it aren’t showing');
+    const box = must(link.closest<HTMLElement>('[data-slot="post-not-loaded"]'));
+    await expect(getComputedStyle(box).borderRadius).toBe('0px');
+    await userEvent.click(within(quad).getByRole('button', { name: 'Try again' }));
+    await expect(told).toHaveBeenCalledWith(POST_ANA.postId);
   },
 };
 
@@ -408,7 +487,7 @@ const MARKED: FeedCardData[] = [
     ...CARD_PAT,
     reportId: 'r21',
     hazardTypes: ['pressure_ridge', 'open_water'],
-    thicknessFound: thicknessFoundOf({
+    thicknessFound: thicknessForCard({
       readings: [
         { valueCm: 7.62, method: 'measured' },
         { valueCm: 4.445, method: 'measured' },
@@ -481,7 +560,7 @@ export const Hazards: Story = {
 const found = (
   reportId: string,
   bodyName: string,
-  readings: NonNullable<Parameters<typeof thicknessFoundOf>[0]>['readings'],
+  readings: NonNullable<Parameters<typeof thicknessForCard>[0]>['readings'],
   over: Partial<FeedCardData> = {},
 ): FeedCardData => {
   const thinIce = thinIceOf({ readings });
@@ -490,7 +569,7 @@ const found = (
     reportId,
     bodyName,
     subAreaName: undefined,
-    thicknessFound: thicknessFoundOf({ readings }),
+    thicknessFound: thicknessForCard({ readings }),
     ...(thinIce ? { thinIce } : {}),
     ...over,
   } as FeedCardData;
@@ -522,15 +601,19 @@ const THICKNESSES: readonly (readonly [FeedCardData, string | RegExp])[] = [
     ]),
     /^4″ · measured once$|^about 5–6″ · estimated$/,
   ],
-  // The warning says it, and nothing gray stands beside it.
+  // The warning says all there is.
+  [found('t5', 'Halfmoon Pond', [{ method: 'measured', valueCm: 1.5 * IN }]), 'Thin ice: 1.5″'],
+  // And where there's more, it's first and the rest is right after it.
   [
-    found('t5', 'Halfmoon Pond', [
-      { method: 'measured', valueCm: 1.5 * IN },
+    found('t6', 'Spectacle Pond', [
       { method: 'measured', valueCm: 4 * IN },
+      { method: 'measured', valueCm: 1.5 * IN },
+      { method: 'measured', valueCm: 3 * IN },
     ]),
-    'Thin ice: 1.5″',
+    '1.5–4″ · 3 measurements',
   ],
 ];
+const WARNED_ALONE = 't5';
 
 /**
  * How thick its author found it, on the card (D628): their number, how it was found and how few times, in
@@ -566,7 +649,11 @@ const thickness = (variant: 'row' | 'block', width: string): Story => ({
         const card = within(link);
         await expect(card.getAllByText(says).length).toBeGreaterThan(0);
         const marks = [...link.querySelectorAll<HTMLElement>('[data-attr="thickness-mark"]')];
-        await expect(marks.length > 0).toBe(report.thinIce === undefined);
+        await expect(marks.length > 0).toBe(report.reportId !== WARNED_ALONE);
+        const warning = link.querySelector('[data-attr="thin-ice-mark"]');
+        await expect(warning !== null).toBe(report.thinIce !== undefined);
+        if (warning !== null && marks.length > 0)
+          await expect(warning.nextElementSibling).toBe(marks[0]);
         for (const mark of marks) {
           gray.add(getComputedStyle(mark).backgroundColor);
           await expect(mark.getBoundingClientRect().right).toBeLessThanOrEqual(

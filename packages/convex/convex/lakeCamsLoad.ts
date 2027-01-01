@@ -7,10 +7,12 @@
  */
 
 import { v } from 'convex/values';
+import type { Id } from './_generated/dataModel';
 import { internalMutation, internalQuery, type MutationCtx } from './_generated/server';
 import { readCamera, readPlacement } from './lib/lakeCams/fields';
-import { allCams, camRoomRefusal } from './lib/lakeCams/rows';
+import { allCams, roomRefusal } from './lib/lakeCams/rows';
 import { cameraToLoad } from './lib/lakeCams/validators';
+import { mapRowFor } from './lib/mapRows';
 
 /** The most cameras in one call. */
 export const LOAD_BATCH = 50;
@@ -42,7 +44,8 @@ async function alreadyKnown(
 /** A day as the noon of it in UTC: the same date across the Americas. `null` if it isn't one. */
 function noonOf(day: string): number | null {
   const at = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(`${day}T12:00:00Z`) : Number.NaN;
-  return Number.isNaN(at) ? null : at;
+  // February 30 parses as March 2.
+  return !Number.isNaN(at) && new Date(at).toISOString().startsWith(day) ? at : null;
 }
 
 export interface LoadedCamera {
@@ -59,7 +62,21 @@ export const addMissing = internalMutation({
     if (cameras.length > LOAD_BATCH) throw new Error(`At most ${LOAD_BATCH} cameras a call`);
     const now = Date.now();
     const done: LoadedCamera[] = [];
-    let inAll = (await allCams(ctx)).length;
+    // Counted once a call, and added to as rows go in: a batch that read the table for each camera
+    // would pass Convex's limit long before the table is full.
+    const before = await allCams(ctx);
+    let inAll = before.length;
+    const onLake = new Map<Id<'waterBodies'>, number>();
+    for (const { waterBodyId: id } of before) {
+      if (id !== undefined) onLake.set(id, (onLake.get(id) ?? 0) + 1);
+    }
+    // By the map's short row, once a lake: a big lake's own row is half a megabyte of outline.
+    const lakes = new Map<Id<'waterBodies'>, boolean>();
+    const isHere = async (id: Id<'waterBodies'>) => {
+      const here = lakes.get(id) ?? (await mapRowFor(ctx, id)) !== null;
+      lakes.set(id, here);
+      return here;
+    };
     for (const camera of cameras) {
       const { key, pin, direction, width, off, lastSeenOn, ownerNo, hidden, ...rest } = camera;
       const say = (did: LoadedCamera['did'], why?: string) =>
@@ -79,14 +96,14 @@ export const addMissing = internalMutation({
       const lake = rest.waterBodyId;
       const why =
         placement === null
-          ? 'Its place isn’t on the map.'
+          ? 'Its place isn’t on the map, or a note on it is too long.'
           : lastSeenAt === null
             ? 'The day it was last seen isn’t a date.'
-            : lake !== undefined && (await ctx.db.get(lake)) === null
+            : lake !== undefined && !(await isHere(lake))
               ? 'Its lake isn’t here.'
               : lake === undefined && hidden === undefined
                 ? 'It’s on no lake, and nothing says why.'
-                : await camRoomRefusal(ctx, lake, undefined, inAll);
+                : roomRefusal(inAll, lake === undefined ? 0 : (onLake.get(lake) ?? 0));
       if (why !== null || placement === null || lastSeenAt === null) {
         say('refused', why ?? undefined);
         continue;
@@ -103,6 +120,7 @@ export const addMissing = internalMutation({
       });
       if (lastSeenAt !== undefined) await ctx.db.insert('lakeCamStates', { cameraId, lastSeenAt });
       inAll++;
+      if (lake !== undefined) onLake.set(lake, (onLake.get(lake) ?? 0) + 1);
       say('added');
     }
     return done;

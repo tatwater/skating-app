@@ -1,7 +1,7 @@
 import type { FeedFilters, PostCardData } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { Sheet, SheetContent, SheetTitle } from '../../kit/sheet';
 import {
@@ -16,8 +16,10 @@ import {
   realPointer,
   settled,
 } from '../../kit/storyKit';
+import { FeedbackDialog } from '../feedback/FeedbackDialog';
 import { movePage } from '../pageArea';
 import { CARD_PAT, POST_ANA } from '../panels/panelFixtures';
+import { PhoneMenuSheetView } from '../phone/PhoneMenuSheetView';
 import { LatestFrame } from './LatestFrame';
 import { latestSections } from './latestModel';
 import { GroupsHarness, NOW, PAT, Page, type PageProps, ReportHarness } from './latestStoryPage';
@@ -275,8 +277,8 @@ function Filtered({ to, initial = {} }: { to: Listed; initial?: FeedFilters }) {
     <Page
       wanted
       initial={initial}
-      feed={LONG_FEED}
       {...(list === null ? {} : LISTS[list])}
+      feed={{ ...LONG_FEED, ...(list === null ? {} : LISTS[list].feed), onOpenReport: opened }}
       onFilters={() => {
         setList('loading');
         setTimeout(() => setList(to), 300);
@@ -284,6 +286,36 @@ function Filtered({ to, initial = {} }: { to: Listed; initial?: FeedFilters }) {
     />
   );
 }
+
+const opened = fn();
+
+/**
+ * A card pressed straight after a figure is typed opens, though leaving the box starts the list over: the
+ * figure goes in once the press is done. Pressed anywhere else, it goes in at once.
+ */
+export const ACardPressedAfterTyping: Story = {
+  args: {} as never,
+  render: () => inWindow(<Filtered to="more" />),
+  play: async ({ canvasElement }) => {
+    opened.mockClear();
+    await laptopScreen(1280, 800);
+    const q = within(canvasElement);
+    const box = q.getByLabelText('Thickness at least');
+    const loading = () => canvasElement.querySelector('[data-slot="latest-loading"]');
+    await userEvent.type(box, '3');
+    await realPointer().press(openCard(canvasElement));
+    await expect(opened).toHaveBeenCalledExactlyOnceWith(CARD_PAT.reportId);
+    await expect(await q.findByRole('heading', { name: 'Filters · 1' })).toBeVisible();
+    await expect(box).toHaveValue('3');
+    await waitFor(() => expect(loading()).toBeNull());
+
+    await userEvent.clear(box);
+    await userEvent.type(box, '4');
+    await realPointer().press(q.getByRole('button', { name: 'Clear all' }));
+    await expect(await q.findByRole('heading', { name: 'Filters' })).toBeVisible();
+    await expect(box).toHaveValue('');
+  },
+};
 
 /** The weather's own checkbox, near the foot of the filters. */
 const noSnow = (root: HTMLElement) => within(root).getByRole('checkbox', { name: 'No snow cover' });
@@ -536,6 +568,40 @@ export const Groups: Story = inGroups(() => laptopScreen(1280, 800));
 export const GroupsOnAPhone: Story = inGroups(() => phoneScreen(360, 700));
 
 /**
+ * *Show it* brings a warning into view with whose post it's in, clear of the bar that sticks over a phone's
+ * reports. Where there isn't room for both, it's the report that's shown.
+ */
+export const ShowsWhoseItIs: Story = {
+  args: {} as never,
+  render: () => inWindow(<GroupsHarness />),
+  play: async ({ canvasElement }) => {
+    const q = within(canvasElement);
+    const page = scroller(canvasElement);
+    for (const [height, both] of [
+      [560, true],
+      [480, true],
+      [420, true],
+      [300, false],
+    ] as const) {
+      await phoneScreen(360, height);
+      page.scrollTop = 0;
+      await frame();
+      await realPointer().press(await q.findByRole('button', { name: 'Show it' }));
+      const warned = must(
+        page.querySelector<HTMLElement>('[data-panel-trigger="report:grouped-7"]'),
+      );
+      await frame();
+      const whose = must(warned.closest('[data-slot="feed-card"]')?.querySelector('header'));
+      const { left, top } = whose.getBoundingClientRect();
+      const drawn = whose.contains(document.elementFromPoint(left + 4, top + 1));
+      const { y } = middleOf(warned);
+      await expect(drawn, `${height} tall`).toBe(both);
+      await expect(y, `${height} tall`).toBeLessThan(page.getBoundingClientRect().bottom);
+    }
+  },
+};
+
+/**
  * The last page is all for the last group. The other groups have nothing more to load, and the line at the
  * top has a warning to give: both are over what's being read, and neither moves it.
  */
@@ -714,12 +780,15 @@ export const KeepsItsPostThroughAResize: Story = {
       await rest();
       const post = atTop();
       const was = under(post);
+      // Read partway down, it's kept as far into the post, which is as tall as its new width makes it.
+      const into = was < 0 ? was / post.offsetHeight : null;
+      const kept = () => (into === null ? was : into * post.offsetHeight);
       for (const width of [1440, 700, 1000, 1440, 1000, 700]) {
         await laptopScreen(width, 800);
         await waitFor(() => expect(Math.abs(page.clientWidth - width)).toBeLessThan(20));
         await rest();
         await expect(atTop(), `${from}, ${width} wide`).toBe(post);
-        await expect(Math.abs(under(post) - was), `${from}, ${width} wide`).toBeLessThan(4);
+        await expect(Math.abs(under(post) - kept()), `${from}, ${width} wide`).toBeLessThan(4);
       }
     }
     // At the top of the page it stays at the top, with what steps in over the posts in view.
@@ -979,5 +1048,63 @@ export const LoadedWithAReport: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(sheet(canvasElement)).not.toBeNull());
     await expect(getComputedStyle(must(sheet(canvasElement))).translate).toBe('none');
+  },
+};
+
+const nothing = () => {};
+
+/** The report's own *Back to Latest*, and what the browser finds there. */
+const onTheReport = (root: HTMLElement) => {
+  const back = within(must(sheet(root))).getByRole('button', { name: /^Back to/, hidden: true });
+  const { x, y } = middleOf(back);
+  return must(document.elementFromPoint(x, y)).getAttribute('data-slot');
+};
+
+/** What opens from the bar over an open report is over it: dimmed with the page, and out of reach. */
+export const TheAccountMenuCoversAReport: Story = {
+  args: {} as never,
+  render: () =>
+    inWindow(
+      <>
+        <ReportHarness feed={LONG_FEED} opened />
+        <PhoneMenuSheetView
+          open
+          onOpenChange={nothing}
+          person={{ name: 'Kate Wren', username: 'kwren' }}
+          isModerator={false}
+          theme="light"
+          onThemeChange={nothing}
+          onNavigate={nothing}
+          onSignOut={nothing}
+          onFeedback={nothing}
+        />
+      </>,
+    ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await waitFor(() => expect(onTheReport(canvasElement)).toBe('drawer-scrim'));
+  },
+};
+export const AQuestionFromTheBarCoversAReport: Story = {
+  args: {} as never,
+  render: () =>
+    inWindow(
+      <>
+        <ReportHarness feed={LONG_FEED} opened />
+        <FeedbackDialog
+          open
+          onOpenChange={nothing}
+          text=""
+          onTextChange={nothing}
+          sending={false}
+          onSend={nothing}
+          hazardHref={null}
+          onHazard={nothing}
+        />
+      </>,
+    ),
+  play: async ({ canvasElement }) => {
+    await laptopScreen(1280, 800);
+    await waitFor(() => expect(onTheReport(canvasElement)).toBe('dialog-scrim'));
   },
 };

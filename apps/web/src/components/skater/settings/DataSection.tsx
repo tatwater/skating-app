@@ -6,7 +6,6 @@ import {
   DATA_EXPORT_TTL_DAYS,
   DELETION_GRACE_DAYS,
   DELETION_GRACE_MS,
-  DEPARTED_CONTENT_MAX_AGE_DAYS,
 } from '@skating/core';
 import { type ReactNode, useState } from 'react';
 
@@ -71,8 +70,8 @@ export interface AnalyticsSetting {
 /**
  * Data and account (7.12–7.14, D33/D62): take a copy, or leave. Export comes first because the
  * person deleting an account is the one most likely to want their record. The delete copy leads
- * with what can't be undone and names what survives (the reports, under "Deleted skater") — that's
- * the feature. The second step is red; the first is not.
+ * with what can't be undone and names what survives (D730) — that's the feature. The second step is
+ * red; the first is not.
  */
 export function DataSection({
   exports,
@@ -166,9 +165,10 @@ export function DataSection({
           </p>
           <p className="m-0">
             Your profile has been cleared and nobody can find you on here any more. Your reports and
-            hazards are still helping other skaters, under “Deleted skater” — but anything you wrote
-            alongside them is deleted for good once it’s {DEPARTED_CONTENT_MAX_AGE_DAYS} days old:
-            your notes, your comments, your photo captions. You can browse, but not post.
+            comments are still here, under “Deleted skater”. Your hazards are too, and say “a
+            skater”. But the words you wrote in them (your notes, your comments, your photo
+            captions) are being deleted for good, starting with the oldest, and the last of them go
+            with the account. You can browse, but not post.
           </p>
           <p className="m-0">
             Canceling keeps the account and stops the deletion. It <b>can’t</b> bring back your
@@ -221,11 +221,10 @@ export function DataSection({
             find you on here.
           </p>
           <p className="m-0">
-            What you <b>saw</b> stays: your reports and hazards keep helping other skaters, under
-            “Deleted skater”, with no way back to you. What you <b>wrote</b> goes — your notes,
-            comments, and photo captions are deleted for good once they’re{' '}
-            {DEPARTED_CONTENT_MAX_AGE_DAYS} days old. The account itself goes in{' '}
-            {DELETION_GRACE_DAYS} days.
+            Your reports and comments <b>stay</b>, under “Deleted skater”. Your hazards stay too,
+            and say “a skater”. The words you wrote in them <b>go</b>: your notes, comments, and
+            photo captions are deleted for good, starting now with the oldest. In{' '}
+            {DELETION_GRACE_DAYS} days the last of them go, and so does the account itself.
           </p>
           <p className="m-0" data-slot="consent-retention">
             {/* What outlives the account (D297), said before it happens, in both apps' words. */}

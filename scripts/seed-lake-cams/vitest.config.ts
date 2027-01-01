@@ -9,8 +9,9 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'html', 'lcov'],
       include: ['src/**/*.ts'],
-      // `cli.ts` is the file and deployment glue around the tested parts; `types.ts` is type-only.
-      exclude: ['src/**/*.test.ts', 'src/cli.ts', 'src/types.ts'],
+      // `cli.ts` is the file glue around the tested parts, and its own tests drive it; `types.ts` is
+      // type-only.
+      exclude: ['src/**/*.test.ts', 'src/testList.ts', 'src/cli.ts', 'src/types.ts'],
       thresholds: { lines: 100, functions: 100, branches: 95, statements: 100 },
     },
   },

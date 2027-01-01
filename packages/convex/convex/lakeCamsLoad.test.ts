@@ -1,10 +1,11 @@
-import { MAX_CAMERA_NAME_CHARS, MAX_LAKE_CAMS_PER_BODY } from '@skating/core';
+import { MAX_CAMERA_NAME_CHARS, MAX_LAKE_CAMS, MAX_LAKE_CAMS_PER_BODY } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { expect, test } from 'vitest';
 import { internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { LOAD_BATCH } from './lakeCamsLoad';
 import { deleteCamera, keepPicture } from './lib/lakeCams/rows';
+import { syncMapRowOfBody } from './lib/mapRows';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -13,8 +14,8 @@ type T = ReturnType<typeof harness>;
 const PIN = { lat: 44.5, lng: -73 };
 
 const lake = (t: T) =>
-  t.run((ctx) =>
-    ctx.db.insert('waterBodies', {
+  t.run(async (ctx) => {
+    const id = await ctx.db.insert('waterBodies', {
       name: 'Lake Morey',
       searchText: 'Lake Morey',
       type: 'lakePond',
@@ -24,8 +25,10 @@ const lake = (t: T) =>
       centroid: PIN,
       dedupStatus: 'clean',
       createdAt: 0,
-    }),
-  );
+    });
+    await syncMapRowOfBody(ctx, (await ctx.db.get(id)) as Doc<'waterBodies'>);
+    return id;
+  });
 const staff = (t: T) =>
   t.run((ctx) =>
     ctx.db.insert('profiles', {
@@ -192,7 +195,10 @@ test('what can’t go in is refused by name, and stops nothing else', async () =
   const t = harness();
   const waterBodyId = await lake(t);
   const gone = await lake(t);
-  await t.run((ctx) => ctx.db.delete(gone));
+  await t.run(async (ctx) => {
+    await ctx.db.patch(gone, { mergedIntoId: waterBodyId, dedupStatus: 'merged' });
+    await syncMapRowOfBody(ctx, (await ctx.db.get(gone)) as Doc<'waterBodies'>);
+  });
   const source = (s: Loaded['source']) => ({ source: s });
   const bad: Partial<Loaded>[] = [
     { name: ' ' },
@@ -206,6 +212,8 @@ test('what can’t go in is refused by name, and stops nothing else', async () =
     { direction: { bearingDeg: Number.NaN, placed: { from: 'guess' } } },
     { pin: { point: { lat: 91, lng: 0 }, placed: { from: 'guess' } } },
     { lastSeenOn: 'May 5' },
+    { lastSeenOn: '2026-02-30' },
+    { pin: { point: PIN, placed: { from: 'guess', note: 'x'.repeat(501) } } },
     { waterBodyId: gone },
     { waterBodyId: undefined },
   ];
@@ -217,6 +225,48 @@ test('what can’t go in is refused by name, and stops nothing else', async () =
   expect(did.map((c) => c.did)).toEqual([...bad.map(() => 'refused'), 'added']);
   for (const c of did.slice(0, -1)) expect(c.why, c.key).toMatch(/\.$/);
   expect(await all(t)).toHaveLength(1);
+});
+
+test('ids and addresses lose the spaces typed round them', async () => {
+  const t = harness();
+  const waterBodyId = await lake(t);
+  await load(
+    t,
+    still(waterBodyId, {
+      key: 'a',
+      source: { kind: 'still', from: 'vermont_roads', netId: ' Vermont', id: 'US-2 WB ALBURGH ' },
+    }),
+    still(waterBodyId, { key: 'b', source: { kind: 'still', from: 'usgs', cameraId: ' NY_1 ' } }),
+    still(waterBodyId, {
+      key: 'c',
+      source: { kind: 'still', from: 'address', url: ' https://a.example/b.jpg ' },
+    }),
+  );
+  expect((await all(t)).map((c) => c.source)).toMatchObject([
+    { netId: 'Vermont', id: 'US-2 WB ALBURGH' },
+    { cameraId: 'NY_1' },
+    { url: 'https://a.example/b.jpg' },
+  ]);
+});
+
+test('a batch into a nearly full table stops at the cap, and reads the table once', async () => {
+  const t = harness();
+  const lakes: Id<'waterBodies'>[] = [];
+  for (let i = 0; i < 3; i++) lakes.push(await lake(t));
+  await t.run(async (ctx) => {
+    const row = { name: 'x', source: { kind: 'link' as const }, createdAt: 0, updatedAt: 0 };
+    for (let i = 0; i < MAX_LAKE_CAMS - 40; i++) await ctx.db.insert('lakeCams', row);
+  });
+  const cameras = Array.from({ length: LOAD_BATCH }, (_, i) =>
+    still(lakes[i % 3] as Id<'waterBodies'>, { key: `k${i}`, source: { kind: 'link' } }),
+  );
+  const { did, read } = await t.run(async (ctx) => ({
+    did: await ctx.runMutation(internal.lakeCamsLoad.addMissing, { cameras }),
+    read: (await ctx.meta.getTransactionMetrics()).documentsRead.used,
+  }));
+  expect(did.filter((c) => c.did === 'added')).toHaveLength(40);
+  expect(did.at(-1)?.why).toMatch(/already 500 cameras/);
+  expect(read).toBeLessThan(MAX_LAKE_CAMS + 50);
 });
 
 test('a batch has a cap, a lake has its room, and the list comes a page at a time', async () => {

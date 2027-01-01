@@ -156,7 +156,8 @@ describe('a preview’s detail (into 2027–28, today’s dry run)', () => {
     expect(view.standing.title).toBe('Corpus standing · dry run');
     expect(view.standing.meta).toBe('Today 10:10 · 1 h 06 · 8,338 pages · nothing written');
     expect(view.standing.state).toEqual({ kind: 'done' });
-    expect(view.standing.putInsKept).toBe(1198);
+    expect(view.standing.putInsKept).toBe(1194);
+    expect(view.standing.lakeCamsKept).toBe(4);
     expect(view.standing.list).toMatchObject({ kind: 'pages', pages: 1, dormant: 56 });
     // A preview's bodies aren't dormant yet: no link to the dormant lane.
     expect(view.standing.list.dormantNowHref).toBeNull();
@@ -186,11 +187,24 @@ describe('the split', () => {
       'A boost',
       'A favorite',
       'A put-in',
+      'A lake cam',
       'Going dormant',
     ]);
-    expect(parts.map((p) => p.value)).toEqual([27, 122, 9, 1198, 56]);
+    expect(parts.map((p) => p.value)).toEqual([27, 122, 9, 1194, 4, 56]);
     // Every active body is in exactly one part.
     expect(parts.reduce((s, p) => s + p.value, 0)).toBe(DRY_RUN_56.counts.active);
+  });
+
+  it('a walk from before lake cams counted says nothing of them', () => {
+    expect((splitOf(JULY_2026, 2026) ?? []).some((p) => p.key === 'lake_cam')).toBe(false);
+    expect(W.listWhy('1 Jul 2024', false)).not.toContain('lake cam');
+    expect(W.listWhy('1 Jul 2024', true)).toContain('a put-in or a lake cam that counts');
+  });
+
+  it('a count of one reads as one', () => {
+    expect(W.noteLakeCams(1)).toContain('1 stays for that alone.');
+    expect(W.noteLakeCams(4)).toContain('4 stay for that alone.');
+    expect(W.notePutIns(1)).toContain('1 stays for that,');
   });
 
   it('a body the walk couldn’t decide is its own amber part, only when there is one', () => {
@@ -214,7 +228,7 @@ describe('the split', () => {
     const w = walkOf({ ...JULY_2026, counts: { ...JULY_2026.counts, failed: 3 } });
     const bar = splitBarParts(splitOf(w, 2026) ?? []);
     expect(bar.map((p) => [p.key, p.tone, p.trailing])).toEqual([
-      ...RETENTION_REASONS.map((r) => [r, undefined, undefined]),
+      ...RETENTION_REASONS.filter((r) => r !== 'lake_cam').map((r) => [r, undefined, undefined]),
       ['failed', 'warn', undefined],
       ['dormant', 'hatched', true],
     ]);

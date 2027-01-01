@@ -1,7 +1,9 @@
 import { convexTest } from 'convex-test';
+import fc from 'fast-check';
 import { describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { computeBadgeStats, countThumbs, tallyThumbs } from './lib/reputation';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -284,44 +286,6 @@ describe('ratings.rate — unhelpful', () => {
     expect((await autoFlag())?.occurrences).toBe(3); // unmoved by six round trips
   });
 
-  test('discards a thumbs-down across a block relationship, but keeps thumbs-up', async () => {
-    const t = harness();
-    const author = await seedUser(t, 'author');
-    const grudge = await seedUser(t, 'grudge');
-    const waterBodyId = await seedBody(t);
-    const reportId = await seedReport(author, waterBodyId);
-    await t.run((ctx) =>
-      ctx.db.insert('blocks', {
-        blockerId: author.id,
-        blockedId: grudge.id,
-        createdAt: Date.now(),
-      }),
-    );
-
-    const discarded = await grudge.as.mutation(api.ratings.rate, {
-      targetType: 'report',
-      targetId: reportId,
-      verdict: 'unhelpful',
-    });
-    expect(discarded).toBeNull();
-    const rows = await t.run((ctx) =>
-      ctx.db
-        .query('reportRatings')
-        .withIndex('by_target', (q) => q.eq('targetType', 'report').eq('targetId', reportId))
-        .collect(),
-    );
-    expect(rows).toHaveLength(0); // nothing recorded
-
-    // A thumbs-up from the same blocked user still counts.
-    const before = await points(t, author.id);
-    await grudge.as.mutation(api.ratings.rate, {
-      targetType: 'report',
-      targetId: reportId,
-      verdict: 'helpful',
-    });
-    expect(await points(t, author.id)).toBe(before + 5);
-  });
-
   test('reverses the award when a helpful is changed to unhelpful', async () => {
     const t = harness();
     const author = await seedUser(t, 'author');
@@ -363,7 +327,8 @@ describe('ratings.summaryForTarget', () => {
       targetType: 'report',
       targetId: reportId,
     });
-    expect(mine).toMatchObject({ helpful: 1, unhelpful: 0, mine: 'helpful' });
+    // How many didn't is for no client.
+    expect(mine).toEqual({ helpful: 1, mine: 'helpful', blockedByYou: false });
 
     const theirs = await author.as.query(api.ratings.summaryForTarget, {
       targetType: 'report',
@@ -449,7 +414,7 @@ describe('ratings.takeBack (D665)', () => {
     await rate(rater, 'helpful');
     expect(await summary()).toMatchObject({ helpful: 1, mine: 'helpful' });
     expect(await takeBack(rater, 'helpful')).toBe(true);
-    expect(await summary()).toMatchObject({ helpful: 0, unhelpful: 0, mine: null });
+    expect(await summary()).toMatchObject({ helpful: 0, mine: null });
     expect(await points(t, author.id)).toBe(before);
     expect(await netPoints(t, author.id)).toBe(before);
     expect(await flushAllDue(t)).toHaveLength(0);
@@ -465,7 +430,7 @@ describe('ratings.takeBack (D665)', () => {
     // The other tab still shows Helpful, and this one has said Not helpful since.
     await rate(rater, 'unhelpful');
     expect(await takeBack(rater, 'helpful')).toBe(false);
-    expect(await summary()).toMatchObject({ helpful: 0, unhelpful: 1, mine: 'unhelpful' });
+    expect(await summary()).toMatchObject({ helpful: 0, mine: 'unhelpful' });
     expect(await points(t, author.id)).toBe(before);
   });
 
@@ -677,5 +642,261 @@ describe('ratings.takeBack (D665)', () => {
     await rater.as.mutation(api.ratings.takeBack, args);
     expect((await t.run((ctx) => ctx.db.get(bountyId)))?.status).toBe('fulfilled');
     expect((await t.run((ctx) => ctx.db.get(author.id)))?.bountyPoints).toBe(10);
+  });
+});
+
+/** A thumbs-down between two people with a block between them: theirs, and nobody's count (D730). */
+describe('across a block', () => {
+  type Verdict = 'helpful' | 'unhelpful';
+
+  /** Two reports alike but that the second one's author has blocked `rater`, or been blocked by them. */
+  async function scene(by: 'the author' | 'the rater' = 'the author') {
+    const t = harness();
+    const rater = await seedUser(t, 'rater');
+    const waterBodyId = await seedBody(t);
+    const [plainAuthor, author] = [await seedUser(t, 'plain'), await seedUser(t, 'author')];
+    const target = async (who: Actor) => ({
+      targetType: 'report' as const,
+      targetId: (await seedReport(who, waterBodyId)) as string,
+    });
+    const [plain, blocked] = [await target(plainAuthor), await target(author)];
+    const [blockerId, blockedId] =
+      by === 'the author' ? [author.id, rater.id] : [rater.id, author.id];
+    const block = () =>
+      t.run((ctx) => ctx.db.insert('blocks', { blockerId, blockedId, createdAt: Date.now() }));
+    const unblock = () =>
+      t.run(async (ctx) => {
+        for (const row of await ctx.db.query('blocks').collect()) await ctx.db.delete(row._id);
+      });
+    await block();
+    type Target = typeof plain;
+    const rate = (who: Actor, on: Target, verdict: Verdict) =>
+      who.as.mutation(api.ratings.rate, { ...on, verdict });
+    const takeBack = (who: Actor, on: Target, verdict: Verdict) =>
+      who.as.mutation(api.ratings.takeBack, { ...on, verdict });
+    const read = (who: Pick<Actor['as'], 'query'>, on: Target) =>
+      who.query(api.ratings.summaryForTarget, on);
+    /** What counts of it, for everybody. */
+    const tally = (on: Target) => t.run((ctx) => tallyThumbs(ctx, on.targetType, on.targetId));
+    const rows = () => t.run((ctx) => ctx.db.query('reportRatings').collect());
+    const flags = () => t.run((ctx) => ctx.db.query('contentFlags').collect());
+    return {
+      t,
+      rater,
+      author,
+      plainAuthor,
+      plain,
+      blocked,
+      block,
+      unblock,
+      rate,
+      takeBack,
+      read,
+      tally,
+      rows,
+      flags,
+    };
+  }
+
+  test.each(['the author', 'the rater'] as const)(
+    'by %s, it’s shown as the person’s own and is in nobody else’s count',
+    async (by) => {
+      const { t, rater, author, blocked, rate, read, tally } = await scene(by);
+      expect(await rate(rater, blocked, 'unhelpful')).toEqual(expect.any(String));
+      expect(await read(rater.as, blocked)).toMatchObject({
+        helpful: 0,
+        mine: 'unhelpful',
+      });
+      expect(await tally(blocked)).toMatchObject({ helpful: 0, unhelpful: 0 });
+      for (const who of [author.as, (await seedUser(t, 'third')).as, t])
+        expect(await read(who, blocked)).toMatchObject({ helpful: 0, mine: null });
+    },
+  );
+
+  test('says nothing of itself in anything a client is sent', async () => {
+    const { t, rater, blocked, rate, read, rows } = await scene();
+    await rate(rater, blocked, 'unhelpful');
+    expect((await rows()).map((row) => row.uncounted)).toEqual([true]);
+    const { reportRatings } = await t.query(internal.dataExport.collect, { userId: rater.id });
+    expect(reportRatings).toEqual([expect.objectContaining({ verdict: 'unhelpful' })]);
+    for (const sent of [await read(rater.as, blocked), reportRatings])
+      expect(JSON.stringify(sent)).not.toContain('uncounted');
+  });
+
+  test('a thumbs-up still counts, and a thumbs-down after it takes it away as it would anywhere', async () => {
+    const { t, rater, author, blocked, rate, read, tally, rows } = await scene();
+    const before = await points(t, author.id);
+    await rate(rater, blocked, 'helpful');
+    expect(await points(t, author.id)).toBe(before + 5);
+    expect(await read(author.as, blocked)).toMatchObject({ helpful: 1 });
+    await rate(rater, blocked, 'unhelpful');
+    expect(await points(t, author.id)).toBe(before);
+    expect(await tally(blocked)).toMatchObject({ helpful: 0, unhelpful: 0 });
+    // And back: the one that counts carries no mark.
+    await rate(rater, blocked, 'helpful');
+    expect(await points(t, author.id)).toBe(before + 5);
+    expect((await rows()).map((row) => row.uncounted)).toEqual([undefined]);
+  });
+
+  test('asks nothing of a moderator and tells the author nothing', async () => {
+    const { t, rater, author, blocked, rate, takeBack, flags } = await scene();
+    for (const name of ['d1', 'd2']) await rate(await seedUser(t, name), blocked, 'unhelpful');
+    await rate(rater, blocked, 'unhelpful');
+    expect(await flags()).toEqual([]);
+    expect((await flushAllDue(t)).filter((n) => n.userId === author.id)).toEqual([]);
+    // The third who counts is the one it's filed over.
+    const third = await seedUser(t, 'd3');
+    await rate(third, blocked, 'unhelpful');
+    expect((await flags()).map((flag) => [flag.flaggerId, flag.occurrences])).toEqual([
+      [third.id, 1],
+    ]);
+    // And with one filed, it's no one more.
+    await takeBack(rater, blocked, 'unhelpful');
+    await rate(rater, blocked, 'unhelpful');
+    expect((await flags()).map((flag) => flag.occurrences)).toEqual([1]);
+  });
+
+  test('one that had counted on a flag, given again across a block, is taken off it', async () => {
+    const { t, rater, blocked, block, unblock, rate, takeBack, flags } = await scene();
+    await unblock();
+    for (const name of ['d1', 'd2', 'd3', 'd4'])
+      await rate(await seedUser(t, name), blocked, 'unhelpful');
+    await rate(rater, blocked, 'unhelpful');
+    const occurrences = async () => (await flags()).map((flag) => flag.occurrences);
+    expect(await occurrences()).toEqual([3]);
+    await rate(rater, blocked, 'helpful');
+    await block();
+    await rate(rater, blocked, 'unhelpful');
+    expect(await occurrences()).toEqual([2]);
+    // Once: taking it back takes nobody else's.
+    await takeBack(rater, blocked, 'unhelpful');
+    expect(await occurrences()).toEqual([2]);
+    await unblock();
+    await rate(rater, blocked, 'unhelpful');
+    expect(await occurrences()).toEqual([3]);
+  });
+
+  test('on somebody’s hazard, it’s in the rater’s own badge as any is, and in nothing of its author’s', async () => {
+    const t = harness();
+    const rater = await seedUser(t, 'rater');
+    const waterBodyId = await seedBody(t);
+    const stats = (who: Actor) => t.run((ctx) => computeBadgeStats(ctx, who.id));
+    for (const [name, blocks] of [
+      ['plain', false],
+      ['author', true],
+    ] as const) {
+      const author = await seedUser(t, name);
+      const targetId = await author.as.mutation(api.hazards.create, {
+        waterBodyId,
+        type: 'open_water',
+        geometryKind: 'point_radius',
+        geometry: { type: 'Point', coordinates: [0.5, 0.5] },
+        radiusMeters: 40,
+      });
+      if (blocks)
+        await t.run((ctx) =>
+          ctx.db.insert('blocks', { blockerId: author.id, blockedId: rater.id, createdAt: 1 }),
+        );
+      const own = async () => (await stats(rater)).othersHazardsActedOn;
+      const [theirs, score, before] = [
+        await stats(author),
+        await points(t, author.id),
+        await own(),
+      ];
+      const press = { targetType: 'hazard' as const, targetId, verdict: 'unhelpful' as const };
+      await rater.as.mutation(api.ratings.rate, press);
+      expect(await own()).toBe(before + 1);
+      expect(await stats(author)).toEqual(theirs);
+      expect(await points(t, author.id)).toBe(score);
+      const { unhelpful } = await t.run((ctx) => tallyThumbs(ctx, 'hazard', targetId));
+      expect(unhelpful).toBe(blocks ? 0 : 1);
+    }
+  });
+
+  test('whether it counts is settled when it’s pressed', async () => {
+    const { rater, blocked, block, unblock, rate, takeBack, tally } = await scene();
+    const counted = async () => (await tally(blocked)).unhelpful;
+    await unblock();
+    await rate(rater, blocked, 'unhelpful');
+    await block();
+    // From before the block: still counted, and pressing the same one again changes nothing.
+    await rate(rater, blocked, 'unhelpful');
+    expect(await counted()).toBe(1);
+    await takeBack(rater, blocked, 'unhelpful');
+    await rate(rater, blocked, 'unhelpful');
+    expect(await counted()).toBe(0);
+    // Lifted: left as it was, until it's given again.
+    await unblock();
+    expect(await counted()).toBe(0);
+    await takeBack(rater, blocked, 'unhelpful');
+    await rate(rater, blocked, 'unhelpful');
+    expect(await counted()).toBe(1);
+  });
+
+  test('pressed again with the block lifted, it’s a person who counts, once', async () => {
+    const { t, rater, blocked, unblock, rate, tally, flags } = await scene();
+    await rate(rater, blocked, 'unhelpful');
+    for (const name of ['d1', 'd2', 'd3'])
+      await rate(await seedUser(t, name), blocked, 'unhelpful');
+    await unblock();
+    // The phone sends the same answer again, where the web takes it back first.
+    for (let i = 0; i < 2; i++) await rate(rater, blocked, 'unhelpful');
+    expect(await tally(blocked)).toMatchObject({ unhelpful: 4 });
+    expect((await flags()).map((flag) => flag.occurrences)).toEqual([2]);
+  });
+
+  test('whatever is pressed, in any order, reads as it does on anybody’s report', async () => {
+    const press = fc.tuple(
+      fc.constantFrom('rate' as const, 'takeBack' as const),
+      fc.constantFrom<Verdict>('helpful', 'unhelpful'),
+    );
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(press, { minLength: 1, maxLength: 8 }),
+        fc.nat({ max: 2 }),
+        async (presses, others) => {
+          const { t, rater, author, plainAuthor, plain, blocked, read, tally, rate, takeBack } =
+            await scene();
+          for (let i = 0; i < others; i++) {
+            const other = await seedUser(t, `other${i}`);
+            for (const on of [plain, blocked]) await rate(other, on, 'unhelpful');
+          }
+          const before = [await points(t, plainAuthor.id), await points(t, author.id)];
+          for (const [what, verdict] of presses) {
+            const send = what === 'rate' ? rate : takeBack;
+            const answers = [
+              await send(rater, plain, verdict),
+              await send(rater, blocked, verdict),
+            ];
+            expect(typeof answers[1]).toBe(typeof answers[0]);
+            if (what === 'takeBack') expect(answers[1]).toBe(answers[0]);
+            const mine = await read(rater.as, blocked);
+            expect(mine).toEqual(await read(rater.as, plain));
+            const helped = mine.mine === 'helpful' ? 1 : 0;
+            expect(await tally(blocked)).toMatchObject({ helpful: helped, unhelpful: others });
+            expect([await points(t, plainAuthor.id), await points(t, author.id)]).toEqual(
+              before.map((p) => p + 5 * helped),
+            );
+          }
+        },
+      ),
+      { numRuns: 15 },
+    );
+  }, 60_000);
+});
+
+describe('countThumbs', () => {
+  const thumb = (uncounted: fc.Arbitrary<true | undefined>) =>
+    fc.record({ verdict: fc.constantFrom('helpful' as const, 'unhelpful' as const), uncounted });
+  test('is the same with any number of uncounted ones among them, wherever they fall', () => {
+    fc.assert(
+      fc.property(fc.array(thumb(fc.constantFrom(true as const, undefined))), (thumbs) => {
+        const counted = thumbs.filter((each) => each.uncounted === undefined);
+        const { helpful, unhelpful } = countThumbs(thumbs);
+        expect(countThumbs(counted)).toEqual({ helpful, unhelpful });
+        expect(helpful + unhelpful).toBe(counted.length);
+        expect(helpful).toBe(counted.filter((each) => each.verdict === 'helpful').length);
+      }),
+    );
   });
 });

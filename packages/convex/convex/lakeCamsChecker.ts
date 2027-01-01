@@ -32,6 +32,7 @@ import {
 } from './_generated/server';
 import { recordApiCall } from './lib/apiMeter';
 import { requireCapability } from './lib/auth';
+import { clearGone, GONE_TABLES } from './lib/lakeCams/gone';
 import {
   CAMS_A_PASS,
   type PicturesRan,
@@ -611,6 +612,27 @@ export const eraseOldYouTube = internalMutation({
     const { next } = await tidy(ctx, Date.now(), from);
     if (next !== null) {
       await ctx.scheduler.runAfter(0, internal.lakeCamsChecker.eraseOldYouTube, { from: next });
+    } else {
+      await ctx.scheduler.runAfter(0, internal.lakeCamsChecker.eraseGone, {});
+    }
+    return null;
+  },
+});
+
+/** {@link clearGone} over each table, after the daily tidying. */
+export const eraseGone = internalMutation({
+  args: {
+    table: v.optional(literals(GONE_TABLES)),
+    after: v.optional(v.id('lakeCams')),
+  },
+  handler: async (ctx, { table = GONE_TABLES[0], after }): Promise<null> => {
+    const { done, last } = await clearGone(ctx, table, after ?? null, Date.now());
+    const next = done ? GONE_TABLES[GONE_TABLES.indexOf(table) + 1] : table;
+    if (next !== undefined) {
+      await ctx.scheduler.runAfter(0, internal.lakeCamsChecker.eraseGone, {
+        table: next,
+        ...(!done && last !== null ? { after: last } : {}),
+      });
     }
     return null;
   },

@@ -42,6 +42,8 @@ describe('visits to an owner', () => {
       MIN_CHECK_EVERY_MS,
     );
     expect(checkEveryMs({ source: still, checkEveryMs: 99 * DAY })).toBe(MAX_CHECK_EVERY_MS);
+    // One road camera's visit fetches its whole state, so none may hurry it.
+    expect(checkEveryMs({ source: road, checkEveryMs: 1 })).toBe(ROAD_FEED_EVERY_MS);
     expect(checkEveryMs({ source: still, checkEveryMs: Number.NaN })).toBe(DEFAULT_CHECK_EVERY_MS);
   });
   it('are never two in one interval', () => {
@@ -66,10 +68,13 @@ describe('visits to an owner', () => {
   });
   it('are shared by a road feed’s cameras, and by nothing else', () => {
     expect([road, still, stream].map(sharedVisitKey)).toEqual([
-      'vermont_roads:Vermont',
+      'vermont_roads:vermont',
       null,
       null,
     ]);
+    expect(sharedVisitKey({ ...road, netId: ' vermont' } as CameraSource)).toBe(
+      sharedVisitKey(road),
+    );
   });
 });
 

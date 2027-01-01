@@ -101,9 +101,12 @@ const element = (body: string, name: string): string | null =>
 /** The cameras a road feed's status list says are on and may be shown. */
 export function camerasOnline(xml: string): Set<string> {
   const online = new Set<string>();
-  for (const [, tag = '', body = ''] of xml.matchAll(
-    /<cctvStatus(\s[^>]*)>([\s\S]*?)<\/cctvStatus>/g,
-  )) {
+  // Cut at the closing tags, not matched by a pattern: one over a file of opening tags never ends.
+  for (const entry of xml.split('</cctvStatus>').slice(0, -1)) {
+    const from = entry.lastIndexOf('<cctvStatus ');
+    const to = entry.indexOf('>', from);
+    if (from < 0 || to < 0) continue;
+    const [tag, body] = [entry.slice(from, to), entry.slice(to + 1)];
     const id = attribute(tag, 'id');
     const on = element(body, 'status') === 'Device Online' && element(body, 'blackout') !== 'true';
     if (id !== null && on) online.add(id);

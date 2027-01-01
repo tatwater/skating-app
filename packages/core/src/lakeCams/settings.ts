@@ -86,6 +86,13 @@ export const VIEW_WEDGE_METERS = 400;
 /** Cameras this close share one mark. */
 export const SAME_SPOT_METERS = 30;
 
+// --- Which cameras keep a lake active (holds.ts)
+/**
+ * A camera not seen working for this long no longer keeps its lake active through July. A day over a
+ * year: one working on 1 July still counts at the next, leap years too.
+ */
+export const CAMERA_HOLDS_LAKE_MS = 366 * DAY;
+
 // --- How many, and how long
 /** The most cameras staff may add to one water body. A merge may leave a lake with more. */
 export const MAX_LAKE_CAMS_PER_BODY = 24;

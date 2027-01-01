@@ -128,11 +128,12 @@ export type CameraSource =
   | { kind: 'still'; from: 'usgs'; cameraId: string }
   | { kind: 'link' };
 
-const words = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ');
+/** Text as two typings of it compare: lowercase, its spaces tidied. */
+export const foldCameraText = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ');
 
 /** Our words for a stream as stored: lowercase, each once, in order. */
 export const streamWords = (typed: readonly string[]): string[] =>
-  [...new Set(typed.map(words))].filter((w) => w !== '').sort();
+  [...new Set(typed.map(foldCameraText))].filter((w) => w !== '').sort();
 
 /** Whether a live stream's title is this camera's. Nothing matches a camera we have no words for. */
 export function isCamerasStream(
@@ -141,7 +142,7 @@ export function isCamerasStream(
 ): boolean {
   if (source.onlyStream === true) return true;
   const wanted = streamWords(source.matchWords);
-  const has = words(title);
+  const has = foldCameraText(title);
   return wanted.length > 0 && wanted.every((w) => has.includes(w));
 }
 
@@ -174,5 +175,5 @@ export function cameraSourceKey(source: CameraSource): string | null {
   if (source.from === 'address') return addressKey(source.url);
   return source.from === 'usgs'
     ? `usgs:${source.cameraId.trim()}`
-    : `vermont_roads:${words(source.netId)}/${words(source.id)}`;
+    : `vermont_roads:${foldCameraText(source.netId)}/${foldCameraText(source.id)}`;
 }

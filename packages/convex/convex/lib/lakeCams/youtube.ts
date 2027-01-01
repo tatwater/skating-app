@@ -17,6 +17,8 @@ export type YouTubeSource = Extract<CameraSource, { kind: 'youtube' }>;
 /** The most ids one `videos.list` takes, and the most streams one search gives. */
 export const YOUTUBE_PAGE = 50;
 const TIMEOUT_MS = 20_000;
+/** YouTube allows 100. */
+const MAX_TITLE_CHARS = 200;
 const API = 'https://www.googleapis.com/youtube/v3';
 
 /** A live stream, as YouTube describes it. */
@@ -49,6 +51,8 @@ async function ask(
     // The key goes in a header, so no address that could be logged holds it.
     const answer = await fetch(`${base}/${what}?${new URLSearchParams(params)}`, {
       headers: { 'X-Goog-Api-Key': call.key },
+      // The key would go along to wherever it sent us.
+      redirect: 'error',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!answer.ok) return { ok: false, failure: { status: answer.status } };
@@ -87,10 +91,12 @@ export async function liveAmong(
     return [
       {
         videoId,
-        title,
+        title: title.slice(0, MAX_TITLE_CHARS),
         channelId,
         embeddable: status?.embeddable === true,
-        ...(channelTitle !== undefined ? { channelTitle } : {}),
+        ...(channelTitle !== undefined
+          ? { channelTitle: channelTitle.slice(0, MAX_TITLE_CHARS) }
+          : {}),
         ...(typeof kids === 'boolean' ? { madeForKids: kids } : {}),
       },
     ];

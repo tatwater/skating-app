@@ -451,13 +451,16 @@ export interface HazardEvidence {
 export function evidenceClause(
   named: readonly string[],
   h: HazardEvidence,
-  /** Who marked it, one name a pin and `undefined` for one that can't be said; unread, nobody is named. */
+  /**
+   * Who marked it, one name a pin and `undefined` for one that can't be said, who isn't in `named` either
+   * (D730). Unread, nobody is named.
+   */
   markers?: readonly (string | undefined)[],
 ): string | null {
   const marked = h.clusterReporterCount ?? 1;
   const answered = Math.max(0, (h.clusterConfirmCount ?? h.confirmCount) - (marked - 1));
-  // Someone who marked it is counted there already. When it can't be told who did, no name is given.
-  const known = marked === 1 || (markers !== undefined && !markers.includes(undefined));
+  // Someone who marked it is counted there already. Until it's read who did, no name is given.
+  const known = marked === 1 || markers !== undefined;
   const onlyAnswered = known ? named.filter((name) => !markers?.includes(name)) : [];
   const said = onlyAnswered.length <= answered ? onlyAnswered : [];
   const short = isPassageMarker(h.type) && isProvisional(answered, PASSAGE_CONFIRM_THRESHOLD);
@@ -468,6 +471,37 @@ export function evidenceClause(
       : confirmerClause(said, answered),
   ].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/**
+ * The person a hazard's page names and shows the face of, if it's known and there is one. Nobody for a
+ * reader's own once they've asked to leave, which reads to them as it does to everybody (D730). Staff are
+ * still sent what a deletion left of a name, and read that.
+ */
+export function hazardReporter<P extends { displayName: string; deleted?: true }>(
+  /** Left out by the server where nobody is to be named. */
+  reporterId: string | undefined,
+  /** Whoever is reading: `null` signed out, `undefined` while it's read. */
+  reader: { _id: string } | null | undefined,
+  people: Readonly<Record<string, P>> | undefined,
+): P | undefined {
+  const person = reporterId === undefined ? undefined : people?.[reporterId];
+  return person?.deleted && reader?._id === reporterId ? undefined : person;
+}
+
+/**
+ * Who a hazard's page says it's by: "Reported Monday by Noreen", or "by a skater" where its reporter isn't named
+ * to this reader. One answer for every reason there is, so it gives none of them (D730). `undefined` until
+ * it's known which, so that no name takes the place of the other.
+ */
+export function hazardReportedBy(
+  reporterId: string | undefined,
+  reader: { _id: string } | null | undefined,
+  people: Readonly<Record<string, { displayName: string; deleted?: true }>> | undefined,
+): string | undefined {
+  const known = reporterId === undefined ? reader !== undefined : people !== undefined;
+  if (!known) return undefined;
+  return hazardReporter(reporterId, reader, people)?.displayName || 'a skater';
 }
 
 /** Whether somebody besides its reporter has seen it, and if theirs is the newest sighting of it. */

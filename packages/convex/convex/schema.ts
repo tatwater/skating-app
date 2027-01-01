@@ -6054,6 +6054,12 @@ export default defineSchema({
     verdict: literals(RATING_VERDICTS),
     /** The automatic flag this thumbs-down was counted on, so taking it back takes the count too (D665). */
     countedFlagId: v.optional(v.id('contentFlags')),
+    /**
+     * A thumbs-down given across a block (D730): its rater's own, and in no count of the thing or its
+     * author's (`lib/reputation`'s `countThumbs`). Never on a helpful one, never changed by a block made or
+     * lifted later, and never sent to a client.
+     */
+    uncounted: v.optional(v.literal(true)),
     createdAt: v.number(),
   })
     // Tally a target's thumbs (helpful/unhelpful counts, auto_low_quality routing).

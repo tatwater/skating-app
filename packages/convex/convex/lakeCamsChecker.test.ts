@@ -27,6 +27,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { type CheckNowAnswer, YOUTUBE_PROVIDER } from './lakeCamsChecker';
 import { cameraFileType } from './lib/lakeCams/files';
+import { GONE_TABLES } from './lib/lakeCams/gone';
 import type { Got } from './lib/lakeCams/request';
 import { checksOf, deleteCamera, dropPicture, factsOf, stateOf } from './lib/lakeCams/rows';
 import schema from './schema';
@@ -1074,6 +1075,74 @@ describe('a YouTube camera', () => {
 });
 
 // ─── Check now ──────────────────────────────────────────────────────────────────────────────────
+
+describe('the rows of a camera that’s gone', () => {
+  const daily = async (t: T) => {
+    await t.mutation(internal.lakeCamsChecker.eraseOldYouTube, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+  };
+  /** What a refresh of dev leaves: everything about a camera but the camera. */
+  async function orphan(t: T) {
+    const id = await showing(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert('lakeCamTroubles', { cameraId: id, trouble: 'dark', startedAt: NOW });
+      for (let i = 0; i < 130; i++) {
+        await ctx.db.insert('lakeCamOpens', { cameraId: id, day: i * DAY, count: 1 });
+      }
+      await ctx.db.delete(id);
+    });
+    return id;
+  }
+  const left = (t: T, id: Id<'lakeCams'>) =>
+    t.run(async (ctx) => {
+      const counts: Record<string, number> = {};
+      for (const table of GONE_TABLES) {
+        const all = await ctx.db.query(table).collect();
+        counts[table] = all.filter((r) => r.cameraId === id).length;
+      }
+      return counts;
+    });
+
+  test('go daily, the picture first, and one that’s here loses nothing', async () => {
+    const t = harness();
+    const here = await showing(t, still('here'));
+    const before = await left(t, here);
+    const gone = await orphan(t);
+    expect(await files(t)).toHaveLength(2);
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    await daily(t);
+    expect(await left(t, gone)).toEqual(Object.fromEntries(GONE_TABLES.map((n) => [n, 0])));
+    expect(await left(t, here)).toEqual(before);
+    expect(await files(t)).toHaveLength(1);
+    expect((await rows(t, here)).state?.pictureFileId).toBe((await files(t))[0]?._id);
+  });
+
+  test('are kept while a file of theirs is still there to delete', async () => {
+    const t = harness();
+    const gone = await orphan(t);
+    const at = Date.now();
+    await t.run(async (ctx) => {
+      const checks = (await checksOf(ctx, gone)) as Doc<'lakeCamChecks'>;
+      await ctx.db.patch(checks._id, { storing: [at] });
+      await ctx.storage.store(new Blob(['x'], { type: cameraFileType('png', gone, at) }));
+    });
+    storage.refuses = true;
+    await daily(t);
+    const { state } = await rows(t, gone);
+    expect(state?.filesOwed).toHaveLength(1);
+    expect(state?.pictureFileId).toBeUndefined();
+    expect(await left(t, gone)).toMatchObject({
+      lakeCamStates: 1,
+      lakeCamChecks: 1,
+      lakeCamOpens: 0,
+    });
+    storage.refuses = false;
+    later(CONVEX_NODE_ACTION_LIMIT_MS + 1);
+    await daily(t);
+    expect(await left(t, gone)).toMatchObject({ lakeCamStates: 0, lakeCamChecks: 0 });
+    expect(await files(t)).toHaveLength(0);
+  });
+});
 
 describe('check now', () => {
   const person = (t: T, role: 'member' | 'moderator') =>

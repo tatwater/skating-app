@@ -13,7 +13,8 @@
  *                     flag — surfaced for a human, not auto-actioned.
  *
  * **Block-aware (founder call):** a thumbs-**down** from a user in a block relationship (either
- * direction) is discarded as a possible grudge; a thumbs-**up** always counts. Trust is otherwise global
+ * direction) may be a grudge, so it's kept as theirs and never counted (`uncounted`, D730); a thumbs-**up**
+ * always counts. Trust is otherwise global
  * (one score, not per-viewer). A rater can never rate their own content.
  *
  * **A rating can be taken back** (`takeBack`, D665): the row goes, with its points and a notice not yet sent.
@@ -146,7 +147,7 @@ async function maybeAutoFlag(
 }
 
 /**
- * A rating that had been counted on an automatic flag, taken back: one fewer person. The flag itself
+ * A rating that had been counted on an automatic flag, taken back or counted no more: one fewer person. The flag itself
  * stays for a moderator to answer, and the one it was filed over stays counted, since it takes one to ask.
  */
 async function uncountOnFlag(ctx: MutationCtx, rating: Doc<'reportRatings'>): Promise<void> {
@@ -209,9 +210,12 @@ async function notifyHelpful(
 }
 
 /**
- * Cast (or change) a helpful/unhelpful thumb on a report or hazard. Returns the rating row id, or `null`
- * when the vote is discarded (a block-relationship thumbs-down). Idempotent per verdict; changing your
+ * Cast (or change) a helpful/unhelpful thumb on a report or hazard. Returns the rating row id, whether or not
+ * it's one that counts. Idempotent per verdict; changing your
  * verdict reconciles points honestly (a retracted helpful takes its award out of the ledger).
+ *
+ * **Whether a thumbs-down counts is settled when it's pressed** (D730). A block made after leaves a counted one
+ * counted, and a block lifted after leaves an uncounted one as it is until it's pressed again.
  */
 export const rate = mutation({
   args: {
@@ -229,17 +233,16 @@ export const rate = mutation({
     if (!target) throw new ConvexError('Rating target not found');
     if (target.authorId === rater._id) throw new ConvexError('You cannot rate your own content');
 
-    // Block-aware discard: a thumbs-down across a block relationship is a possible grudge (founder
-    // call). We leave any existing legitimate vote untouched and record nothing. Thumbs-up always counts.
-    // A block either way (D32): two point reads (`lib/reportVisibility.blockedEitherWay`). It says
-    // nothing, because the person voting may be the one who was blocked, and a reason would tell them.
-    // Somebody who did the blocking isn't offered this one (`summaryForTarget`'s `blockedByYou`, D647).
-    if (verdict === 'unhelpful' && (await blockedEitherWay(ctx, rater._id, target.authorId))) {
-      return null;
-    }
+    // A thumbs-down across a block, either way (D32), is a possible grudge: theirs, and not counted. Nothing
+    // in the answer says so, as the person voting may be the one who was blocked. Thumbs-up always counts.
+    // Somebody who did the blocking isn't offered this one on the web (`summaryForTarget`'s `blockedByYou`, D647).
+    const uncounted =
+      verdict === 'unhelpful' && (await blockedEitherWay(ctx, rater._id, target.authorId));
 
     const existing = await findExistingRating(ctx, rater._id, targetType, targetId);
-    if (existing?.verdict === verdict) {
+    // Pressed again with the block lifted since, an uncounted one is given for the first time.
+    const countsNow = existing?.uncounted === true && !uncounted;
+    if (existing?.verdict === verdict && !countsNow) {
       // A no-op re-vote normally short-circuits. But the requester may have already thumbed this report
       // helpful from the *feed* (where `ThumbControl` renders with no `bountyId`), then opened the bounty
       // page and clicked the already-active helpful button (this time *with* `bountyId`) to fulfill. The
@@ -259,7 +262,15 @@ export const rate = mutation({
     if (existing) {
       // Verdict change. If they retract a helpful (→ unhelpful), reverse the award honestly.
       if (existing.verdict === 'helpful') await takeBackHelpful(ctx, target.authorId, targetId);
-      await ctx.db.patch(existing._id, { verdict, createdAt: now });
+      // One that isn't counted is on no flag either, and a switch from *Helpful* to it asks nobody: the next
+      // one that counts does.
+      if (uncounted) await uncountOnFlag(ctx, existing);
+      await ctx.db.patch(existing._id, {
+        verdict,
+        createdAt: now,
+        uncounted: uncounted ? true : undefined,
+        ...(uncounted ? { countedFlagId: undefined } : {}),
+      });
       ratingId = existing._id;
     } else {
       ratingId = await ctx.db.insert('reportRatings', {
@@ -269,6 +280,7 @@ export const rate = mutation({
         ...(bountyId !== undefined ? { bountyId } : {}),
         verdict,
         createdAt: now,
+        ...(uncounted ? { uncounted } : {}),
       });
     }
 
@@ -286,13 +298,13 @@ export const rate = mutation({
           await fulfillBountyOnHelpful(ctx, { bountyId, reportId, raterId: rater._id });
         }
       }
-    } else {
+    } else if (!uncounted) {
       const countedFlagId = await maybeAutoFlag(
         ctx,
         targetType,
         targetId,
         rater._id,
-        existing === null,
+        existing === null || countsNow,
       );
       if (countedFlagId !== undefined) await ctx.db.patch(ratingId, { countedFlagId });
     }
@@ -349,16 +361,17 @@ export const refreshBadges = internalMutation({
 });
 
 /**
- * A target's thumb tallies plus the viewer's own verdict — the read behind the thumbs control. Public
- * counts (helpful/unhelpful); `mine` is the caller's current verdict, or `null` if they haven't voted.
+ * How many found a target helpful, which is public, plus the viewer's own verdict — the read behind the thumbs
+ * control. `mine` is the caller's current verdict, or `null` if they haven't voted. How many didn't is never
+ * sent, as no app shows it (D730).
  *
- * `blockedByYou`: the caller blocked its author, so a thumbs-down from them isn't taken and isn't worth
+ * `blockedByYou`: the caller blocked its author, so a thumbs-down from them isn't counted and isn't worth
  * offering (D647). Only their own block, never one against them: this must not be how they find out.
  */
 export const summaryForTarget = query({
   args: { targetType: literals(RATING_TARGET_TYPES), targetId: v.string() },
   handler: async (ctx, { targetType, targetId }) => {
-    const counts = await tallyThumbs(ctx, targetType, targetId);
+    const { helpful } = await tallyThumbs(ctx, targetType, targetId);
     const viewer = await getCurrentProfile(ctx);
     let mine: Doc<'reportRatings'>['verdict'] | null = null;
     let blockedByYou = false;
@@ -368,6 +381,6 @@ export const summaryForTarget = query({
       const target = await loadRatingTarget(ctx, targetType, targetId);
       blockedByYou = target !== null && (await hasBlocked(ctx, viewer._id, target.authorId));
     }
-    return { ...counts, mine, blockedByYou };
+    return { helpful, mine, blockedByYou };
   },
 });

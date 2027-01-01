@@ -129,8 +129,8 @@ describe('canSetProfilePublic (minors forced private, D13/D41)', () => {
 describe('deletion window invariants (D62)', () => {
   it('keeps the ghost-window sweep reachable: content age <= grace', () => {
     // Above the grace period no sweep tick ever finds anything due, so every account would reach
-    // finalization with its prose intact and the promise in LEAVING_PROFILE_NOTICE — "deleted once
-    // they're 30 days old" — would only be kept at the very end. Finalization itself is unconditional
+    // finalization with its prose intact and the promise in LEAVING_PROFILE_NOTICE — "starting
+    // with the oldest" — would only be kept at the very end. Finalization itself is unconditional
     // (`lib/contentPurge`'s `final` mode), so this bounds *when*, never *whether*.
     expect(DEPARTED_CONTENT_MAX_AGE_DAYS).toBeLessThanOrEqual(DELETION_GRACE_DAYS);
   });
