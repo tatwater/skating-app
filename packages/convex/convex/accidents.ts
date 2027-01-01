@@ -30,6 +30,8 @@ import {
 } from './_generated/server';
 import {
   accidentHappenedAt,
+  accidentOnLake,
+  type BodyAccident,
   endAccidentNotice,
   hideAccidentNotice,
   inAccidentStrip,
@@ -39,7 +41,7 @@ import { typed, writeAudit } from './lib/audit';
 import { getCurrentProfile, requireCapability, requireContributor } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { type BodyInfo, bodyInfoFor, type FeedCardCaches, toFeedCard } from './lib/feedCards';
-import { lakeClock, lakeTimeZone } from './lib/lakeTimeZone';
+import { lakeTimeZone } from './lib/lakeTimeZone';
 import { PINS_READ } from './lib/reportPins';
 import { loadBlockedAuthorIds } from './lib/reportVisibility';
 import { recordRevision, reportSnapshotOf } from './lib/revisions';
@@ -47,15 +49,6 @@ import { signedOut } from './lib/signedIn';
 import { literals } from './lib/validators';
 import { subAreaDriveCoordFor } from './subAreas';
 import { loadFavorites } from './waterBodyFavorites';
-
-/** What a lake's page says of a recent one: when it was, and the report to read. */
-export interface BodyAccident {
-  reportId: Id<'reports'>;
-  /** When it happened, as `accidentWhen` reads it; `at` is absent when the author wasn't sure. */
-  at?: number;
-  skateEndTime: number;
-  timeZone: string;
-}
 
 /**
  * Whether this viewer could drive there: inside their farthest drive-time band, or anywhere for someone
@@ -128,15 +121,7 @@ export const forBody = query({
     if (await signedOut(ctx)) return null;
     const lake = await resolveSurvivor(ctx, waterBodyId);
     if (!lake) return null;
-    const here = await promotedAccidents(ctx, Date.now(), (r) => r.waterBodyId === lake._id);
-    const newest = here.sort((a, b) => accidentHappenedAt(b) - accidentHappenedAt(a))[0];
-    if (newest?.accident === undefined) return null;
-    return {
-      reportId: newest._id,
-      ...(newest.accident.at !== undefined ? { at: newest.accident.at } : {}),
-      skateEndTime: newest.skateEndTime,
-      timeZone: await lakeClock(ctx, lake),
-    };
+    return accidentOnLake(ctx, lake, Date.now());
   },
 });
 

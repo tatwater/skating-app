@@ -15,6 +15,7 @@ import {
   type HazardVerdict,
   hazardDetailLine,
   hazardTypeLabel,
+  hazardWordsNow,
   healingBadge,
   healingNote,
   isLeaving,
@@ -300,7 +301,9 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     moved: movedLine(hazard, { own: isOwn, accident: wentThroughAt !== undefined }, (ms) =>
       agoInSentence(ms, now),
     ),
-    ...(hazard.description !== undefined ? { description: hazard.description } : {}),
+    ...(hazard.description !== undefined
+      ? { description: hazardWordsNow(hazard.description) }
+      : {}),
     photos: photos ?? [],
   };
 

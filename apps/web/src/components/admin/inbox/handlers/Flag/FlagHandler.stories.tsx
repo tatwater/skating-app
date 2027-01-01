@@ -162,7 +162,7 @@ export const Board21: Story = {
       '3.5″ measured',
       'black ice',
       'glass',
-      'still open, south end',
+      'open water, south end',
       'good · experienced only',
     ]);
     await expect(slots(canvasElement, 'claim-chip')[0]).toHaveAttribute('data-flagged');

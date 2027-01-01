@@ -13,6 +13,7 @@ import {
   ACCIDENT_MARK,
   type BountyNear,
   describeNotification,
+  MAY_HAVE_HAZARDS,
   NOTIFICATION_PREF_KEY_FOR,
   NOTIFICATION_PREF_LABELS,
   type NotificationTarget,
@@ -24,7 +25,7 @@ import {
   type SkateQuality,
   skateDayWords,
   skateDoorPath,
-  thinIceMark,
+  thinIceLabel,
   type Units,
 } from '@skating/core';
 import {
@@ -96,9 +97,11 @@ const ratingWord = (q: SkateQuality | undefined): string | undefined =>
  * and its figure in the reader's units, "Thin ice: 1.5″" or "Thin ice: 4 cm" (D502, D608).
  */
 const markOf = (r: EmailReport, units: Units): { mark?: string } => {
+  const thin = thinIceLabel(r, units);
   const marks = [
     ...(r.wentThrough ? [ACCIDENT_MARK] : []),
-    ...(r.thinIce ? [thinIceMark(r.thinIce, units)] : []),
+    ...(thin === null ? [] : [thin]),
+    ...(r.hazardsUnread ? [MAY_HAVE_HAZARDS] : []),
   ];
   return marks.length > 0 ? { mark: marks.join(' · ') } : {};
 };

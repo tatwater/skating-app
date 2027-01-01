@@ -24,7 +24,7 @@ const seen = (days: number) => ({
 const QUESTIONS: SameHazardQuestion[] = [
   {
     sighting: 'a',
-    said: 'Still open, by the narrows',
+    said: 'Open water, by the narrows',
     hazard: { id: 'h1', type: 'open_water', seen: seen(5) },
     told: {
       label: 'Open water / lead',
@@ -67,7 +67,7 @@ export const One: Story = {
     const q = within(first as HTMLElement);
     await expect(q.getByText(SAME_HAZARD_WORDS.unanswered)).toBeVisible();
     // Which of theirs it asks about, and which on the map it means.
-    await expect(q.getByText(/^Still open, by the narrows\./)).toBeVisible();
+    await expect(q.getByText(/^Open water, by the narrows\./)).toBeVisible();
     await expect(
       q.getByText(/^The one on the map: By Shaker Bridge, the north one · A line/),
     ).toBeVisible();

@@ -20,7 +20,7 @@ import { reportRedaction } from './lib/contentPurge';
 import { postSearchText } from './lib/postSync';
 
 /**
- * **The pin an answer puts on the map** (*Still open*, right there): it stands for the lead the author
+ * **The pin an answer puts on the map** (*Open water*, right there): it stands for the lead the author
  * drew when there is one, and it goes when the answer does, unless it has become somebody else's warning
  * too.
  */
@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 const PLAIN = { accident: undefined, observedFrom: 'on_ice' as const };
-/** *Still open*, tapped `east` meters from the middle of the lake. */
+/** *Open water*, tapped `east` meters from the middle of the lake. */
 const openAt = (east: number) => ({
   type: 'open' as const,
   where: { point: { coord: { lng: 0.5 + east / 111_320, lat: 0.5 }, radiusMeters: 75 } },
@@ -48,7 +48,7 @@ async function world() {
 }
 const onMap = async (reader: Person, lake: Id<'waterBodies'>) =>
   (await reader.as.query(api.hazards.listForBody, { waterBodyId: lake })).map((h) => h._id);
-/** A report whose one answer is *Still open* there, and the pin it put up. */
+/** A report whose one answer is *Open water* there, and the pin it put up. */
 async function answered(t: T, author: Person, lake: Id<'waterBodies'>, over = {}) {
   const reportId = await post(author, lake, { ...PLAIN, sightings: [openAt(0)], ...over });
   const [id] = (await reportOf(t, reportId)).hazardIdsCreated;
@@ -275,7 +275,7 @@ describe('a place said only in words', () => {
     const up = await onMap(reader, lake);
     expect(up).toHaveLength(1);
     const hazard = await t.run((ctx) => ctx.db.get(up[0] as Id<'hazards'>));
-    expect(hazard?.description).toBe('Seen, not skated: Still open, part of the lake');
+    expect(hazard?.description).toBe('Seen, not skated: Open water, part of the lake');
     // Said better, it's the same water: the warning up there isn't taken down and put back.
     await edit(author, reportId, {
       ...PLAIN,
@@ -310,7 +310,7 @@ describe('a place said only in words', () => {
     // What's left never says more than they did: one cove frozen over isn't the lake (D210).
     expect(describeSightings(cleared)).toEqual([
       'Frozen over, part of the lake',
-      'Still open, part of the lake',
+      'Open water, part of the lake',
     ]);
     expect(cleared.iceTypes).toEqual([
       { type: 'black_ice', where: { words: '', extent: 'patches' } },

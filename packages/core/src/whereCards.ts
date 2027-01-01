@@ -1,7 +1,7 @@
 /**
  * The where question's cards for a located field, as data both sheets render (A10-6's carousel,
- * D193, D210): one card per selected chip — a type said of two places is two cards, *Still open*
- * and *Still open (2)* — each able to add one more place of its type. Built here once so the phone
+ * D193, D210): one card per selected chip — a type said of two places is two cards, *Open water*
+ * and *Open water (2)* — each able to add one more place of its type. Built here once so the phone
  * and the console, and the ice and the sightings rows on each, cannot drift (the A10-9 review found
  * four hand copies of this).
  */

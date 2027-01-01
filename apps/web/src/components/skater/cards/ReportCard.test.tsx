@@ -1,5 +1,6 @@
 import {
   type FeedCardData,
+  type HazardType,
   type PostCardData,
   SUITABILITY_LABELS,
   type Suitability,
@@ -64,6 +65,40 @@ describe('ReportCard', () => {
     expect(within(card).getByText('Great')).toBeInTheDocument();
     rerender(<ReportCard report={CARD_PAT} now={now} href="/report/r1" onOpen={vi.fn()} />);
     expect(screen.queryByText(/thin ice/i)).toBeNull();
+  });
+
+  it('names the hazards its author marked, the worst first, in its name too', () => {
+    const card = (hazardTypes: HazardType[]) => (
+      <ReportCard
+        report={{ ...CARD_THIN, thinIce: undefined, thinIceMarked: true, hazardTypes } as never}
+        now={now}
+        href="/report/r7"
+        onOpen={vi.fn()}
+      />
+    );
+    const { rerender } = render(card(['wet_crack', 'open_water']));
+    const link = screen.getByRole('link', {
+      name: /\. Experienced only\. Thin ice marked\. Open water \/ lead\. Wet \/ working crack$/,
+    });
+    const marks = () =>
+      [...link.querySelectorAll('[data-attr="hazard-mark"]')].map((mark) => mark.textContent);
+    expect(marks()).toEqual(['Open water / lead', 'Wet / working crack']);
+    rerender(card(['wet_crack', 'open_water', 'gas_hole', 'ice_heave']));
+    expect(marks()).toEqual(['Open water / lead', 'Gas hole', '2 more hazards']);
+  });
+
+  it('says its report conflicts with another, in the link’s name too, and isn’t a press of its own (D660)', () => {
+    render(
+      <ReportCard
+        report={{ ...CARD_PAT, conflicting: true }}
+        now={now}
+        href="/report/r1"
+        onOpen={vi.fn()}
+      />,
+    );
+    const card = screen.getByRole('link', { name: /\. Conflicting reports/ });
+    expect(within(card).getByText('Conflicting reports')).toBeInTheDocument();
+    expect(within(card).queryByRole('button')).toBeNull();
   });
 
   it('says someone went through before anything else, Don’t go included (D503)', () => {

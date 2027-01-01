@@ -242,7 +242,7 @@ describe('describeWhere / describeLocatedChip (A10 / D193, §12.1)', () => {
       'Black, northwest side',
     );
     expect(describeSighting({ type: 'open', where: { sector: 'SE' } }, undefined, 0)).toBe(
-      'Still open, southeast corner',
+      'Open water, southeast corner',
     );
   });
   it('a part’s chip says what its line will', () => {
@@ -263,7 +263,7 @@ describe('describeWhere / describeLocatedChip (A10 / D193, §12.1)', () => {
   });
   it('a sighting reads as its state, then where — never as the whole lake when it named a part (D210)', () => {
     expect(describeSighting({ type: 'open', where: { sector: 'S' } })).toBe(
-      'Still open, south end',
+      'Open water, south end',
     );
     expect(describeSighting({ type: 'frozen', where: { subAreaId: 'bay1' } }, bays)).toBe(
       'Frozen over, Malletts Bay',
@@ -278,8 +278,8 @@ describe('describeWhere / describeLocatedChip (A10 / D193, §12.1)', () => {
         where: { point: { coord: { lat: 44, lng: -73 }, radiusMeters: 50 } },
       }),
     ).toBe('Skim ice, part of the lake');
-    expect(describeSighting({ type: 'open' })).toBe('Still open');
-    expect(describeSighting({ type: 'open', where: { extent: 'whole' } })).toBe('Still open');
+    expect(describeSighting({ type: 'open' })).toBe('Open water');
+    expect(describeSighting({ type: 'open', where: { extent: 'whole' } })).toBe('Open water');
   });
   it('a chip reads as its type, then where — the type alone when the where says nothing', () => {
     expect(describeLocatedChip({ type: 'black_ice', where: { sector: 'N' } })).toBe(
@@ -360,7 +360,7 @@ describe('a place in the author’s own words', () => {
       'Frozen over, part of the lake: “off the red barn”',
     );
     expect(describeSighting({ type: 'open', where: { words, extent: 'patches' } })).toBe(
-      'Still open, patches: “off the red barn”',
+      'Open water, patches: “off the red barn”',
     );
     expect(whereCoversBody({ words })).toBe(false);
     expect(whereCoversBody({ words, extent: 'mostly' })).toBe(false);

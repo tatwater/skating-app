@@ -283,7 +283,7 @@ export function describeLocatedChip(
 }
 
 /**
- * A sighting's line — "Still open, south end" (D210): the reader's label for the state, then the
+ * A sighting's line — "Open water, south end" (D210): the reader's label for the state, then the
  * place when the author gave one. A card and a detail both say it this way.
  *
  * A place this surface cannot put in words — a bay whose name it was not given (the feed card

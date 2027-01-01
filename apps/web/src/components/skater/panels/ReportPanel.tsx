@@ -3,17 +3,22 @@ import type { Id } from '@skating/convex/dataModel';
 import {
   ACCIDENT_COMMENT_NOTE,
   ACCIDENT_MARK,
+  accidentHereLine,
+  alsoMarkedLabel,
   conditionsSourceLine,
-  describeLocatedChip,
   describeSightings,
   describeSnow,
   endIsAccidentTime,
   formatConditions,
   formatLocationLine,
   formatSeason,
+  GROUP_SHARE_TIME_ZONE,
+  heldWords,
   isLeaving,
   type LatLng,
+  type MarkedBy,
   OBSERVED_FROM_LABELS,
+  otherHazardsLine,
   reportStripState,
   SKATE_QUALITY_LABELS,
   SUITABILITY_LABELS,
@@ -27,7 +32,9 @@ import {
   thinIceContextLine,
   thinIceOf,
   timeOnIce,
+  unreadHazardsLine,
   waterBodyDisplayName,
+  wordChip,
 } from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
@@ -66,6 +73,7 @@ import { ReportGone } from './ReportGone';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
 import { accidentSpotOf, onTheMap, reportPageHazards } from './reportHazards';
 import { photoNumbers, photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
+import { answerOf, useSpareRead } from './useSpareRead';
 import { WeatherSince } from './WeatherSince';
 
 /**
@@ -99,10 +107,14 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     api.profiles.publicByIds,
     useSignedInArgs(report ? { profileIds: [report.authorId] } : 'skip'),
   );
-  // An accident's time is told on the lake's clock (D503), and only such a report asks for it.
+  // An accident's time (D503) and the day a spot held them (D659) are told on the lake's clock, and only
+  // a report with one asks for it.
+  const saysHeld = !!report?.iceThickness?.readings.some((r) => r.supportable !== undefined);
   const lakeZone = useQuery(
     api.waterBodies.timeZone,
-    report?.accident !== undefined ? { waterBodyId: report.waterBodyId } : 'skip',
+    report && (report.accident !== undefined || saysHeld)
+      ? { waterBodyId: report.waterBodyId }
+      : 'skip',
   );
   const setRescue = useMutation(api.accidents.setRescue);
   const hasPhotos = !!report && report.photoIds.length > 0;
@@ -116,6 +128,11 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const hazards = useQuery(api.hazards.listForReport, useSignedInArgs(found));
   // What it said of hazards that were already on the map.
   const answers = useQuery(api.hazardAnswers.inReport, useSignedInArgs(found));
+  // And what its lake has besides: the author's other marks that day, everybody's now, an accident (D655).
+  // Asked with the report and not after it, so a warning is there when the words are. It takes any id, and
+  // the report shows in full without it.
+  const aroundRead = useSpareRead(api.hazards.aroundReport, useSignedInArgs({ reportId }));
+  const around = answerOf(aroundRead);
   const lotUnnamed = report !== undefined && report !== null && access?.parkedAt?.name === null;
   const lots = useQuery(
     api.accessPoints.accessForBody,
@@ -305,6 +322,53 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const duration = timeOnIce(report);
   const pastSeason = seasonOf(report.skateEndTime) !== seasonOf(now);
   const snow = report.snow ? describeSnow(report.snow, units) : null;
+  // Whose marks those are. Held until it's known, so no name comes or goes as it's read. Nobody is named
+  // across a block, or once they've left: the hazard's own page doesn't name them either (D32).
+  const markedBy: MarkedBy | null =
+    me === undefined || authors === undefined || (me && blockedIds === undefined)
+      ? null
+      : isOwn
+        ? { own: true }
+        : { name: author === null || author.deleted || authorBlocked ? null : author.displayName };
+  const timeZone = lakeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // `undefined` until it's known whom and when: then the readings wait for it, as the hazards do.
+  const held =
+    markedBy === null || lakeZone === undefined
+      ? undefined
+      : heldWords(report, {
+          own: isOwn,
+          author: author === null || author.deleted || authorBlocked ? null : author,
+          // A lake whose own isn't known yet is told by the server's, as in the group email: never by the
+          // reader's, or one skate would be on two days.
+          timeZone: lakeZone ?? GROUP_SHARE_TIME_ZONE,
+          now,
+        });
+  const lines = reportPageHazards(
+    hazards ?? [],
+    answers ?? [],
+    markedBy === null ? undefined : around,
+    now,
+    { own: isOwn, units },
+  );
+  const thin = thinIceOf(report.iceThickness);
+  // One with no name is *this lake* in a sentence, as the phone has it.
+  const named = (body?.available && body.body.name) || 'this lake';
+  // Counted only once everything this report lists is in, or the number would drop as it's read.
+  const others =
+    hazards === undefined || answers === undefined
+      ? null
+      : aroundRead instanceof Error
+        ? unreadHazardsLine(lines.length, named)
+        : around === undefined
+          ? null
+          : otherHazardsLine({
+              onLake: around.onLake,
+              listed: [...hazards, ...answers, ...around.also].map((hazard) => hazard.id),
+              atLeast: around.onLakeCapped === true,
+              lakeName: named,
+            });
+  // Skated in several, it's about no one of them, and its links open the whole lake.
+  const reportBay = (report.subAreaIds?.length ?? 0) > 1 ? undefined : report.subAreaId;
   const audience = shownAudience(report);
   const data: ReportPanelData = {
     reportId,
@@ -358,23 +422,41 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
         : accidentStory(report.accident, {
             skateEndTime: report.skateEndTime,
             authorName: author === null || author.deleted ? null : author.displayName,
-            timeZone: lakeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+            timeZone,
             now,
             gear: report.thinIceContext?.gear,
             spot: spot?.story ?? null,
           }),
     ...(post?.title !== undefined ? { postTitle: post.title } : {}),
     ...(post?.body !== undefined ? { postBody: post.body } : {}),
-    hazards: reportPageHazards(hazards ?? [], answers ?? [], now, {
-      own: isOwn,
-      units,
-    }),
+    hazards: lines,
+    ...(markedBy !== null ? { alsoMarked: alsoMarkedLabel(markedBy) } : {}),
+    lake:
+      bodyId === undefined || body === undefined
+        ? null
+        : {
+            bodyId,
+            ...(reportBay !== undefined ? { subAreaId: reportBay } : {}),
+            others,
+            accident:
+              around?.accident === undefined
+                ? null
+                : {
+                    reportId: around.accident.reportId,
+                    line: accidentHereLine(
+                      around.accident,
+                      around.accident.timeZone,
+                      now,
+                      `on ${named}`,
+                    ),
+                  },
+          },
     takenBack: isOwn ? sightingsTakenBack(report) : [],
-    iceTypes: report.iceTypes.map((chip) => describeLocatedChip(chip, report.bayNames)),
-    surfaceTags: report.surfaceTags.map((chip) => describeLocatedChip(chip, report.bayNames)),
-    thinIce: thinIceOf(report.iceThickness),
-    thickness: (report.iceThickness?.readings ?? [])
-      .map((reading) => thicknessReadingLine(reading, report.bayNames, units))
+    iceTypes: report.iceTypes.map((chip) => wordChip(chip, report.bayNames)),
+    surfaceTags: report.surfaceTags.map((chip) => wordChip(chip, report.bayNames)),
+    thinIce: thin ?? (around?.thinIceMarked && markedBy !== null ? { markedBy } : null),
+    thickness: (saysHeld && held === undefined ? [] : (report.iceThickness?.readings ?? []))
+      .map((reading) => thicknessReadingLine(reading, report.bayNames, units, undefined, held))
       .filter((line): line is string => !!line),
     thicknessTested: thicknessTestedLine(report.iceThickness, report.bayNames),
     thinIceContext: thinIceContextLine(report.thinIceContext, {

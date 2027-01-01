@@ -22,6 +22,7 @@
 
 import { ACCIDENT_SUBJECT_PREFIX } from './accident';
 import { haversineMeters } from './geometry';
+import type { HeldWords } from './heldWords';
 import { givenNameOf } from './profile';
 import type { ChipInput, Snow } from './reportFields';
 import {
@@ -268,6 +269,8 @@ export interface ShareReportWords {
     readings: readonly (ThicknessReading & { where?: Where })[];
     scope?: 'everywhere_tested' | 'at_spot';
   };
+  /** Whom those held, and when (D659): the email names its author, so this does too. */
+  held?: HeldWords;
   /** How the author was out there, asked under 2″ (D502). */
   thinIceContext?: ThinIceContext;
   snow?: Snow;
@@ -382,7 +385,7 @@ export function groupShareFacts(
   const thin = thinIceOf(words.iceThickness) !== null;
   // Each reading says where it was, as the report does: 3 to 4 at the south end isn't the whole lake's.
   const readings = (words.iceThickness?.readings ?? [])
-    .map((r) => thicknessReadingLine(r, bayNames))
+    .map((r) => thicknessReadingLine(r, bayNames, 'us', undefined, words.held))
     .filter((r): r is string => r !== null);
   if (readings.length > 0) {
     const tested = thin ? thicknessTestedLine(words.iceThickness, bayNames) : null;

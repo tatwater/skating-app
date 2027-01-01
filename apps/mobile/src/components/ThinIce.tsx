@@ -1,13 +1,15 @@
 import {
+  cardHazardLabels,
+  type HazardType,
   THIN_ICE_IF_SOMEONE_GOES_IN,
   THIN_ICE_LINE,
   THIN_ICE_LINKS,
   THIN_ICE_MORE,
   THIN_ICE_TITLE,
-  type ThinIce,
-  thinIceLead,
+  type ThinIceWarning,
   thinIceNotAllClear,
   thinIcePoints,
+  thinIceWarningLead,
 } from '@skating/core';
 import { openBrowserAsync } from 'expo-web-browser';
 import { useEffect, useRef, useState } from 'react';
@@ -27,7 +29,7 @@ const RETURN_FOCUS_MS = 400;
  * long text, which a cold thumb can't miss, with *Why it matters* running on in the line. Core decides
  * when there is one and holds every word.
  */
-export function ThinIceBanner({ thin }: { thin: ThinIce }) {
+export function ThinIceBanner({ thin }: { thin: ThinIceWarning }) {
   const units = useUnits();
   const [open, setOpen] = useState(false);
   const banner = useRef<TamaguiElement>(null);
@@ -58,11 +60,11 @@ export function ThinIceBanner({ thin }: { thin: ThinIce }) {
       onPress={() => setOpen(true)}
       accessible
       accessibilityRole="button"
-      accessibilityLabel={`${thinIceLead(thin, units)} ${THIN_ICE_LINE} ${THIN_ICE_MORE}`}
+      accessibilityLabel={`${thinIceWarningLead(thin, units)} ${THIN_ICE_LINE} ${THIN_ICE_MORE}`}
     >
       <Paragraph color="foreground" fontSize={14} lineHeight="20px">
         <Text color="foreground" fontWeight="700">
-          {thinIceLead(thin, units)}
+          {thinIceWarningLead(thin, units)}
         </Text>{' '}
         {THIN_ICE_LINE}{' '}
         <Text color="foreground" fontWeight="700" textDecorationLine="underline">
@@ -78,6 +80,19 @@ export function ThinIceBanner({ thin }: { thin: ThinIce }) {
 export function ThinIceMark({ row }: { row: Parameters<typeof thinIceMarkFor>[0] }) {
   const mark = thinIceMarkFor(row, useUnits());
   return mark ? <Badge tone="warning">{mark}</Badge> : null;
+}
+
+/** What else its author marked there that day (D657), on the same rows: the worst named, the rest counted. */
+export function HazardMarks({
+  row,
+}: {
+  row: { hazardTypes?: HazardType[]; hazardsUnread?: boolean };
+}) {
+  return cardHazardLabels(row.hazardTypes, row.hazardsUnread).map((label) => (
+    <Badge key={label} tone="warning">
+      {label}
+    </Badge>
+  ));
 }
 
 /** In-app first, so a reader comes back to where they were (D76); the phone's own browser if not. */

@@ -17,6 +17,7 @@ import {
   freshnessLabel,
   type HazardVerdict,
   hazardTypeLabel,
+  hazardWordsNow,
   healingBadge,
   healingNote,
   isLeaving,
@@ -370,7 +371,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
 
       {hazard.description ? (
         <Section label="Notes">
-          <Paragraph color="foreground">{hazard.description}</Paragraph>
+          <Paragraph color="foreground">{hazardWordsNow(hazard.description)}</Paragraph>
         </Section>
       ) : null}
 

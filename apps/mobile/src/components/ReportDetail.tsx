@@ -2,8 +2,9 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   ACCIDENT_COMMENT_NOTE,
+  CONFLICTING_LABEL,
+  CONFLICTING_WHY,
   conditionsSourceLine,
-  describeLocatedChip,
   describeSightings,
   describeSnow,
   endIsAccidentTime,
@@ -12,6 +13,8 @@ import {
   formatLocationLine,
   formatSeason,
   formatSkateTime,
+  GROUP_SHARE_TIME_ZONE,
+  heldWords,
   isLeaving,
   OBSERVED_FROM_LABELS,
   type ReportConditions,
@@ -25,25 +28,33 @@ import {
   thinIceContextLine,
   thinIceOf,
   timeOnIce,
+  wordChip,
 } from '@skating/core';
-import { useMutation, useQuery } from 'convex/react';
+import { useMutation, useQueries, useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, Image, Pressable } from 'react-native';
 import { Button, H4, Paragraph, Separator, Text, XStack, YStack } from 'tamagui';
 import { accidentStory } from '../lib/accidentView';
+import {
+  type AroundReport,
+  markedByFor,
+  reportHazardsView,
+  reportThinIce,
+} from '../lib/reportHazardsView';
 import { doorHref } from '../lib/sheetDoors';
-import { useSignedInArgs } from '../lib/signedInArgs';
+import { useSignedInArgs, useSignedInQueries } from '../lib/signedInArgs';
 import { thinIceContextOf } from '../lib/thinIceView';
 import { useUnits } from '../lib/unitsStore';
 import { recordedOn, trackOwnerLabel, withCredit } from '../lib/watchSkates';
-import { AccidentMark, AccidentStorySection, useAccidentTimeZone } from './AccidentStory';
+import { AccidentLine, AccidentMark, AccidentStorySection, useLakeTimeZone } from './AccidentStory';
 import { Comments } from './CommentThread';
-import { Badge, Chips, DetailLoading, Section, Unavailable } from './detailUi';
+import { Badge, DetailLoading, ExplainedChips, Section, Unavailable } from './detailUi';
 import { useMapSelection } from './MapSelectionContext';
 import { ModeratorActions } from './ModeratorActions';
 import { OwnTakedown } from './OwnTakedown';
+import { ReportHazards } from './ReportHazards';
 import { BlockedChip, FlagControl } from './SafetyControls';
 import { ThinIceBanner } from './ThinIce';
 import { ThumbControl } from './ThumbControl';
@@ -97,6 +108,17 @@ export function ReportDetail({ reportId }: { reportId: string }) {
     api.bounties.answeredByMyReport,
     me && report && me._id === report.authorId ? { reportId: report._id } : 'skip',
   );
+  // The hazards it filed, and what its lake has besides (D655).
+  const found = report ? { reportId: report._id } : 'skip';
+  const filed = useQuery(api.hazards.listForReport, useSignedInArgs(found));
+  // Asked with the report, so a warning is there when its words are.
+  // The report shows in full without it: `useQueries` hands back a failure, where `useQuery` throws it.
+  const extra = useMemo(
+    () => ({ around: { query: api.hazards.aroundReport, args: { reportId } } }),
+    [reportId],
+  );
+  const aroundRead: AroundReport | Error | undefined = useQueries(useSignedInQueries(extra)).around;
+  const around = aroundRead instanceof Error ? undefined : aroundRead;
   const { setHighlightWaterBodyId, setFocus, setPhotoPins, setTrackPath } = useMapSelection();
 
   // The recorded GPS path behind this report (Phase 08), when there is one — most reports have none
@@ -135,7 +157,12 @@ export function ReportDetail({ reportId }: { reportId: string }) {
     return () => setTrackPath(null);
   }, [track, setTrackPath]);
 
-  const accidentZone = useAccidentTimeZone(report?.accident ? report.waterBodyId : undefined);
+  // The day a spot held them is the lake's own too (D659).
+  const saysHeld = report?.iceThickness?.readings.some((r) => r.supportable !== undefined);
+  const lakeZone = useLakeTimeZone(
+    report && (report.accident || saysHeld) ? report.waterBodyId : undefined,
+  );
+  const accidentZone = lakeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   if (report === undefined) return <DetailLoading />;
   if (report === null) {
@@ -161,8 +188,28 @@ export function ReportDetail({ reportId }: { reportId: string }) {
     now: Date.now(),
   });
   const readings = report.iceThickness?.readings ?? [];
-  // This report's own readings only: a Post over several lakes warns on the one that was thin.
-  const thinIce = thinIceOf(report.iceThickness);
+  const markedBy = markedByFor(author, {
+    own: isOwn,
+    blocked: authorBlocked,
+    ready: me !== undefined && authors !== undefined && (!me || blockedIds !== undefined),
+  });
+  // Whom a spot held, and when. The readings wait for it, so no name changes as they're read.
+  const held =
+    markedBy === null || lakeZone === undefined
+      ? undefined
+      : heldWords(report, {
+          own: isOwn,
+          author:
+            'name' in markedBy && markedBy.name !== null
+              ? { displayName: markedBy.name, givenName: author?.givenName }
+              : null,
+          // A lake whose own isn't known is told by the server's, as in the group email.
+          timeZone: lakeZone ?? GROUP_SHARE_TIME_ZONE,
+          now: Date.now(),
+        });
+  const hazards = reportHazardsView(filed, aroundRead, markedBy, { lakeName: bodyName, units });
+  // This report's own only: a Post over several lakes warns on the one that was thin.
+  const thinIce = reportThinIce(thinIceOf(report.iceThickness), around, markedBy);
   const audience = shownAudience(report);
   const testedLine = thicknessTestedLine(report.iceThickness, report.bayNames);
   const contextLine = thinIceContextLine(thinIceContextOf(report), {
@@ -180,6 +227,9 @@ export function ReportDetail({ reportId }: { reportId: string }) {
         units,
       )
     : [];
+
+  const openLake = () =>
+    router.navigate({ pathname: '/water/[id]', params: { id: report.waterBodyId } });
 
   return (
     <YStack gap="3">
@@ -230,6 +280,16 @@ export function ReportDetail({ reportId }: { reportId: string }) {
         ) : null}
       </YStack>
 
+      {/* The lake as it is now, which is ours to say: kept apart from everything its author did. */}
+      {around?.accident ? (
+        <AccidentLine accident={around.accident} where={`on ${bodyName || 'this lake'}`} />
+      ) : null}
+      {hazards?.others ? (
+        <Text color="foreground" textDecorationLine="underline" onPress={openLake}>
+          {hazards.others}
+        </Text>
+      ) : null}
+
       {/* The thin-ice warning (D502), above everything the author said. */}
       {thinIce ? <ThinIceBanner thin={thinIce} /> : null}
 
@@ -240,8 +300,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
       audience ||
       report.skateQuality ||
       (report.observedFrom && report.observedFrom !== 'on_ice') ||
-      sightingLines.length > 0 ||
-      report.conflicting ? (
+      sightingLines.length > 0 ? (
         <XStack gap="1-5" flexWrap="wrap" alignItems="center">
           {/* Someone went through (D503): ahead of all of it. */}
           {accident ? <AccidentMark /> : null}
@@ -259,8 +318,12 @@ export function ReportDetail({ reportId }: { reportId: string }) {
           {sightingLines.map((line) => (
             <Badge key={line}>{line}</Badge>
           ))}
-          {report.conflicting ? <Badge>Conflicting reports</Badge> : null}
         </XStack>
+      ) : null}
+
+      {/* On its own line, so what it means opens right under it (D660). */}
+      {report.conflicting ? (
+        <ExplainedChips chips={[{ text: CONFLICTING_LABEL, meaning: CONFLICTING_WHY }]} />
       ) : null}
 
       {accident ? (
@@ -288,30 +351,34 @@ export function ReportDetail({ reportId }: { reportId: string }) {
         </YStack>
       ) : null}
 
+      {hazards ? <ReportHazards view={hazards} /> : null}
+
       {report.iceTypes && report.iceTypes.length > 0 ? (
         <Section label="Ice types">
           {/* Each chip with its `where`, in words (A10 §12.1) — the bays by name, from the server. */}
-          <Chips
-            values={report.iceTypes.map((chip) => describeLocatedChip(chip, report.bayNames))}
-            humanize={false}
-          />
+          <ExplainedChips chips={report.iceTypes.map((chip) => wordChip(chip, report.bayNames))} />
         </Section>
       ) : null}
 
       {report.surfaceTags && report.surfaceTags.length > 0 ? (
         <Section label="Surface">
-          <Chips
-            values={report.surfaceTags.map((chip) => describeLocatedChip(chip, report.bayNames))}
-            humanize={false}
+          <ExplainedChips
+            chips={report.surfaceTags.map((chip) => wordChip(chip, report.bayNames))}
           />
         </Section>
       ) : null}
 
-      {readings.length > 0 ? (
+      {readings.length > 0 && (held !== undefined || !saysHeld) ? (
         <Section label="Thickness">
           <YStack gap="0-5">
             {readings.map((reading, i) => {
-              const formatted = thicknessReadingLine(reading, report.bayNames, units);
+              const formatted = thicknessReadingLine(
+                reading,
+                report.bayNames,
+                units,
+                undefined,
+                held,
+              );
               return formatted ? (
                 // biome-ignore lint/suspicious/noArrayIndexKey: readings are an ordered, stable list.
                 <Text key={i} color="foreground">
@@ -417,12 +484,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
       ) : null}
 
       <Separator />
-      <Text
-        color="primary"
-        onPress={() =>
-          router.navigate({ pathname: '/water/[id]', params: { id: report.waterBodyId } })
-        }
-      >
+      <Text color="primary" onPress={openLake}>
         View the lake
       </Text>
 

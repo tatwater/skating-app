@@ -197,13 +197,17 @@ describe('bountyCards', () => {
               skateEndTime: NOW - 3_600_000,
               skateQuality: 'great',
               thinIce: { underTwo: true, throughout: true, found: '1.5″' },
+              hazardTypes: ['open_water'],
+              hazardsUnread: true,
             },
           ],
         },
       ],
       NOW,
     );
-    expect(open[0]?.candidates[0]?.line).toBe('Today · Great · Thin ice: 1.5″');
+    expect(open[0]?.candidates[0]?.line).toBe(
+      'Today · Great · Thin ice: 1.5″ · Open water / lead · May have more hazards',
+    );
   });
 
   it('says someone went through before how good it was (D503)', () => {

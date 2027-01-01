@@ -11,6 +11,7 @@
 import { ACCIDENT_MARK } from './accident';
 import type { SilhouetteData } from './bodySilhouette';
 import type { ChipInput } from './reportFields';
+import { cardHazardLabels, thinIceLabel } from './reportHazards';
 import {
   humanizeEnum,
   OBSERVED_FROM_LABELS,
@@ -21,8 +22,9 @@ import {
 import type { TrustClass } from './reputationConfig';
 import { describeSightings } from './sightingHazards';
 import { type ThicknessFound, thicknessLabels } from './thicknessFound';
-import { shownAudience, type ThinIce, thinIceMark } from './thinIce';
+import { shownAudience, type ThinIce } from './thinIce';
 import type {
+  HazardType,
   IceType,
   ObservedFrom,
   Sighting,
@@ -226,12 +228,20 @@ export interface FeedCardData {
   silhouette?: SilhouetteData;
   /** The author changed this after posting (A10-3): the card says *edited*; the history is a moderator's. */
   edited?: true;
+  /** Somebody rated the lake very differently that week, and the weather doesn't explain it (D56, D660). */
+  conflicting?: true;
   /** The readings at a glance (B03 §11) — `thicknessSummaryOf`. Absent when nothing was measured. */
   thickness?: ThicknessSummary;
   /** The same, a way of checking at a time, as the card says it (`thicknessFoundOf`). Absent on an older card. */
   thicknessFound?: ThicknessFound[];
   /** The thin-ice warning (D502) — `thinIceOf`. Absent when there is none, which says nothing about the ice. */
   thinIce?: ThinIce;
+  /** Its author marked thin ice on the map there that day (D655): the warning, with no figure to give. */
+  thinIceMarked?: true;
+  /** What else they marked there that day, one entry a hazard (D657). Absent for none, which says nothing. */
+  hazardTypes?: HazardType[];
+  /** There may be more than those: the server stops reading at what one query can hold. */
+  hazardsUnread?: true;
   /** Someone went through the ice (D503). Absent when the report doesn't say so, which says nothing. */
   wentThrough?: true;
   /**
@@ -468,6 +478,8 @@ export interface FeedCardView {
   locationSecondary: string | null;
   skateEndTime: number;
   relativeTime: string;
+  /** Another report of that week disagrees (`CONFLICTING_LABEL`, D660). */
+  conflicting: boolean;
   /** Edited after posting (A10-3). */
   edited: boolean;
   durationLabel: string | null;
@@ -477,7 +489,7 @@ export interface FeedCardView {
    * "Great" (D3: the who-claim outranks the how-good). `vantageLabel` is set only off the ice: the
    * default vantage says nothing a reader needs, while "From shore" and "Secondhand" change how a
    * thickness reads. `sightingLabels` are what the author saw rather than skated, each with its
-   * place when it has one — "Still open, south end" (D210).
+   * place when it has one — "Open water, south end" (D210).
    */
   suitabilityLabel: string | null;
   vantageLabel: string | null;
@@ -486,6 +498,8 @@ export interface FeedCardView {
   isDontGo: boolean;
   /** `Thin ice: 1.5″`, or `null` when the report carries no thin-ice warning (D502). */
   thinIceLabel: string | null;
+  /** The hazards its author marked, the worst named and the rest counted (`cardHazardLabels`). */
+  hazardLabels: string[];
   /** `3″ · measured once`: what the author found, or nothing where the thin-ice mark says it (D628). */
   thicknessLabels: string[];
   /** `Went through the ice`, the first mark on the card, or `null` (D503). */
@@ -620,6 +634,7 @@ export function buildFeedCardView(
     ...(data.place !== undefined ? { place: data.place } : {}),
   });
   const audience = shownAudience(data);
+  const thinLabel = thinIceLabel(data, units);
   return {
     reportId: data.reportId,
     waterBodyId: data.waterBodyId,
@@ -640,10 +655,13 @@ export function buildFeedCardView(
     // Two that read the same (two bays the card cannot name) are one line on a card.
     sightingLabels: describeSightings(data),
     isDontGo: audience === 'dont_go',
-    thinIceLabel: data.thinIce ? thinIceMark(data.thinIce, units) : null,
-    // Said once: a report with the warning has its thinnest there, and nothing softer beside it.
-    thicknessLabels: data.thinIce ? [] : thicknessLabels(data.thicknessFound, units),
+    thinIceLabel: thinLabel,
+    // Said once: a report with the warning has its thinnest there, and nothing softer beside it. One whose
+    // author marked thin ice and gave no thin figure has a warning too, and no figure to go by on its card.
+    thicknessLabels: thinLabel === null ? thicknessLabels(data.thicknessFound, units) : [],
+    hazardLabels: cardHazardLabels(data.hazardTypes, data.hazardsUnread),
     accidentLabel: data.wentThrough ? ACCIDENT_MARK : null,
+    conflicting: data.conflicting === true,
     chips,
     photoThumbUrls: data.photoThumbUrls,
     author: data.author,

@@ -547,6 +547,22 @@ describe('flushPost — the bundled hazards ride the draft (D55 / A10 §9.1)', (
     expect(resolveCalls).toBe(1); // checkpointed, so a retry does not ask again
   });
 
+  it('the ones they unticked are named to the server, and one still waiting holds nothing back', async () => {
+    const draft = draftWith(
+      {},
+      { leftOutHazardRefs: [{ hazardId: 'srv-1' }, { localId: 'q7' }, { localId: 'q8' }] },
+    );
+    const { effects, calls } = makeEffects({
+      resolveHazardId: async (localId) =>
+        localId === 'q7' ? { kind: 'sent', hazardId: 'srv-7' } : { kind: 'waiting' },
+    });
+    expect((await flushPost(draft, effects, NOW)).ok).toBe(true);
+    expect(calls.reports[0]).toMatchObject({ leaveOutHazardIds: ['srv-1', 'srv-7'] });
+    expect(calls.reports[0]).not.toHaveProperty('attachHazardIds');
+    // Its queue row is kept while the draft still points at it.
+    expect([...referencedHazardLocalIds([draft])]).toEqual(['q7', 'q8']);
+  });
+
   it('a hazard the author deleted from the queue is left out — there is nothing left to attach', async () => {
     const draft = draftWith({}, { hazardRefs: [{ localId: 'gone' }] });
     const { effects, calls } = makeEffects({ resolveHazardId: async () => ({ kind: 'gone' }) });

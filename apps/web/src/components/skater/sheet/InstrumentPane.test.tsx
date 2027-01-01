@@ -445,7 +445,7 @@ describe('InstrumentPane (5.1)', () => {
     const map = screen.getByRole('region', { name: /with your put-in/ });
     expect(map).toHaveAttribute(
       'data-spots',
-      'Black ice; Rough; Still open; 3″; Didn’t hold; Thickness',
+      'Black ice; Rough; Open water; 3″; Didn’t hold; Thickness',
     );
     act(() => mode.set({ kind: 'putIn', onPickPin: vi.fn(), onPickShore: vi.fn() }));
     expect(map.dataset.spots ?? '').toBe('');
@@ -470,11 +470,11 @@ describe('InstrumentPane (5.1)', () => {
     renderPane();
     const spots = () => screen.getByRole('region', { name: /with your put-in/ }).dataset.spots;
     const ask = (where: ReturnType<typeof at> | undefined) =>
-      act(() => mode.set({ kind: 'where', label: 'Still open', where, onChange: vi.fn() }));
+      act(() => mode.set({ kind: 'where', label: 'Open water', where, onChange: vi.fn() }));
     ask(undefined);
-    expect(spots()).toBe('Still open; Still open');
+    expect(spots()).toBe('Open water; Open water');
     ask(at(43.64));
-    expect(spots()).toBe('Still open');
+    expect(spots()).toBe('Open water');
   });
 
   it('puts nothing where a sighting was once its hazard has been moved from there', () => {
@@ -496,7 +496,7 @@ describe('InstrumentPane (5.1)', () => {
     setSheet({ ...post, reports: [{ ...report, sheet }] });
     const view = renderPane();
     const spots = () => screen.getByRole('region', { name: /with your put-in/ }).dataset.spots;
-    expect(spots()).toBe('Still open');
+    expect(spots()).toBe('Open water');
     view.unmount();
     setSheet({
       ...post,
@@ -524,13 +524,13 @@ describe('InstrumentPane (5.1)', () => {
     act(() =>
       mode.set({
         kind: 'where',
-        label: 'Still open',
-        question: 'Where was it still open?',
+        label: 'Open water',
+        question: 'Where was the open water?',
         where: undefined,
         onChange: vi.fn(),
       }),
     );
-    expect(screen.getByText('Where was it still open?')).toBeInTheDocument();
+    expect(screen.getByText('Where was the open water?')).toBeInTheDocument();
     expect(screen.queryByText(/Where is the/)).toBeNull();
   });
 

@@ -16985,7 +16985,123 @@ their presses, then vanished when the map moved. A map that small has no corner 
 
 ---
 
-*D655 to D664 are held for §8.44 of [`phase-B03`](./phases/B03-skater-web.md), an opened report and its lake: built and in review.*
+## D655 — A report lists what its author marked that day, and says what else its lake has (B03; amends D55, D502, D503)
+
+**Decided (2026-12-31 and 2027-01-01, the founder):** a report listed only the hazards filed with it. Somebody who marked
+thin ice from the lake's page and then wrote their report left readers of the report knowing nothing of it.
+
+- **The author's own marks.** Every hazard they marked on that lake that day is on the report, the ones marked apart from
+  it under *Also marked by* and their name. The day is the lake's own. One they unticked as they wrote it stays off, which
+  is kept from now on (`reports.hazardIdsLeftOut`): on an older report, or one posted from a phone app older than this,
+  nobody can tell an untick from never being asked, so those list it. Only an untick counts: a hazard marked after a draft
+  was saved was never left out of it.
+- **Whoever else marked the same one is named under it**: the people whose pins are one with it on the map. Somebody who
+  only confirmed it is on the hazard's own page.
+- **Everybody else's is one line**, *4 more known hazards on Lake Morey*, counting what the lake's page shows now and
+  leading there. It sits with the lake's name, apart from everything the author said. **With none it says nothing**: a
+  silent report is never "no hazards" (D3).
+- **A recent accident there has a line of its own**, for as long as the lake's page has one (D503), whoever reported it. It
+  names nobody. It isn't on the accident's own report, nor on another account of the same one (`isSameAccident`).
+- **A thin ice mark brings the thin ice warning**, *Thin ice marked by* and their name, and *Thin ice marked* on a card. It
+  has no figure and never gets one. A reading is said first when there is one. It changes nothing else: not who the report
+  is for, its alerts, or whether it's recommended.
+- **Nobody is named across a block, or once their account is gone** (D32). The hazard is there all the same.
+
+- **What couldn't be read is said**, never taken for none (D3). A hazard drawn 5 km wide is stored with all the shore it
+  covers, so one read has a limit of weight, far past any real lake's. Past it a card says *May have hazards*, or *May have
+  more hazards* beside the ones it names, an email the first of those, and a report *Known hazards on* its lake with no count.
+  Where a report's page can't read what's around it at all, as from a server older than the app, it shows the rest in full and
+  says *There may be more known hazards on* its lake.
+  One author's hazards may take a quarter of a page's read and no more, so nobody's drawings can leave the thin ice others
+  marked unsaid on their cards.
+
+Cards, a bounty's candidates, digest emails and the open report take this from one read (`lib/reportMarks.ts`). The email to
+the skating groups still gives its thin ice warning for a reading alone.
+
+**Cost:** a report can list a hazard its author thought of as apart from it. A mark made from an answer about skim ice
+brings the warning as well. The founder expects to trim it if it becomes too much.
+
+**Related:** D3, D32, D55, D502, D503, D546.
+
+## D656 — An open report leads on to its lake (B03; amends D240)
+
+**Decided (2026-12-31, the founder):** a report named its lake and went nowhere: there was no way from it to the lake's other
+reports, its weather or how to get there.
+
+- **The name in the head is a link** to the lake's page.
+- **One quiet row under the head** leads to the page's own tabs: *More reports · Weather · Getting there*.
+- **A report about one bay opens that bay**, and a skate through several opens the whole lake.
+- **The row is there over the lake as well as over Latest**: the open report covers the lake's own tabs.
+- Each step is an entry of its own, so Back comes to the report again, and then to the feed where it was left.
+
+`water_body_opened` counts these as `report`.
+
+## D657 — A card names the hazards its author marked (B03; extends D655)
+
+**Decided (2026-12-31, the founder):** a card in a list wore *Don't go* and the thin ice mark, and a report with an open
+lead looked the same as one with nothing marked until it was opened.
+
+- **On the same row as the other warnings**, outlined where *Thin ice* is filled: a reader scanning sees the strongest first.
+- **The worst is named and the rest counted**: two kinds, then *3 more hazards*. One left over is named, since its name
+  takes no more room. The order is `HAZARD_TYPES_WORST_FIRST`: water under somebody, then ice that gives way, then what
+  trips them. It decides which names are drawn, and says of none of them that it's minor.
+- **Thin ice keeps its own mark** and isn't named twice. A way across a ridge is no danger and isn't named.
+- **One an answer put up isn't named either**: the card says that answer in its own words already. One that an answer in
+  another of their reports put up is named, since this card says it nowhere.
+- **Every list a report is in says it**: Latest and *Recommended*, the accident strip, a lake's reports, a bounty's candidates.
+- **How thick they found it isn't beside a thin ice mark** (D628), with a figure or without: next to *Thin ice marked*, a
+  thicker figure would read as the ice they marked.
+- A hazard the report only answered about is on the open report and not on its card.
+
+## D658 — Water seen open is *Open water* (B03; amends D189, D210)
+
+**Decided (2026-12-31, the founder):** the answer for water with no ice on it read *Still open*, and a reader took it to mean
+the lake was open to people. It's **Open water** everywhere it's written or read, the sheet included, and its question is
+*Where was the open water?*. The hazard it puts on the map keeps its own name, *Open water / lead*. Hazards it put up
+before this are stored with the old words and read with the new ones (`hazardWordsNow`), in the staff console too where it
+shows a report's answers; what it shows of the hazard itself is as stored.
+
+**Not settled:** a whole lake seen with no ice reads the same two words as one hole does.
+
+## D659 — *Held* says whom and when (B03; amends D195, D502)
+
+**Decided (2027-01-01, the founder):** a report could read *1.5″ (measured), held*, and a tester took it to mean ice that thin
+holds people. It was one person on one day, so a reader is told both: **1.5″ (measured), held Noreen on Dec 23**, and **Held
+Noreen on Dec 23** for a spot with no figure. *Didn't hold* says the same: **didn't hold Noreen on Dec 23**.
+
+- **The name they go by alone**, *Mary Ann* and not *Mary*, as a link to their report has it. *You* to its author. *The skater* where the author's account is gone,
+  there's a block between them and the reader, or they have no name.
+- **The day is the skate's, on the lake's clock**, with its year in any season but its own. Where the lake's isn't known yet
+  it's New York's, as in the group email: never the reader's, or one skate would have two days.
+- **Only what the author answered of themselves is said of them.** A report of what somebody else saw says *someone*, and so
+  does a spot that didn't hold where it was another of their group who went through. A figure they were told says *held
+  someone* and no day, since neither is known.
+- **The group email says it too**, by the first name it uses already.
+- The thin ice warning, the sheet, which is its author's, and the staff console keep the words alone.
+
+## D660 — *Conflicting reports* says what conflicts, and is on the cards (B03; amends D56)
+
+**Decided (2027-01-01, the founder):** the mark said nothing of what conflicted, did nothing when pressed, and wasn't on a
+card, so six testers each guessed. Pressed on an open report it now says: **Someone else rated this lake very differently
+within a week of this report, and the weather doesn't explain it. Their report has this mark too. We can't tell you which is
+closer.**
+
+- **It takes no side.** D56 marks every report in a disagreement on purpose, and the words keep to that. They don't say who
+  the other person was, or link there.
+- **A card has the mark, plain.** The whole card is one link, so a press opens the report, where the mark explains itself.
+- What makes two reports conflict doesn't change: ratings at least two steps apart within seven days, no kind of ice in
+  common, and weather that doesn't account for it.
+
+## D661 — An ice or surface word says what it means (B03; amends D23)
+
+**Decided (2027-01-01, the founder):** newer skaters read *candled ice* or *shell ice* and had nowhere to ask. On an open
+report a press on one of these words, by finger, mouse or keyboard, opens a sentence or two on what it is.
+
+- **The founder approved the words one by one**, and `iceWords.ts` holds them. A new or changed one is his to approve.
+- **They say what the ice looks like and how it came to be**, never how strong it is or whether to go on it (D3).
+- **Smooth, rough, bumpy, cracked, snow covered, slushy and wet explain themselves.** They get no words and don't look
+  pressable; the others have a dotted rule.
+- **On a card they stay plain**, since the card is one link. In the sheet a press still picks the word.
 
 ---
 

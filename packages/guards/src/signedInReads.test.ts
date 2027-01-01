@@ -57,6 +57,7 @@ const RULES: Readonly<Record<string, ReadRule>> = {
   'moderation.ts#ownReportTakedown': 'gated',
   'moderation.ts#ownCommentTakedowns': 'gated',
   'hazards.ts#listForReport': 'gated',
+  'hazards.ts#aroundReport': 'gated',
   'hazardAnswers.ts#inReport': 'gated',
   'sightingMatches.ts#toAskAbout': 'gated',
   'reports.ts#recentCardsForBodies': 'gated',

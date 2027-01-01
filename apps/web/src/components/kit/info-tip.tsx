@@ -107,6 +107,7 @@ function InfoTip({
               aria-labelledby={triggerId}
               className={cn(
                 TIP_PLATE,
+                GROUND,
                 'max-w-[min(20rem,var(--available-width))] outline-none data-open:pointer-events-auto',
               )}
             >
@@ -121,6 +122,7 @@ function InfoTip({
       <TooltipContent
         side={side}
         align={align}
+        className={GROUND}
         {...(title !== undefined ? { title } : {})}
         {...(container !== undefined ? { container } : {})}
       >
@@ -129,6 +131,9 @@ function InfoTip({
     </Tooltip>
   );
 }
+
+/** The plate's color with nothing showing through: this one is read, often over a page of text. */
+const GROUND = 'bg-panel';
 
 /** A trigger that is already a button: wrapped in another it would be invalid, and unpressable. */
 function isButton(children: ReactNode): children is ReactElement<Record<string, unknown>> {

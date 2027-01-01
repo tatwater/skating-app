@@ -1,8 +1,10 @@
+import { CONFLICTING_LABEL, CONFLICTING_WHY, type WordChip } from '@skating/core';
 import type { ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
 
 import { Badge } from '../../kit/badge';
+import { InfoTip } from '../../kit/info-tip';
 
 /**
  * What a report claims and what it saw, shared by the card and the open report so the two can't
@@ -20,6 +22,8 @@ export interface ReportClaims {
   isDontGo: boolean;
   /** `Thin ice: 1.5″` on a card (D502). The open report says it in its banner instead. */
   thinIceLabel?: string | null;
+  /** The hazards its author marked, on a card (D657). The open report lists them in a section instead. */
+  hazardLabels?: readonly string[];
   /**
    * `3″ · measured once` on a card (D628): the author's number, in the plain gray of any other fact. The open
    * report has its readings in full instead.
@@ -37,13 +41,23 @@ export interface ReportClaims {
 
 /**
  * The claims, in the order a reader needs them: that someone went in, who it's for, that the ice was thin,
- * how it was, how it was seen, how thick they found it.
+ * what else they marked, how it was, how it was seen, how thick they found it.
  */
-export function ClaimBadges({ claims, className }: { claims: ReportClaims; className?: string }) {
+export function ClaimBadges({
+  claims,
+  explain = false,
+  className,
+}: {
+  claims: ReportClaims;
+  /** *Conflicting reports* can be pressed for what it means. Not on a card, which is one link already. */
+  explain?: boolean;
+  className?: string;
+}) {
   const any =
     claims.accidentLabel != null ||
     claims.suitabilityLabel !== null ||
     claims.thinIceLabel != null ||
+    (claims.hazardLabels?.length ?? 0) > 0 ||
     claims.qualityLabel !== null ||
     claims.vantageLabel !== null ||
     (claims.thicknessLabels?.length ?? 0) > 0 ||
@@ -63,6 +77,7 @@ export function ClaimBadges({ claims, className }: { claims: ReportClaims; class
           <Badge variant="outline">{claims.suitabilityLabel}</Badge>
         ))}
       {claims.thinIceLabel != null && <ThinIceMark label={claims.thinIceLabel} />}
+      {claims.hazardLabels && <HazardMarks labels={claims.hazardLabels} />}
       {claims.qualityLabel !== null && <Badge>{claims.qualityLabel}</Badge>}
       {claims.vantageLabel !== null && <Badge variant="outline">{claims.vantageLabel}</Badge>}
       {claims.thicknessLabels?.map((label) => (
@@ -80,7 +95,23 @@ export function ClaimBadges({ claims, className }: { claims: ReportClaims; class
           {label}
         </Badge>
       ))}
-      {claims.conflicting === true && <Badge variant="outline">{CONFLICTING}</Badge>}
+      {claims.conflicting === true &&
+        (explain ? (
+          <InfoTip
+            title={CONFLICTING_LABEL}
+            content={CONFLICTING_WHY}
+            // Above, it would lie over the report's head and the way back.
+            side="bottom"
+            data-attr="conflicting-reports"
+            className="inline-flex"
+          >
+            <Badge variant="outline" className={cn(MORE_HERE, 'underline-offset-2')}>
+              {CONFLICTING_LABEL}
+            </Badge>
+          </InfoTip>
+        ) : (
+          <Badge variant="outline">{CONFLICTING_LABEL}</Badge>
+        ))}
     </div>
   );
 }
@@ -94,11 +125,13 @@ export function warningsSaid(claims: ReportClaims, beginnersToo: boolean): strin
     claims.accidentLabel,
     beginnersToo ? null : claims.suitabilityLabel,
     claims.thinIceLabel,
-    claims.conflicting === true ? CONFLICTING : null,
+    claims.hazardLabels,
+    claims.conflicting === true ? CONFLICTING_LABEL : null,
   ].flatMap((said) => said ?? []);
 }
 
-const CONFLICTING = 'Conflicting reports';
+/** The dotted rule under words that say more when pressed: the kit's own hint, inside a box. */
+const MORE_HERE = 'underline decoration-dotted decoration-fg3 underline-offset-[3px]';
 
 /**
  * The thin-ice mark on a compact row (D502): solid amber, second only to *Don't go*'s red. Its words
@@ -113,6 +146,15 @@ export function AccidentMark({ label }: { label: string }) {
   return <WarnMark label={label} attr="accident-mark" />;
 }
 
+/** What else its author marked there that day (D657): outlined, after the filled ones. */
+export function HazardMarks({ labels }: { labels: readonly string[] }) {
+  return labels.map((label) => (
+    <Badge key={label} variant="outline" tone="warn" data-attr="hazard-mark">
+      {label}
+    </Badge>
+  ));
+}
+
 /** Words that can run long wrap in a narrow column rather than past its edge. */
 const WRAPS = 'h-auto max-w-full shrink py-[0.25em] leading-[1.15] whitespace-normal';
 
@@ -124,7 +166,7 @@ function WarnMark({ label, attr }: { label: string; attr: string }) {
   );
 }
 
-/** One observation, in sentence case: square, a hairline, the row's ink. Not pressable. */
+/** One observation, in sentence case: square, a hairline, the row's ink. Not pressable by itself. */
 export function Chip({ children }: { children: ReactNode }) {
   return (
     <span
@@ -143,6 +185,43 @@ export function Chips({ values, className }: { values: readonly string[]; classN
       {values.map((value) => (
         <Chip key={value}>{value}</Chip>
       ))}
+    </div>
+  );
+}
+
+/**
+ * The open report's ice and surface chips. One whose word needs explaining can be pressed for what it means,
+ * with the dotted rule under the word and not its place. Under a finger they stand further apart, so none
+ * takes its neighbor's press.
+ */
+export function ExplainedChips({ chips }: { chips: readonly WordChip[] }) {
+  return (
+    <div
+      data-slot="chips"
+      className="flex flex-wrap gap-(--space-1_5) pointer-coarse:gap-x-(--gap-hit-x) pointer-coarse:gap-y-(--gap-hit-y)"
+    >
+      {chips.map(({ word, text, meaning }) =>
+        meaning === undefined ? (
+          <Chip key={text}>{text}</Chip>
+        ) : (
+          <InfoTip
+            key={text}
+            title={word}
+            content={meaning}
+            side="bottom"
+            data-attr="ice-word"
+            className="inline-flex"
+          >
+            <Chip>
+              {/* One run of text: the chip is a flex row, and two items in it would be read apart. */}
+              <span>
+                <span className={MORE_HERE}>{word}</span>
+                {text.slice(word.length)}
+              </span>
+            </Chip>
+          </InfoTip>
+        ),
+      )}
     </div>
   );
 }

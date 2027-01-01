@@ -214,7 +214,7 @@ describe('the report', () => {
       { key: 't0', label: '3.5″ measured', flagged: true },
       { key: 'i0', label: 'black ice', flagged: false },
       { key: 's0', label: 'glass', flagged: false },
-      { key: 'w0', label: 'still open, south end', flagged: false },
+      { key: 'w0', label: 'open water, south end', flagged: false },
       { key: 'q', label: 'good · experienced only', flagged: false },
     ]);
     expect(claimChips(ROB_REPORT.claims, false).some((c) => c.flagged)).toBe(false);

@@ -39,10 +39,8 @@ import {
   silhouetteRings,
   standingOf,
   surfaceTagKeys,
-  type ThinIce,
   thicknessFoundOf,
   thicknessSummaryOf,
-  thinIceOf,
   viewerDriveTime,
   visiblePostReports,
   type WeatherDiscoveryFilter,
@@ -54,6 +52,7 @@ import { loadFavorites, type ViewerFavorites } from '../waterBodyFavorites';
 import { getCurrentProfile } from './auth';
 import { publicAuthor } from './authorView';
 import { photoVisible } from './photoAccess';
+import { type MarksCache, marksCache, rowMarks } from './reportMarks';
 import { canSeePutIn, loadBlockedAuthorIds, profileAccess } from './reportVisibility';
 import { bodyWeatherCell, subAreaWeatherCell } from './sampling';
 
@@ -178,6 +177,8 @@ export interface FeedCardCaches {
   viewer?: Doc<'profiles'> | null;
   /** A put-in's display name, per put-in id; `null` caches one that is gone or hidden (B03 §11). */
   putInNames?: Map<string, string | null>;
+  /** Each lake and its clock, for what a report's author marked there that day (D655). */
+  marks?: MarksCache;
 }
 
 /**
@@ -226,23 +227,6 @@ async function weatherMatchedFor(
 }
 
 /**
- * The marks a report wears wherever it is one row among others: `thinIce` when it carries the thin-ice
- * warning (D502), `wentThrough` when it says someone went through the ice (D503), else nothing. Every
- * compact report row spreads this in, so a card, a bounty's candidate and a digest's line agree. It says
- * that it happened and nothing of who, or how they are.
- */
-export function markFields(r: Pick<Doc<'reports'>, 'iceThickness' | 'accident'>): {
-  thinIce?: ThinIce;
-  wentThrough?: true;
-} {
-  const thinIce = thinIceOf(r.iceThickness);
-  return {
-    ...(thinIce ? { thinIce } : {}),
-    ...(r.accident !== undefined ? { wentThrough: true as const } : {}),
-  };
-}
-
-/**
  * Shape one visible report into a `FeedCardData` — the single source of truth for the feed-card
  * payload, shared by the global `listFeed` and the offline-cache `recentCardsForBodies` so the two
  * can never drift. `blocked` de-emphasizes a blocked author but never hides the report (D3); a block
@@ -255,7 +239,9 @@ export async function toFeedCard(
   sets: { blocked: Set<string>; favorites: ViewerFavorites },
   now: number,
 ): Promise<FeedCardData> {
+  if (!caches.marks) caches.marks = marksCache();
   const body = await bodyInfoFor(ctx, r.waterBodyId, caches.bodyInfo);
+  caches.marks.lakes.set(r.waterBodyId, body.doc ?? null);
   const thickness = thicknessSummaryOf(r.iceThickness);
   const thicknessFound = thicknessFoundOf(r.iceThickness);
   const excerpt = notesExcerpt(r.notes);
@@ -284,6 +270,7 @@ export async function toFeedCard(
     ...(r.sightings !== undefined ? { sightings: r.sightings } : {}),
     ...(r.movedSightings !== undefined ? { movedSightings: r.movedSightings } : {}),
     ...(r.editedAt !== undefined ? { edited: true as const } : {}),
+    ...(r.conflicting === true ? { conflicting: true as const } : {}),
     photoThumbUrls: await thumbUrlsFor(ctx, r.photoIds),
     author: await authorFor(ctx, r.authorId, caches.authors, now),
     blocked: sets.blocked.has(r.authorId),
@@ -297,7 +284,7 @@ export async function toFeedCard(
     ...(thickness ? { thickness } : {}),
     ...(thicknessFound.length > 0 ? { thicknessFound } : {}),
     // From the readings as stored, so a report from before the warning carries it too (D502).
-    ...markFields(r),
+    ...(await rowMarks(ctx, r, caches.marks)),
     ...(excerpt ? { notesExcerpt: excerpt } : {}),
     ...(await cardCountsFor(ctx, r, caches.viewer?._id ?? '', sets.blocked)),
     ...(await putInNameFor(ctx, r, body, caches)),
