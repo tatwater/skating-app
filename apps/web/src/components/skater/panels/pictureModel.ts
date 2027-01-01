@@ -57,6 +57,8 @@ export interface PictureInput {
   openHazardId?: string | null;
   /** The hazards this report lists: kept in the frame with what else it drew. */
   listed?: ReadonlySet<string>;
+  /** What's around the report couldn't be read, so its page says there may be more hazards, and so does this. */
+  unsure?: boolean;
   width: number;
   height: number;
 }
@@ -106,11 +108,13 @@ export interface Picture {
   /** The known hazards it shows, and the ones it doesn't. */
   shown: number;
   outside: number;
+  /** There may be others. */
+  unsure: boolean;
 }
 
 /** Room around what's framed, px: half a mark and its halo. */
 const EDGE_PX = 16;
-/** Kept clear along the foot, px, for the line that counts what isn't shown, when there is one. */
+/** Kept clear along the foot, px, for the line that says what isn't shown, when there is one. */
 const FOOT_PX = 22;
 /** A mark nearer the edge than this, px, would be cut. */
 const FACE_PX = 10;
@@ -185,7 +189,7 @@ const ringsOf = (shape: GeoJSON.Polygon | GeoJSON.MultiPolygon) =>
 
 export function drawPicture(input: PictureInput): Picture {
   const whole = drawOver(input, 0);
-  return whole.outside === 0 ? whole : drawOver(input, FOOT_PX);
+  return footLine(whole) === null ? whole : drawOver(input, FOOT_PX);
 }
 
 /** The picture, with `foot` px along its foot kept clear of everything but the lake. */
@@ -286,6 +290,7 @@ function drawOver(input: PictureInput, foot: number): Picture {
     },
     shown,
     outside: input.hazards.length - shown,
+    unsure: input.unsure === true,
   };
 }
 
@@ -308,11 +313,19 @@ function trackPath(track: MapOverlay | null, within: number, p: Projection): str
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** "2 more known hazards are outside this picture", or `null` when it has them all. */
-export function outsideLine({ shown, outside }: Pick<Picture, 'shown' | 'outside'>): string | null {
-  if (outside <= 0) return null;
-  const more = shown > 0 ? ' more' : '';
-  return `${outside}${more} known ${outside === 1 ? 'hazard is' : 'hazards are'} outside this picture`;
+/**
+ * "2 more known hazards are outside this picture", or `null` when it has them all. Where there may be others it
+ * never reads as all of them: "2+ more", or that there may be.
+ */
+export function footLine({
+  shown,
+  outside,
+  unsure,
+}: Pick<Picture, 'shown' | 'outside' | 'unsure'>): string | null {
+  const more = shown > 0 ? 'more ' : '';
+  if (outside <= 0) return unsure ? `There may be ${more}known hazards` : null;
+  const are = outside === 1 && !unsure ? 'hazard is' : 'hazards are';
+  return `${outside}${unsure ? '+' : ''} ${more}known ${are} outside this picture`;
 }
 
 /**
@@ -334,10 +347,10 @@ export function pictureWords(
       : []),
     ...(picture?.track && trackTitle !== null ? [trackTitle] : []),
   ];
-  const outside = picture && outsideLine(picture);
+  const foot = picture && footLine(picture);
   return [
     `Map of ${lake}${parts.length > 0 ? `: ${parts.join(', ')}` : ''}`,
-    ...(outside ? [outside] : []),
+    ...(foot ? [foot] : []),
     OPEN_MAP,
   ].join('. ');
 }

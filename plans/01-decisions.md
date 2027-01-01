@@ -17680,8 +17680,9 @@ report's track with its credit, and its photos by number.
 - **Its room is kept from the start, and it's drawn once all of it is known**: a lake drawn before its hazards would look clear.
   What can't be drawn, or isn't read in ten seconds, is the link alone.
 - **The report doesn't wait on it, or fall with it.** What's around the report (D655) and the lake's landmarks are reads the
-  page is whole without: refused, or not on the server yet, what's said from them is left unsaid and the picture is drawn, since
-  its hazards are the lake's own read. Without that one there's the link alone.
+  page is whole without: refused, or not on the server yet, the picture is still drawn, since its hazards are the lake's own
+  read. Where what's around it is the one missing, the page says there may be more known hazards, and the picture says so
+  along its foot, so neither looks complete. Without the lake's own read there's the link alone.
 - **A Garmin track's credit is right under it**, in view without scrolling within the picture. Who may see a track is the
   server's to say, as before.
 - **Not on it:** put-ins, depth, place names, and what the lake is known for year to year. The full map has them.

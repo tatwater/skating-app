@@ -140,6 +140,33 @@ export const GoneInClose: Story = {
   },
 };
 
+/** What's around the report couldn't be read: its page says there may be more hazards, and so does the picture. */
+export const MayBeMore: Story = {
+  render: () => (
+    <SkaterPair height="52rem">
+      {() => (
+        <Open
+          data={{
+            ...PAT,
+            lake: {
+              bodyId: 'w1',
+              others: 'There may be more known hazards on Mascoma Lake',
+              accident: null,
+            },
+          }}
+          drawn={{ ...PICTURE_DRAWN, unsure: true }}
+        />
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const picture = await pictureIn(quad);
+      await expect(within(picture).getByText('There may be more known hazards')).toBeVisible();
+    }
+  },
+};
+
 const READ: ReportPanelData = {
   ...PAT,
   thinIce: { underTwo: true, throughout: false, found: '1.5″' },

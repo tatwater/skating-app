@@ -270,7 +270,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     [hazards, around],
   );
   // All at once, so it's drawn once: in the frame it will keep, and with its track's credit under it. What's
-  // around the report only widens that frame, and the lake's own read has every hazard, so a refusal is enough.
+  // around the report only widens that frame, so a refusal is enough: then it says there may be more hazards.
   const pictureKnown =
     hosted &&
     track !== undefined &&
@@ -288,13 +288,25 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
             spot: spotOverlay(reportId, spot?.coord),
             openHazardId: spot?.drawn ? spot.story.hazardId : null,
             listed,
+            unsure: aroundRead instanceof Error,
             trackKey:
               keyTitle === null
                 ? null
                 : { title: keyTitle, ...(credit !== undefined ? { credit } : {}) },
           }
         : undefined,
-    [pictureKnown, track$, photos$, readings$, reportId, spot, listed, keyTitle, credit],
+    [
+      pictureKnown,
+      track$,
+      photos$,
+      readings$,
+      reportId,
+      spot,
+      listed,
+      aroundRead,
+      keyTitle,
+      credit,
+    ],
   );
   const loading = usePanelLoadingSpec();
   const { behind, source } = usePanelDoor(loading.focus);

@@ -23,8 +23,8 @@ import { TrackKey } from '../map/TrackKey';
 import { pictureLinkState } from './panelNavigation';
 import {
   drawPicture,
+  footLine,
   OPEN_MAP,
-  outsideLine,
   type Picture,
   type PictureInput,
   pictureWords,
@@ -182,7 +182,7 @@ export function ReportPictureView({
   if (water === null || late) return <PictureLink reportId={reportId} over={over} lake={lake} />;
 
   const trackKey = picture?.track ? (drawn?.trackKey ?? null) : null;
-  const outside = picture && outsideLine(picture);
+  const foot = picture && footLine(picture);
   return (
     <ToFullMap
       reportId={reportId}
@@ -199,12 +199,12 @@ export function ReportPictureView({
         style={{ '--map-ground': 'var(--map-earth)' } as CSSProperties}
       >
         {picture && box && <Drawing picture={picture} {...box} />}
-        {outside && (
+        {foot && (
           <span
-            data-slot="report-picture-outside"
+            data-slot="report-picture-foot"
             className="absolute inset-x-0 bottom-0 truncate bg-map-earth/85 px-(--card-pad) py-(--space-0_5) text-assist text-fg1"
           >
-            {outside}
+            {foot}
           </span>
         )}
       </span>

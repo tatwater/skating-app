@@ -1590,19 +1590,34 @@ describe('its map as a picture, over Latest', () => {
     expect(link).toHaveAccessibleName(/^Map of .*\. Open the full map$/);
   });
 
-  it.each([
-    ['isn’t on the server yet, or fails', 'hazards:aroundReport'],
-    ['can’t say what places are near', 'landmarks:listForBody'],
-  ])('is drawn in full when a read %s, with all the report says', async (_, query) => {
+  it('is drawn when what’s around it can’t be read, and says there may be more hazards', async () => {
     withLake();
     fakes.queries.set('photos:getUrls', PICTURE_PHOTOS);
-    fakes.queries.set(query, new Error(`Could not find public function for '${query}'`));
+    fakes.queries.set('hazards:aroundReport', new Error('Could not find public function'));
     overLatest();
     const link = await picture();
     await waitFor(() => expect(drawn(link)).toBe(true));
-    expect(link).toHaveAccessibleName(/^Map of Mascoma Lake: 4 known hazards/);
-    expect(screen.getByText('Black ice to the islands')).toBeInTheDocument();
+    expect(link).toHaveAccessibleName(/: 4 known hazards.*\. There may be more known hazards\./);
+    // As its own line on the lake has it.
+    expect(
+      screen.getByRole('link', { name: 'There may be known hazards on Mascoma Lake' }),
+    ).toBeInTheDocument();
     expect(screen.getByText('Wind came up around 11.')).toBeInTheDocument();
+  });
+
+  it('stays, and so does an open photo, when the lake’s named places can’t be read', async () => {
+    withLake();
+    fakes.queries.set('photos:getUrls', PICTURE_PHOTOS);
+    fakes.queries.set('landmarks:listForBody', new Error('no'));
+    overLatest();
+    const link = await picture();
+    await waitFor(() => expect(drawn(link)).toBe(true));
+    await userEvent.click(await screen.findByRole('button', { name: /^Open photo 1/ }));
+    expect(fakes.calls.some((c) => c.name === 'landmarks:listForBody')).toBe(true);
+    const viewer = await screen.findByRole('dialog', { name: /Photo 1 of 3/ });
+    expect(viewer).toHaveTextContent('Photo by Pat Lacasse');
+    expect(viewer).not.toHaveTextContent('near');
+    expect(drawn(link)).toBe(true);
   });
 
   it('is only the link when the lake can’t be drawn or its hazards can’t be read', async () => {

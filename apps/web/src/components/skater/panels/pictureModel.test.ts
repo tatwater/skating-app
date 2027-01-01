@@ -9,7 +9,7 @@ import {
   pictureHazard,
   spotAt,
 } from './pictureFixtures';
-import { drawPicture, outsideLine, pictureFrame, pictureWords } from './pictureModel';
+import { drawPicture, footLine, pictureFrame, pictureWords } from './pictureModel';
 import { photosOverlay, trackOverlay } from './reportMap';
 
 const ALONE = { ...PICTURE_INPUT, track: null, photos: null };
@@ -96,7 +96,7 @@ describe('a report’s picture', () => {
     });
     expect(picture.hazards.map(({ id }) => id)).toEqual(['crossing']);
     expect(picture.outside).toBe(4);
-    expect(outsideLine(picture)).toBe('4 more known hazards are outside this picture');
+    expect(footLine(picture)).toBe('4 more known hazards are outside this picture');
   });
 
   it('marks a long one on the part of it that shows, with its middle out of the picture', () => {
@@ -191,11 +191,27 @@ describe('what the picture says', () => {
   it('with no hazard known, says nothing of hazards', () => {
     const empty = drawPicture({ ...ALONE, hazards: [] });
     expect(pictureWords('Lake Morey', empty, none)).toBe('Map of Lake Morey. Open the full map');
-    expect(outsideLine(empty)).toBeNull();
+    expect(footLine(empty)).toBeNull();
+  });
+
+  it('never reads as all of them where there may be others', () => {
+    const four = drawPicture({ ...ALONE, unsure: true });
+    expect(pictureWords('Lake Morey', four, none)).toBe(
+      'Map of Lake Morey: 4 known hazards. There may be more known hazards. Open the full map',
+    );
+    expect(footLine(drawPicture({ ...ALONE, hazards: [], unsure: true }))).toBe(
+      'There may be known hazards',
+    );
+    expect(footLine({ shown: 3, outside: 1, unsure: true })).toBe(
+      '1+ more known hazards are outside this picture',
+    );
+    // The foot is kept clear for the line.
+    const lowest = (all: typeof four) => Math.max(...all.hazards.map(({ y }) => y));
+    expect(lowest(four)).toBeLessThan(lowest(drawPicture(ALONE)));
   });
 
   it('says when there are more than it shows', () => {
-    expect(outsideLine({ shown: 2, outside: 1 })).toBe(
+    expect(footLine({ shown: 2, outside: 1, unsure: false })).toBe(
       '1 more known hazard is outside this picture',
     );
     expect(pictureWords('Lake Morey', { ...picture, shown: 0, outside: 6 }, none)).toBe(
