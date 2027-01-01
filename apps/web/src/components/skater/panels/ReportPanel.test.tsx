@@ -599,6 +599,9 @@ describe('ReportPanel', () => {
     expect(head).not.toHaveTextContent('on the ice');
     expect(screen.getByText('Black ice to the islands')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Conflicting reports' })).toBeInTheDocument();
+    // A word that needs it can be pressed for what it means (D661); *Smooth* explains itself.
+    expect(screen.getByRole('button', { name: 'Black ice' })).toBeInTheDocument();
+    expect(screen.getByText('Smooth').closest('button')).toBeNull();
     expect(screen.getByText('From shore')).toBeInTheDocument();
     // Two sightings that read the same are said once.
     expect(screen.getAllByText('Open water')).toHaveLength(1);

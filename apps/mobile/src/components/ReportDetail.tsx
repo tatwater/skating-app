@@ -5,7 +5,6 @@ import {
   CONFLICTING_LABEL,
   CONFLICTING_WHY,
   conditionsSourceLine,
-  describeLocatedChip,
   describeSightings,
   describeSnow,
   endIsAccidentTime,
@@ -27,6 +26,7 @@ import {
   thinIceContextLine,
   thinIceOf,
   timeOnIce,
+  wordChip,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
@@ -48,7 +48,7 @@ import {
   useAccidentTimeZone,
 } from './AccidentStory';
 import { Comments } from './CommentThread';
-import { Badge, Chips, DetailLoading, ExplainedChips, Section, Unavailable } from './detailUi';
+import { Badge, DetailLoading, ExplainedChips, Section, Unavailable } from './detailUi';
 import { useMapSelection } from './MapSelectionContext';
 import { ModeratorActions } from './ModeratorActions';
 import { ReportHazards } from './ReportHazards';
@@ -333,18 +333,14 @@ export function ReportDetail({ reportId }: { reportId: string }) {
       {report.iceTypes && report.iceTypes.length > 0 ? (
         <Section label="Ice types">
           {/* Each chip with its `where`, in words (A10 §12.1) — the bays by name, from the server. */}
-          <Chips
-            values={report.iceTypes.map((chip) => describeLocatedChip(chip, report.bayNames))}
-            humanize={false}
-          />
+          <ExplainedChips chips={report.iceTypes.map((chip) => wordChip(chip, report.bayNames))} />
         </Section>
       ) : null}
 
       {report.surfaceTags && report.surfaceTags.length > 0 ? (
         <Section label="Surface">
-          <Chips
-            values={report.surfaceTags.map((chip) => describeLocatedChip(chip, report.bayNames))}
-            humanize={false}
+          <ExplainedChips
+            chips={report.surfaceTags.map((chip) => wordChip(chip, report.bayNames))}
           />
         </Section>
       ) : null}

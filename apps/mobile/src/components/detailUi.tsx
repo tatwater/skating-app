@@ -1,4 +1,4 @@
-import { humanizeEnum } from '@skating/core';
+import type { WordChip } from '@skating/core';
 import { type ReactNode, useState } from 'react';
 import { H4, Paragraph, Spinner, Text, XStack, YStack } from 'tamagui';
 
@@ -88,17 +88,6 @@ export function Badge({
   );
 }
 
-/** A wrapped row of chips — enum keys humanized, or lines already in words (`humanize={false}`). */
-export function Chips({ values, humanize = true }: { values: string[]; humanize?: boolean }) {
-  return (
-    <XStack gap="1-5" flexWrap="wrap">
-      {values.map((value) => (
-        <Badge key={value}>{humanize ? humanizeEnum(value) : value}</Badge>
-      ))}
-    </XStack>
-  );
-}
-
 /**
  * Chips that can say what they mean: a tap on one with a `meaning` puts it under the row, and a second tap
  * takes it away. One without reads as an ordinary chip. The dotted rule marks the difference.
@@ -106,7 +95,7 @@ export function Chips({ values, humanize = true }: { values: string[]; humanize?
 export function ExplainedChips({
   chips,
 }: {
-  chips: readonly { text: string; meaning?: string | undefined }[];
+  chips: readonly Pick<WordChip, 'text' | 'meaning'>[];
 }) {
   const [open, setOpen] = useState<string | null>(null);
   const meaning = chips.find((chip) => chip.text === open)?.meaning;

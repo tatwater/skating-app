@@ -1,4 +1,4 @@
-import { MOVED_THEN_TAKEN_BACK, type ThinIceWarning } from '@skating/core';
+import { MOVED_THEN_TAKEN_BACK, type ThinIceWarning, type WordChip } from '@skating/core';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 
@@ -9,7 +9,7 @@ import { PersonName } from '../../PersonName';
 import { AccessFoundList } from '../AccessFoundList';
 import type { AccessFound } from '../accessFound';
 import { AccidentStory, type AccidentStoryData } from '../accident/AccidentStory';
-import { Chips, ClaimBadges, type ReportClaims } from '../cards/ReportChips';
+import { ClaimBadges, ExplainedChips, type ReportClaims } from '../cards/ReportChips';
 import { DeviceCredit } from '../credit/DeviceCredit';
 import { ThinIceBanner } from '../thinIce/ThinIceBanner';
 import { type CardPhoto, CardPhotos } from './CardPhotos';
@@ -57,8 +57,8 @@ export interface ReportPanelData {
   lake?: ReportLakeData | null;
   /** The ones an answer of its put up, which its author moved and then took off the map: theirs alone to read. */
   takenBack: readonly { key: string; label: string }[];
-  iceTypes: readonly string[];
-  surfaceTags: readonly string[];
+  iceTypes: readonly WordChip[];
+  surfaceTags: readonly WordChip[];
   /** "5″ (measured), north end", one line per reading. */
   thickness: readonly string[];
   /** How many readings that is, and where: "2 readings, north end and south end". */
@@ -209,12 +209,12 @@ export function ReportPanelView({
         )}
         {data.iceTypes.length > 0 && (
           <CardSection label="Ice types">
-            <Chips values={data.iceTypes} />
+            <ExplainedChips chips={data.iceTypes} />
           </CardSection>
         )}
         {data.surfaceTags.length > 0 && (
           <CardSection label="Surface">
-            <Chips values={data.surfaceTags} />
+            <ExplainedChips chips={data.surfaceTags} />
           </CardSection>
         )}
         {data.thickness.length > 0 && (

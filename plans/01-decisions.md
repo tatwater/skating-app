@@ -16888,3 +16888,14 @@ closer.**
 - **A card has the mark, plain.** The whole card is one link, so a press opens the report, where the mark explains itself.
 - What makes two reports conflict doesn't change: ratings at least two steps apart within seven days, no kind of ice in
   common, and weather that doesn't account for it.
+
+## D661 — An ice or surface word says what it means (B03; amends D23)
+
+**Decided (2027-01-01, the founder):** newer skaters read *candled ice* or *shell ice* and had nowhere to ask. On an open
+report a press on one of these words, by finger, mouse or keyboard, opens a sentence or two on what it is.
+
+- **The founder approved the words one by one**, and `iceWords.ts` holds them. A new or changed one is his to approve.
+- **They say what the ice looks like and how it came to be**, never how strong it is or whether to go on it (D3).
+- **Smooth, rough, bumpy, cracked, snow covered, slushy and wet explain themselves.** They get no words and don't look
+  pressable; the others have a dotted rule.
+- **On a card they stay plain**, since the card is one link. In the sheet a press still picks the word.

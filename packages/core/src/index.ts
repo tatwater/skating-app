@@ -114,6 +114,7 @@ export * from './healthState';
 export * from './heldWords';
 export * from './historyFilter';
 export * from './iceThickness';
+export * from './iceWords';
 export * from './imageClean';
 export * from './imageryArchive';
 export * from './imageryArchiveClient';

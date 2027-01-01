@@ -6,7 +6,6 @@ import {
   accidentHereLine,
   alsoMarkedLabel,
   conditionsSourceLine,
-  describeLocatedChip,
   describeSightings,
   describeSnow,
   endIsAccidentTime,
@@ -30,6 +29,7 @@ import {
   thinIceOf,
   timeOnIce,
   waterBodyDisplayName,
+  wordChip,
 } from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
@@ -409,8 +409,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
                   },
           },
     takenBack: isOwn ? sightingsTakenBack(report) : [],
-    iceTypes: report.iceTypes.map((chip) => describeLocatedChip(chip, report.bayNames)),
-    surfaceTags: report.surfaceTags.map((chip) => describeLocatedChip(chip, report.bayNames)),
+    iceTypes: report.iceTypes.map((chip) => wordChip(chip, report.bayNames)),
+    surfaceTags: report.surfaceTags.map((chip) => wordChip(chip, report.bayNames)),
     thinIce: thin ?? (around?.thinIceMarked && markedBy !== null ? { markedBy } : null),
     thickness: (saysHeld && held === undefined ? [] : (report.iceThickness?.readings ?? []))
       .map((reading) => thicknessReadingLine(reading, report.bayNames, units, undefined, held))

@@ -1,4 +1,4 @@
-import { CONFLICTING_LABEL, CONFLICTING_WHY } from '@skating/core';
+import { CONFLICTING_LABEL, CONFLICTING_WHY, type WordChip } from '@skating/core';
 import type { ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
@@ -91,7 +91,7 @@ export function ClaimBadges({
             data-attr="conflicting-reports"
             className="inline-flex"
           >
-            <Badge variant="outline" className={MORE_HERE}>
+            <Badge variant="outline" className={cn(MORE_HERE, 'underline-offset-2')}>
               {CONFLICTING_LABEL}
             </Badge>
           </InfoTip>
@@ -144,7 +144,7 @@ function WarnMark({ label, attr }: { label: string; attr: string }) {
   );
 }
 
-/** One observation, in sentence case: square, a hairline, the row's ink. Not pressable. */
+/** One observation, in sentence case: square, a hairline, the row's ink. Not pressable by itself. */
 export function Chip({ children }: { children: ReactNode }) {
   return (
     <span
@@ -163,6 +163,42 @@ export function Chips({ values, className }: { values: readonly string[]; classN
       {values.map((value) => (
         <Chip key={value}>{value}</Chip>
       ))}
+    </div>
+  );
+}
+
+/**
+ * The open report's ice and surface chips. One whose word needs explaining can be pressed for what it means,
+ * with the dotted rule under the word and not its place. Under a finger they stand further apart, so none
+ * takes its neighbor's press.
+ */
+export function ExplainedChips({ chips }: { chips: readonly WordChip[] }) {
+  return (
+    <div
+      data-slot="chips"
+      className="flex flex-wrap gap-(--space-1_5) pointer-coarse:gap-x-(--gap-hit-x) pointer-coarse:gap-y-(--gap-hit-y)"
+    >
+      {chips.map(({ word, text, meaning }) =>
+        meaning === undefined ? (
+          <Chip key={text}>{text}</Chip>
+        ) : (
+          <InfoTip
+            key={text}
+            title={word}
+            content={meaning}
+            data-attr="ice-word"
+            className="inline-flex"
+          >
+            <Chip>
+              {/* One run of text: the chip is a flex row, and two items in it would be read apart. */}
+              <span>
+                <span className={MORE_HERE}>{word}</span>
+                {text.slice(word.length)}
+              </span>
+            </Chip>
+          </InfoTip>
+        ),
+      )}
     </div>
   );
 }
