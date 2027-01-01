@@ -62,7 +62,7 @@ import { flagSubject, flagSubjectOf } from './lib/flagSubject';
 import { withoutHiddenGrantRows } from './lib/grantHolders';
 import { resolveHazardSurvivor } from './lib/hazardMerge';
 import { closeFlagsOnTakedown } from './lib/inboxFlags';
-import { flagSource, itemToDecide } from './lib/inboxItems';
+import { flagLane, flagSource, itemToDecide } from './lib/inboxItems';
 import { assertInboxVerb } from './lib/inboxRules';
 import { enqueueModeratorDecision, owesComments } from './lib/notificationQueue';
 import { readOpenFlags } from './lib/openFlags';
@@ -2052,8 +2052,8 @@ export const listFlags = query({
     const views = await Promise.all(flat.map((f) => toFlagView(ctx, f)));
 
     return {
-      priority: views.filter((v) => v.reason === 'unsafe_false_report'),
-      standard: views.filter((v) => v.reason !== 'unsafe_false_report'),
+      priority: views.filter((v) => flagLane(v) === 'safety'),
+      standard: views.filter((v) => flagLane(v) !== 'safety'),
       accessReports: await groupAccessReports(ctx, accessRows),
     };
   },

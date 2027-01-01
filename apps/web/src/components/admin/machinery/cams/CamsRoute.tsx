@@ -65,7 +65,12 @@ export function CamsRoute() {
     : list === undefined
       ? { kind: 'loading' }
       : { kind: 'view', list };
-  const selected = search.cam ?? list?.cams[0]?._id ?? null;
+  // With none chosen, the one it opened on stays: the list is sorted again at each read, and a camera must
+  // not turn into another under somebody's hands.
+  const [first, setFirst] = useState<string | null>(null);
+  const held = list?.cams.find((c) => c._id === first) ?? list?.cams[0];
+  if (held !== undefined && held._id !== first) setFirst(held._id);
+  const selected = search.cam ?? held?._id ?? null;
   const go = useCallback(
     (next: CamsSearch, replace: boolean) =>
       void navigate({ to: CAMS_PATH, search: next as never, replace }),
@@ -109,10 +114,6 @@ export function CamsRoute() {
     </>
   );
 }
-
-/** The Inbox on what's open about its lake, a camera's flags among it. */
-const flagsPath = (waterBodyId: string | null) =>
-  waterBodyId === null ? '/admin/inbox' : `/admin/inbox?body=${encodeURIComponent(waterBodyId)}`;
 
 type OpenProps = {
   cams: readonly StaffCamRow[];
@@ -165,6 +166,13 @@ function LoadedCam({
   const at = useCameraClock(now, cam.servedAt);
   const check = useCheckNow(cam);
   const may = can('body.cameras');
+  const { flag } = useConsoleReadSet({
+    flag:
+      cam.openFlags > 0 && can('inbox.read')
+        ? read(api.lakeCamsAsks.openFlag, { cameraId: cam._id })
+        : null,
+  }).reads;
+  const flagId = loaded(flag);
   const lake =
     cam.waterBodyId === null ? null : lakeCamPath(cam._id, cam.waterBodyId, camsHref(cam._id));
   const inspector = useMemo(
@@ -182,7 +190,7 @@ function LoadedCam({
         pane={pane}
         lakeLink={lake === null ? null : <Link {...routerTarget(lake)} />}
         flagsLink={
-          can('inbox.read') ? <Link {...routerTarget(flagsPath(cam.waterBodyId))} /> : null
+          flagId == null ? null : <Link {...routerTarget(`/admin/inbox?item=flag:${flagId}`)} />
         }
         onEdit={may && lake !== null ? () => void navigate(routerTarget(lake) as never) : undefined}
         {...(may && {

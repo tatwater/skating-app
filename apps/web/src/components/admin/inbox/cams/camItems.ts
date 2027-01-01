@@ -22,6 +22,7 @@ export const MOREY_CAM: StaffCam = staffCam(
     waterBodyName: 'Lake Morey',
     shows: { as: 'picture', url: CAM_VIEW, changedAt: BOARD_NOW - 3 * MINUTE, age: 'fresh' },
     usualIntervalMs: 5 * MINUTE,
+    recent: [{ at: BOARD_NOW - 3 * MINUTE, ok: true, ms: 300 }],
     servedAt: BOARD_NOW,
   },
 );

@@ -136,6 +136,16 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('what’s read', () => {
+  it('keeps the camera it opened on when the list is sorted again', () => {
+    h.search = {};
+    const { rerender } = mount();
+    expect(pane()).toHaveTextContent(LATE.name);
+    answerWith([SHOWING, LATE]);
+    rerender(ui());
+    expect(within(list()).getAllByRole('option')[0]).toHaveTextContent(SHOWING.name);
+    expect(pane()).toHaveTextContent(LATE.name);
+  });
+
   it('lists every camera and opens the one that most needs somebody', () => {
     mount();
     expect(asked('lakeCamsStaff:list').at(-1)?.args).toEqual({ filter: 'all' });
@@ -276,16 +286,24 @@ describe('what’s pressed', () => {
     expect(within(pane()).queryByRole('button', { name: /Edit/ })).toBeNull();
   });
 
+  it('asks for no flag on a camera that has none', () => {
+    h.search = { cam: SHOWING._id };
+    mount();
+    expect(asked('lakeCamsAsks:openFlag')).toEqual([]);
+  });
+
   it('leads from flags to what was said, for somebody who may read the Inbox', () => {
+    h.answers['lakeCamsAsks:openFlag'] = ({ cameraId }) =>
+      cameraId === FLAGGED._id ? 'fl_home' : null;
     h.search = { cam: FLAGGED._id };
     const { rerender } = mount();
     expect(within(pane()).getByRole('link', { name: /Read what they said/ })).toHaveAttribute(
       'href',
-      `/admin/inbox?body=${FLAGGED.waterBodyId}`,
+      '/admin/inbox?item=flag%3Afl_home',
     );
     h.can = (c) => c !== 'inbox.read';
     rerender(ui());
-    expect(pane()).toHaveTextContent('2 people say something’s wrong with it.');
+    expect(pane()).toHaveTextContent('There are 2 open flags on it.');
     expect(within(pane()).queryByRole('link', { name: /Read what they said/ })).toBeNull();
   });
 });

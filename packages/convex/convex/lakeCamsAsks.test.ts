@@ -20,6 +20,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { FLAGGING_RESTRICTED, NOT_A_REASON_FOR_IT, NOTHING_TO_FLAG } from './contentFlags';
 import { CAMERA_ALREADY_GONE } from './lakeCamsAsks';
+import { bodiesOfTarget } from './lib/bodyLibrary';
 import { CAMERA_REASONS } from './lib/enums';
 import { fileMember, ticketSource } from './lib/inboxItems';
 import { NOT_A_CHOICE_REFUSAL } from './lib/inboxRules';
@@ -231,6 +232,36 @@ describe('a flag on a camera', () => {
     );
     await admin.as.mutation(api.undo.run, { actionId: done.actionId });
     for (const id of flags) expect(await row(id)).toMatchObject({ status: 'open' });
+  });
+
+  test('a home counts as safety wherever flags are counted, and is the one staff are led to first', async () => {
+    const { ana, admin, cameraId } = await world();
+    const first = () => admin.as.query(api.lakeCamsAsks.openFlag, { cameraId });
+    expect(await first()).toBeNull();
+    const say = (reason: 'wrong_place' | 'shows_a_home') =>
+      ana.as.mutation(api.lakeCamsAsks.flag, { cameraId, reason });
+    const place = await say('wrong_place');
+    expect(await first()).toBe(place);
+    vi.setSystemTime(NOW + HOUR);
+    const home = await say('shows_a_home');
+    expect(await first()).toBe(home);
+    await expect(ana.as.query(api.lakeCamsAsks.openFlag, { cameraId })).rejects.toThrow();
+    const queue = await admin.as.query(api.moderation.listFlags, {});
+    expect(queue.priority.map((f) => f.reason)).toEqual(['shows_a_home']);
+    expect(queue.standard.map((f) => f.reason)).toEqual(['wrong_place']);
+    const { keepingUp } = await admin.as.query(api.metrics.keepingUp, {});
+    expect(keepingUp.openFlags).toEqual({ total: 2, safety: 1 });
+  });
+
+  test('what’s decided on a camera’s flag is in its lake’s History', async () => {
+    const { t, ana, cameraId, waterBodyId } = await world();
+    const flagId = await ana.as.mutation(api.lakeCamsAsks.flag, {
+      cameraId,
+      reason: 'wrong_place',
+    });
+    const bodies = () =>
+      t.run(async (ctx) => (await bodiesOfTarget(ctx, 'contentFlag', flagId as string)).bodies);
+    expect(await bodies()).toEqual([waterBodyId]);
   });
 
   test('only a camera’s flags are closed as fixed', async () => {

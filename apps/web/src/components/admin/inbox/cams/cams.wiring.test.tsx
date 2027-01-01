@@ -168,6 +168,16 @@ describe('a ticket from a camera’s owner', () => {
 });
 
 describe('one that came by email', () => {
+  it('can be given another camera when the one picked was deleted, or can’t be read', () => {
+    for (const answer of [null, { failed: true, pending: false, retry: () => {} }]) {
+      h.answers['lakeCamsStaff:get'] = () => answer;
+      const { unmount } = mount(OWNER_EMAILED_PICKED);
+      expect(within(pane()).getByRole('button', { name: 'Pick another' })).toBeEnabled();
+      expect(within(pane()).getByRole('button', { name: 'Not about a camera' })).toBeEnabled();
+      unmount();
+    }
+  });
+
   it('has its camera found by its lake, and named', async () => {
     mount(OWNER_EMAILED);
     expect(camera()).toBeNull();

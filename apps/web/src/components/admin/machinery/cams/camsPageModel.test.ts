@@ -316,19 +316,34 @@ describe('its health', () => {
     expect(marks({ ...LIVE, noAnswerAt: NOW - 10 * MINUTE })['YouTube answers']).toBe(
       '!no, 10 min ago',
     );
-    expect(marks({ ...LIVE, visitedAt: null })['YouTube answers']).toBe('not known yet');
+    expect(marks({ ...LIVE, visitedAt: null, lastSeenAt: null })['YouTube answers']).toBe(
+      'not known yet',
+    );
   });
 
   it('claims nothing of a camera nobody has looked at', () => {
     const unseen = { ...SHOWING, visitedAt: null, recent: [], pace: 'unknown' as const };
     expect(new Set(Object.values(marks(unseen)))).toEqual(new Set(['not known yet', 'none']));
-    expect(marks({ ...LIVE, visitedAt: null, shows: { as: 'off', lastSeenAt: null } })).toEqual({
+    expect(
+      marks({ ...LIVE, visitedAt: null, lastSeenAt: null, shows: { as: 'off', lastSeenAt: null } }),
+    ).toEqual({
       'YouTube answers': 'not known yet',
       'Live now': 'not known yet',
       'Plays on other sites': 'not known yet',
       'Which stream is its': 'not known yet',
       'Flags from skaters': 'none',
     });
+  });
+
+  it('claims nothing from a look that’s waiting, or that got no answer', () => {
+    const unseen = { ...SHOWING, recent: [], pace: 'unknown' as const };
+    expect(marks(unseen)).toMatchObject({ Address: 'not known yet', Certificate: 'not known yet' });
+    const failed = { ...unseen, recent: [{ at: NOW, ok: false }] };
+    expect(marks(failed)['Blank or black']).toBe('not known yet');
+    const stream = { ...LIVE, lastSeenAt: null, shows: OFF.shows };
+    expect(marks(stream)['Plays on other sites']).toBe('yes');
+    expect(marks({ ...stream, checking: true })['YouTube answers']).toBe('not known yet');
+    expect(marks({ ...stream, noAnswerAt: NOW })['Plays on other sites']).toBe('not known yet');
   });
 
   it('reads a stream by what can go wrong with one', () => {

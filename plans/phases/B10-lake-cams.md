@@ -351,6 +351,7 @@ changes.
   `null` for none. Whoever may add a note may. Refused where the owner asked from the camera itself.
 - **`inboxWrites.fixedFlags({ itemId })`**: *Fixed*. The flag was right and the camera has been put right, so the item's
   open flags close as `actioned` and each flagger hears. One undo reopens them. For a camera's flags only.
+- **`openFlag({ cameraId })`** → a flag's id or `null`, for staff: the open flag to read first, a home before the rest.
 - **A `shows_a_home` flag goes to the Safety lane,** above everything else. A camera's other flags go to Content.
 - Both answer `null`, and both refuse a camera deleted or hidden. One already down to its link still takes an ask.
 - `deleteCamera` closes every open flag on the camera as handled, *The camera was removed*, and no undo puts one

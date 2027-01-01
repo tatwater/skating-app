@@ -48,7 +48,7 @@ export type CamDetailProps = {
   pane: RefObject<HTMLElement | null>;
   /** Its lake's page, as a link; `null` with no lake. */
   lakeLink: ReactElement | null;
-  /** The flags on it, in the Inbox, as a link; `null` for somebody who can't work them. */
+  /** The flags on it, in the Inbox, as a link; `null` until it's read, and for somebody who can't work them. */
   flagsLink: ReactElement | null;
   /** To the camera on its lake's page. Absent with no lake, or for a viewer who can only look. */
   onEdit?: (() => void) | undefined;
@@ -162,8 +162,8 @@ export function CamDetail({
         {cam.openFlags > 0 && (
           <Note data-slot="cam-flagged" tone="warn">
             {cam.openFlags === 1
-              ? 'Somebody says something’s wrong with it. '
-              : `${cam.openFlags} people say something’s wrong with it. `}
+              ? 'There’s an open flag on it. '
+              : `There are ${cam.openFlags} open flags on it. `}
             {flagsLink !== null && (
               <Button
                 variant="link"

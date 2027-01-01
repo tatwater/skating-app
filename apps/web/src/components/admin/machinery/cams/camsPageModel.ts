@@ -321,7 +321,12 @@ export function healthMarks(cam: StaffCam, at: number, timeZone?: string): Healt
     ...(cam.openFlags > 0 && { warn: true }),
   };
   if (!cam.canCheck) return [flags];
-  const looked = cam.visitedAt !== null;
+  // `visitedAt` is written before the visit is made, so it says nothing of what came back.
+  const looked =
+    cam.kind === 'youtube'
+      ? cam.lastSeenAt !== null ||
+        (cam.visitedAt !== null && !cam.checking && cam.noAnswerAt === null)
+      : cam.recent.some((look) => look.ok);
   const mark = (label: string, trouble: CameraTrouble, wrong: string, right: string): HealthMark =>
     has(cam, trouble)
       ? { label, value: wrong, warn: true }

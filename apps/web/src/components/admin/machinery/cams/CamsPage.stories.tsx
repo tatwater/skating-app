@@ -64,9 +64,7 @@ export const AtPhone: Story = {
     await expect(list.clientHeight).toBeGreaterThanOrEqual(9 * 40);
     await userEvent.click(within(list).getByText('Milton sandbar, US-2'));
     await waitFor(() => expect(detail(canvasElement)).toBeVisible());
-    await expect(detail(canvasElement)).toHaveTextContent(
-      '2 people say something’s wrong with it.',
-    );
+    await expect(detail(canvasElement)).toHaveTextContent('There are 2 open flags on it.');
     await expectNoSidewaysScroll(canvasElement);
     await userEvent.click(within(canvasElement).getByText('Back to the cameras'));
     await waitFor(() => expect(list).toHaveFocus());

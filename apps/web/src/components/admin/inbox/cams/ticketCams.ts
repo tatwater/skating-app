@@ -50,24 +50,24 @@ export const CAM_WORDS = {
 
 const isDown = ({ camera }: StaffCam) => camera.ownerNo !== undefined;
 const isHidden = ({ camera }: StaffCam) => camera.hidden !== undefined;
+/** Down with no page of theirs to link to, so skaters get nothing of it. */
+const isDownToNothing = (cam: StaffCam) => isDown(cam) && cameraLink(cam.camera) === null;
 
 /** Whether what they asked for has been done. */
 export const askDone = (cam: StaffCam, wants: CamWants): boolean =>
-  isHidden(cam) || (wants !== 'nothing' && isDown(cam));
+  isHidden(cam) || isDownToNothing(cam) || (wants !== 'nothing' && isDown(cam));
 
 /** What they asked for, and where it stands. */
 export function askLine(cam: StaffCam, wants: CamWants): string {
   if (isHidden(cam)) return 'It’s hidden. Skaters see nothing of it, not even the link.';
+  if (isDownToNothing(cam))
+    return 'It’s down. We have no page of theirs, so there’s no link either.';
   if (wants === 'nothing') {
     return isDown(cam)
       ? 'It’s down, but skaters still get the link, and they asked for that to go too. Hide it completely.'
       : 'They want the link gone too. Hide it completely does both.';
   }
-  if (isDown(cam)) {
-    return cameraLink(cam.camera) === null
-      ? 'It’s down. We have no page of theirs, so there’s no link either.'
-      : 'It’s down. Skaters get a link to their site instead.';
-  }
+  if (isDown(cam)) return 'It’s down. Skaters get a link to their site instead.';
   return wants === 'link_only'
     ? 'They’re fine with a link to their site, so Take it down is enough.'
     : 'Take it down leaves a link to their site. If they don’t want that either, hide it completely.';
@@ -87,8 +87,9 @@ export function askFacts(cam: StaffCam, wants: CamWants): TakeDownFact[] {
  * started; whoever sends it reads it first.
  */
 export function replyOnceDown(cam: StaffCam): string {
-  const { kind } = cam.camera.source;
-  const copy = kind === 'still' ? ', and we’ve deleted the copy we had' : '';
+  // Only where a look of ours ever brought one back.
+  const copied = cam.camera.source.kind === 'still' && cam.recent.some((look) => look.ok);
+  const copy = copied ? ', and we’ve deleted the copy we had' : '';
   const link = cameraLink(cam.camera) !== null;
   const did = isHidden(cam)
     ? `It’s off Gli completely, the link too${copy}.`

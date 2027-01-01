@@ -44,6 +44,9 @@ describe('whether what they asked for is done', () => {
     expect(askDone(MOREY_DOWN, 'nothing')).toBe(false);
     for (const wants of ['link_only', 'nothing', null] as const)
       expect(askDone(MOREY_HIDDEN, wants)).toBe(true);
+    // No page of theirs, so down is nothing at all.
+    expect(askDone(noPage(MOREY_DOWN), 'nothing')).toBe(true);
+    expect(askDone(noPage(MOREY_CAM), 'nothing')).toBe(false);
   });
 
   it('names the button that does what they asked, then says it’s done', () => {
@@ -52,7 +55,8 @@ describe('whether what they asked for is done', () => {
     expect(askLine(MOREY_CAM, 'nothing')).toContain('Hide it completely does both');
     expect(askLine(MOREY_DOWN, 'nothing')).toContain('skaters still get the link');
     expect(askLine(MOREY_DOWN, 'link_only')).toContain('a link to their site instead');
-    expect(askLine(noPage(MOREY_DOWN), 'link_only')).toContain('no link either');
+    for (const wants of ['link_only', 'nothing'] as const)
+      expect(askLine(noPage(MOREY_DOWN), wants)).toContain('no link either');
     expect(askLine(MOREY_HIDDEN, 'nothing')).toContain('not even the link');
   });
 
@@ -83,6 +87,8 @@ describe('the answer we start', () => {
     expect(replyOnceDown(MOREY_DOWN)).toContain(link);
     expect(replyOnceDown(noPage(MOREY_DOWN))).not.toContain(link);
     expect(replyOnceDown(asVideo(MOREY_DOWN))).not.toContain(copy);
+    // One we never fetched: there was no copy.
+    expect(replyOnceDown({ ...MOREY_DOWN, recent: [] })).not.toContain(copy);
     expect(replyOnceDown(MOREY_HIDDEN)).toContain('the link too');
     expect(replyOnceDown(MOREY_HIDDEN)).not.toContain(link);
     for (const cam of [MOREY_DOWN, MOREY_HIDDEN, asVideo(MOREY_DOWN)])

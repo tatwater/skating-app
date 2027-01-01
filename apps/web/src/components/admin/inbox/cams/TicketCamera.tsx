@@ -165,6 +165,15 @@ export function TicketCamera({
     onReply?.(replyOnceDown(shown));
   }, [ready, shown, onReply]);
   const pick = mayPick ? <PickCamera ticketId={ticket.ticketId} picked /> : undefined;
+  // Deleted or unread, it can still be the wrong one.
+  if (pick !== undefined && (cam === null || isFailed(cam))) {
+    return (
+      <div className="flex min-w-0 flex-col gap-(--space-3)">
+        <CameraRead cam={cam}>{() => null}</CameraRead>
+        {pick}
+      </div>
+    );
+  }
   return (
     <CameraRead cam={cam}>
       {(c) => (
