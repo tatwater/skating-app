@@ -1,4 +1,4 @@
-import type { LatLng } from '@skating/core';
+import type { LatLng, OfferedFrom } from '@skating/core';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { ConsoleModeProvider } from './ConsoleMode';
@@ -16,6 +16,7 @@ const choices = (over: {
   n: number;
   chosenId?: string;
   near?: LatLng;
+  from?: OfferedFrom;
   resettle?: string;
   onChoose?: (id: string | undefined) => void;
 }) => (
@@ -24,7 +25,7 @@ const choices = (over: {
       what="launch"
       pins={pins(over.n)}
       body={null}
-      near={over.near}
+      by={over.near && { near: over.near, from: over.from ?? { is: 'bay', name: 'North Bay' } }}
       {...(over.resettle !== undefined ? { resettle: over.resettle } : {})}
       chosenId={over.chosenId}
       onChoose={over.onChoose ?? (() => {})}
@@ -55,6 +56,60 @@ it('moves none of them when what’s near changes: a bay that comes in late brin
   rerender(choices({ n: 20, near: far, resettle: 'bay' }));
   expect(names().slice(0, before.length)).toEqual(before);
   expect(names().slice(before.length)[0]).toBe('Launch 19');
+});
+
+it('says what they start with where there’s an order to them, and not over what a search finds', () => {
+  const NORTH = 'Starts with the ones nearest North Bay';
+  const near = { lat: 43.2, lng: -72 };
+  const { rerender, unmount } = render(choices({ n: 20, near }));
+  expect(names()[0]).toBe('Launch 19');
+  expect(screen.getByText(NORTH)).toBeInTheDocument();
+  // They stay where they are when a launch is chosen, so they still start with the bay's.
+  const launch = { near: { lat: 43, lng: -72 }, from: { is: 'launch', name: 'Launch 0' } } as const;
+  rerender(choices({ n: 20, ...launch, resettle: 'launch' }));
+  expect(names()[0]).toBe('Launch 19');
+  expect(screen.getByText(NORTH)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /^More/ }));
+  expect(screen.getByText(NORTH)).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Launch 3' } });
+  expect(screen.queryByText(NORTH)).toBeNull();
+  unmount();
+  // Settled with the launch already chosen, they're in order of it.
+  render(choices({ n: 20, ...launch }));
+  expect(screen.getByText('Starts with the ones nearest Launch 0')).toBeInTheDocument();
+});
+
+it('says nothing of an order that isn’t theirs', () => {
+  const said = () => screen.queryByText(/^Starts with/);
+  const near = { lat: 43.2, lng: -72 };
+  // One is in no order, and neither are those with nowhere to go by.
+  const one = render(choices({ n: 1, near }));
+  expect(said()).toBeNull();
+  one.unmount();
+  render(choices({ n: 20 }));
+  expect(said()).toBeNull();
+});
+
+it('says it was the spot they had before once that’s taken back', () => {
+  const near = { lat: 43.2, lng: -72 };
+  const { rerender } = render(choices({ n: 20, near, from: { is: 'spot' } }));
+  expect(screen.getByText('Starts with the ones nearest the spot you marked')).toBeInTheDocument();
+  rerender(choices({ n: 20, resettle: 'none' }));
+  expect(
+    screen.getByText('Starts with the ones nearest the spot you had before'),
+  ).toBeInTheDocument();
+});
+
+it('a bay that comes in after them doesn’t say they start with its own', () => {
+  const near = { lat: 43.2, lng: -72 };
+  const { rerender, unmount } = render(choices({ n: 20 }));
+  rerender(choices({ n: 20, near, resettle: 'bay' }));
+  expect(screen.queryByText(/^Starts with/)).toBeNull();
+  unmount();
+  // With none of them there yet, it's first.
+  const empty = render(choices({ n: 0 }));
+  empty.rerender(choices({ n: 20, near, resettle: 'bay' }));
+  expect(screen.getByText('Starts with the ones nearest North Bay')).toBeInTheDocument();
 });
 
 it('keeps one from further down where it is when it’s taken back', () => {

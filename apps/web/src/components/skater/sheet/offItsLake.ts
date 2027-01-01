@@ -13,6 +13,7 @@ import {
   selectedChips,
   selectedValues,
   sheetAudience,
+  sheetQuality,
   thicknessAnswerTyped,
   unplacedByTheApp,
   type Where,
@@ -164,7 +165,8 @@ export function answersGiven(report: SheetReport): string[] {
   return only([
     [
       'how it was',
-      has('quality') || (has('suitability') && sheetAudience(report.sheet) !== undefined),
+      (has('quality') && sheetQuality(report.sheet) !== undefined) ||
+        (has('suitability') && sheetAudience(report.sheet) !== undefined),
     ],
     ['how you saw it', selectedChips(sheet, 'observedFrom').length > 0],
     [from === 'on_ice' ? 'what you saw but didn’t skate' : 'what you saw', has('sightings')],
@@ -300,7 +302,8 @@ export function reportRemovalWords(post: PostSheet, report: SheetReport): string
   const stays = wrote(post)
     ? 'Your words stay, and so does the rest of your post.'
     : 'The rest of your post stays.';
-  return [...(words.length > 0 ? words : ['You haven’t said anything about it yet.']), stays].join(
-    ' ',
-  );
+  return [
+    ...(words.length > 0 ? words : ['You haven’t added anything for this lake yet.']),
+    stays,
+  ].join(' ');
 }

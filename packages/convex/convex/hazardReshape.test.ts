@@ -1,4 +1,5 @@
 import {
+  answerPinWords,
   type ClosedFor,
   CROSSING_NO_ANSWER_WORDS,
   CROSSING_RIDGE_GONE_WORDS,
@@ -8,6 +9,7 @@ import {
   closedWords,
   crossingAfter,
   crossingOnto,
+  drawnHazardKey,
   HAZARD_OFF_WATER_WORDS,
   HAZARD_VERDICTS,
   LIMITS,
@@ -522,6 +524,66 @@ describe('a hazard an answer put up, moved, and then taken off the map', () => {
     expect((await dropped.row(dropped.id)).authorDeletedAt).toBeDefined();
     const after = await reportOf(dropped.t, dropped.reportId);
     expect(after.movedThenTakenBack ?? []).toEqual([]);
+  });
+
+  test('is said of one filed with the form as well, to its author alone, and by every edit after', async () => {
+    const w = await world();
+    const reportId = await post(w.author, w.lake, {
+      accident: undefined,
+      observedFrom: 'shore',
+      hazards: [
+        pinArgs({ type: 'pressure_ridge', description: 'By the big rock' }),
+        pinArgs({ type: 'open_water' }, 900),
+      ],
+    });
+    const [moved, left] = (await reportOf(w.t, reportId)).hazardIdsCreated as [HazardId, HazardId];
+    // One an answer put up, from before those said which.
+    const old = await w.draw(
+      w.author,
+      pinArgs({ description: answerPinWords('Open water') }, 1200),
+    );
+    await w.t.run(async (ctx) => {
+      await ctx.db.patch(old, { originReportId: reportId, movedAt: Date.now() });
+      await ctx.db.patch(reportId, { hazardIdsCreated: [moved, left, old] });
+    });
+    await w.reshape(moved, spot(300));
+    for (const hazardId of [moved, moved, left, old])
+      await w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId });
+    const read = (reader: typeof w.author) => reader.as.query(api.reports.get, { reportId });
+    const key = drawnHazardKey('pressure_ridge');
+    expect((await read(w.author))?.movedThenTakenBack).toEqual([key]);
+    // Nothing anybody else is sent says there was a move, what it was of, or where either place was.
+    const theirs = {
+      report: await read(w.other),
+      hazards: await w.other.as.query(api.hazards.listForReport, { reportId }),
+      around: await w.other.as.query(api.hazards.aroundReport, { reportId }),
+    };
+    expect(theirs.report).not.toHaveProperty('movedThenTakenBack');
+    expect(theirs.report?.hazardIdsCreated).toEqual([]);
+    expect(theirs.hazards).toEqual([]);
+    // Nor what its author marked there that day, apart from it or not.
+    expect(theirs.around).toMatchObject({ also: [], markedToo: [], onLake: [] });
+    expect(JSON.stringify(theirs)).not.toMatch(/drawn:|pressure_ridge|big rock/);
+
+    await edit(w.author, reportId, { observedFrom: 'shore', sightings: [south] });
+    expect((await reportOf(w.t, reportId)).movedThenTakenBack).toEqual([key]);
+  });
+
+  test('isn’t said of a crossing that only went where its ridge did', async () => {
+    const w = await world();
+    const reportId = await post(w.author, w.lake, { accident: undefined, hazards: [ridgeArgs()] });
+    const [ridge] = (await reportOf(w.t, reportId)).hazardIdsCreated as [HazardId];
+    const crossing = await w.draw(w.author, crossingArgs(ridge));
+    await w.t.run(async (ctx) => {
+      await ctx.db.patch(crossing, { originReportId: reportId });
+      await ctx.db.patch(reportId, { hazardIdsCreated: [ridge, crossing] });
+    });
+    await w.reshape(ridge, line(40));
+    expect((await w.t.run((ctx) => ctx.db.get(crossing)))?.movedAt).toBeDefined();
+    await w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: ridge });
+    const after = await reportOf(w.t, reportId);
+    expect(after.hazardIdsCreated).toEqual([]);
+    expect(after.movedThenTakenBack).toEqual([drawnHazardKey('pressure_ridge')]);
   });
 
   test('is said of one that isn’t on the report’s own list of them, too', async () => {

@@ -987,6 +987,126 @@ describe('weatherArchive: the public read guard', () => {
   });
 });
 
+describe('weatherArchive: the report sheet’s hours are as they turned out', () => {
+  const NINE = Date.UTC(2027, 0, 12, 14); // 9 AM at the lake
+  const dates = ['2027-01-10', '2027-01-11', '2027-01-12'];
+  const EST = {
+    timezone: 'America/New_York',
+    utcOffsetSeconds: -18_000,
+    offsetFor: () => -18_000,
+  };
+  const TODAY = Date.UTC(2027, 0, 12);
+
+  /** The service: 1 PM forecast at -1 and cloudy, and, once it has happened, 0 and clear. */
+  const serve = () =>
+    vi.fn(async () => {
+      const over = Date.now() >= NINE + 5 * HOUR;
+      const body = unixResponse(dates, {
+        zone: EST,
+        tempFor: (date, h) => (date === '2027-01-12' && h === 13 ? (over ? 0 : -1) : -5),
+        codeFor: (i) => (i === 2 * 24 + 13 && !over ? 3 : 0),
+      });
+      return okJson(body);
+    });
+  const HOUR = 3_600_000;
+  const onePm = (answer: { hours: { dayMs: number; hours: { localHour: number }[] }[] } | null) =>
+    answer?.hours.find((d) => d.dayMs === TODAY)?.hours.find((h) => h.localHour === 13);
+
+  async function opened() {
+    vi.useFakeTimers();
+    vi.setSystemTime(NINE);
+    const t = convexTest(schema, modules);
+    const waterBodyId = await seedBody(t);
+    const fetchMock = serve();
+    vi.stubGlobal('fetch', fetchMock);
+    const viewer = await asViewer(t);
+    const read = (settledDayMs?: number) =>
+      viewer.action(api.weatherArchive.getWeatherDaysForBody, {
+        waterBodyId,
+        days: 2,
+        ...(settledDayMs !== undefined ? { settledDayMs } : {}),
+      });
+    await read();
+    return { t, waterBodyId, viewer, read, fetchMock };
+  }
+  afterEach(() => vi.useRealTimers());
+
+  test('an hour stored before it happened is fetched again, and says what the posted report will', async () => {
+    const { t, waterBodyId, viewer, read, fetchMock } = await opened();
+    vi.setSystemTime(NINE + 5 * HOUR + 10 * 60_000); // 2:10 PM
+    // The lake's own panel still reads what it holds.
+    expect(onePm(await read())).toMatchObject({ temperatureC: -1, weatherCode: 3 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const sheet = onePm(await read(TODAY));
+    expect(sheet).toMatchObject({ temperatureC: 0, weatherCode: 0 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    const reportId = await t.run(async (ctx) =>
+      ctx.db.insert('reports', {
+        authorId: (await ctx.db.query('profiles').first())?._id as Id<'profiles'>,
+        waterBodyId,
+        point: { lat: 44, lng: -72 },
+        skateEndTime: NINE + 4.5 * HOUR, // 1:30 PM
+        reportTime: Date.now(),
+        source: 'native',
+        iceTypes: [],
+        surfaceTags: [],
+        moderationStatus: 'visible',
+        photoIds: [],
+        hazardIdsCreated: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+    await viewer.action(internal.conditions.autofillConditions, { reportId });
+    expect((await t.run((ctx) => ctx.db.get(reportId)))?.conditions).toMatchObject({
+      airTempC: 0,
+      sky: 'clear',
+    });
+  });
+
+  test('a skate on a day the lake isn’t held for yet has it on the first asking', async () => {
+    const { t, read, fetchMock } = await opened();
+    // Yesterday is the newest there is, all of it over when it was fetched.
+    await t.run(async (ctx) => {
+      for (const table of ['weatherDays', 'weatherHours'] as const)
+        for (const row of await ctx.db.query(table).collect())
+          if (row.dayMs === TODAY) await ctx.db.delete(row._id);
+          else await ctx.db.patch(row._id, { fetchedAt: NINE });
+    });
+    vi.setSystemTime(NINE + 5 * HOUR);
+    expect(onePm(await read(TODAY))).toMatchObject({ temperatureC: 0 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('a skate on a day that was over when it was fetched is never asked about again', async () => {
+    const { read, fetchMock } = await opened();
+    // Yesterday's hours were all over at nine this morning. Today's since then are no matter to it.
+    vi.setSystemTime(NINE + 8 * HOUR);
+    await read(TODAY - 24 * HOUR);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('once an hour and no more', async () => {
+    const { read, fetchMock } = await opened();
+    await read(TODAY);
+    vi.setSystemTime(NINE + 50 * 60_000);
+    await read(TODAY);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(NINE + 70 * 60_000);
+    await read(TODAY);
+    await read(TODAY);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('when the service doesn’t answer it shows what it holds', async () => {
+    const { read, fetchMock } = await opened();
+    fetchMock.mockImplementation(async () => new Response('', { status: 500 }));
+    vi.setSystemTime(NINE + 5 * HOUR);
+    expect(onePm(await read(TODAY))).toMatchObject({ temperatureC: -1 });
+  });
+});
+
 describe('weatherArchive: the cell registry has a producer (and a reconciler)', () => {
   /** Open the season so the sweep is allowed to spend anything. */
   async function openSeason(t: ReturnType<typeof convexTest>) {

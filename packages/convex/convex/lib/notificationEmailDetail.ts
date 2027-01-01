@@ -26,6 +26,7 @@ import {
   type NotificationView,
   notesExcerpt,
   type SkateQuality,
+  shownQuality,
   standingOf,
   type ThinIce,
 } from '@skating/core';
@@ -244,12 +245,13 @@ async function emailReport(
   const author = await load.get('profiles', r.authorId);
   if (isSeedProfile(author)) return null;
   const where = subAreaLabel(r);
+  const quality = shownQuality(r);
   const quote = withQuote ? notesExcerpt(r.notes) : undefined;
   return {
     who: publicAuthor(author, now).displayName,
     ...(where !== undefined ? { where } : {}),
     at: r.skateEndTime,
-    ...(r.skateQuality !== undefined ? { quality: r.skateQuality } : {}),
+    ...(quality !== undefined ? { quality } : {}),
     ...(quote !== undefined ? { quote } : {}),
   };
 }

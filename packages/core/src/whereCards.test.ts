@@ -8,8 +8,10 @@ import {
   selectedValues,
   setAsideWords,
   sheetReducer,
+  sheetTakenOffByVantage,
   toReportInput,
 } from './reportSheet';
+import { pinGroundOf, sightingPinHints, WHOLE_LAKE_PIN_HINT } from './sightingHazards';
 import { SECTORS } from './types';
 import { isWholeLakeOpen, type Where } from './where';
 import { deselectEveryPlace, whereCardsFor, whereLineWords, whereMarkText } from './whereCards';
@@ -161,6 +163,37 @@ describe('the whole lake (D695)', () => {
     );
     // Of ice, it's a place like any other.
     expect(line({ type: 'frozen', where: WHOLE })).toBe('All placed. Change one');
+    // Under it, a line that says one has no place in the report: this doesn't say they're all placed.
+    const left = (...sightings: { type: string; where?: Where }[]) =>
+      whereLineWords(seen('shore', sightings).cards(), true);
+    expect(left({ type: 'open', where: { sector: 'N' } })).toBe('Change one');
+    expect(left({ type: 'open', where: WHOLE })).toBe('The whole lake. Change it');
+    expect(left({ type: 'open' })).toBe('1 of 1 to answer');
+  });
+
+  it('takes *Great* off as any look from shore does, and says each thing once (D703)', () => {
+    let s = sheetReducer(emptySheet(0, 'wb1'), {
+      type: 'select',
+      field: 'quality',
+      key: 'great',
+      value: 'great',
+    });
+    s = sheetReducer(s, { type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' });
+    s = sheetReducer(s, {
+      type: 'select',
+      field: 'sightings',
+      key: 'open',
+      value: { type: 'open', where: WHOLE },
+    });
+    expect(sheetTakenOffByVantage(s)).toBe(
+      'How was it? no longer says Great, since you weren’t out on the ice.',
+    );
+    const input = toReportInput(s);
+    expect(input.skateQuality).toBeUndefined();
+    expect(input.sightings).toEqual([{ type: 'open', where: WHOLE }]);
+    expect(
+      sightingPinHints([{ type: 'open', where: WHOLE }], pinGroundOf(null), true, setAsideWords(s)),
+    ).toEqual([WHOLE_LAKE_PIN_HINT]);
   });
 
   it('is the one place there is: the others go, and there’s no other to add', () => {

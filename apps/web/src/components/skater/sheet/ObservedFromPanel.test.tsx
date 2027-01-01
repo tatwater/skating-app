@@ -19,7 +19,7 @@ import {
   WHOLE_LAKE_PIN_HINT,
   type Where,
 } from '@skating/core';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setSheet } from '@/lib/sheetStore';
@@ -31,7 +31,7 @@ import type { SheetBody } from './useSheetBody';
 vi.mock('convex/react', () => convexReact);
 
 const { ConsoleModeProvider, useConsoleMode } = await import('./ConsoleMode');
-const { ObservedFromPanel } = await import('./ReportPanels');
+const { HowWasIt, ObservedFromPanel } = await import('./ReportPanels');
 const { SAME_HAZARD_WORDS } = await import('./SameHazard');
 
 const NOW = Date.UTC(2026, 0, 10, 20);
@@ -174,6 +174,47 @@ it('says what it took off Who is it for?, where it was answered, and takes the w
   expect(skated.ok && skated.normalized.suitability).toBe('not_for_beginners');
 });
 
+it('says what it took off How was it? with it, and that row offers Poor alone', () => {
+  const get = renderPanel([
+    { type: 'select', field: 'quality', key: 'great', value: 'great' },
+    {
+      type: 'select',
+      field: 'suitability',
+      key: 'beginner_friendly',
+      value: 'beginner_friendly',
+    },
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: 'From shore' }));
+  expect(
+    screen.getByText(
+      'How was it? no longer says Great, and Who is it for? no longer says Beginner-friendly, since you weren’t out on the ice.',
+    ),
+  ).toBeVisible();
+  const row = render(
+    <HowWasIt
+      report={get()}
+      body={null}
+      dispatch={vi.fn()}
+      setReport={vi.fn()}
+      gaps={new Set()}
+      editing={false}
+      timeZone="America/New_York"
+    />,
+  );
+  const inRow = within(row.container);
+  for (const name of ['Great', 'Good', 'Fair'])
+    expect(inRow.queryByRole('button', { name })).toBeNull();
+  expect(inRow.getByRole('button', { name: 'Poor' })).toHaveAttribute('aria-pressed', 'false');
+  expect(
+    inRow.getByText(
+      'We’ve taken off Great, since you weren’t out on the ice. You can pick Poor, or leave it blank.',
+    ),
+  ).toBeVisible();
+  row.unmount();
+  fireEvent.click(screen.getByRole('button', { name: 'On the ice' }));
+  expect(toReportInput(get().sheet).skateQuality).toBe('great');
+});
+
 it('how it was seen taken back leaves what was seen in view, and says what’s wanted', () => {
   const get = renderPanel([
     { type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' },
@@ -223,6 +264,10 @@ describe('a hazard one of these put on the map, moved there since', () => {
     edited({ movedSightings: [key], movedThenTakenBack: [key] });
     expect(screen.getByText(TAKEN_BACK_SIGHTING_HINT)).toBeInTheDocument();
     expect(screen.queryByText(MOVED_SIGHTING_HINT)).toBeNull();
+    // Nothing over it says that it's placed, and it can still be given another.
+    expect(screen.queryByText(/All placed/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Change one' }));
+    expect(screen.getByText('Where was the open water?')).toBeInTheDocument();
   });
 });
 
@@ -275,6 +320,14 @@ describe('What did you see? — located sightings (D210)', () => {
     // Deselecting the chip takes every place it was said of.
     fireEvent.click(screen.getByRole('button', { name: /Open water/ }));
     expect(selectedValues(get().sheet, 'sightings')).toEqual([]);
+  });
+
+  it('secondhand: asks what was seen, by whoever it was', () => {
+    renderPanel([
+      { type: 'select', field: 'observedFrom', key: 'secondhand', value: 'secondhand' },
+    ]);
+    expect(screen.getByText('What was seen?')).toBeInTheDocument();
+    expect(screen.queryByText('What did you see?')).not.toBeInTheDocument();
   });
 
   it('from shore: any sighting, no where asked for', () => {
