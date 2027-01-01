@@ -16859,3 +16859,6 @@ read "This comment is hidden.", as if a moderator had done it. It reads "Deleted
 - **An edit is kept like any words not sent yet** (`unsentWords.ts`): it is open again on the way back, and *Cancel* is
   what drops it. *Reply* never closes a box with words in it. Saving an edit that changes nothing sends nothing, so the
   comment doesn't say "edited".
+- **Esc while writing is out of the words, not out of the report.** The words stay and the focus rests beside the box; the
+  next Esc closes the card. In a reply's or an edit's box with nothing new in it, Esc closes that box. From the empty box
+  under a thread it closes the report, as before.

@@ -504,7 +504,12 @@ export const TurnAReport: Story = {
         ),
       );
     };
+    // More than once: what loses the focus on the way back does it about every other time.
     for (const [width, height] of [
+      [844, 390],
+      [390, 844],
+      [844, 390],
+      [390, 844],
       [844, 390],
       [390, 844],
     ] as const) {

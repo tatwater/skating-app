@@ -34,6 +34,7 @@ import { Textarea } from '../../kit/textarea';
 import { toast } from '../../kit/toast';
 import { PersonName } from '../../PersonName';
 import { DELETE_COMMENT_TITLE, DELETE_COMMENT_WORDS } from './deleteWords';
+import { useCardEscape } from './InsetCard';
 import { ageLabel } from './panelTime';
 import { writeError } from './RatingsRow';
 import { type CommentPlace, editOf, type UnsentComments, useOwnComments } from './unsentComments';
@@ -151,6 +152,8 @@ export function CommentThreadView({
 /** What a compose box holds, and what it tells as it goes: `UnsentComments` for one place. */
 interface ComposeBox {
   body: string;
+  /** Words in it that are nowhere else: not the posted ones an edit starts from. */
+  unsaved: boolean;
   sending: boolean;
   onType: (body: string) => void;
   onDrop: () => void;
@@ -163,6 +166,7 @@ function boxFor(words: UnsentComments, place?: CommentPlace, posted = ''): Compo
   const held = words.read(place);
   return {
     body: held?.body ?? posted,
+    unsaved: held !== undefined && held.body !== posted,
     sending: held?.sending ?? false,
     onType: (body) => words.type(body, place),
     onDrop: () => words.drop(place),
@@ -402,11 +406,34 @@ function Compose({
   const field = outerField ?? ownField;
   const toEnd = useCaretAtEnd();
   const valid = isValidCommentBody(box.body.trim());
+  const label = placeholder.replace('…', '');
 
   const close = () => {
     const focus = document.activeElement;
-    onClose?.(focus === document.body || root.current?.contains(focus) === true);
+    const heldFocus = focus === document.body || root.current?.contains(focus) === true;
+    if (onClose) onClose(heldFocus);
+    // *Post* has nothing to press once the box is empty, and a button that goes dead drops the focus.
+    else if (heldFocus) root.current?.focus({ preventScroll: true });
   };
+  const cancel = () => {
+    box.onDrop();
+    close();
+  };
+
+  // Esc while writing is out of the words, not out of the report: they stay, and the next one closes
+  // the card. A reply's or an edit's box with nothing new in it closes instead.
+  const [typing, setTyping] = useState(false);
+  // Asked a moment later, and not of a box that's out of sight: a phone being turned hides the box on its
+  // way to the other frame (`Carried`), and a render in the middle of that lost it the focus.
+  const onBlur = () =>
+    setTimeout(() => {
+      const el = field.current;
+      if (el !== document.activeElement && (el?.checkVisibility?.() ?? true)) setTyping(false);
+    });
+  useCardEscape(typing && (box.unsaved || onClose !== undefined), () => {
+    if (box.unsaved) root.current?.focus({ preventScroll: true });
+    else cancel();
+  });
 
   const submit = async () => {
     // This render's box, to the end: whoever pressed Post is whose words are done with.
@@ -425,7 +452,15 @@ function Compose({
   };
 
   return (
-    <div ref={root} data-slot="comment-compose" className="flex flex-col gap-(--space-2)">
+    // biome-ignore lint/a11y/useSemanticElements: a place for the focus to rest beside the words; a fieldset would draw its own frame.
+    <div
+      ref={root}
+      role="group"
+      aria-label={label}
+      tabIndex={-1}
+      data-slot="comment-compose"
+      className="flex flex-col gap-(--space-2) outline-none focus-visible:shadow-focus"
+    >
       {note !== undefined && (
         <p data-slot="comment-note" className="m-0 text-assist leading-body text-fg1">
           {note}
@@ -440,8 +475,13 @@ function Compose({
         )}
         <Textarea
           ref={field}
-          {...toEnd}
-          aria-label={placeholder.replace('…', '')}
+          onPointerDown={toEnd.onPointerDown}
+          onFocus={(event) => {
+            setTyping(true);
+            toEnd.onFocus(event);
+          }}
+          onBlur={onBlur}
+          aria-label={label}
           placeholder={placeholder}
           maxLength={COMMENT_BODY_MAX_LENGTH}
           autoFocus={autoFocus}
@@ -460,14 +500,7 @@ function Compose({
           {submitLabel}
         </Button>
         {onClose !== undefined && (
-          <Button
-            size="sm"
-            variant="bare"
-            onClick={() => {
-              box.onDrop();
-              close();
-            }}
-          >
+          <Button size="sm" variant="bare" onClick={cancel}>
             Cancel
           </Button>
         )}

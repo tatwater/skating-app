@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { must, phoneScreen, realFinger, realKeyboard, settled } from '../../kit/storyKit';
 import { type CommentNodeData, CommentThreadView } from './CommentThread';
@@ -121,5 +121,64 @@ export const TapInHeldWords: Story = {
     await realFinger()([{ x: left + 40, y: top + 18 }]);
     await waitFor(() => expect(box).toHaveFocus());
     await expect(box.selectionStart).toBeLessThan(HELD.length / 2);
+  },
+};
+
+const closed = fn();
+
+/** Esc while writing is out of the words; the report only closes with the one after. */
+export const Escape: Story = {
+  render: () => <Report onClose={closed} />,
+  beforeEach: () => {
+    closed.mockClear();
+  },
+  play: async () => {
+    const keys = realKeyboard();
+    const box = (name: string) => body.queryByRole('textbox', { name });
+    const press = (name: string) => userEvent.click(must(body.getAllByRole('button', { name })[0]));
+    await body.findByRole('textbox', { name: 'Add a comment' });
+
+    // A reply with words in it: they stay, and the keyboard is beside them.
+    await press('Reply');
+    await waitFor(() => expect(box('Write a reply')).toHaveFocus());
+    await keys.press('Still steaming{Escape}');
+    await expect(box('Write a reply')).toHaveValue('Still steaming');
+    const beside = body.getByRole('group', { name: 'Write a reply' });
+    await expect(beside).toHaveFocus();
+    await keys.press('{Tab}');
+    await expect(box('Write a reply')).toHaveFocus();
+    await userEvent.click(within(beside).getByRole('button', { name: 'Cancel' }));
+
+    // With nothing in it, the box is what closes.
+    await press('Reply');
+    await keys.press('{Escape}');
+    await waitFor(() => expect(box('Write a reply')).toBeNull());
+    await press('Edit');
+    await keys.press('{Escape}');
+    await waitFor(() => expect(box('Edit your comment')).toBeNull());
+    await waitFor(() => expect(body.getByRole('button', { name: 'Edit' })).toHaveFocus());
+    await expect(closed).not.toHaveBeenCalled();
+
+    // The thread's own box: out of the words, then out of the report.
+    const own = must(box('Add a comment'));
+    own.focus();
+    await keys.press('Was the lead{Escape}');
+    await expect(closed).not.toHaveBeenCalled();
+    await expect(own).toHaveValue('Was the lead');
+    await keys.press('{Escape}');
+    await waitFor(() => expect(closed).toHaveBeenCalledOnce());
+  },
+};
+
+/** With nothing typed there's nothing to stand in the way: Esc closes the report, as ever. */
+export const EscapeFromAnEmptyBox: Story = {
+  render: () => <Report onClose={closed} />,
+  beforeEach: () => {
+    closed.mockClear();
+  },
+  play: async () => {
+    await userEvent.click(await body.findByRole('textbox', { name: 'Add a comment' }));
+    await realKeyboard().press('{Escape}');
+    await waitFor(() => expect(closed).toHaveBeenCalledOnce());
   },
 };

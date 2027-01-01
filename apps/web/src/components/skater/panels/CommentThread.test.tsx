@@ -22,6 +22,7 @@ vi.mock('@/lib/analytics', async (load) => ({
 import { forgetAccountScoped } from '@/lib/accountScoped';
 import { Comments } from './Comments';
 import { type CommentNodeData, CommentThreadView, DeleteComment } from './CommentThread';
+import { InsetCard, PanelColumn } from './InsetCard';
 
 // The armed action's dots ask jsdom for Web Animations.
 polyfillAnimate();
@@ -251,6 +252,44 @@ describe('CommentThreadView', () => {
       expect(screen.queryByRole('textbox', { name: 'Edit your comment' })).toBeNull();
       expect(other).toHaveFocus();
     });
+  });
+
+  it('Esc in a card is out of the words first, then out of an empty box, then out of the card', async () => {
+    const onClose = vi.fn();
+    render(
+      <PanelColumn>
+        <InsetCard backTo="Lac" onClose={onClose} returnKey="c" label="Report">
+          <CommentThreadView
+            nodes={NODES}
+            now={now}
+            viewer={{ displayName: 'Kate Donovan' }}
+            onCreate={vi.fn().mockResolvedValue(undefined)}
+            onEdit={vi.fn()}
+            onRemove={vi.fn()}
+          />
+        </InsetCard>
+      </PanelColumn>,
+    );
+    // The card takes the focus as it opens.
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
+    const reply = screen.getAllByRole('button', { name: 'Reply' })[0] as HTMLElement;
+    await userEvent.click(reply);
+    await userEvent.keyboard('Still');
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('textbox', { name: 'Write a reply' })).toHaveValue('Still');
+    expect(screen.getByRole('group', { name: 'Write a reply' })).toHaveFocus();
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Write a reply' }));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('textbox', { name: 'Write a reply' })).toBeNull();
+    expect(reply).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Posting leaves the focus beside the emptied box, not on the page.
+    await userEvent.type(screen.getByRole('textbox', { name: 'Add a comment' }), 'Nice.');
+    await userEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Add a comment' })).toHaveFocus());
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('a second press on Reply closes an empty box, and never one with words in it', async () => {
