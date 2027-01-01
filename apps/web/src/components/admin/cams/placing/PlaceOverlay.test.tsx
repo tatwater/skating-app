@@ -179,6 +179,12 @@ describe('with no pin', () => {
       fireEvent.pointerUp(zoom, { clientX: 5, clientY: 5, isPrimary: true });
       fireEvent.click(zoom);
     }
+    // MapLibre's credits open from a `<summary>`, not a button.
+    const credits = document.createElement('summary');
+    credits.className = 'maplibregl-ctrl';
+    document.querySelector('[data-slot=cam-place-map]')?.append(credits);
+    fireEvent.pointerDown(credits, { clientX: 5, clientY: 5, button: 0, isPrimary: true });
+    fireEvent.pointerUp(credits, { clientX: 5, clientY: 5, isPrimary: true });
     expect(changed).not.toHaveBeenCalled();
   });
 });
