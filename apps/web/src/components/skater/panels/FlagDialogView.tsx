@@ -21,6 +21,7 @@ import { Textarea } from '../../kit/textarea';
 import { toast } from '../../kit/toast';
 import { CharactersLeft } from '../feedback/CharactersLeft';
 import { useRoomToWrite } from '../feedback/useRoomToWrite';
+import { StillWaiting } from '../StillWaiting';
 import {
   type FlagReason,
   type FlagTarget,
@@ -320,6 +321,11 @@ export function FlagDialogView({
             </>
           )}
         </DialogBody>
+        {/* By the button it's about: on a small phone the body scrolls, and its foot is out of sight. */}
+        <StillWaiting
+          waiting={flag.sending}
+          className="shrink-0 px-gutter pt-(--space-2) pb-(--space-3) max-md:px-(--space-5)"
+        />
         <DialogFooter>
           {done ? (
             <DialogClose render={<Button />}>Close</DialogClose>
@@ -336,7 +342,8 @@ export function FlagDialogView({
             </>
           ) : (
             <>
-              <DialogClose render={<Button />}>Cancel</DialogClose>
+              {/* What's on its way can't be called back: the box closes, and it still goes. */}
+              <DialogClose render={<Button />}>{flag.sending ? 'Close' : 'Cancel'}</DialogClose>
               <Button
                 variant="primary"
                 data-attr="flag-send"

@@ -2,7 +2,11 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const convex = vi.hoisted(() => ({
-  state: { isWebSocketConnected: false, hasEverConnected: false },
+  state: { isWebSocketConnected: false, hasEverConnected: false } as {
+    isWebSocketConnected: boolean;
+    hasEverConnected: boolean;
+    inflightMutations?: number;
+  },
 }));
 vi.mock('convex/react', () => ({
   useConvexConnectionState: () => convex.state,
@@ -108,6 +112,15 @@ describe('useConnection', () => {
       vi.advanceTimersByTime(RETRY_STAMP_MS);
     });
     expect(result.current.lastTriedAt).toBe((first as number) + RETRY_STAMP_MS);
+  });
+
+  it('knows while something sent is still unanswered', () => {
+    convex.state = { isWebSocketConnected: false, hasEverConnected: true, inflightMutations: 1 };
+    const { result, rerender } = renderHook(() => useConnection());
+    expect(result.current.unanswered).toBe(true);
+    convex.state = { isWebSocketConnected: true, hasEverConnected: true, inflightMutations: 0 };
+    rerender();
+    expect(result.current.unanswered).toBe(false);
   });
 
   it('remembers when the socket dropped and reads offline after the reconnect grace', () => {

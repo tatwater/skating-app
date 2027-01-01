@@ -6,7 +6,8 @@ import { cn } from '@/lib/utils';
 /**
  * The shell's layout, props only: the top bar over the page in one grid, the page filling the rest
  * of the window and scrolling on its own (a map page fills it exactly and never scrolls). The
- * overlay slot is positioned against the page area — the offline plate sits a gap under the bar.
+ * overlay slot is the page area's own: the offline plate takes a strip at its head, and the page and
+ * any sheet open in it start under that.
  * The dock slot is a strip at the page area's foot that takes its own room: the page stops above it,
  * so nothing docked there ever covers the page (a map's controls, a hazard in a list).
  *

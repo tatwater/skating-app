@@ -21,6 +21,7 @@ vi.mock('@/lib/analytics', async (load) => ({
 }));
 
 import { forgetAccountScoped } from '@/lib/accountScoped';
+import { WAITING_FOR_SIGNAL } from '../StillWaiting';
 import { Comments } from './Comments';
 import { type CommentNodeData, CommentThreadView, DeleteComment } from './CommentThread';
 import { InsetCard, PanelColumn } from './InsetCard';
@@ -618,6 +619,36 @@ describe('Comments', () => {
       expect(submitOf(box(), 'Post')).toHaveAttribute('aria-busy', 'true');
       landed.resolve();
       await waitFor(() => expect(box()).toHaveValue(''));
+    });
+
+    it('with no signal a comment, a reply and an edit each say what they’re waiting on', async () => {
+      const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      const landed = pending();
+      for (const name of ['comments:create', 'comments:update'])
+        fakes.mutations.set(
+          name,
+          vi.fn(() => landed.promise),
+        );
+      fakes.queries.set('comments:listByReport', NODES);
+      render(thread());
+      await userEvent.type(box(), 'Nice.');
+      expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
+      await userEvent.click(submitOf(box(), 'Post'));
+      await userEvent.click(screen.getAllByRole('button', { name: 'Reply' })[0] as HTMLElement);
+      const reply = screen.getByRole('textbox', { name: 'Write a reply' });
+      await userEvent.type(reply, 'Same here.');
+      await userEvent.click(submitOf(reply, 'Reply'));
+      await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      const edit = screen.getByRole('textbox', { name: 'Edit your comment' });
+      await userEvent.type(edit, ' More.');
+      await userEvent.click(submitOf(edit, 'Save'));
+      for (const field of [box(), reply, edit])
+        expect(field.closest('[data-slot="comment-compose"]')).toHaveTextContent(
+          WAITING_FOR_SIGNAL,
+        );
+      await act(async () => landed.resolve());
+      expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
+      online.mockRestore();
     });
 
     it('leaves someone writing the next one where they are when it lands', async () => {

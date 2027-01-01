@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils';
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { Button } from '../../kit/button';
 import { toast } from '../../kit/toast';
+import { StillWaiting } from '../StillWaiting';
 
 /**
  * The thumbs (D50; boards 2.1, 2.4, 2.6/2.7): **Helpful** with its public count, and **Not helpful**,
@@ -167,15 +168,20 @@ export function RatingsRow({
   };
 
   return (
-    <RatingsRowView
-      helpful={summary?.helpful ?? 0}
-      mine={summary?.mine ?? null}
-      canRate={canRate}
-      pending={pending}
-      loading={summary === undefined}
-      {...(compact !== undefined ? { compact } : {})}
-      withUnhelpful={offersUnhelpful}
-      onRate={(verdict) => void onRate(verdict)}
-    />
+    <>
+      <RatingsRowView
+        helpful={summary?.helpful ?? 0}
+        mine={summary?.mine ?? null}
+        canRate={canRate}
+        pending={pending}
+        loading={summary === undefined}
+        {...(compact !== undefined ? { compact } : {})}
+        withUnhelpful={offersUnhelpful}
+        onRate={(verdict) => void onRate(verdict)}
+      />
+      {/* A line of its own in the card's foot, over the thumbs so they stay where they were pressed;
+          under them in a row of a list. */}
+      <StillWaiting waiting={pending} className={cn('basis-full', !compact && '-order-1')} />
+    </>
   );
 }

@@ -1,9 +1,6 @@
-import { useRouterState } from '@tanstack/react-router';
-import { type ReactNode, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useSyncExternalStore } from 'react';
 
-import { isMapRoute } from '@/lib/mapSelection';
 import { retryConnection, useBrowserOnline, useConnection } from '@/lib/useConnection';
-import { cn } from '@/lib/utils';
 
 import { Splash } from '../Splash';
 import { OfflinePlate, OfflineScreen } from './OfflineScreen';
@@ -60,8 +57,10 @@ function ConnectedFirstLoad({ children }: { children: ReactNode }) {
 }
 
 /**
- * The plate over the page when the connection drops mid-session (8.13/8.17): centered over the map
- * on Explore (past the sidebar), over the page elsewhere, a gap under the top bar.
+ * The plate at the page's head when the connection drops mid-session (8.13/8.17), under the top bar.
+ *
+ * And the browser's own question before the page goes while something sent is still waiting: it's held
+ * in memory (`StillWaiting`), and *Try again* reloads. Convex asks it only of what had already left.
  */
 export function OfflineOverPage() {
   return useMounted() ? <ConnectedOverPage /> : null;
@@ -70,18 +69,18 @@ export function OfflineOverPage() {
 function ConnectedOverPage() {
   const connection = useConnection();
   const browserOnline = useBrowserOnline();
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const { unanswered } = connection;
+  useEffect(() => {
+    if (!unanswered) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [unanswered]);
   if (connection.status !== 'offline' || connection.firstLoad) return null;
   return (
     <OfflinePlate
       since={connection.lastConnectedAt}
       onRetry={() => retryConnection(browserOnline)}
-      className={cn(
-        'absolute top-(--space-4) z-(--z-raised) -translate-x-1/2',
-        isMapRoute(pathname)
-          ? 'left-[calc(var(--size-sidebar)+(100%-var(--size-sidebar))/2)] max-md:left-1/2'
-          : 'left-1/2',
-      )}
     />
   );
 }

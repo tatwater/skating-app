@@ -20,7 +20,7 @@ import { useSkaterSurface } from './useSkaterSurface';
 
 /**
  * The skater app's frame (B03 §1, §1.8): the top bar over the page, the skater surface on `<html>`,
- * the offline plate over the page when the connection drops, and the old shell's two side effects
+ * the offline plate at the page's head when the connection drops, and the old shell's two side effects
  * on every app open — the device's time zone (the 8 pm digest's zone, A08 §3) and the Clerk mirrors
  * (email, avatar). Below `md` the phone chrome (row 9) takes `SkaterFrame`'s `phoneChrome` slot.
  */

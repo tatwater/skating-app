@@ -29,6 +29,7 @@ import { toast } from '../../kit/toast';
 import { PersonName } from '../../PersonName';
 import { CharactersLeft } from '../feedback/CharactersLeft';
 import { useRoomToWrite } from '../feedback/useRoomToWrite';
+import { StillWaiting } from '../StillWaiting';
 import { DELETE_COMMENT_TITLE, DELETE_COMMENT_WORDS } from './deleteWords';
 import { useCardEscape } from './InsetCard';
 import { ageLabel } from './panelTime';
@@ -526,6 +527,7 @@ function Compose({
         cut={room.cut}
         className="self-end"
       />
+      <StillWaiting waiting={box.sending} />
       {failed && (
         <p role="alert" className="m-0 text-assist text-bad">
           Not posted. Check your connection and try again.

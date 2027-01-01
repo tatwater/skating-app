@@ -61,6 +61,8 @@ export interface Connection {
   lastConnectedAt: number | null;
   /** When the offline screens last stamped a try (every {@link RETRY_STAMP_MS} while offline). */
   lastTriedAt: number | null;
+  /** Something the person sent hasn't been answered yet, so it's lost if the page goes. */
+  unanswered: boolean;
 }
 
 function subscribeOnline(onChange: () => void): () => void {
@@ -88,7 +90,7 @@ export function useBrowserOnline(): boolean {
  */
 export function useConnection(): Connection {
   const browserOnline = useBrowserOnline();
-  const { isWebSocketConnected, hasEverConnected } = useConvexConnectionState();
+  const { isWebSocketConnected, hasEverConnected, inflightMutations } = useConvexConnectionState();
 
   // When the socket went down (or, before the first connect, when the page started waiting).
   const [downSince, setDownSince] = useState<number>(() => Date.now());
@@ -145,6 +147,7 @@ export function useConnection(): Connection {
     firstLoad: !hasEverConnected,
     lastConnectedAt,
     lastTriedAt,
+    unanswered: inflightMutations > 0,
   };
 }
 

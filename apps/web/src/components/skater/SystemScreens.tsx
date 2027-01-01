@@ -248,23 +248,25 @@ export interface OfflinePlateProps {
   /** When the connection was last up: how old what's on screen is. */
   since: number | null;
   onRetry: () => void;
-  className?: string;
 }
 
 /**
- * The connection dropped mid-session: the page stays, and one plate over it says how old it is. An
- * amber rule on its leading edge (amber waits on something), square like every plate.
+ * The connection dropped mid-session: the page stays, and one plate says how old it is. An amber rule
+ * on its leading edge (amber waits on something).
+ *
+ * It takes a strip of its own at the head of the page area (`SkaterFrame`'s overlay slot, whose column
+ * it's first in) and the page starts under it. Floating, it was covered by the first report opened, and
+ * lifted over that it would have covered the report's way back or a warning. Raised only past what Base
+ * UI lays over the window under an open sheet, so that *Try again* can be pressed. `aria-live` is spelled
+ * out because Base UI hides from a screen reader whatever is outside an open sheet and hasn't got it.
  */
-export function OfflinePlate({ since, onRetry, className }: OfflinePlateProps) {
+export function OfflinePlate({ since, onRetry }: OfflinePlateProps) {
   return (
     <div
       role="status"
+      aria-live="polite"
       data-slot="offline-plate"
-      className={cn(
-        'flex w-[31.25rem] max-w-[calc(100%-2*var(--space-4))] items-center gap-(--space-3_5) rounded-container',
-        'border border-l-2 border-solid border-line2 border-l-warn bg-panel py-(--space-3) pr-(--space-3) pl-(--space-4) shadow-plate',
-        className,
-      )}
+      className="relative z-(--z-raised) order-first flex shrink-0 items-center gap-(--space-3_5) border-0 border-b border-l-2 border-solid border-line2 border-l-warn bg-panel px-(--space-4) py-(--space-2_5)"
     >
       <div className="flex min-w-0 flex-col gap-(--space-0_5)">
         <span className="text-body leading-(--lead-snug) font-medium text-fg">You’re offline</span>

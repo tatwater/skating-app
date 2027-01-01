@@ -15,6 +15,7 @@ vi.mock('@/components/kit/toast', async (load) => ({
 }));
 
 import { forgetAccountScoped } from '@/lib/accountScoped';
+import { WAITING_FOR_SIGNAL } from '../StillWaiting';
 import { FlagDialog } from './FlagDialog';
 import { FlagDialogView } from './FlagDialogView';
 import { type FlagReason, type FlagTarget, flagReasons } from './flagReasons';
@@ -216,11 +217,31 @@ describe('FlagDialog', () => {
       await open();
       await write();
       await userEvent.click(screen.getByRole('button', { name: 'Send' }));
-      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Close' }));
       await act(async () => send.land());
       await userEvent.click(screen.getByRole('button', { name: 'Flag' }));
       expect(await screen.findByRole('textbox')).toHaveValue('');
       expect(screen.queryByText(/Thanks/)).toBeNull();
+    });
+
+    it('says what it’s waiting on, and offers no Cancel for what can’t be called back', async () => {
+      const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      const send = held();
+      await open();
+      await write();
+      expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+      expect(screen.getByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      // Opened again it's still on its way, and says so.
+      await userEvent.click(screen.getByRole('button', { name: 'Flag' }));
+      expect(await screen.findByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
+      await act(async () => send.land());
+      expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
+      expect(screen.getByText('Thanks. A moderator will review it.')).toBeInTheDocument();
+      online.mockRestore();
     });
 
     it('stays when it couldn’t be sent, and keeps words written while it was going out', async () => {

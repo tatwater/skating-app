@@ -13,6 +13,7 @@ vi.mock('@/components/kit/toast', async (load) => ({
   toast: m.toast,
 }));
 
+import { WAITING_FOR_SIGNAL } from '../StillWaiting';
 import { RatingsRow, RatingsRowView, writeError } from './RatingsRow';
 
 beforeEach(resetFakes);
@@ -131,6 +132,25 @@ describe('RatingsRow', () => {
     at += 600;
     await userEvent.click(helpful);
     expect(rate).toHaveBeenCalledTimes(2);
+  });
+
+  it('with no signal it says what the press is waiting on, until it lands', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    let land = () => {};
+    const landed = new Promise<void>((done) => {
+      land = done;
+    });
+    fakes.mutations.set(
+      'ratings:rate',
+      vi.fn(() => landed),
+    );
+    fakes.queries.set('ratings:summaryForTarget', { helpful: 0, unhelpful: 0, mine: null });
+    render(<RatingsRow targetType="report" targetId="r1" canRate />);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    await userEvent.click(screen.getByRole('button', { name: 'Helpful, 0' }));
+    expect(screen.getByRole('status')).toHaveTextContent(WAITING_FOR_SIGNAL);
+    land();
+    await waitFor(() => expect(screen.getByRole('status')).toBeEmptyDOMElement());
   });
 
   it('sends a press again right after one that didn’t land', async () => {
