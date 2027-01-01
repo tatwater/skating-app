@@ -531,6 +531,32 @@ surfaces both, near-certain first, and a flagged body stays **listed** (D3 — h
 every report and hazard filed against it off the map on a machine's guess). The **re-ETL overlap scan**
 and **auto-merge + community confirmations** remain deferred, as staged above.
 
+### Amended 2026-12-31 — "none of these" can't draw over water we already have
+**Founder:** a skater shouldn't be able to draw a water body over a known one; it should be refused up front. The rule
+below is the builder's.
+
+An uploaded track was already matched to the water it was on, or within 120 m of (D44), and a matched skate can't be
+drawn from. But it was matched **once, at upload**. Two people skate the same unmapped pond and the first adds it: the
+second's skate was still unmatched, and "None of these — it's new" drew the pond again. The same went for a lake
+imported after the upload.
+
+- **`waterBodies.create` matches the track again, by the upload's own rule,** before it looks at the answer. What it
+  finds refuses the drawing and is named (`known_water`), and the phone app opens a report there with the skate on
+  it, saying why in a toast. Water taken off the map keeps its own code, `removed_water`, which released phone builds
+  handle; on `known_water` they show the message.
+- **The report puts the track on the lake's map.** A lake's map finds tracks by the lake stored on each skate, and an
+  unmatched one had none, so a skate reported on a matched lake never drew there. Posting the report now matches it
+  again and stores the report's lake and its bays (`gpsActivities.matchReportedSkate`), if the track was on it or the
+  shape drawn from it would have had that lake offered. The report's lake leads whichever others the track ran over.
+- **The cost:** a new pond within 120 m of a known one can't be added from a track. Upload already had that limit.
+- **A rejected drawing stops nobody,** since it is on no map.
+- **The ranked matches and the stamp stay,** for what matching the track can't see. It places nothing where a read
+  came back partial, and it tests 24 points, so a track of many kilometers can pass a small pond between two of them.
+  The matches catch that pond only at the drawing's middle: anywhere else, one taken off the map included, the drawing
+  goes over it unmarked. A moderator still reviews every drawing.
+- **The dev seed draws over known water through a function of its own** (`inboxSeed.drawOverKnown`), since the Inbox
+  has to have such a drawing to show.
+
 ## D37 — Admin/moderator surface: gated `/admin` in the web app (not a separate app)
 > **Amended by [D429](#d429--moderators-read-and-answer-support-with-everything-that-rides-on-the-read-b06-amends-d37) (2026-12-14, B06).** Support is no longer admin-only: moderators
 > read and answer the Support lane, with everything that rides on its read (People's *Appeals open*

@@ -21,9 +21,9 @@ import {
   writeBigWorld,
 } from '../test/denseWater';
 import { pondsOver } from '../test/geoWorld';
-import { resolveTrackSamples } from './gpsActivities';
 import { NEAR_RESERVE } from './lib/geoNear';
 import { isListed } from './lib/listing';
+import { resolveTrackSamples } from './lib/trackBodies';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');

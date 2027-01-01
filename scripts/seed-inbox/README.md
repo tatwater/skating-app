@@ -5,7 +5,9 @@ Fills **dev's** Inbox with realistic work, and clears it again — B01-5's seed 
 account, file flags, access reports, asks, drawn bodies and tickets through the **same public
 mutations a skater's app calls**, signed as themselves; the moderator acts a seeded history needs
 (a hide, a removal, a ruling, a suspension, a ban, a lift, a pin, a decline) go out as you. Every
-row goes through the real writers, audit rows and Inbox hooks.
+row goes through the real writers, audit rows and Inbox hooks. Two things are internal calls, since
+no public mutation makes them: the recorded tracks the drawn bodies come from, and the three drawings
+over water already on the map, which the app refuses a skater (D36).
 
 **Nothing real is decided, closed or changed.** Every moderator act lands on something the seed
 itself filed. The bodies an ask or a ruling needs in a particular state are the seed's own drawings,

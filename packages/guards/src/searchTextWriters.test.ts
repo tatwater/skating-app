@@ -37,7 +37,7 @@ const CONVEX = resolve(__dirname, '../../convex/convex');
 /** Every function that writes a body's name, claims, aliases or search text — the inventory. */
 const BODY_WRITERS: Record<string, string> = {
   'waterBodies.ts:importCanonical': 'the import, insert and re-import (through `nameFields`)',
-  'waterBodies.ts:create': 'a body a skater drew',
+  'waterBodies.ts:createFromTrack': 'a body a skater drew',
   'waterBodies.ts:setAliasesImpl': 'a moderator’s aliases, and their undo',
   'waterBodies.ts:mergeBodyInto': 'a merge, carrying the loser’s aliases to its survivor (B01-3g)',
   'waterBodies.ts:setWaterBodyNameImpl': 'the name override, its clear and its undo',

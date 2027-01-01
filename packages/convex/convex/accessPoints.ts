@@ -82,6 +82,7 @@ import {
 import { resolveSurvivor } from './lib/bodies';
 import { linkAuditRow, queueLibraryRefresh, refreshBodyLibrary } from './lib/bodyLibrary';
 import { ACCESS_ALERT_TARGETS, ACCESS_AMENITIES, APPROACH_KINDS } from './lib/enums';
+import { listedBodiesNearCoord } from './lib/geoNear';
 import {
   assertOwnedPhotos,
   PHOTO_HELD_DETACH,
@@ -93,7 +94,7 @@ import { DOC_MAX, readInWaves } from './lib/readBudget';
 import { activateOnEvidence } from './lib/standing';
 import { latLng, literals } from './lib/validators';
 import { resolveSubAreaForPutIn } from './subAreas';
-import { listedBodiesNearCoord, loaderLookupPartial } from './waterBodies';
+import { loaderLookupPartial } from './waterBodies';
 
 /**
  * How far a moderator-hidden coordinate suppresses an imported access point.

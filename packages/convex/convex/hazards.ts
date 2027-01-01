@@ -88,7 +88,7 @@ import { recomputeBodySummary } from './lib/bodySummary';
 import { foldedAmong, ridgeAmong } from './lib/crossingShown';
 import { drawnShapeOf, ridgeGone, tieFor } from './lib/crossingTies';
 import type { UndoOffer } from './lib/decisionResult';
-import { vouchedNearest } from './lib/geoNear';
+import { listedBodiesNearCoord, vouchedNearest } from './lib/geoNear';
 import {
   drawAlone,
   foldedPins,
@@ -109,7 +109,6 @@ import { signedOut } from './lib/signedIn';
 import { activateOnEvidence } from './lib/standing';
 import { bbox, geoJson, literals } from './lib/validators';
 import { resolveSubAreaForPoint } from './subAreas';
-import { listedBodiesNearCoord } from './waterBodies';
 
 /**
  * The hazard body of an authoring call, minus the water body.

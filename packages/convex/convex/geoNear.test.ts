@@ -35,13 +35,14 @@ import type { ShapeSource } from './lib/bodyShapes';
 import { syncWaterBodyCells } from './lib/cellIndex';
 import {
   listedBodiesMeetingBox,
+  listedBodiesNearCoord,
   METERS_PER_DEG_LAT,
   NEAR_COLUMN_ROWS,
   NEAR_RESERVE,
 } from './lib/geoNear';
 import { isListed } from './lib/listing';
 import schema from './schema';
-import { listedBodiesNearCoord, scanBodyCells } from './waterBodies';
+import { scanBodyCells } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);

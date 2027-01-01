@@ -19,10 +19,10 @@
  * report, a comment, a hazard, an alert, a drawn body, a rating, a vote and every moderator act is
  * filed through its public mutation by `convex run --identity` — the fake person's for what a skater
  * does, the operator's (`CONVEX_RUN_AS`) for what a moderator does — so each writes its own audit
- * rows and files or moves its own Inbox item. The two things no public mutation can write are
- * written here, as the design says: the profiles themselves, and the recorded tracks a drawn body is
- * derived from (`ensureActivity`; a skater's phone uploads them, and an uploaded track over a known
- * lake resolves to it, so `waterBodies.create` would refuse the overlap the Inbox needs to show).
+ * rows and files or moves its own Inbox item. The three things no public mutation can write are
+ * written here: the profiles themselves, the recorded tracks a drawn body is derived from
+ * (`ensureActivity`; a skater's phone uploads them), and a drawing over water we already have
+ * (`drawOverKnown`; `waterBodies.create` refuses one, and the Inbox needs one to show).
  *
  * **Content and D3.** Every word below is a skater's plausible observation — what they saw, measured
  * or did — and none says or implies the ice is safe, skateable or good to go.
@@ -105,6 +105,7 @@ import {
 } from './lib/supportEmailImages';
 import { literals } from './lib/validators';
 import { dropWithdrawal, WITHDRAWAL_DROP_COST } from './lib/withdrawals';
+import { createFromTrack } from './waterBodies';
 
 // ── The plan's vocabulary ────────────────────────────────────────────────────────────────────────
 
@@ -1164,13 +1165,12 @@ export function seedSteps(): StepDef[] {
     {
       key: 'drawn-overlap',
       label: 'a body drawn over a known body',
-      as: 'finn',
-      fn: 'waterBodies:create',
+      as: 'bare',
+      fn: 'inboxSeed:drawOverKnown',
       args: (r) => ({
+        person: 'finn',
         name: 'Morey East Bay',
-        type: 'lakePond',
         activityId: r.out('track-overlap'),
-        confirmedNew: true,
       }),
       find: (ctx, r) => drawnBy(ctx, r.person('finn'), 'Morey East Bay'),
     },
@@ -1767,10 +1767,24 @@ function mergeProofSteps(): StepDef[] {
   ): StepDef => ({
     key,
     label: `${name} drawn (the merge-proof pair)`,
-    as,
-    fn: 'waterBodies:create',
-    ...(after ? { after } : {}),
-    args: (r) => ({ name, type: 'lakePond', activityId: r.out(trackKey), confirmedNew: true }),
+    // The first is over new water, drawn as a skater draws one; the two over it are the seed's own act.
+    ...(after
+      ? {
+          as: 'bare' as const,
+          fn: 'inboxSeed:drawOverKnown',
+          after,
+          args: (r: Refs) => ({ person: as, name, activityId: r.out(trackKey) }),
+        }
+      : {
+          as,
+          fn: 'waterBodies:create',
+          args: (r: Refs) => ({
+            name,
+            type: 'lakePond',
+            activityId: r.out(trackKey),
+            confirmedNew: true,
+          }),
+        }),
     find: (ctx, r) => drawnBy(ctx, r.person(as), name),
   });
   const approve = (key: string, drawnKey: string): StepDef => ({
@@ -2320,6 +2334,33 @@ export const ensurePeople = internalMutation({
             operator: operatorRow ? { role: operatorRow.role, status: operatorRow.status } : null,
           }),
     };
+  },
+});
+
+/**
+ * A drawing over water we already have, by a fake person — what `waterBodies.create` refuses a skater
+ * (D36), and the Inbox still has to show: one is left when its lake is imported after it was drawn.
+ * Everything but that refusal is `create`'s own write.
+ */
+export const drawOverKnown = internalMutation({
+  args: {
+    person: literals(SEED_PERSON_KEYS),
+    name: v.string(),
+    activityId: v.id('gpsActivities'),
+  },
+  handler: async (ctx, { person, name, activityId }) => {
+    assertSeedDeployment();
+    const profile = await ctx.db
+      .query('profiles')
+      .withIndex('by_clerk_user_id', (q) => q.eq('clerkUserId', seedPerson(person).clerkUserId))
+      .first();
+    if (!profile) throw new ConvexError(`No profile for ${person} yet — run ensurePeople first.`);
+    return createFromTrack(
+      ctx,
+      profile,
+      { name, type: 'lakePond', activityId, confirmedNew: true },
+      { overKnownWater: true },
+    );
   },
 });
 
