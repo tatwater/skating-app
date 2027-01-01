@@ -26,6 +26,7 @@ import { linkAuditRow, queueLibraryRefresh } from './lib/bodyLibrary';
 import { assertCorpusVerb } from './lib/corpusRules';
 import {
   goneBecause,
+  keepMissedPairs,
   NO_SUCH_TASK,
   reasonOfTask,
   settlePair,
@@ -290,6 +291,8 @@ export async function redupBodiesImpl(
     await rekey(ctx, bodySource(body._id));
   }
   for (const before of prev as DedupPrev[]) await syncBodyTasks(ctx, before.id, { now });
+  // A flag back on a drawing in review again files no pair: remembered, so its approval asks.
+  for (const before of prev as DedupPrev[]) await keepMissedPairs(ctx, before.id, { now });
   await queueLibraryRefresh(
     ctx,
     (prev as DedupPrev[]).map((p) => p.id),

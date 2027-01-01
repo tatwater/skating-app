@@ -9,6 +9,7 @@
 import {
   ACCESS_ALERT_STATUSES,
   ACCESS_ALERT_TTL_MS,
+  ACCESS_NOTE_NEEDED,
   partOfDay,
   seasonEndMs,
   seasonOf,
@@ -193,6 +194,30 @@ describe('accessAlerts.create', () => {
         reportId,
       }),
     ).rejects.toThrow(/Not your report/);
+  });
+
+  test('one that says nothing by itself is refused without its note (D620)', async () => {
+    const { t, waterBodyId, putInId, author } = await setup();
+    const say = (reason: 'other' | 'other_condition' | 'gate_locked', note?: string) =>
+      author.as.mutation(api.accessAlerts.create, {
+        targetType: 'put_in',
+        putInId,
+        reason,
+        ...(note !== undefined ? { note } : {}),
+      });
+    await expect(say('other')).rejects.toThrow(ACCESS_NOTE_NEEDED);
+    await expect(say('other', '  ')).rejects.toThrow(ACCESS_NOTE_NEEDED);
+    await expect(say('other_condition')).rejects.toThrow(ACCESS_NOTE_NEEDED);
+    expect(await t.run((ctx) => ctx.db.query('accessAlerts').collect())).toEqual([]);
+
+    // Where to park is no reason to send anybody to another launch; a problem is.
+    await say('other_condition', ' Park on the left. ');
+    const noted = await t.query(api.accessPoints.accessForBody, { waterBodyId });
+    expect(noted.alerts).toMatchObject([{ reason: 'other_condition', note: 'Park on the left.' }]);
+    expect(noted.blockedIds).toEqual([]);
+    await say('other', 'A tree is down across the ramp.');
+    const blocked = await t.query(api.accessPoints.accessForBody, { waterBodyId });
+    expect(blocked.blockedIds).toEqual([putInId]);
   });
 
   test('minors are read-only here, as everywhere else that moves public content', async () => {
@@ -1935,6 +1960,63 @@ describe('what a report found at its lot (D197)', () => {
         status: 'active',
         createdAt: NOW - DAY_MS,
       });
+    });
+
+    test('a line by itself goes up, is reworded, and comes off with the line (D620)', async () => {
+      const { putInId, edit, rows, seeded } = await editable();
+      const conditions = ['other_condition' as const];
+      await expect(edit({ access: { conditions } })).rejects.toThrow(ACCESS_NOTE_NEEDED);
+      await edit({ access: { conditions, note: 'Park on the left.' } });
+      expect(await seeded()).toEqual({ conditions, note: 'Park on the left.' });
+      await edit({ access: { conditions, note: 'Park on the road.' } });
+      expect(await rows()).toMatchObject([
+        { putInId, kind: 'condition', note: 'Park on the road.', status: 'active' },
+      ]);
+      await edit({ access: { conditions: [] } });
+      expect(await rows()).toMatchObject([{ status: 'retracted' }]);
+      expect(await seeded()).toEqual({ conditions: [] });
+    });
+
+    test('one that’s been answered isn’t reworded: its new words go up as new (D620)', async () => {
+      const { t, author, reader, edit, rows, seeded } = await editable();
+      const mod = await seedUser(t, 'mod', 'moderator');
+      const conditions = ['other_condition' as const];
+      const say = async (note: string) => {
+        await edit({ access: { conditions, note } });
+        expect(await seeded()).toEqual({ conditions, note });
+        const row = (await rows()).at(-1);
+        expect(row).toMatchObject({ note, status: 'active', confirmCount: 0, denyCount: 0 });
+        return (row as Doc<'accessAlerts'>)._id;
+      };
+      const now = (id: Id<'accessAlerts'>) => t.run((ctx) => ctx.db.get(id));
+
+      // “Still true” was said of the old words, so it can't stand behind the new ones.
+      const confirmed = await say('Park on the left.');
+      await reader.as.mutation(api.accessAlerts.vote, {
+        accessAlertId: confirmed,
+        verdict: 'still_blocked',
+      });
+      const over = await say('Park on the road.');
+      expect(await now(confirmed)).toMatchObject({
+        status: 'retracted',
+        note: 'Park on the left.',
+      });
+
+      // One that is over would take the new words down with it.
+      await author.as.mutation(api.accessAlerts.vote, { accessAlertId: over, verdict: 'open' });
+      const pinned = await say('Park at the church.');
+      expect(await now(over)).toMatchObject({ status: 'resolved', note: 'Park on the road.' });
+      expect((await now(over))?.reportId).toBeUndefined();
+
+      // A pin keeps the words it was pinned with, and the report has the new ones.
+      await mod.as.mutation(api.accessAlerts.setOfficial, {
+        accessAlertId: pinned,
+        official: true,
+        reason: 'Seen',
+      });
+      await say('Park by the hall.');
+      expect(await now(pinned)).toMatchObject({ status: 'official', note: 'Park at the church.' });
+      expect((await now(pinned))?.reportId).toBeUndefined();
     });
 
     test('refuses a line past the limit, a place since hidden, and someone under 18, whole', async () => {

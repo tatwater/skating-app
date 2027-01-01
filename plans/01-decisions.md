@@ -2335,6 +2335,9 @@ Not worth it for a band boundary until something demonstrates that it is.
 
 ## D73 — An access blocker is a decaying community alert, not a note (A06d)
 
+> **Amended by [D620](#d620--a-skater-can-say-what-they-found-getting-on-in-their-own-words-b03-amends-d73-d197) (2026-12-31, founder).** `other` is "Something else" where it's picked, and isn't posted without a
+> note.
+
 **Decided (2026-07-30; founder call.)** *"Road closed south of the gate until repairs are done"* is the most
 useful sentence on a water body page and the one most certain to be wrong. It is correct the day it's written and
 stale by spring, and **nothing in the system knows the difference**.
@@ -6276,6 +6279,8 @@ Jev has no TypeScript SDK (one REST endpoint); the engine lives in `packages/ext
 **Related:** D3, D19, D188, D189, Q9, L6.
 
 ## D197 — Access conditions ride the access alerts, with the Report as provenance (A10)
+
+> **Amended by [D620](#d620--a-skater-can-say-what-they-found-getting-on-in-their-own-words-b03-amends-d73-d197) (2026-12-31, founder).** The line can go up with no condition picked, as `other_condition`.
 
 **Decided (2026-09-18; amended 2026-09-19).** Per-visit shoreline conditions — `icy_lot`,
 `mud_at_launch`, `plank_needed`, `walk_in`, `plowed_trail`, `snowed_in` — are filed from the sheet
@@ -16551,6 +16556,30 @@ help it." And no GitHub Pro: if the free plan's runners aren't enough, CI moves 
   and a manual run add.
 
 **Related:** D40, D235, D236, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §12.4.
+
+---
+
+## D620 — A skater can say what they found getting on in their own words (B03; amends D73, D197)
+
+**Decided (2026-12-31; founder call, after a tester asked for it):** the line for the next skater was offered only once a
+chip was picked, so somebody whose finding was none of the six had nowhere to write it. "Access problem" in the list of
+problems was "other" by another name, and could be posted saying nothing.
+
+- **The line is there as soon as a launch or lot is chosen**, chip or no chip.
+- **With no chip it goes up by itself**, as the condition `other_condition`, headed "Worth knowing". It's a plain note
+  (D609) and never demotes the launch: "park on the left" is no reason to send anybody somewhere else.
+- **With a chip it goes with the chip**, as before, so nothing goes up twice.
+- **`other` is "Something else" where it's picked, and still "Access problem" where it's posted.**
+- **Neither goes up without its words.** The forms ask for them and the server refuses one that comes without.
+- **No problem is picked for them.** The list opened on "Not plowed", so a note alone also said the lot wasn't plowed.
+- **The phone's list stays one tap each**, but for *Something else*, which opens a line to write.
+
+**Why D70 allows it:** what D70 rules out is text nobody dates. This is on an alert with a day, that people answer and
+that runs out.
+
+**Not chosen:** more chips instead. A line that keeps being written is how we learn which chip is missing.
+
+**Related:** D70, D73, D197, D609, [`phase-B03`](./phases/B03-skater-web.md) §8.33.
 
 ---
 

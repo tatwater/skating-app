@@ -29,7 +29,12 @@
  * its own is still on the map; the report simply doesn't claim it.
  */
 
-import { type AccessAlertTarget, accessConditionTarget, isAccessCondition } from './accessAlert';
+import {
+  type AccessAlertTarget,
+  type AccessConditionReason,
+  accessConditionTarget,
+  isAccessConditionChoice,
+} from './accessAlert';
 import type { LatLng } from './geometry';
 import { postPhotosRefusal } from './post';
 import { type LimitRefusal, limitRefusalIn, photosLeftOutWords } from './rateLimits';
@@ -532,6 +537,8 @@ export function reportDraftEndTime(r: ReportDraft): number {
  * reasons — an icy lot, a lot snowed in, a plowed trail from it — go to the lot when one was
  * chosen; everything else goes to the put-in; with only one target chosen, everything goes there.
  * With neither, nothing files: a condition needs a thing to be a condition of.
+ *
+ * The line goes with every chip. Written with no chip picked it files alone, as `other_condition` (D620).
  */
 export interface AccessConditionFiling {
   targetType: AccessAlertTarget;
@@ -547,23 +554,24 @@ export function accessConditionFilings(sheet: ReportSheetState): AccessCondition
   const { putInId, parkingAreaId } = sheet.scalars;
   const note = sheet.scalars.accessNote?.trim() || undefined;
   const [end] = selectedValues(sheet, 'endTime');
-  return selectedValues(sheet, 'accessConditions')
-    .filter((reason) => isAccessCondition(reason))
-    .flatMap((reason) => {
-      const target = accessConditionTarget(reason, {
-        ...(putInId !== undefined ? { putInId } : {}),
-        ...(parkingAreaId !== undefined ? { parkingAreaId } : {}),
-      });
-      if (target === null) return [];
-      return [
-        {
-          ...target,
-          reason,
-          ...(note !== undefined ? { note } : {}),
-          ...(end !== undefined ? { observedAt: end.ms } : {}),
-        },
-      ];
+  const picked = selectedValues(sheet, 'accessConditions').filter(isAccessConditionChoice);
+  const reasons: readonly AccessConditionReason[] =
+    picked.length === 0 && note !== undefined ? ['other_condition'] : picked;
+  return reasons.flatMap((reason) => {
+    const target = accessConditionTarget(reason, {
+      ...(putInId !== undefined ? { putInId } : {}),
+      ...(parkingAreaId !== undefined ? { parkingAreaId } : {}),
     });
+    if (target === null) return [];
+    return [
+      {
+        ...target,
+        reason,
+        ...(note !== undefined ? { note } : {}),
+        ...(end !== undefined ? { observedAt: end.ms } : {}),
+      },
+    ];
+  });
 }
 
 /** The idempotency key one condition alert flushes under — the Report's key, the reason. */

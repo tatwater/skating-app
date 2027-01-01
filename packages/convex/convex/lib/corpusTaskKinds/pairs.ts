@@ -101,6 +101,14 @@ export function drawingRejected(body: Pick<PairBody, 'source' | 'reviewStatus'>)
 }
 
 /**
+ * Whether a body can be half of a live pair now: here (not gone), and not a skater's drawing in review
+ * or rejected (GR2). A pair is live while both its bodies stand and either lists the other.
+ */
+export function standsInPairs(body: PairBody): boolean {
+  return goneBecause(body) === null && !drawingInReview(body) && !drawingRejected(body);
+}
+
+/**
  * What flagged the pair, as stored: `a`'s entry naming `b`, else `b`'s naming `a`; the overlap
  * either measured. `{ reason: null, iou: null }` for a flag written before `dedupEvidence`.
  */
@@ -192,9 +200,7 @@ export function livePairPlan(
   b: (PairBody & { _id: BodyId }) | null,
 ): PairPlan | null {
   if (b === null || a._id === b._id) return null;
-  for (const side of [a, b]) {
-    if (goneBecause(side) !== null || drawingInReview(side) || drawingRejected(side)) return null;
-  }
+  if (!standsInPairs(a) || !standsInPairs(b)) return null;
   const either =
     (a.duplicateCandidateIds ?? []).includes(b._id) ||
     (b.duplicateCandidateIds ?? []).includes(a._id);
