@@ -11,6 +11,7 @@
 import { ACCIDENT_MARK } from './accident';
 import type { SilhouetteData } from './bodySilhouette';
 import type { ChipInput } from './reportFields';
+import { thinIceLabel } from './reportHazards';
 import {
   humanizeEnum,
   OBSERVED_FROM_LABELS,
@@ -20,7 +21,7 @@ import {
 } from './reportView';
 import type { TrustClass } from './reputationConfig';
 import { describeSightings } from './sightingHazards';
-import { type ThinIce, thinIceMark } from './thinIce';
+import type { ThinIce } from './thinIce';
 import type {
   IceType,
   ObservedFrom,
@@ -229,6 +230,8 @@ export interface FeedCardData {
   thickness?: ThicknessSummary;
   /** The thin-ice warning (D502) — `thinIceOf`. Absent when there is none, which says nothing about the ice. */
   thinIce?: ThinIce;
+  /** Its author marked thin ice on the map there that day (D655): the warning, with no figure to give. */
+  thinIceMarked?: true;
   /** Someone went through the ice (D503). Absent when the report doesn't say so, which says nothing. */
   wentThrough?: true;
   /**
@@ -634,7 +637,7 @@ export function buildFeedCardView(
     // Two that read the same (two bays the card cannot name) are one line on a card.
     sightingLabels: describeSightings(data),
     isDontGo: data.suitability === 'dont_go',
-    thinIceLabel: data.thinIce ? thinIceMark(data.thinIce, units) : null,
+    thinIceLabel: thinIceLabel(data, units),
     accidentLabel: data.wentThrough ? ACCIDENT_MARK : null,
     chips,
     photoThumbUrls: data.photoThumbUrls,

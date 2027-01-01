@@ -12,6 +12,7 @@ import {
   flushErrorMessage,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
+import type { FunctionReturnType } from 'convex/server';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Button, Paragraph, Text, XStack, YStack } from 'tamagui';
@@ -184,15 +185,25 @@ export function AccidentStripCard({
 
 /** The lake page's line about a recent one. With none it says nothing at all (D3). */
 export function AccidentHere({ waterBodyId }: { waterBodyId: string }) {
-  const router = useRouter();
   const accident = useQuery(api.accidents.forBody, {
     waterBodyId: waterBodyId as Id<'waterBodies'>,
   });
-  if (!accident) return null;
+  return accident ? <AccidentLine accident={accident} /> : null;
+}
+
+/** That someone went through, when, and the way to their report. `where` is for one read off its lake's page. */
+export function AccidentLine({
+  accident,
+  where,
+}: {
+  accident: NonNullable<FunctionReturnType<typeof api.accidents.forBody>>;
+  where?: string;
+}) {
+  const router = useRouter();
   return (
     <YStack gap="1" padding="3" borderWidth={1} borderColor="danger" borderRadius="4">
       <Text color="foreground" fontWeight="600">
-        {accidentHereLine(accident, accident.timeZone, Date.now())}
+        {accidentHereLine(accident, accident.timeZone, Date.now(), where)}
       </Text>
       <ReadLink
         onPress={() =>

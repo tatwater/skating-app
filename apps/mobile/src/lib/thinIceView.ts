@@ -12,7 +12,7 @@ import {
   type ThicknessSummary,
   type ThinIce,
   type ThinIceContext,
-  thinIceMark,
+  thinIceLabel,
   thinIceOf,
   type Units,
 } from '@skating/core';
@@ -21,6 +21,8 @@ import {
 interface MaybeThin {
   skateEndTime: number;
   thinIce?: ThinIce;
+  /** Its author marked thin ice on the map that day (D655): worked out by the server alone. */
+  thinIceMarked?: boolean;
   iceThickness?: { readings: readonly ThicknessReading[] };
 }
 
@@ -29,8 +31,7 @@ interface MaybeThin {
  * when there is no warning, which says nothing about the ice (D3).
  */
 export function thinIceMarkFor(row: MaybeThin, units: Units): string | null {
-  const thin = row.thinIce ?? thinIceOf(row.iceThickness);
-  return thin ? thinIceMark(thin, units) : null;
+  return thinIceLabel({ ...row, thinIce: row.thinIce ?? thinIceOf(row.iceThickness) }, units);
 }
 
 /**

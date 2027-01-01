@@ -251,6 +251,24 @@ describe('toPostDraft / postSheetFromDraft — the round trip', () => {
     expect(queued.reports[0]?.hazardRefs).toEqual([{ localId: 'q1' }]);
   });
 
+  it('remembers what they unticked, through a reopen before the ones to ask about load', () => {
+    let post = filled(openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint));
+    const id = post.reports[0]?.id as string;
+    expect(toPostDraft(post, 'draft', NOW).reports[0]).not.toHaveProperty('leftOutHazardRefs');
+    post = updateReport(post, id, (r) => ({
+      ...r,
+      bundleCandidateIds: ['h1', 'local:q1', 'h2'],
+      // One that isn't offered any more was never left out of this.
+      unbundledHazardIds: ['h1', 'local:q1', 'h9'],
+    }));
+    const held = toPostDraft(post, 'draft', NOW);
+    const left = [{ hazardId: 'h1' }, { localId: 'q1' }];
+    expect(held.reports[0]?.leftOutHazardRefs).toEqual(left);
+    const reopened = postSheetFromDraft(held, NOW + 1000);
+    if (!reopened) throw new Error('the draft did not reopen');
+    expect(toPostDraft(reopened, 'pending', NOW).reports[0]?.leftOutHazardRefs).toEqual(left);
+  });
+
   it('takes from a failed attempt only what is still this Report’s: not a track taken off, nor pins of a lake it left', () => {
     const post = openPostSheet('body', { waterBodyId: 'wb1', activityId: 'act-1' }, NOW, mint);
     const attempt = toPostDraft(post, 'pending', NOW);

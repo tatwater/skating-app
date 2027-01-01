@@ -3,6 +3,8 @@ import type { Id } from '@skating/convex/dataModel';
 import {
   ACCIDENT_COMMENT_NOTE,
   ACCIDENT_MARK,
+  accidentHereLine,
+  alsoMarkedLabel,
   conditionsSourceLine,
   describeLocatedChip,
   describeSightings,
@@ -12,7 +14,9 @@ import {
   formatLocationLine,
   formatSeason,
   isLeaving,
+  type MarkedBy,
   OBSERVED_FROM_LABELS,
+  otherHazardsLine,
   reportStripState,
   SKATE_QUALITY_LABELS,
   SUITABILITY_LABELS,
@@ -109,10 +113,15 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const hazards = useQuery(api.hazards.listForReport, useSignedInArgs(found));
   // What it said of hazards that were already on the map.
   const answers = useQuery(api.hazardAnswers.inReport, useSignedInArgs(found));
+  // And what its lake has besides: the author's other marks that day, everybody's now, an accident (D655).
+  const around = useQuery(api.hazards.aroundReport, useSignedInArgs(found));
   // Only where one isn't by anything: then it's said by how far off the nearest named place is.
   const landmarks = useQuery(
     api.landmarks.listForBody,
-    report && [...(hazards ?? []), ...(answers ?? [])].some((h) => h.placeLine === undefined)
+    report &&
+      [...(hazards ?? []), ...(answers ?? []), ...(around?.also ?? [])].some(
+        (h) => h.placeLine === undefined,
+      )
       ? { waterBodyId: report.waterBodyId }
       : 'skip',
   );
@@ -273,6 +282,33 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const duration = timeOnIce(report);
   const pastSeason = seasonOf(report.skateEndTime) !== seasonOf(now);
   const snow = report.snow ? describeSnow(report.snow, units) : null;
+  // Whose marks those are. Held until it's known, so no name comes or goes as it's read. Nobody is named
+  // across a block, or once they've left: the hazard's own page doesn't name them either (D32).
+  const markedBy: MarkedBy | null =
+    me === undefined || authors === undefined || (me && blockedIds === undefined)
+      ? null
+      : isOwn
+        ? { own: true }
+        : { name: author === null || author.deleted || authorBlocked ? null : author.displayName };
+  const lines = reportPageHazards(
+    hazards ?? [],
+    answers ?? [],
+    markedBy === null ? undefined : around,
+    now,
+    { own: isOwn, place: { landmarks }, units },
+  );
+  const thin = thinIceOf(report.iceThickness);
+  const named = lakeName ?? 'this lake';
+  // Counted only once everything this report lists is in, or the number would drop as it's read.
+  const others =
+    around === undefined || hazards === undefined || answers === undefined
+      ? null
+      : otherHazardsLine({
+          onLake: around.onLake,
+          listed: [...hazards, ...answers, ...around.also].map((hazard) => hazard.id),
+          atLeast: around.onLakeCapped === true,
+          lakeName: named,
+        });
   const data: ReportPanelData = {
     reportId,
     title: formatLocationLine({
@@ -332,15 +368,31 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
           }),
     ...(post?.title !== undefined ? { postTitle: post.title } : {}),
     ...(post?.body !== undefined ? { postBody: post.body } : {}),
-    hazards: reportPageHazards(hazards ?? [], answers ?? [], now, {
-      own: isOwn,
-      place: { landmarks },
-      units,
-    }),
+    hazards: lines,
+    ...(markedBy !== null ? { alsoMarked: alsoMarkedLabel(markedBy) } : {}),
+    lake:
+      bodyId === undefined || body === undefined
+        ? null
+        : {
+            bodyId,
+            others,
+            accident:
+              around?.accident === undefined
+                ? null
+                : {
+                    reportId: around.accident.reportId,
+                    line: accidentHereLine(
+                      around.accident,
+                      around.accident.timeZone,
+                      now,
+                      `on ${named}`,
+                    ),
+                  },
+          },
     takenBack: isOwn ? sightingsTakenBack(report) : [],
     iceTypes: report.iceTypes.map((chip) => describeLocatedChip(chip, report.bayNames)),
     surfaceTags: report.surfaceTags.map((chip) => describeLocatedChip(chip, report.bayNames)),
-    thinIce: thinIceOf(report.iceThickness),
+    thinIce: thin ?? (around?.thinIceMarked && markedBy !== null ? { markedBy } : null),
     thickness: (report.iceThickness?.readings ?? [])
       .map((reading) => thicknessReadingLine(reading, report.bayNames, units))
       .filter((line): line is string => !!line),

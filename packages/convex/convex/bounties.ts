@@ -64,9 +64,9 @@ import {
 } from './lib/auth';
 import { publicAuthor } from './lib/authorView';
 import { resolveSurvivor } from './lib/bodies';
-import { markFields } from './lib/feedCards';
 import { isListed } from './lib/listing';
 import { enqueueActorNotification } from './lib/notificationQueue';
+import { marksCache, rowMarks } from './lib/reportMarks';
 import { loadBlockedAuthorIds } from './lib/reportVisibility';
 import { awardPointEvent, checkAndAwardBadges, tallyThumbs, trustClassFor } from './lib/reputation';
 import { bodyWeatherCell } from './lib/sampling';
@@ -1050,6 +1050,7 @@ export const getDetail = query({
     const body = await resolveSurvivor(ctx, bounty.waterBodyId);
 
     const fulfillingReports = [];
+    const marks = marksCache();
     for (const reportId of bounty.fulfillingReportIds) {
       const report = await ctx.db.get(reportId);
       if (report?.moderationStatus !== 'visible') continue;
@@ -1066,7 +1067,7 @@ export const getDetail = query({
         ...(report.suitability !== undefined ? { suitability: report.suitability } : {}),
         // The thin-ice warning (D502) and that someone went through (D503), as on a card; absent says
         // nothing about the ice.
-        ...markFields(report),
+        ...(await rowMarks(ctx, report, marks)),
         ...(report.observedFrom !== undefined ? { observedFrom: report.observedFrom } : {}),
         author,
         authorName: author.displayName,

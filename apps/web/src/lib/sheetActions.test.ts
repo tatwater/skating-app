@@ -1109,6 +1109,28 @@ describe('where someone went through (D503)', () => {
     });
   });
 
+  it('beside one they unticked, which the server is told of', async () => {
+    const { client, find } = recorder({ 'posts:create': posted });
+    const post = withAccident(null);
+    const [report, ...rest] = post.reports;
+    if (report === undefined) throw new Error('no report');
+    await postSheetOnWeb(
+      client,
+      {
+        ...post,
+        reports: [
+          { ...report, bundleCandidateIds: ['h-1', 'h-2'], unbundledHazardIds: ['h-2'] },
+          ...rest,
+        ],
+      },
+      NOW,
+    );
+    expect(sentReport(find)).toMatchObject({
+      attachHazardIds: ['h-1'],
+      leaveOutHazardIds: ['h-2'],
+    });
+  });
+
   it('is only picked up when it’s on the map already, never drawn again', async () => {
     const { client, find } = recorder({ 'posts:create': posted });
     await postSheetOnWeb(client, withAccident({ hazardId: 'h-out' }), NOW);

@@ -432,9 +432,16 @@ export function accidentDaypart(accident: When, timeZone: string, now: number): 
   return `${day} ${partOfDay(accident.at, timeZone)}`;
 }
 
-/** Everything a lake's page says: that it happened, and when. */
-export const accidentHereLine = (accident: When, timeZone: string, now: number): string =>
-  `Someone went through the ice here ${accidentWhen(accident, timeZone, now)}.`;
+/**
+ * Everything a lake's page says: that it happened, and when. `where` is for a line read away from that page,
+ * on somebody else's report (D655): `on Example Pond`.
+ */
+export const accidentHereLine = (
+  accident: When,
+  timeZone: string,
+  now: number,
+  where = 'here',
+): string => `Someone went through the ice ${where} ${accidentWhen(accident, timeZone, now)}.`;
 
 /**
  * Is the only time on this report the one they went in? With none given for coming off the ice, that

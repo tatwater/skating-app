@@ -92,6 +92,7 @@ import { lotOfBody } from './lots';
 import { enqueueActorNotification } from './notificationQueue';
 import { assertOwnedPhotos, syncReportPhotoLinks } from './photoAccess';
 import { refreshPostSearchText } from './postSync';
+import { AUTHOR_PINS_READ } from './reportMarks';
 import { claimFolded, followReport, PINS_READ } from './reportPins';
 import { syncReportSubAreas } from './reportSubAreas';
 import { awardPointEvent, checkAndAwardBadges } from './reputation';
@@ -303,6 +304,8 @@ export const inlineReportArgs = {
   // The author's own standalone hazards to bundle into this report (D55). Ownership, body and
   // not-already-attached are all re-checked server-side.
   attachHazardIds: v.optional(v.array(v.id('hazards'))),
+  // The ones they were offered and unticked: this report never lists them as its author's (D655).
+  leaveOutHazardIds: v.optional(v.array(v.id('hazards'))),
   // The recorded skate this report describes (Phase 08). Optional by design: a report NEVER requires
   // a path (D24) — the path is enrichment, the observation is the safety artifact. When present it
   // flips `source` to `activity` and back-links the activity, in this transaction.
@@ -311,6 +314,14 @@ export const inlineReportArgs = {
 };
 const inlineReportValidator = v.object(inlineReportArgs);
 export type InlineReportArgs = Infer<typeof inlineReportValidator>;
+
+/**
+ * Kept as sent: an id only ever leaves something of the author's own out of their own report, so one that
+ * isn't theirs changes nothing. No more than a report could have listed.
+ */
+function leftOutField(ids: readonly Id<'hazards'>[] = []): { hazardIdsLeftOut?: Id<'hazards'>[] } {
+  return ids.length === 0 ? {} : { hazardIdsLeftOut: [...new Set(ids)].slice(0, AUTHOR_PINS_READ) };
+}
 
 /** The Post-level args: the queue's key, the author's title and prose, and the Reports in order. */
 export const postArgs = {
@@ -640,6 +651,7 @@ export async function createReportRow(
     moderationStatus: 'visible',
     photoIds,
     hazardIdsCreated: [], // filled in below once the hazards know their report id
+    ...leftOutField(args.leaveOutHazardIds),
     createdAt: now,
     updatedAt: now,
   });

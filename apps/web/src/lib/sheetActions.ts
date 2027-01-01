@@ -378,6 +378,7 @@ interface CreateInput {
     photoIds: string[];
     activityId?: string;
     attachHazardIds?: string[];
+    leaveOutHazardIds?: string[];
   })[];
 }
 
@@ -393,7 +394,8 @@ function toCreateArgs(input: CreateInput) {
     ...(input.title !== undefined ? { title: input.title } : {}),
     ...(input.body !== undefined ? { body: input.body } : {}),
     reports: input.reports.map((report) => {
-      const { waterBodyId, photoIds, activityId, attachHazardIds, ...content } = report;
+      const { waterBodyId, photoIds, activityId, attachHazardIds, leaveOutHazardIds, ...content } =
+        report;
       return {
         ...content,
         waterBodyId: waterBodyId as Id<'waterBodies'>,
@@ -401,6 +403,9 @@ function toCreateArgs(input: CreateInput) {
         ...(activityId !== undefined ? { activityId: activityId as Id<'gpsActivities'> } : {}),
         ...(attachHazardIds !== undefined
           ? { attachHazardIds: attachHazardIds as Id<'hazards'>[] }
+          : {}),
+        ...(leaveOutHazardIds !== undefined
+          ? { leaveOutHazardIds: leaveOutHazardIds as Id<'hazards'>[] }
           : {}),
       };
     }),

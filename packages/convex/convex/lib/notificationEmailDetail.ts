@@ -33,8 +33,8 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { townAtPoint } from '../adminAreas';
 import { publicAuthor } from './authorView';
-import { markFields } from './feedCards';
 import { DOC_MAX, ReadBudget } from './readBudget';
+import { marksCache, rowMarks } from './reportMarks';
 import { isSeedProfile } from './seedPeople';
 
 /** Lakes a digest email lists; the rest are counted in its subject. */
@@ -93,6 +93,8 @@ export interface EmailReport {
   quality?: SkateQuality;
   /** The thin-ice warning, as the feed card has it (D502). */
   thinIce?: ThinIce;
+  /** The author marked thin ice on the map (D655), which has no figure. */
+  thinIceMarked?: true;
   /** It says someone went through the ice (D503). */
   wentThrough?: true;
   /** The card's notes excerpt. */
@@ -166,6 +168,7 @@ export class DetailLoader {
   private readonly towns = new ReadBudget(EMAIL_TOWN_BYTES);
   private readonly townMemo = new Map<string, Promise<string | null>>();
   private readonly memo = new Map<string, Promise<unknown>>();
+  readonly marks = marksCache();
   constructor(readonly ctx: QueryCtx) {}
 
   /**
@@ -228,7 +231,7 @@ async function emailReport(
     ...(where !== undefined ? { where } : {}),
     at: r.skateEndTime,
     ...(r.skateQuality !== undefined ? { quality: r.skateQuality } : {}),
-    ...markFields(r),
+    ...(await rowMarks(load.ctx, r, load.marks)),
     ...(quote !== undefined ? { quote } : {}),
   };
 }

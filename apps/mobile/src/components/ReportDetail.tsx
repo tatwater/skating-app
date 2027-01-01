@@ -32,16 +32,23 @@ import { useEffect, useState } from 'react';
 import { Alert, Image, Pressable } from 'react-native';
 import { Button, H4, Paragraph, Separator, Text, XStack, YStack } from 'tamagui';
 import { accidentStory } from '../lib/accidentView';
+import { markedByFor, reportHazardsView, reportThinIce } from '../lib/reportHazardsView';
 import { doorHref } from '../lib/sheetDoors';
 import { useSignedInArgs } from '../lib/signedInArgs';
 import { thinIceContextOf } from '../lib/thinIceView';
 import { useUnits } from '../lib/unitsStore';
 import { recordedOn, trackOwnerLabel, withCredit } from '../lib/watchSkates';
-import { AccidentMark, AccidentStorySection, useAccidentTimeZone } from './AccidentStory';
+import {
+  AccidentLine,
+  AccidentMark,
+  AccidentStorySection,
+  useAccidentTimeZone,
+} from './AccidentStory';
 import { Comments } from './CommentThread';
 import { Badge, Chips, DetailLoading, Section, Unavailable } from './detailUi';
 import { useMapSelection } from './MapSelectionContext';
 import { ModeratorActions } from './ModeratorActions';
+import { ReportHazards } from './ReportHazards';
 import { BlockedChip, FlagControl } from './SafetyControls';
 import { ThinIceBanner } from './ThinIce';
 import { ThumbControl } from './ThumbControl';
@@ -90,6 +97,10 @@ export function ReportDetail({ reportId }: { reportId: string }) {
     api.bounties.answeredByMyReport,
     me && report && me._id === report.authorId ? { reportId: report._id } : 'skip',
   );
+  // The hazards it filed, and what its lake has besides (D655).
+  const found = report ? { reportId: report._id } : 'skip';
+  const filed = useQuery(api.hazards.listForReport, useSignedInArgs(found));
+  const around = useQuery(api.hazards.aroundReport, useSignedInArgs(found));
   const { setHighlightWaterBodyId, setFocus, setPhotoPins, setTrackPath } = useMapSelection();
 
   // The recorded GPS path behind this report (Phase 08), when there is one — most reports have none
@@ -151,8 +162,14 @@ export function ReportDetail({ reportId }: { reportId: string }) {
     now: Date.now(),
   });
   const readings = report.iceThickness?.readings ?? [];
-  // This report's own readings only: a Post over several lakes warns on the one that was thin.
-  const thinIce = thinIceOf(report.iceThickness);
+  const markedBy = markedByFor(author, {
+    own: isOwn,
+    blocked: authorBlocked,
+    ready: me !== undefined && authors !== undefined && (!me || blockedIds !== undefined),
+  });
+  const hazards = reportHazardsView(filed, around, markedBy, { lakeName: bodyName, units });
+  // This report's own only: a Post over several lakes warns on the one that was thin.
+  const thinIce = reportThinIce(thinIceOf(report.iceThickness), around, markedBy);
   const testedLine = thicknessTestedLine(report.iceThickness, report.bayNames);
   const contextLine = thinIceContextLine(thinIceContextOf(report), {
     gearSaid: report.accident !== undefined,
@@ -169,6 +186,9 @@ export function ReportDetail({ reportId }: { reportId: string }) {
         units,
       )
     : [];
+
+  const openLake = () =>
+    router.navigate({ pathname: '/water/[id]', params: { id: report.waterBodyId } });
 
   return (
     <YStack gap="3">
@@ -218,6 +238,16 @@ export function ReportDetail({ reportId }: { reportId: string }) {
           </XStack>
         ) : null}
       </YStack>
+
+      {/* The lake as it is now, which is ours to say: kept apart from everything its author did. */}
+      {around?.accident ? (
+        <AccidentLine accident={around.accident} where={`on ${bodyName || 'this lake'}`} />
+      ) : null}
+      {hazards?.others ? (
+        <Text color="foreground" textDecorationLine="underline" onPress={openLake}>
+          {hazards.others}
+        </Text>
+      ) : null}
 
       {/* The thin-ice warning (D502), above everything the author said. */}
       {thinIce ? <ThinIceBanner thin={thinIce} /> : null}
@@ -276,6 +306,8 @@ export function ReportDetail({ reportId }: { reportId: string }) {
           ) : null}
         </YStack>
       ) : null}
+
+      {hazards ? <ReportHazards view={hazards} /> : null}
 
       {report.iceTypes && report.iceTypes.length > 0 ? (
         <Section label="Ice types">
@@ -406,12 +438,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
       ) : null}
 
       <Separator />
-      <Text
-        color="primary"
-        onPress={() =>
-          router.navigate({ pathname: '/water/[id]', params: { id: report.waterBodyId } })
-        }
-      >
+      <Text color="primary" onPress={openLake}>
         View the lake
       </Text>
 

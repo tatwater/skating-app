@@ -16795,3 +16795,33 @@ a possible grudge. The button was there all the same, and a press did nothing an
   should see is an open question.
 
 **Related:** D32, D50.
+
+---
+
+## D655 — A report lists what its author marked that day, and says what else its lake has (B03; amends D55, D502, D503)
+
+**Decided (2026-12-31 and 2027-01-01, the founder):** a report listed only the hazards filed with it. Somebody who marked
+thin ice from the lake's page and then wrote their report left readers of the report knowing nothing of it.
+
+- **The author's own marks.** Every hazard they marked on that lake that day is on the report, the ones marked apart from
+  it under *Also marked by* and their name. The day is the lake's own. One they unticked as they wrote it stays off, which
+  is kept from now on (`reports.hazardIdsLeftOut`): on an older report nobody can tell an untick from never being asked,
+  so those list it.
+- **Whoever else marked the same one is named under it**: the people whose pins are one with it on the map. Somebody who
+  only confirmed it is on the hazard's own page.
+- **Everybody else's is one line**, *4 more known hazards on Lake Morey*, counting what the lake's page shows now and
+  leading there. It sits with the lake's name, apart from everything the author said. **With none it says nothing**: a
+  silent report is never "no hazards" (D3).
+- **A recent accident there has a line of its own**, for as long as the lake's page has one (D503), whoever reported it. It
+  names nobody. It isn't on the accident's own report, nor on another account of the same one (`isSameAccident`).
+- **A thin ice mark brings the thin ice warning**, *Thin ice marked by* and their name, and *Thin ice marked* on a card. It
+  has no figure and never gets one. A reading is said first when there is one. It changes nothing else: not who the report
+  is for, its alerts, or whether it's recommended.
+- **Nobody is named across a block, or once their account is gone** (D32). The hazard is there all the same.
+
+Cards, a bounty's candidates, digest emails and the open report take this from one read (`lib/reportMarks.ts`).
+
+**Cost:** a report can list a hazard its author thought of as apart from it. A mark made from an answer about skim ice
+brings the warning as well. The founder expects to trim it if it becomes too much.
+
+**Related:** D3, D32, D55, D502, D503, D546.

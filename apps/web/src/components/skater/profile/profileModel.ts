@@ -4,12 +4,12 @@ import {
   type ThinIce,
   TRUST_CLASS_LABELS,
   type TrustClass,
+  thinIceLabel,
   type Units,
   yearIfOld,
 } from '@skating/core';
 import { accidentMarkOf } from '@/lib/accidentWords';
 import { expiresLabel } from '../panels/panelTime';
-import { thinIceMark } from '../thinIce/thinIceWords';
 
 /**
  * The profile page's words, worked out once (row 6). Pure, so every date and plural is tested
@@ -162,7 +162,7 @@ export function bountyCards(
           dayKicker(r.skateEndTime, now, timeZone),
           accidentMarkOf(r),
           r.skateQuality ? SKATE_QUALITY_LABELS[r.skateQuality] : null,
-          thinIceMark(r.thinIce, units),
+          thinIceLabel(r, units),
         ]
           .filter(Boolean)
           .join(' · '),

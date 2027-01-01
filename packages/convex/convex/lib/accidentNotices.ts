@@ -5,10 +5,11 @@
  * instead of days of reports, and each goes back to its report: a row says where to look, never what is so.
  */
 
-import { ACCIDENT_NEWS_MS, accidentStripUntil } from '@skating/core';
+import { ACCIDENT_NEWS_MS, accidentStripUntil, isSameAccident } from '@skating/core';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
+import { lakeClock } from './lakeTimeZone';
 import { hasOpenFlag } from './openFlags';
 
 /** Rows still running read at a time, those with longest to run first. Far past what one week has held. */
@@ -139,3 +140,48 @@ export async function promotedAccidents(
 export const accidentHappenedAt = (
   report: Pick<Doc<'reports'>, 'accident' | 'skateEndTime'>,
 ): number => report.accident?.at ?? report.skateEndTime;
+
+/** What a lake's page says of a recent one: when it was, and the report to read. */
+export interface BodyAccident {
+  reportId: Id<'reports'>;
+  /** When it happened, as `accidentWhen` reads it; `at` is absent when the author wasn't sure. */
+  at?: number;
+  skateEndTime: number;
+  timeZone: string;
+}
+
+/**
+ * The newest accident on a lake while the strip would still show it. On a report's own page (`from`), one
+ * that report isn't about: neither itself, nor somebody else's account of what it tells already.
+ */
+export async function accidentOnLake(
+  ctx: QueryCtx,
+  lake: Doc<'waterBodies'>,
+  now: number,
+  from?: Pick<Doc<'reports'>, '_id' | 'accident' | 'skateEndTime' | 'subAreaId'>,
+): Promise<BodyAccident | null> {
+  const here = await promotedAccidents(
+    ctx,
+    now,
+    (r) => r.waterBodyId === lake._id && r._id !== from?._id,
+  );
+  if (here.length === 0) return null;
+  const timeZone = await lakeClock(ctx, lake);
+  const moment = (r: NonNullable<typeof from>) => ({
+    ...(r.accident?.at !== undefined ? { at: r.accident.at } : {}),
+    skateEndTime: r.skateEndTime,
+    ...(r.subAreaId !== undefined ? { subAreaId: r.subAreaId } : {}),
+  });
+  const [newest] = here
+    .filter(
+      (r) => from?.accident === undefined || !isSameAccident(moment(from), moment(r), timeZone),
+    )
+    .sort((a, b) => accidentHappenedAt(b) - accidentHappenedAt(a));
+  if (newest?.accident === undefined) return null;
+  return {
+    reportId: newest._id,
+    ...(newest.accident.at !== undefined ? { at: newest.accident.at } : {}),
+    skateEndTime: newest.skateEndTime,
+    timeZone,
+  };
+}

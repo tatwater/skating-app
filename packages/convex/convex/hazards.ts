@@ -75,6 +75,7 @@ import {
   type QueryCtx,
   query,
 } from './_generated/server';
+import { accidentOnLake, type BodyAccident } from './lib/accidentNotices';
 import { type PinMark, pinMarkAt, shownPinMarks } from './lib/accidentPins';
 import {
   assertCanPostHazards,
@@ -102,6 +103,7 @@ import { assertKeyLength } from './lib/idempotencyKeys';
 import { liveLandmarksForBody } from './lib/landmarkRows';
 import { isListed } from './lib/listing';
 import { assertOwnedPhotos, shownPhotoIds } from './lib/photoAccess';
+import { filedPins, reportMarks, thinIceMarkedIn } from './lib/reportMarks';
 import { claimFolded, PINS_READ } from './lib/reportPins';
 import { getViewableReport, loadBlockedAuthorIds } from './lib/reportVisibility';
 import { takeCappedResult } from './lib/scan';
@@ -863,6 +865,16 @@ export const listForBody = query({
   },
 });
 
+/** Of a lake's hazards in season, the ones that are pins of their own: see `renderInScope`. */
+const drawnAmong = (
+  rows: readonly Doc<'hazards'>[],
+  ridge: ReturnType<typeof ridgeAmong>,
+): Doc<'hazards'>[] =>
+  rows.filter(
+    (h) =>
+      h.mergedIntoHazardId === undefined && (h.crossesHazardId === undefined || ridge(h) !== null),
+  );
+
 /**
  * One body's in-scope hazards (active, moderation-visible, one season, merge tombstones included) as
  * the map draws them: pooled, viewed, expired crossings dropped, freshest first. **The one render
@@ -884,9 +896,7 @@ async function renderInScope(
   // Nor is a crossing whose ridge isn't up beside it (D546), over the whole lake's: a ridge can cross from
   // one bay into the next.
   const ridge = ridgeAmong(season);
-  const rendered = inScope
-    .filter((h) => h.mergedIntoHazardId === undefined)
-    .filter((h) => h.crossesHazardId === undefined || ridge(h) !== null)
+  const rendered = drawnAmong(inScope, ridge)
     // Named as it's drawn now, so a crossing and its ridge are still a pair once the ridge is folded in.
     .map((h) => ({ ...h, crossesHazardId: ridge(h)?._id }));
   // Pooled *before* the expiry drop and after the season filter, so a cluster is what one winter's
@@ -1338,17 +1348,147 @@ export const listForReport = query({
     const reportId = ctx.db.normalizeId('reports', args.reportId);
     const report = reportId === null ? null : await getViewableReport(ctx, reportId);
     if (report === null) return [];
-    const pins = new Map<Id<'hazards'>, Doc<'hazards'>>();
-    const mine = await ctx.db
-      .query('hazards')
-      .withIndex('by_origin_report', (q) => q.eq('originReportId', report._id))
-      .take(PINS_READ);
-    for (const pin of mine) pins.set(pin._id, pin);
-    for (const id of report.hazardIdsCreated.slice(0, PINS_READ)) {
-      const pin = pins.has(id) ? null : await ctx.db.get(id);
-      if (pin !== null) pins.set(pin._id, pin);
+    const pins = await filedPins(ctx, report);
+    return reportHazards(ctx, pins, (await getCurrentProfile(ctx))?._id, report._id);
+  },
+});
+
+/** A lake's hazards read to count them. Past it a report says *300+*, never a number that's short. */
+const LAKE_PINS_READ = 300;
+
+/**
+ * The pins a lake's page lists now (`listForBody`, the same rule): this season's, up, and no crossing past
+ * its window. Ids alone, for a report to count the ones it doesn't show itself.
+ */
+async function onLakeNow(
+  ctx: QueryCtx,
+  waterBodyId: Id<'waterBodies'>,
+  now: number,
+): Promise<{ ids: Id<'hazards'>[]; capped: boolean }> {
+  const season = resolveSeason(undefined, seasonOf(now));
+  const rows = await ctx.db
+    .query('hazards')
+    .withIndex('by_water_body_moderation_first_reported', (q) =>
+      q
+        .eq('waterBodyId', waterBodyId)
+        .eq('moderationStatus', 'visible')
+        .gte('firstReportedAt', seasonStartMs(season))
+        .lt('firstReportedAt', seasonEndMs(season)),
+    )
+    .order('desc')
+    .take(LAKE_PINS_READ + 1);
+  const up = rows.slice(0, LAKE_PINS_READ).filter((h) => h.status === 'active');
+  return {
+    ids: drawnAmong(up, ridgeAmong(up))
+      .filter((h) => !isPassageExpired(h.type, h.lastConfirmedAt, now))
+      .map((h) => h._id),
+    capped: rows.length > LAKE_PINS_READ,
+  };
+}
+
+/** Who else marked a hazard a report lists (D655): the people behind the pins folded into one with it. */
+export interface MarkedToo {
+  hazardId: Id<'hazards'>;
+  /** The viewer is one of them. */
+  you?: true;
+  names: string[];
+  /** Ones not named: an account that's gone, or somebody the viewer has a block with (D32). */
+  others: number;
+}
+
+/** What a report's lake has besides the hazards it filed. */
+export interface AroundReport {
+  /** What its author marked there that day and didn't file with it. */
+  also: ReportHazard[];
+  /** The author marked thin ice there that day, in the report or apart from it: it carries the warning. */
+  thinIceMarked: boolean;
+  /** For the hazards the report filed, and the ones in `also`. */
+  markedToo: MarkedToo[];
+  /** Every pin the lake's page shows now, whoever's: a report counts the ones it doesn't list. */
+  onLake: Id<'hazards'>[];
+  /** There are more than `onLake` holds. */
+  onLakeCapped?: true;
+  /** Someone went through the ice on the lake lately, and it isn't what this report is about. */
+  accident?: BodyAccident;
+}
+
+const NOTHING_AROUND: AroundReport = { also: [], thinIceMarked: false, markedToo: [], onLake: [] };
+
+/** The people besides the report's author whose pin is drawn as one with each of these. */
+async function markedTooOf(
+  ctx: QueryCtx,
+  hazardIds: readonly Id<'hazards'>[],
+  authorId: Id<'profiles'>,
+  viewerId: Id<'profiles'> | undefined,
+): Promise<MarkedToo[]> {
+  const blocked = await loadBlockedAuthorIds(ctx, viewerId ?? '');
+  const names = new Map<Id<'profiles'>, string | null>();
+  const nameOf = async (id: Id<'profiles'>): Promise<string | null> => {
+    let name = names.get(id);
+    if (name === undefined) {
+      const person = blocked.has(id) ? null : await ctx.db.get(id);
+      const left = person?.status === 'deleted' || person?.deletionRequestedAt !== undefined;
+      name = person === null || left ? null : person.displayName;
+      names.set(id, name);
     }
-    return reportHazards(ctx, [...pins.values()], (await getCurrentProfile(ctx))?._id, report._id);
+    return name;
+  };
+  const out: MarkedToo[] = [];
+  for (const hazardId of hazardIds) {
+    const folded = (await foldedPins(ctx, hazardId)).filter(isUserVisibleHazard);
+    if (folded.length === 0) continue;
+    const live = await ctx.db.get(hazardId);
+    const people = new Set([live, ...folded].flatMap((pin) => (pin ? [pin.createdByUserId] : [])));
+    people.delete(authorId);
+    if (people.size === 0) continue;
+    const row: MarkedToo = { hazardId, names: [], others: 0 };
+    for (const id of people) {
+      if (id === viewerId) row.you = true;
+      else {
+        const name = await nameOf(id);
+        if (name === null) row.others++;
+        else row.names.push(name);
+      }
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+/**
+ * **What surrounds a report on its lake** (D655), for whoever can read it: what its author marked there that
+ * day and didn't file, who else marked the same hazards, everybody's on the lake now, and a recent accident.
+ * One read, so what's counted for others is never also listed as the author's.
+ *
+ * ⚠ **Empty says nothing (D3)**: not that the lake has none, nor that nobody went through.
+ */
+export const aroundReport = query({
+  args: { reportId: v.string() },
+  handler: async (ctx, args): Promise<AroundReport> => {
+    if (await signedOut(ctx)) return NOTHING_AROUND;
+    const reportId = ctx.db.normalizeId('reports', args.reportId);
+    const report = reportId === null ? null : await getViewableReport(ctx, reportId);
+    if (report === null) return NOTHING_AROUND;
+    const now = Date.now();
+    const viewerId = (await getCurrentProfile(ctx))?._id;
+    const marks = await reportMarks(ctx, report);
+    const also = await reportHazards(
+      ctx,
+      marks.also.map(({ pin }) => pin),
+      viewerId,
+    );
+    const lake = await resolveSurvivor(ctx, report.waterBodyId);
+    const onLake = lake === null ? { ids: [], capped: false } : await onLakeNow(ctx, lake._id, now);
+    const accident = lake === null ? null : await accidentOnLake(ctx, lake, now, report);
+    const listed = new Set([...marks.filed, ...marks.also].map(({ live }) => live._id));
+    return {
+      also,
+      thinIceMarked: thinIceMarkedIn(marks),
+      markedToo: await markedTooOf(ctx, [...listed], report.authorId, viewerId),
+      onLake: onLake.ids,
+      ...(onLake.capped ? { onLakeCapped: true as const } : {}),
+      ...(accident !== null ? { accident } : {}),
+    };
   },
 });
 

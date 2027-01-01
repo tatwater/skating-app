@@ -6,10 +6,10 @@ import {
   THIN_ICE_LINKS,
   THIN_ICE_MORE,
   THIN_ICE_TITLE,
-  type ThinIce,
-  thinIceLead,
+  type ThinIceWarning,
   thinIceNotAllClear,
   thinIcePoints,
+  thinIceWarningLead,
 } from '@skating/core';
 import { useRef } from 'react';
 import { useUnits } from '@/lib/units';
@@ -31,7 +31,7 @@ import { WarningLine, WarningLineAction } from '../../kit/warning-line';
 export const THIN_ICE_LINKS_HEAD = 'Other people’s guides';
 
 /**
- * The thin-ice warning on an open report (D502): what was found, what it can do, and the long text
+ * The thin-ice warning on an open report (D502): what was found, or that its author marked it (D655), what it can do, and the long text
  * behind one button. Above the author's words, never in place of them. It can't be dismissed, and
  * nobody can turn it off; a report without it says nothing about the ice (D3).
  */
@@ -40,7 +40,7 @@ export function ThinIceBanner({
   container,
   className,
 }: {
-  thin: ThinIce;
+  thin: ThinIceWarning;
   className?: string;
   /** A story's frame for the dialog; the page otherwise. */
   container?: HTMLElement | null;
@@ -52,7 +52,7 @@ export function ThinIceBanner({
       <WarningLine
         data-attr="thin-ice-banner"
         {...(className !== undefined ? { className } : {})}
-        lead={thinIceLead(thin, units)}
+        lead={thinIceWarningLead(thin, units)}
         action={
           <DialogTrigger data-attr="thin-ice-more" render={<WarningLineAction />}>
             {THIN_ICE_MORE}

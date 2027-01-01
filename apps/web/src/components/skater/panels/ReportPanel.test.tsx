@@ -246,6 +246,139 @@ describe('ReportPanel', () => {
     );
   });
 
+  describe('what its lake has besides what it filed', () => {
+    const mark = (id: string, over: object = {}) => ({
+      id,
+      type: 'pressure_ridge',
+      placeLine: 'The Narrows',
+      firstReportedAt: Date.now(),
+      createdAt: Date.now(),
+      retired: false,
+      expired: false,
+      mayTakeBack: false,
+      ...over,
+    });
+    const around = (over: object = {}) =>
+      fakes.queries.set('hazards:aroundReport', {
+        also: [],
+        thinIceMarked: false,
+        markedToo: [],
+        onLake: [],
+        ...over,
+      });
+    const viewer = (id: string) =>
+      fakes.queries.set('profiles:current', {
+        _id: id,
+        status: 'active',
+        displayName: 'Sam',
+        role: 'member',
+      });
+    const section = (slot: string) => document.querySelector<HTMLElement>(`[data-slot="${slot}"]`);
+    beforeEach(() => {
+      seed({ iceThickness: undefined });
+      viewer('u2');
+      fakes.queries.set('blocks:blockedUserIds', []);
+      fakes.queries.set('hazards:listForReport', [mark('h1')]);
+    });
+
+    it('lists what its author marked there that day, apart, under their name', async () => {
+      around({
+        also: [mark('h1'), mark('h2', { type: 'thin_ice' })],
+        thinIceMarked: true,
+        markedToo: [{ hazardId: 'h2', names: ['Noreen'], others: 0 }],
+        onLake: ['h1', 'h2', 'h3', 'h4'],
+      });
+      renderPanel();
+      await screen.findByRole('heading', { name: 'Also marked by Pat Lacasse' });
+      const also = section('report-also-marked') as HTMLElement;
+      // Once, under the first of the lists it's on.
+      expect(
+        within(also)
+          .getAllByRole('link')
+          .map((a) => a.getAttribute('href')),
+      ).toEqual(['/hazard/h2']);
+      expect(also).toHaveTextContent('Noreen marked it too');
+      expect(screen.getByText('Thin ice marked by Pat Lacasse.')).toBeInTheDocument();
+      expect(document.querySelector('[data-attr="thin-ice-banner"]')).not.toHaveTextContent(/\d/);
+
+      // The rest are the lake's, in a place of their own, and lead there.
+      const lake = section('report-lake') as HTMLElement;
+      expect(
+        within(lake).getByRole('link', { name: '2 more known hazards on Mascoma Lake' }),
+      ).toHaveAttribute('href', '/water/w1');
+      expect(lake).not.toHaveTextContent('Pat');
+    });
+
+    it('says “you” to its author, and no name across a block or for an account that’s gone', async () => {
+      around({ also: [mark('h2', { type: 'thin_ice' })], thinIceMarked: true });
+      viewer('u1');
+      const own = renderPanel();
+      expect(await screen.findByText('Also marked by you')).toBeInTheDocument();
+      expect(screen.getByText('Thin ice marked by you.')).toBeInTheDocument();
+      own.unmount();
+
+      viewer('u2');
+      fakes.queries.delete('blocks:blockedUserIds');
+      // Not before it's known who may be named.
+      const early = renderPanel();
+      await screen.findByText('Ice types');
+      expect(screen.queryByText(/^Also marked/)).toBeNull();
+      early.unmount();
+
+      fakes.queries.set('blocks:blockedUserIds', ['u1']);
+      const blocked = renderPanel();
+      expect(await screen.findByText('Also marked that day')).toBeInTheDocument();
+      expect(screen.getByText('Thin ice marked that day.')).toBeInTheDocument();
+      blocked.unmount();
+
+      fakes.queries.set('blocks:blockedUserIds', []);
+      fakes.queries.set('profiles:publicByIds', {
+        u1: { displayName: 'Deleted skater', username: '', deleted: true },
+      });
+      renderPanel();
+      expect(await screen.findByText('Also marked that day')).toBeInTheDocument();
+    });
+
+    it('leads with the reading where there is one', async () => {
+      seed({ iceThickness: { readings: [{ valueCm: 3.81, method: 'measured' }] } });
+      around({ also: [mark('h2', { type: 'thin_ice' })], thinIceMarked: true });
+      renderPanel();
+      await screen.findByText('Also marked by Pat Lacasse');
+      expect(screen.getByText(/^Thin ice reported/)).toHaveTextContent('1.5″');
+      expect(screen.queryByText(/^Thin ice marked/)).toBeNull();
+    });
+
+    it('tells of an accident there, without a name, and leads to it', async () => {
+      around({
+        accident: {
+          reportId: 'r7',
+          skateEndTime: Date.now() - HOUR,
+          timeZone: 'America/New_York',
+        },
+      });
+      renderPanel();
+      const line = await screen.findByText(/^Someone went through the ice on Mascoma Lake on /);
+      const note = line.closest('[role="note"]') as HTMLElement;
+      expect(within(note).getByRole('link', { name: 'Read what happened' })).toHaveAttribute(
+        'href',
+        '/report/r7',
+      );
+    });
+
+    it('with none, says nothing at all, and nothing while it’s being read', async () => {
+      fakes.queries.set('hazards:listForReport', []);
+      const { unmount } = renderPanel();
+      await screen.findByText('Ice types');
+      expect(document.body).not.toHaveTextContent(/hazard/i);
+      unmount();
+      around();
+      renderPanel();
+      await screen.findByText('Ice types');
+      expect(document.body).not.toHaveTextContent(/hazard/i);
+      expect(document.body).not.toHaveTextContent(/thin ice/i);
+    });
+  });
+
   it('keeps the lake it opened over on the map while the report loads, and lets go when there’s none', () => {
     const held = {
       focus: { bodyId: 'w1' },

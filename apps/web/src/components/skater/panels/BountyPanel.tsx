@@ -2,7 +2,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBullseyeArrow, faPlus } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { isLeaving, SKATE_QUALITY_LABELS, waterBodyDisplayName } from '@skating/core';
+import { isLeaving, SKATE_QUALITY_LABELS, thinIceLabel, waterBodyDisplayName } from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
@@ -32,7 +32,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../../kit/tooltip';
 import { bodyFit, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
 import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
 import { INK_PRIMARY } from '../styles';
-import { thinIceMark } from '../thinIce/thinIceWords';
 import { type BountyPanelData, BountyPanelView, type BountyWanter } from './BountyPanelView';
 import { useBayBehind } from './bayBehind';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
@@ -214,7 +213,7 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
       when: whenLabel(r.skateEndTime, now).replace(' · ', ' '),
       qualityLabel: r.skateQuality ? SKATE_QUALITY_LABELS[r.skateQuality] : null,
       accidentLabel: accidentMarkOf(r),
-      thinIceLabel: thinIceMark(r.thinIce, units),
+      thinIceLabel: thinIceLabel(r, units),
       isOwn: r.isOwn,
     })),
   };

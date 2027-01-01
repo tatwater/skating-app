@@ -105,6 +105,8 @@ export interface SheetReport {
   unbundledHazardIds: string[];
   /** A reopened draft's saved choice, applied once the candidates load (A10-2b delta 6). */
   savedHazardRefs?: HazardRef[];
+  /** And the ones it had left out (D655), kept until they do. */
+  savedLeftOutRefs?: HazardRef[];
   /**
    * The sighting pins a server failure sent on their own (B07, `ReportDraft.sentPins`): read here
    * so the sheet can say, where a sighting is changed, that its pin stays on the map.
@@ -308,6 +310,7 @@ export function postSheetFromDraft(draft: PostDraft, openedAtMs: number): PostSh
       bundleCandidateIds: [],
       unbundledHazardIds: [],
       ...(r.hazardRefs !== undefined ? { savedHazardRefs: r.hazardRefs } : {}),
+      ...(r.leftOutHazardRefs !== undefined ? { savedLeftOutRefs: r.leftOutHazardRefs } : {}),
       ...(r.sentPins !== undefined ? { sentPins: r.sentPins } : {}),
       ...(r.sentPinIds !== undefined ? { sentPinIds: r.sentPinIds } : {}),
     });
@@ -564,6 +567,10 @@ export function toPostDraft(
       r.bundleCandidateIds.length === 0 && r.savedHazardRefs !== undefined
         ? r.savedHazardRefs
         : bundledIds(r).map(hazardRefFor);
+    const leftOut =
+      r.bundleCandidateIds.length === 0
+        ? (r.savedLeftOutRefs ?? [])
+        : r.bundleCandidateIds.filter((id) => r.unbundledHazardIds.includes(id)).map(hazardRefFor);
     // The ones drawn from this Report are on the map already, and never asked about: it takes them.
     const drawn = r.sheet.scalars.hazardIds.filter(
       (id) => !bundled.some((ref) => ref.hazardId === id),
@@ -579,6 +586,7 @@ export function toPostDraft(
       ...(r.trackDraftId !== undefined ? { trackDraftId: r.trackDraftId } : {}),
       ...(activityId !== undefined ? { activityId } : {}),
       hazardRefs: [...bundled, ...drawn.map(hazardRefFor)],
+      leftOutHazardRefs: leftOut,
     });
     // The pins a server failure sent on their own (B07) stay with the Report through a re-save, so
     // the next send attaches those its sightings still have and pins nothing a second time. What is

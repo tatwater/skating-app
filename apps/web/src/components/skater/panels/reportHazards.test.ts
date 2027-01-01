@@ -50,7 +50,7 @@ describe('accidentSpotOf', () => {
 describe('reportPageHazards', () => {
   const lead = { ...hazard({ id: 'h9' as never, type: 'open_water' }), verdict: 'still_there' };
   const words = (answered: object[], own = false) =>
-    reportPageHazards([hazard()], answered as never, NOW, { own }).map((line) => [
+    reportPageHazards([hazard()], answered as never, undefined, NOW, { own }).map((line) => [
       line.id,
       line.said,
     ]);
@@ -78,7 +78,9 @@ describe('reportPageHazards', () => {
   it('says one was moved, by whom and when, as its own page does', () => {
     const movedAt = NOW - 2 * 3_600_000;
     const said = (over: object, own: boolean, answered: object[] = []) =>
-      reportPageHazards([hazard(over)], answered as never, NOW, { own }).map((line) => line.moved);
+      reportPageHazards([hazard(over)], answered as never, undefined, NOW, { own }).map(
+        (line) => line.moved,
+      );
     expect(said({ movedAt }, false)).toEqual(['Moved by the person who reported it, 2 hours ago']);
     expect(said({ movedAt, mayTakeBack: true }, true)).toEqual(['Moved by you, 2 hours ago']);
     expect(said({ redrawnAt: movedAt }, false)).toEqual([

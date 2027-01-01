@@ -3662,6 +3662,12 @@ export default defineSchema({
     contradiction: v.optional(v.boolean()),
     hazardIdsCreated: v.array(v.id('hazards')),
     /**
+     * Hazards its author had marked that day and unticked as they wrote this (D655): the report doesn't say
+     * *Also marked by* of them. Absent on a report from before anyone was asked, which leaves none out. The
+     * author's and staff's only (`servedReport`).
+     */
+    hazardIdsLeftOut: v.optional(v.array(v.id('hazards'))),
+    /**
      * Hazards this report answered about whose author has answered about them again since, somewhere else:
      * a skater has one answer on a hazard, so the later one took this one's place (`hazardConfirmations`).
      * Kept so the report's page says that, and never looks as if it had said nothing. `verdict` is what it

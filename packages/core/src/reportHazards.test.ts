@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  alsoMarkedLabel,
+  markedTooLine,
+  otherHazardsLine,
+  seenThatDay,
+  THIN_ICE_MARKED,
+  thinIceLabel,
+  thinIceWarningLead,
+} from './reportHazards';
+import { thinIceOf } from './thinIce';
+
+const NEW_YORK = 'America/New_York';
+const at = (iso: string) => Date.parse(iso);
+
+describe('seenThatDay', () => {
+  const skate = { skateEndTime: at('2026-12-29T20:00:00-05:00') };
+
+  it('is the lake’s own day, whatever day it is elsewhere', () => {
+    expect(seenThatDay(at('2026-12-29T00:05:00-05:00'), skate, NEW_YORK)).toBe(true);
+    // Already the 30th in UTC.
+    expect(seenThatDay(at('2026-12-29T23:50:00-05:00'), skate, NEW_YORK)).toBe(true);
+    expect(seenThatDay(at('2026-12-28T23:50:00-05:00'), skate, NEW_YORK)).toBe(false);
+    expect(seenThatDay(at('2026-12-30T00:10:00-05:00'), skate, NEW_YORK)).toBe(false);
+    // The same instants, on a lake three hours west.
+    expect(seenThatDay(at('2026-12-30T00:10:00-05:00'), skate, 'America/Los_Angeles')).toBe(true);
+  });
+
+  it('is both days of a skate past midnight, and holds with its ends the wrong way around', () => {
+    const late = {
+      skateStartTime: at('2026-12-31T22:00:00-05:00'),
+      skateEndTime: at('2027-01-01T01:00:00-05:00'),
+    };
+    expect(seenThatDay(at('2026-12-31T12:00:00-05:00'), late, NEW_YORK)).toBe(true);
+    expect(seenThatDay(at('2027-01-01T12:00:00-05:00'), late, NEW_YORK)).toBe(true);
+    expect(seenThatDay(at('2027-01-02T00:10:00-05:00'), late, NEW_YORK)).toBe(false);
+    const swapped = { ...skate, skateStartTime: skate.skateEndTime + 3_600_000 };
+    expect(seenThatDay(skate.skateEndTime, swapped, NEW_YORK)).toBe(true);
+  });
+});
+
+describe('whose mark it is', () => {
+  it('names the author, or you, or only the day when there’s no name to give', () => {
+    expect(alsoMarkedLabel({ name: 'Noreen' })).toBe('Also marked by Noreen');
+    expect(alsoMarkedLabel({ own: true })).toBe('Also marked by you');
+    expect(alsoMarkedLabel({ name: null })).toBe('Also marked that day');
+  });
+
+  it('says who else marked the same one', () => {
+    expect(markedTooLine({ names: [], others: 0 })).toBeNull();
+    expect(markedTooLine({ names: ['Pat'], others: 0 })).toBe('Pat marked it too');
+    expect(markedTooLine({ you: true, names: ['Pat'], others: 0 })).toBe(
+      'You and Pat marked it too',
+    );
+    expect(markedTooLine({ names: ['Pat', 'Jo'], others: 2 })).toBe(
+      'Pat, Jo and 2 others marked it too',
+    );
+    expect(markedTooLine({ names: ['Pat'], others: 1 })).toBe('Pat and someone else marked it too');
+    expect(markedTooLine({ names: [], others: 1 })).toBe('Someone else marked it too');
+    expect(markedTooLine({ names: [], others: 3 })).toBe('3 other people marked it too');
+  });
+});
+
+describe('the thin ice warning', () => {
+  const thin = thinIceOf({ readings: [{ method: 'measured', valueCm: 3.81 }] });
+
+  it('says a mark is a mark, and never gives it a figure', () => {
+    for (const by of [{ name: 'Noreen' }, { own: true as const }, { name: null }])
+      expect(thinIceWarningLead({ markedBy: by })).not.toMatch(/\d/);
+    expect(thinIceWarningLead({ markedBy: { name: 'Noreen' } })).toBe('Thin ice marked by Noreen.');
+    expect(thinIceWarningLead({ markedBy: { own: true } })).toBe('Thin ice marked by you.');
+    expect(thinIceWarningLead({ markedBy: { name: null } })).toBe('Thin ice marked that day.');
+    if (thin) expect(thinIceWarningLead(thin)).toContain('1.5″');
+  });
+
+  it('on a row, says the reading when there is one, and nothing with neither', () => {
+    expect(thinIceLabel({ thinIce: thin, thinIceMarked: true })).toBe('Thin ice: 1.5″');
+    expect(thinIceLabel({ thinIce: null, thinIceMarked: true })).toBe(THIN_ICE_MARKED);
+    expect(thinIceLabel({})).toBeNull();
+  });
+});
+
+describe('otherHazardsLine', () => {
+  const line = (
+    onLake: string[],
+    listed: string[],
+    over: { atLeast?: boolean; lakeName?: string } = { lakeName: 'Lake Morey' },
+  ) => otherHazardsLine({ onLake, listed, ...over });
+
+  it('counts the ones the report doesn’t list itself', () => {
+    expect(line(['a', 'b', 'c', 'd', 'e'], ['a'])).toBe('4 more known hazards on Lake Morey');
+    expect(line(['a', 'b'], ['a'])).toBe('1 more known hazard on Lake Morey');
+    // One the report lists and the lake no longer does takes nothing off the count.
+    expect(line(['a', 'b'], ['z'])).toBe('2 more known hazards on Lake Morey');
+    expect(line(['a', 'b'], [])).toBe('2 known hazards on Lake Morey');
+  });
+
+  it('says it may be more than it read, and “this lake” where nobody has named it', () => {
+    expect(line(['a'], [], { atLeast: true })).toBe('1+ known hazards on this lake');
+  });
+
+  it('says nothing with none: not that there are none (D3)', () => {
+    expect(line([], [])).toBeNull();
+    expect(line(['a'], ['a'])).toBeNull();
+  });
+});
