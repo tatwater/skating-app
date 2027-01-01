@@ -162,7 +162,7 @@ describe('someone else’s profile', () => {
     expect(within(dialog).getByText('Block Pat Lacasse?')).toBeInTheDocument();
     // What they'd want to know first: who's told, and what the other one can still do.
     expect(dialog).toHaveAccessibleDescription(
-      /We don’t tell them, but they’ll see “Blocked” on your reports/,
+      /We don’t tell them, and only you’ll see “Blocked” on their reports/,
     );
     expect(dialog).toHaveAccessibleDescription(/can still see your reports and comment on them/);
     expect(dialog).toHaveAccessibleDescription(/reports stay on the map/);

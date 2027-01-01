@@ -1632,7 +1632,10 @@ export const listClusterMembers = query({
     // And for a signed-out caller, every name (B07-2): the sightings stay, unnamed.
     const anonymous = await signedOut(ctx);
     const viewer = await getCurrentProfile(ctx);
-    const blocked = await loadBlockedAuthorIds(ctx, viewer?._id ?? '');
+    // Staff are told, as `get` tells them (D37).
+    const blocked = hasCapability(viewer, 'content.read')
+      ? new Set<string>()
+      : await loadBlockedAuthorIds(ctx, viewer?._id ?? '');
     const names = new Map<string, string | undefined>();
 
     const members = [];

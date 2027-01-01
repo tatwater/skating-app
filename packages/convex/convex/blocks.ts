@@ -3,16 +3,17 @@
  * me from them" — with no follow graph to unwind (D13). Block == mute (one feature).
  *
  * What a block does (Phase 03, D3): it hides the other user's **profile** (both ways) and their
- * **comments**, and de-emphasizes their **report** author line with a "Blocked" chip — but it NEVER
- * hides their reports (a safety observation must stay in the commons). The block *set* is consumed by
- * `loadBlockedAuthorIds` (`lib/reportVisibility.ts`); this module owns the writes + the settings list.
+ * **comments**, and for whoever did the blocking de-emphasizes the other's **report** author line with a
+ * "Blocked" chip (D719) — but it NEVER hides their reports (a safety observation must stay in the commons).
+ * The block *sets* are `loadBlockSets`' (`lib/reportVisibility.ts`); this module owns the writes + the
+ * settings list.
  */
 
 import { canBlock, isLeaving } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { mutation, query } from './_generated/server';
 import { requireProfile } from './lib/auth';
-import { loadBlockedAuthorIds } from './lib/reportVisibility';
+import { loadBlockSets } from './lib/reportVisibility';
 
 /**
  * Block a user (D32). `requireProfile`; reject self-block; idempotent — a re-block returns the
@@ -103,16 +104,13 @@ export const myBlocks = query({
 });
 
 /**
- * The viewer's full block set as an id array — unioned across **both** directions (I blocked them OR
- * they blocked me, D32), the very set `loadBlockedAuthorIds` builds for comment/profile hiding. The
- * report author-line "Blocked" chip reads this so it fires on an *incoming* block too, not just the
- * outgoing edges `myBlocks` (the Settings list) exposes — otherwise a viewer whose author blocked
- * *them* would see the author's comments hidden but no chip explaining why (a presentation gap).
+ * Who the caller blocked, as ids: what puts the "Blocked" chip on a report's author line, on the web and on
+ * the phone. **Their own blocks alone** (D719), so nobody learns from it that somebody blocked them.
  */
 export const blockedUserIds = query({
   args: {},
   handler: async (ctx) => {
     const profile = await requireProfile(ctx);
-    return [...(await loadBlockedAuthorIds(ctx, profile._id))];
+    return [...(await loadBlockSets(ctx, profile._id)).byViewer];
   },
 });

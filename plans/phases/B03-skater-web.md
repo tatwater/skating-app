@@ -3098,7 +3098,7 @@ the builder's calls.
 | **Why a flag was refused, with a phone's keyboard up** | a toast over *Send* | along the top, clear of it (D673) |
 | **A report's link, signed out** | "see this report" | "see this report about Joe's Pond", and nothing else of it (D672) |
 | **Flagging a person** | a form of its own, with other words and another promise | the one everything else has (D674) |
-| **Blocking somebody** | didn't say whether they'd know, or can still comment | says both (D674) |
+| **Blocking somebody** | didn't say whether they'd know, or can still comment | says both (D674, D719) |
 | **The page of somebody you blocked** | "doesn't exist or isn't visible to you" | "You blocked …", with *Unblock* (D674) |
 
 **What the build found.** Taking back a flag on a lake left the lake's row in the console counting it; that row is worked out
@@ -3456,6 +3456,27 @@ above. Before that it opens on the whole region, where a small lake's mark is on
 **With the founder:** the two lines on a phone, and the names' new places on the map.
 
 **Not tried:** a signed-in app, or a real phone.
+
+### 8.55 A block tells nobody (2027-01-01)
+
+The founder's two rulings on blocks. Web and server, with the phone app following the server; nothing stored changes and nothing to
+run. Decision: D719.
+
+| | Whoever did the blocking | Whoever was blocked |
+| --- | --- | --- |
+| **The other's report**: a card, Latest, search, its own page | the name dimmed, with "Blocked" | an ordinary report |
+| **The other's confirmation of a hazard**, on its page | counted, not named | counted, not named |
+| **The same, on the other's report** | not listed | not listed |
+| **The other's comments, profile and notices** | left out | left out, with no word of why |
+| ***Not helpful* on the other's report** | not offered on the web (D647) | as D647 has it |
+
+**What was looked at.** Every place the web app, the phone app, the server, the emails and a person's own data export read a block.
+A profile across a block reads like one that isn't there, and so do search and Latest's skater filter. A comment left out
+reads like one a moderator hid. A comment is never refused over a block. The export lists only the people its owner blocked.
+
+**What it left.** What somebody who was blocked should see on pressing *Not helpful* is still D647's open question.
+
+**Not tried:** a real phone.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

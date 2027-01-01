@@ -14,11 +14,11 @@ import {
   type ListedHazard,
   listedHazard,
 } from './hazards';
-import { getCurrentProfile } from './lib/auth';
+import { getCurrentProfile, hasCapability } from './lib/auth';
 import { resolveHazardSurvivor } from './lib/hazardMerge';
 import { answerKeys, REPORT_ANSWERS_READ } from './lib/hazardVotes';
 import { liveLandmarksForBody } from './lib/landmarkRows';
-import { getViewableReport } from './lib/reportVisibility';
+import { blockedEitherWay, getViewableReport } from './lib/reportVisibility';
 import { signedOut } from './lib/signedIn';
 
 type Verdict = Doc<'hazardConfirmations'>['verdict'];
@@ -86,6 +86,7 @@ async function latestAnswer(
  *
  * **And none of a private profile's.** An answer says a person stood at a point, where a report says they
  * were on a lake, so they are named with one only where a hazard's own page names them (`listForHazard`, D65).
+ * So none across a block either, whoever did the blocking (D719), except to staff.
  */
 export const inReport = query({
   args: { reportId: v.string() },
@@ -94,9 +95,18 @@ export const inReport = query({
     const reportId = ctx.db.normalizeId('reports', args.reportId);
     const report = reportId === null ? null : await getViewableReport(ctx, reportId);
     if (report === null) return [];
-    const viewerId = (await getCurrentProfile(ctx))?._id;
+    const viewer = await getCurrentProfile(ctx);
+    const viewerId = viewer?._id;
     const own = viewerId === report.authorId;
     if (!own && (await ctx.db.get(report.authorId))?.profileVisibility !== 'public') return [];
+    if (
+      viewer !== null &&
+      !own &&
+      !hasCapability(viewer, 'content.read') &&
+      (await blockedEitherWay(ctx, viewer._id, report.authorId))
+    ) {
+      return [];
+    }
     const now = Date.now();
     const landmarks = new Map<
       Id<'waterBodies'>,

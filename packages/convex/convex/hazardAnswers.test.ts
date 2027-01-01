@@ -150,6 +150,26 @@ describe('inReport', () => {
     expect(own.map((h) => h.id)).toEqual([lead]);
   });
 
+  test.each(['the reader', 'the author'])(
+    'says nothing of them across a block by %s, and staff are still told',
+    async (who) => {
+      const { t, lake, author, reader, draw } = await world();
+      const lead = await draw(0);
+      const reportId = await post(author, lake, PLAIN);
+      await say(author, lead, 'still_there', reportId);
+      const read = async (person: Person) =>
+        (await person.as.query(api.hazardAnswers.inReport, { reportId })).map((h) => h.id);
+      const [blockerId, blockedId] =
+        who === 'the reader' ? [reader.id, author.id] : [author.id, reader.id];
+      await t.run((ctx) => ctx.db.insert('blocks', { blockerId, blockedId, createdAt: NOW }));
+      expect(await read(reader)).toEqual([]);
+      expect(await read(author)).toEqual([lead]);
+      expect(await read(await seedPerson(t, 'other'))).toEqual([lead]);
+      await t.run((ctx) => ctx.db.patch(reader.id, { role: 'moderator' }));
+      expect(await read(reader)).toEqual([lead]);
+    },
+  );
+
   test('is nobody else’s answer under this report’s name, and none to someone signed out', async () => {
     const { t, lake, author, reader, draw } = await world();
     const lead = await draw(0);

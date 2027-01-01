@@ -3,9 +3,10 @@
  *
  * The load-bearing Phase-03 change (2026-07-16): a **block never hides a report** (D3, safety-first).
  * Report reads gate on **moderation status only**. The block set instead (a) hides **comments** by a
- * blocked author, (b) hides **profiles** both ways, and (c) de-emphasizes a blocked author's report
- * line with a "Blocked" chip. This reverses the Phase-02a stub, where a block hid the report itself —
- * an interpersonal block must never pull a safety observation off the shared map/feed.
+ * blocked author and (b) hides **profiles**, both ways. The report line of somebody the viewer blocked
+ * themselves wears a "Blocked" chip, which goes by their own blocks alone and not by this set (D719).
+ * This reverses the Phase-02a stub, where a block hid the report itself — an interpersonal block must
+ * never pull a safety observation off the shared map/feed.
  *
  * Safety-sensitive (a bug could remove a safety observation from the commons, or leak blocked
  * content), so it's covered by example + property tests — including the explicit invariant
@@ -32,8 +33,8 @@ export interface ViewerRelationship {
 
 /**
  * Is `authorId` blocked from `viewerId`'s vantage (D32)? You are never blocked from yourself, so your
- * own content is never self-hidden. Drives comment + profile hiding and the report author-line
- * "Blocked" chip — but it does **not** hide a report (see {@link canViewReport}).
+ * own content is never self-hidden. Drives comment + profile hiding. It does **not** hide a report (see
+ * {@link canViewReport}), nor put the "Blocked" chip on one: nobody is told who blocked them (D719).
  */
 export function isAuthorBlocked(
   viewerId: string,
@@ -48,8 +49,7 @@ export function isAuthorBlocked(
  * Can the viewer read a report? **Moderation-visible only** — a block NEVER hides a report (D3). The
  * block relationship is accepted so this invariant is explicit and property-testable, but it is
  * deliberately ignored: an interpersonal block must never remove a safety observation from the
- * commons. (A blocked author's report is still de-emphasized with a "Blocked" chip — a display
- * concern, not a read gate; see {@link isAuthorBlocked}.)
+ * commons. (The viewer's own blocks put a "Blocked" chip on a report: a display concern, not a read gate.)
  */
 export function canViewReport(
   moderationStatus: ModerationStatus,

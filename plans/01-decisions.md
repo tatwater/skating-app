@@ -17372,8 +17372,8 @@ we'll make some amount of browsing public even without a signin. This is a good 
 
 - **A person is flagged with the form a report, a comment, a hazard and a photo have**: the same reasons, button and
   thanks, and what was sent can be taken back (D671).
-- **The question before blocking says** that nobody tells them, but they'll see "Blocked" on your reports; that they can
-  still see those reports and comment on them; and that other people see those comments. What a block does is unchanged.
+- **The question before blocking says** that we don't tell them; that they can still see your reports and comment on them;
+  and that other people see those comments (D719).
 - **The page of somebody you blocked says you blocked them**, with *Unblock*. It reads your own blocks
   (`blocks.myBlocks`) and nothing new is sent: the one who was blocked still gets "doesn't exist or isn't visible to
   you", the same as for a page that isn't there (the founder: leave it). If that list can't be read, so does the one who
@@ -17929,3 +17929,23 @@ the lake's shape opened a report. People press the title.
 - **Web only for now.**
 
 **Related:** D186, D607, D641, [`phase-B03`](./phases/B03-skater-web.md) §8.52.
+
+---
+
+## D719 — A block tells nobody (B03; amends D32, D674)
+
+**Decided (the founder, 2027-01-01):** whoever was blocked isn't shown that they were (*"A for sure!"*), and a hazard's page counts
+a confirmer across a block without naming them.
+
+- **"Blocked", and the dimmed name, are for whoever did the blocking**, on a card, in Latest, in search and on the report's own
+  page. To the other person the same report is an ordinary one. The server decides it (`loadBlockSets`), so the web and the
+  phone app say the same. That goes for the hazards its author marked apart from it: "Also marked by" has the byline's name.
+- **Across a block either way, a hazard's confirmer is counted and not named**: "Confirmed by Sam K. and 1 other". The
+  server sends neither name nor id, for a pin folded into another too, as it does for a reporter. What a report's
+  author said of hazards already on the map isn't listed on their report across a block either. Staff who read content see all of it.
+- **What a block leaves out is unchanged and says nothing of why**: each other's profile, comments and notices.
+- **The question before blocking says so**: "We don't tell them, and only you'll see "Blocked" on their reports."
+- **Where somebody stood to answer about a hazard goes to nobody**, block or none.
+- **No report or hazard is hidden by a block** (D3), no answer stops counting, and no count changes.
+
+**Related:** D3, D32, D647, D674.
