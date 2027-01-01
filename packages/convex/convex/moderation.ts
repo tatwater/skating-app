@@ -654,6 +654,53 @@ async function membersUpOf(ctx: MutationCtx, post: Doc<'posts'>): Promise<number
   return up;
 }
 
+/** A capability's gate that answers `null` in place of throwing: a skater page's read must not crash it. */
+const orNobody = (gate: Promise<Doc<'profiles'>>): Promise<Doc<'profiles'> | null> =>
+  gate.catch(() => null);
+
+/** The newest decisions read for whose a takedown was. */
+const TAKEDOWN_ROWS_READ = 5;
+
+export type ReportTakedown = {
+  status: 'hidden' | 'removed';
+  /** Who did it, as their own account is named; `null` when the record doesn't say. */
+  by: { me: boolean; displayName: string } | null;
+  /** Whose report it is: their page in the console is where it can be restored. */
+  authorId: Id<'profiles'>;
+};
+
+/**
+ * **What the report's own page tells staff of a report a moderator took down** (D685). `reports.get`
+ * answers it with nothing, staff included, so the page can't tell it from one that never was.
+ * `null` — and so the same words as ever — for anybody without `content.read`, for a report that is up
+ * or gone, for one its author deleted, and for the staffer who wrote it: what a writer is told of a
+ * takedown isn't decided here.
+ */
+export const reportTakedown = query({
+  args: { reportId: v.string() },
+  handler: async (ctx, args): Promise<ReportTakedown | null> => {
+    const viewer = await orNobody(requireCapability(ctx, 'content.read'));
+    if (viewer === null) return null;
+    const reportId = ctx.db.normalizeId('reports', args.reportId);
+    const report = reportId === null ? null : await ctx.db.get(reportId);
+    if (report === null || report.moderationStatus === 'visible') return null;
+    if (report.authorDeletedAt !== undefined || report.authorId === viewer._id) return null;
+    const status = report.moderationStatus;
+    const rows = await ctx.db
+      .query('moderationActions')
+      .withIndex('by_target', (q) => q.eq('targetType', 'report').eq('targetId', report._id))
+      .order('desc')
+      .take(TAKEDOWN_ROWS_READ);
+    const row = rows.find((r) => r.action === ACTION_FOR_STATUS[status]);
+    const actor = row?.actorId === undefined ? null : await ctx.db.get(row.actorId);
+    return {
+      status,
+      by: actor === null ? null : { me: actor._id === viewer._id, displayName: actor.displayName },
+      authorId: report.authorId,
+    };
+  },
+});
+
 /**
  * The body of {@link setModerationStatus}, callable by an undo (D226) so the restore runs the same
  * cascade the hide did — a Post brings back the reports *it* hid, and every count and card follows.
