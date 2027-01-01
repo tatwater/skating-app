@@ -3055,6 +3055,7 @@ From reading reports in a browser on a bad connection. Web only; nothing stored,
 | **The offline notice** | floated over the page, and under any open report | a strip under the top bar that nothing in the page covers |
 | **A comment, flag, rating or hazard answer sent with no signal** | spun, or sat there | says it's waiting, and that Gli has to stay open for it |
 | **The signal back after more than a minute** | what had waited was refused: "You're signed out" | it goes out as the person who sent it |
+| **Somebody else signing in on the page with one waiting** | it could go out as them | it's dropped when the first person leaves |
 | **A reload or a closed tab with one waiting** | lost it without a word | the browser asks first |
 | ***Try again* with no network** | did nothing | "Still no signal" |
 | **A flag on its way** | *Cancel*, which didn't | *Close* |
@@ -3064,8 +3065,14 @@ renew it, it took that for a sign-out, and sent what was waiting as nobody. Agai
 the connection cut for 150 seconds: five of five writes ran as nobody before, and five of five as the person after, 12 to 22
 seconds from the connection's return (Convex's own waits between tries).
 
+**Clerk out of reach, with everything else there.** A page just opened says the sign-in didn't work and offers *Try again*, as
+before. Somebody already signed in goes on until their sign-in runs out, within a minute. Then the notice shows and stays,
+and what they send waits and says so, until Clerk is back. Convex's server takes each call and hangs up, which used to read
+as a connection: the notice would have come and gone, calling the page fresh each time.
+
 **What it left.**
 
+- Somebody signed out from elsewhere isn't told that what was waiting went with them.
 - A signal that comes back for a few seconds, renews the sign-in and goes again before Convex's server has heard of it: after
   another minute Convex keeps offering the one that has run out, and nothing goes until the page is reloaded. That's
   Convex's client, and was so before. The line under what's waiting keeps saying that it hasn't gone.

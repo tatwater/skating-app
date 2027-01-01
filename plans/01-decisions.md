@@ -17446,7 +17446,10 @@ open report covered the one notice that said why.
   that (*Try again* reloads too), where it can: a phone that ends the tab by itself asks nobody. It asks for those
   writes only, never for the small ones the app makes by itself.
 - **It goes out as the person who sent it.** A sign-in lasts a minute, and Convex took "no new one, there's no network" for a
-  sign-out: after a longer gap it sent everything as nobody, and the server refused it. The app answers only once Clerk
-  can be reached. Refused for any other reason when it arrives (deleted, blocked, a daily limit), a toast says so.
+  sign-out: after a longer gap it sent everything as nobody, and the server refused it. Once a page has had a sign-in, the
+  app answers only when Clerk can be reached. Before that it doesn't wait: the sign-in's own failure screen says so.
+- **And never as anybody else.** What was still waiting when somebody signs out, or their session ends, is dropped with their
+  connection to Convex. Kept, it would have gone out as whoever signed in next on that page.
+- **Refused when it arrives** (the thing deleted, the person blocked, a daily limit), a toast says so.
 - **A flag on its way has *Close*, not *Cancel*.** It can't be called back, and still goes. A reply's or an edit's *Cancel* stays
   switched off meanwhile, as it was.
