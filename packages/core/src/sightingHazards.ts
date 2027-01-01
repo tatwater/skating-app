@@ -22,6 +22,7 @@
  */
 
 import type { MultiPolygon, Polygon, Position } from 'geojson';
+import { lakeAxis, type SilhouetteData } from './bodySilhouette';
 import {
   coveredFraction,
   haversineMeters,
@@ -40,13 +41,13 @@ import {
   hazardFootprint,
   storableShape,
 } from './hazardGeometry';
-import type { PartitionSector } from './lakeParts';
+import { type LakeAxis, type PartitionSector, tooLongForParts } from './lakeParts';
 import { hazardOnWater } from './pinPlacement';
 import { sightingsOf } from './reportFields';
 import { SIGHTING_LABELS } from './reportView';
 import { type SectorFrame, sectorFrame, sectorPolygon } from './sectorGeometry';
 import { HAZARD_TYPE_LABELS, type HazardType, type Sighting } from './types';
-import { describeSighting, onlyInWords, type Where, type WherePoint } from './where';
+import { describeSighting, describeWhere, onlyInWords, type Where, type WherePoint } from './where';
 
 /**
  * The idempotency key of a Report's sighting pin filed on its own (B07, `posts.fileSightingPins`):
@@ -466,6 +467,9 @@ export function sightingPin(
 /** What the sheet has of a lake to run {@link sightingPin} on: the same, with an outline it may not have. */
 export type PinGround = Omit<SightingGeometryContext, 'outline'> & {
   outline: Polygon | MultiPolygon | null;
+  /** What its bays are called, and how it lies (`lakeAxis`), to say which part is meant. */
+  bayNames?: Readonly<Record<string, string>>;
+  axisDeg?: LakeAxis;
 };
 
 /** A lake's outline, bays and landmarks as {@link PinGround}. */
@@ -473,7 +477,8 @@ export function pinGroundOf(
   lake:
     | {
         polygon: Polygon | MultiPolygon | null;
-        bays: readonly { id: string; polygon?: Polygon | MultiPolygon }[];
+        silhouette?: Pick<SilhouetteData, 'rings'> | null;
+        bays: readonly { id: string; name?: string; polygon?: Polygon | MultiPolygon }[];
         landmarks: readonly { _id: string; point: LatLng }[];
       }
     | null
@@ -485,8 +490,42 @@ export function pinGroundOf(
     bays: Object.fromEntries(
       (lake?.bays ?? []).flatMap((b) => (b.polygon ? [[b.id, b.polygon]] : [])),
     ),
+    bayNames: Object.fromEntries((lake?.bays ?? []).map((b) => [b.id, b.name ?? 'that bay'])),
+    axisDeg: lakeAxis(lake?.silhouette),
     ...(landmarkPoints !== undefined ? { landmarkPoints } : {}),
   };
+}
+
+/**
+ * Does this `where` most likely mean less water than it names? A bay or a part of the lake with a landmark
+ * beside it: they named the landmark to say where in there. Or a bay by itself that's too long for anybody to
+ * mean all of (`tooLongForParts`). It's still a hazard over the whole until the water is marked (D3), so they
+ * are asked, and never made to.
+ */
+export function meansLess(
+  where: Where,
+  ground: Pick<PinGround, 'bays' | 'landmarkPoints'>,
+): boolean {
+  const { point, subAreaId } = where;
+  if (point !== undefined) {
+    const named =
+      landmarkChosenByName(where, ground.landmarkPoints) ||
+      labelUnknown(point, ground.landmarkPoints);
+    return named && (subAreaId !== undefined || where.sector !== undefined);
+  }
+  const bay = subAreaId === undefined ? undefined : ground.bays?.[subAreaId];
+  return bay !== undefined && tooLongForParts(bay);
+}
+
+/** What goes up of a place that {@link meansLess} than it names, till the water is marked. */
+function wholeForNow({ subAreaId, sector }: Where, ground: PinGround): string {
+  const bay = subAreaId === undefined ? undefined : (ground.bayNames?.[subAreaId] ?? 'that bay');
+  // The head or the mouth of a bay is drawn as all of it (`namedPartShape`).
+  const part =
+    sector !== undefined && PARTITION.has(sector)
+      ? `the ${describeWhere({ sector, ...(subAreaId !== undefined ? { subAreaId } : {}) }, ground.bayNames, ground.axisDeg)}`
+      : bay;
+  return `All of ${part} goes on the map for now. Mark the water to show just the part you mean.`;
 }
 
 /** Will it be on the map? `unsure` where the outline or the landmark that settles it isn't known here. */
@@ -521,8 +560,8 @@ const MARK_TO_PIN = 'Mark the water to put it there.';
 
 /**
  * **What the sheet says of each open water or skim ice sighting before it's posted**: that it goes on the
- * map, or that it won't, by name. Never nothing: one that quietly stays off the map is a hazard its author
- * thinks everyone has been told of (D3).
+ * map, that it won't, or that more of the lake does than they likely mean. Never nothing: one that quietly
+ * stays off the map is a hazard its author thinks everyone has been told of (D3).
  */
 export function sightingPinHints(
   sightings: readonly { type: Sighting; where?: Where }[],
@@ -536,13 +575,18 @@ export function sightingPinHints(
       : [];
   }
   const of = new Map<Sighting, PinOutlook[]>();
+  const wholes = new Set<string>();
   for (const s of sightings) {
     if (SIGHTING_HAZARD_TYPE[s.type] === undefined) continue;
-    of.set(s.type, [...(of.get(s.type) ?? []), sightingPinOutlook(s, ground)]);
+    const outlook = sightingPinOutlook(s, ground);
+    of.set(s.type, [...(of.get(s.type) ?? []), outlook]);
+    if (outlook === 'pin' && s.where !== undefined && meansLess(s.where, ground))
+      wholes.add(wholeForNow(s.where, ground));
   }
   const all = [...of.values()].flat();
   return [
     ...(all.includes('pin') ? [SIGHTING_PIN_HINT] : []),
+    ...wholes,
     ...(all.includes('unsure') ? [SIGHTING_PIN_UNSURE_HINT] : []),
     ...[...of].flatMap(([type, outlooks]) => {
       const off = outlooks.filter((o) => o === 'no_pin').length;

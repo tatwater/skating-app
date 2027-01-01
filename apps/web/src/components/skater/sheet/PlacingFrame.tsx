@@ -13,6 +13,7 @@ import {
   type SheetReport,
   sectorLabel,
   type Where,
+  waterMeant,
   waterUnmarked,
 } from '@skating/core';
 import type { FeatureCollection } from 'geojson';
@@ -56,9 +57,8 @@ const ASKS = {
 
 /** What a question of where asks of the map, by what's left to say. */
 function whereHint(mode: Extract<ConsoleMode, { kind: 'where' }>, body: SheetBody | null): string {
-  const name = mode.where?.point?.name;
-  if (mode.marksWater && name !== undefined && waterUnmarked(mode.where, body))
-    return `Tap the water you mean by ${name}.`;
+  const meant = mode.marksWater ? waterMeant(mode.where, body) : null;
+  if (meant !== null) return `Tap ${meant}.`;
   return asksForPlace(body)
     ? 'Tap the spot on the lake.'
     : 'Tap the spot on the lake, or pick a whole part of it below.';
@@ -97,8 +97,10 @@ const inBox = ({ lat, lng }: LatLng, b: BBox): boolean =>
 const picked = (mode: ConsoleMode, pending: Pending, body: SheetBody | null): boolean => {
   if (mode.kind !== 'where') return pending.placed !== null;
   const { where } = pending;
-  if (mode.marksWater && waterUnmarked(where, body)) return false;
-  return where?.sector !== undefined || where?.point !== undefined;
+  if (where?.point === undefined || (mode.marksWater && waterMeant(where, body) !== null))
+    // The landmark isn't the water, but a part of the lake beside it is an answer.
+    return where?.sector !== undefined && !(mode.marksWater && waterUnmarked(where, body));
+  return true;
 };
 
 /** The landmark the map was opened to find the water off: clearing the spot leaves it chosen, and still to mark. */

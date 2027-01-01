@@ -430,7 +430,7 @@ export function ObservedFromPanel({
           ) : null}
           {stranded ? <SheetHint>{STRANDED_PIN_WORDS}</SheetHint> : null}
           <SameHazard report={report} body={body} dispatch={dispatch} editing={editing} />
-          <PinHints sheet={sheet} body={body} canPin={canPin} />
+          <PinHints sheet={sheet} body={body} canPin={canPin} moved={moved} />
           {seenKeys.some((key) => moved.has(key) && !gone.has(key)) ? (
             <SheetHint>{MOVED_SIGHTING_HINT}</SheetHint>
           ) : null}
@@ -451,10 +451,13 @@ function PinHints({
   sheet,
   body,
   canPin,
+  moved,
 }: {
   sheet: ReportSheetState;
   body: SheetBody | null;
   canPin: boolean;
+  /** The ones whose hazard has been moved since, and maybe taken off: what's said here puts up nothing new. */
+  moved: ReadonlySet<string | null>;
 }) {
   const settled = useDeferredValue(sheet);
   const ground = useMemo(() => pinGroundOf(body), [body]);
@@ -466,10 +469,11 @@ function PinHints({
       // One the report can't be posted without a place for has been told so.
       (s) =>
         (from !== 'on_ice' || sightingAllowedFrom(from, s.where)) &&
-        !upAlready.has(sheetSightingKey(s)),
+        !upAlready.has(sheetSightingKey(s)) &&
+        !moved.has(sheetSightingKey(s)),
     );
     return sightingPinHints(said, ground, canPin);
-  }, [settled, ground, canPin]);
+  }, [settled, ground, canPin, moved]);
   return hints.map((hint) => <SheetHint key={hint}>{hint}</SheetHint>);
 }
 

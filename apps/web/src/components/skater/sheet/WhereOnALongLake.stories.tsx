@@ -58,6 +58,23 @@ const BY_NAME: Where = {
     byName: true,
   },
 };
+const savage = landmarkNamed('Savage Island');
+/** A landmark in a bay: they've likely named it to say where in there. */
+const IN_A_BAY: Where = {
+  subAreaId: 'inland',
+  point: {
+    coord: savage.point,
+    radiusMeters: 75,
+    name: savage.name,
+    landmarkId: savage._id,
+    byName: true,
+  },
+};
+const IN_A_BAY_MARKED = markSpot(
+  IN_A_BAY,
+  { lat: savage.point.lat - 0.008, lng: savage.point.lng },
+  LONG_LAKE,
+);
 const MARKED = markSpot(BY_NAME, { lat: 44.476, lng: -73.235 }, LONG_LAKE);
 
 /** The lake, standing in for the instrument: it takes the press the real one does. */
@@ -256,6 +273,20 @@ export const ABayOfIt = desk({ where: { subAreaId: 'malletts' } }, async (quad) 
   await expect(within(quad).getByRole('button', { name: 'North end' })).toBeVisible();
 });
 
+/** All of the bay is on the map till the water's marked, which is asked for and never needed. */
+export const ALandmarkInABay = desk({ where: IN_A_BAY }, async (quad) => {
+  const q = within(quad);
+  await expect(q.getByText(/Now click the water you mean by Savage Island/)).toBeVisible();
+  await expect(q.getByText(/All of Inland Sea goes on the map for now/)).toBeVisible();
+});
+
+/** The same, marked: the spot is what's on the map, and the bay and the landmark are still said. */
+export const ALandmarkInABayMarked = desk({ where: IN_A_BAY_MARKED }, async (quad) => {
+  const q = within(quad);
+  await expect(q.getByText('Inland Sea near Savage Island')).toBeVisible();
+  await expect(q.queryByText(/for now/)).toBeNull();
+});
+
 export const FindingThePlaceOnAPhone = phone({});
 /** The map is one press from the landmark, as the next thing to do. */
 export const ALandmarkOnAPhone = phone({ where: BY_NAME }, async (root) => {
@@ -268,3 +299,7 @@ export const TheWaterMarkedOnAPhone = phone({ where: MARKED }, async (root) => {
       within(root).getByRole('button', { name }).getBoundingClientRect().height,
     ).toBeGreaterThanOrEqual(36);
 });
+export const ALandmarkInABayOnAPhone = phone({ where: IN_A_BAY }, async (root) => {
+  await expect(within(root).getByRole('button', { name: 'Mark the water' })).toBeInTheDocument();
+});
+export const ALandmarkInABayMarkedOnAPhone = phone({ where: IN_A_BAY_MARKED });
