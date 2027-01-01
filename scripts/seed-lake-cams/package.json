@@ -1,0 +1,22 @@
+{
+  "name": "@skating/seed-lake-cams",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "The lake cameras we launch with, as data, and the dry run that matches each to its water body (B10). Not built or deployed.",
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "test": "vitest run --coverage",
+    "test:watch": "vitest",
+    "seed": "tsx src/cli.ts"
+  },
+  "dependencies": {
+    "@skating/run-log": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "tsx": "^4.23.16",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,172 @@
+/**
+ * What `cameras.json` must hold to before anything is loaded from it. Every problem is reported, not
+ * only the first, each naming its camera.
+ */
+
+import { sourceIdentity } from './identity';
+import type { Camera, CameraList, CameraSource, LatLng, PositionSource } from './types';
+
+const STANDINGS = ['show', 'link', 'off'];
+const KINDS = ['youtube', 'still', 'link'];
+const BASES = ['writtenTerms', 'nothingForbids', 'linkOnly', 'ownerForbids'];
+const SOURCES_FOR_KIND: Record<string, string[]> = {
+  youtube: ['youtube'],
+  still: ['vermontRoads', 'usgs', 'picture'],
+  link: ['page'],
+};
+
+/** Whose published position each is, and the sources that may use it. */
+const POSITION_FITS: Record<PositionSource, (source: CameraSource) => boolean> = {
+  vermontRoadFeed: (s) => s.type === 'vermontRoads',
+  usgs: (s) => s.type === 'usgs',
+  phenocam: (s) => s.type === 'picture' && new URL(s.url).hostname === 'phenocam.nau.edu',
+};
+
+/** Owners who said no, by host: whatever a row's permission says, theirs are only ever links. */
+const LINK_ONLY_HOSTS = [
+  'pointbaymarina.com',
+  'heroswelcome.com',
+  'ipcamlive.com',
+  'skylinewebcams.com',
+];
+
+/** Nothing a skater reads about a camera may say or imply the ice will hold (D3). */
+const ICE_CLAIM = /\b(safe|safely|skat(e)?able|good to go|thick|solid|holds?|frozen over)\b/i;
+
+const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const filled = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() === value && value !== '';
+
+/** A real calendar day, written `2027-01-01`. */
+export function isDay(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const at = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(value);
+}
+
+function isWebAddress(value: unknown): value is string {
+  return typeof value === 'string' && /^https?:\/\//.test(value) && URL.canParse(value);
+}
+
+/** Inside the five states the app covers, with a little room. */
+function inRegion(at: LatLng): boolean {
+  return at.lat >= 40 && at.lat <= 48 && at.lng >= -80.5 && at.lng <= -66.5;
+}
+
+function addressesOf(camera: Camera): string[] {
+  const source = camera.source;
+  const own = source.type === 'picture' || source.type === 'page' ? [source.url] : [];
+  return [...own, camera.owner.page].filter(isWebAddress);
+}
+
+function isLinkOnlyHost(address: string): boolean {
+  const host = new URL(address).hostname;
+  return LINK_ONLY_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+}
+
+function sourceProblems(camera: Camera): string[] {
+  const { source, kind, standing } = camera;
+  const problems: string[] = [];
+  if (!SOURCES_FOR_KIND[kind]?.includes(source.type))
+    problems.push(`a ${kind} camera can't come from ${source.type}`);
+  if (source.type === 'youtube') {
+    if (!/^UC[\w-]{22}$/.test(source.channelId)) problems.push('needs a YouTube channel id');
+    if (source.matchWords.length === 0 && standing !== 'off')
+      problems.push('needs the words that pick out its stream');
+    if (source.matchWords.some((words) => !filled(words) || words !== words.toLowerCase()))
+      problems.push('needs its match words in lowercase');
+  }
+  if (source.type === 'vermontRoads' && !filled(source.cameraId))
+    problems.push('needs a camera id');
+  if (source.type === 'usgs' && !filled(source.camId)) problems.push('needs a camera id');
+  if (source.type === 'picture' || source.type === 'page') {
+    if (!isWebAddress(source.url)) problems.push('needs a web address');
+  }
+  if (source.type === 'picture' && source.robotsDisallowed === true && standing === 'show')
+    problems.push("can't be shown: its site rules out fetching the picture");
+  return problems;
+}
+
+function cameraProblems(camera: Camera): string[] {
+  const problems: string[] = [];
+  const { standing, kind, permission, position, waterBody } = camera;
+  if (!SLUG.test(camera.key)) problems.push('needs a key of lowercase words joined by hyphens');
+  if (!STANDINGS.includes(standing)) problems.push(`unknown standing "${standing}"`);
+  if (!KINDS.includes(kind)) problems.push(`unknown kind "${kind}"`);
+  for (const field of ['name', 'place', 'credit'] as const) {
+    if (!filled(camera[field])) problems.push(`needs a ${field}`);
+    else if (ICE_CLAIM.test(camera[field])) problems.push(`its ${field} says something about ice`);
+  }
+  if (!filled(camera.owner.name)) problems.push('needs an owner');
+  if (!isWebAddress(camera.owner.page)) problems.push("needs its owner's page");
+  problems.push(...sourceProblems(camera));
+
+  if (!BASES.includes(permission.basis) || !filled(permission.evidence))
+    problems.push('needs a permission basis and what it rests on');
+  if (!isDay(permission.lookedOn)) problems.push('needs the day we looked for its terms');
+  if (standing === 'show') {
+    if (kind === 'link') problems.push('a link is never shown as a picture');
+    if (permission.basis !== 'writtenTerms' && permission.basis !== 'nothingForbids')
+      problems.push(`can't be shown on "${permission.basis}"`);
+  }
+  if (standing === 'link' && kind !== 'link') problems.push('listed as a link but is not one');
+  if (
+    kind !== 'link' &&
+    (permission.basis === 'ownerForbids' || addressesOf(camera).some(isLinkOnlyHost))
+  )
+    problems.push('its owner allows only a link');
+
+  if (waterBody === null) {
+    if (!filled(camera.missingWaterBody)) problems.push('needs a water body, or why it has none');
+  } else {
+    if (!filled(waterBody.name) || !/^(NY|VT|NH|ME|MA)$/.test(waterBody.state))
+      problems.push('needs its water body by name and state');
+    if (!inRegion(waterBody.near)) problems.push('its water body is outside our region');
+  }
+
+  if (position !== null) {
+    const fits = POSITION_FITS[position.source];
+    if (fits === undefined) problems.push('has a position without a published source');
+    else if (!fits(camera.source))
+      problems.push(`has a ${position.source} position but isn't their camera`);
+    if (!filled(position.check) || !isDay(position.checkedOn))
+      problems.push('has a position nobody checked');
+    if (!inRegion(position)) problems.push('its position is outside our region');
+  }
+  if (camera.direction !== null) problems.push('has a direction, which only a person may set');
+
+  if (standing === 'off') {
+    if (camera.lastSeen !== null && !isDay(camera.lastSeen))
+      problems.push('is off, and needs the day it was last seen, or null');
+  } else if (camera.lastSeen !== undefined) problems.push('has a last-seen day but is not off');
+  return problems;
+}
+
+/** Every problem in the list, each as `key: what is wrong`. Empty means it may be loaded. */
+export function validateList(list: CameraList): string[] {
+  const problems: string[] = [];
+  const seenKeys = new Set<string>();
+  for (const { key } of [...list.cameras, ...list.notGoingIn]) {
+    if (seenKeys.has(key)) problems.push(`${key}: the key is used twice`);
+    seenKeys.add(key);
+  }
+  const seenSources = new Map<string, string>();
+  for (const camera of list.cameras) {
+    problems.push(...cameraProblems(camera).map((p) => `${camera.key}: ${p}`));
+    const identity = sourceIdentity(camera.source);
+    if (identity === null) continue;
+    const first = seenSources.get(identity);
+    if (first !== undefined) problems.push(`${camera.key}: the same camera as ${first}`);
+    else seenSources.set(identity, camera.key);
+  }
+  for (const row of list.notGoingIn) {
+    const say = (p: string) => problems.push(`${row.key}: ${p}`);
+    if (!SLUG.test(row.key)) say('needs a key of lowercase words joined by hyphens');
+    if (!filled(row.name) || !filled(row.place)) say('needs a name and a place');
+    if (!filled(row.reason)) say('needs the reason it is not going in');
+    if (!isWebAddress(row.address)) say('needs its address');
+    if (!isDay(row.lookedOn)) say('needs the day we looked');
+    if (!Number.isInteger(row.covers) || row.covers < 1) say('must stand for at least one camera');
+  }
+  return problems;
+}

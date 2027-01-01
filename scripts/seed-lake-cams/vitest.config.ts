@@ -1,0 +1,17 @@
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    // 20s, not vitest's 5s default — see the note in `packages/convex/vitest.config.ts`: turbo runs
+    // the packages at once and CI is slower than local, so a fast test can lose the race.
+    testTimeout: 20_000,
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'html', 'lcov'],
+      include: ['src/**/*.ts'],
+      // `cli.ts` is the file and deployment glue around the tested parts; `types.ts` is type-only.
+      exclude: ['src/**/*.test.ts', 'src/cli.ts', 'src/types.ts'],
+      thresholds: { lines: 100, functions: 100, branches: 95, statements: 100 },
+    },
+  },
+});
