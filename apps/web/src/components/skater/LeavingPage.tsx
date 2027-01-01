@@ -1,0 +1,38 @@
+import { type ReactNode, useEffect, useState } from 'react';
+
+import { type Leaving, loadAgain } from '@/lib/startAfresh';
+import { useBrowserOnline } from '@/lib/useConnection';
+
+import { RegionBackdrop } from './RegionBackdrop';
+import { BACKDROP_FILL, LeavingView } from './SystemScreens';
+
+/** How long the page has to go by itself, and how long Clerk has to sign somebody out, before a word. */
+export const GONE_BY_MS = 5_000;
+export const SIGNED_OUT_BY_MS = 10_000;
+
+/**
+ * In place of the whole app once whoever was signed in leaves (`lib/startAfresh`): `children`, the page's
+ * own hold, for the moment before it loads again, and what's so if it doesn't. No Convex in it: its
+ * connection is closed by now.
+ */
+export function LeavingPage({ why, children }: { why: Leaving; children: ReactNode }) {
+  const online = useBrowserOnline();
+  const [late, setLate] = useState<Leaving | null>(null);
+  useEffect(() => {
+    const wait = why === 'signingOut' ? SIGNED_OUT_BY_MS : GONE_BY_MS;
+    const timer = window.setTimeout(() => setLate(why), wait);
+    return () => window.clearTimeout(timer);
+  }, [why]);
+  const waitsForNetwork = why === 'left' && !online;
+  if (why !== 'notSignedOut' && !waitsForNetwork && late !== why) return children;
+  return (
+    <LeavingView
+      backdrop={<RegionBackdrop className={BACKDROP_FILL} />}
+      why={waitsForNetwork ? 'offline' : why}
+      // With no network it would only leave the browser's own error here.
+      onReload={() => {
+        if (navigator.onLine) loadAgain();
+      }}
+    />
+  );
+}

@@ -11,6 +11,7 @@ import { bootAsSignedOut } from './boot';
 import { noteSigningOut, signOutFailed } from './returnPath';
 import { bindSheetOwner, forgetSheet, getSheet, getSheetAttempt } from './sheetStore';
 import { hearTabsSigningOut, tellTabsSigningOut, tellTabsStillHere } from './signedOutHere';
+import { notSignedOut, startAfresh, startSigningOut } from './startAfresh';
 import { answerUnsavedAsks, holdsUnsentWork } from './unsavedElsewhere';
 
 /**
@@ -38,22 +39,26 @@ export function useSheetOwnerBinding(): void {
  * ticket's unsent reply) — forgotten first: someone signing out is leaving this browser, and what they
  * were writing leaves with them, as does a page they were on their way to (`lib/returnPath`). Every
  * *Sign out* button goes through this. It also says, to this browser's other tabs and to its next load,
- * that the session ended by hand (`lib/signedOutHere`), so none of them explains it.
+ * that the session ended by hand (`lib/signedOutHere`), so none of them explains it. Then the page starts
+ * afresh (`lib/startAfresh`), where Clerk has left it: at home.
  */
 export function useSignOut(): () => Promise<void> {
-  const { signOut, sessionId } = useAuth();
+  const { signOut, sessionId, userId } = useAuth();
   return useCallback(async () => {
     forgetSheet();
     forgetAccountScoped();
     noteSigningOut();
     bootAsSignedOut();
     if (sessionId) tellTabsSigningOut(sessionId);
+    startSigningOut(userId);
     try {
       await signOut();
+      startAfresh();
     } catch (error) {
+      notSignedOut();
       signOutFailed();
       if (sessionId) tellTabsStillHere(sessionId);
       throw error;
     }
-  }, [signOut, sessionId]);
+  }, [signOut, sessionId, userId]);
 }

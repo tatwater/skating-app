@@ -6,6 +6,8 @@ import {
   BACKDROP_FILL,
   BACKDROP_UNDER_TOP_BAR,
   CrashView,
+  LeavingView,
+  type LeavingViewProps,
   NotFoundView,
   OfflineView,
   SignInFailedView,
@@ -121,6 +123,29 @@ export const SignInFailed: Story = {
     await expect(onSignOut).toHaveBeenCalledTimes(1);
   },
 };
+
+/** Whoever was signed in has left, and the page hasn't loaded again by itself. */
+const onReload = fn();
+const leaving = (why: LeavingViewProps['why'], title: string): Story => ({
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="40rem">
+      {() => <LeavingView backdrop={fill} why={why} onReload={onReload} />}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    onReload.mockClear();
+    await cardChecks(canvasElement);
+    const q = must(canvasElement.querySelector<HTMLElement>('[data-theme-scope]'));
+    await expect(within(q).getByRole('heading', { name: title })).toBeInTheDocument();
+    await userEvent.click(within(q).getByRole('button', { name: 'Reload the page' }));
+    await expect(onReload).toHaveBeenCalledTimes(1);
+  },
+});
+export const StillSigningOut: Story = leaving('signingOut', 'Still signing you out');
+export const NotSignedOut: Story = leaving('notSignedOut', 'You’re still signed in');
+export const SomebodyLeft: Story = leaving('left', 'Reload the page to go on');
+export const SomebodyLeftOffline: Story = leaving('offline', 'You’re offline');
 
 /** 8.12: a first load that never reached the server. */
 export const OfflineFirstLoad: Story = {

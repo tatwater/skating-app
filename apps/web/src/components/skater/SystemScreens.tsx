@@ -3,6 +3,7 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
 import logoBlack from '@/assets/gli-black-duotone.svg';
 import logoWhite from '@/assets/gli-white-duotone.svg';
+import type { Leaving } from '@/lib/startAfresh';
 import { useBrowserOnline } from '@/lib/useConnection';
 import { cn } from '@/lib/utils';
 
@@ -202,6 +203,51 @@ export function SignInFailedView({ backdrop, onRetry, onSignOut }: SignInFailedV
             </Button>
             <Button onClick={onSignOut}>{SIGN_IN_FAILED_COPY.signOut}</Button>
           </>
+        }
+      />
+    </SystemStage>
+  );
+}
+
+// ── Whoever was signed in has left, and the page hasn't loaded again ─────────────────────────────
+
+const LEAVING_WORDS = {
+  signingOut: {
+    title: 'Still signing you out',
+    lede: 'This is taking longer than it should. You can wait, or reload the page to see whether you’re still signed in.',
+  },
+  notSignedOut: {
+    title: 'You’re still signed in',
+    lede: 'Gli couldn’t reach the service that signs you out. Check your connection, then reload the page and try again.',
+  },
+  left: {
+    title: 'Reload the page to go on',
+    lede: 'Who’s signed in here has changed, so the page has to start again.',
+  },
+  offline: {
+    title: 'You’re offline',
+    lede: 'Who’s signed in here has changed, so the page has to start again. It will once you’re back online.',
+  },
+} as const;
+
+export interface LeavingViewProps {
+  backdrop: ReactNode;
+  why: Leaving | 'offline';
+  onReload: () => void;
+}
+
+export function LeavingView({ backdrop, why, onReload }: LeavingViewProps) {
+  const { title, lede } = LEAVING_WORDS[why === 'refused' ? 'left' : why];
+  return (
+    <SystemStage backdrop={backdrop}>
+      <SystemMessage
+        kicker="Signed in"
+        title={title}
+        lede={lede}
+        actions={
+          <Button variant="primary" className={INK_PRIMARY} onClick={onReload}>
+            Reload the page
+          </Button>
         }
       />
     </SystemStage>

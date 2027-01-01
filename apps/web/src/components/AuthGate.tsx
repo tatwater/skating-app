@@ -21,12 +21,15 @@ import {
 import { useSheetOwnerBinding } from '../lib/sheetOwner';
 import { dropSignedOut, leftInAnotherTab, saySignedOut } from '../lib/signedOutHere';
 import { warmSkater } from '../lib/skaterChunks';
+import { hasLeft, startAfresh, takeSignedOut, useLeaving } from '../lib/startAfresh';
 import { useEntryNow } from '../lib/useEntryNow';
 import { AppShell } from './AppShell';
 import { isConsolePath, usesOldShell } from './admin/shell/consoleNav';
 import { SignedOutStage } from './public/stage/SignedOutStage';
 import { onStage, stageStateAt } from './public/stage/stageState';
+import { Splash } from './Splash';
 import { BootScreen } from './skater/BootScreen';
+import { LeavingPage } from './skater/LeavingPage';
 import { FirstLoadHold, FirstLoadSplash } from './skater/OfflineBoundary';
 import { SignInFailedScreen } from './skater/SignInFailedScreen';
 
@@ -216,8 +219,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
     everSignedIn: boolean;
     endedFor: string | null;
   }>({ owner: null, sessionId: null, settled: false, everSignedIn: false, endedFor: null });
+  const signedOut = useRef(false);
   useEffect(() => {
     if (!isLoaded) return;
+    // Said by the page before this one, as it went.
+    if (takeSignedOut() && owner === null) saySignedOut();
     const was = session.current.owner;
     let { endedFor } = session.current;
     let ranOut = !session.current.settled && !isSignedIn && wasSignedInLastLoad(booted);
@@ -240,6 +246,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (owner !== null) dropSignedOut();
     if (!ranOut || bare) return;
     saySignedOut();
+    signedOut.current = true;
     if (pathname !== '/') return;
     setLeavingMap(true);
     router.history.replace('/sign-in');
@@ -298,6 +305,20 @@ export function AuthGate({ children }: { children: ReactNode }) {
     document.cookie = bootCookieString(route);
   }, [route]);
 
+  // Whoever was here has left: with the address settled by the effects above, the page starts afresh.
+  const why = useLeaving();
+  const left = isLoaded && hasLeft(owner);
+  const gone = why ?? (left ? 'left' : null);
+  useEffect(() => {
+    if (left) startAfresh({ signedOut: signedOut.current });
+  }, [left]);
+
+  // Only the skater shell has a boot shape: see the hold below.
+  const shape =
+    booted === 'app' && !isConsolePath(pathname) ? <BootScreen pathname={pathname} /> : null;
+  // Before anything else, the open pages too: nothing here is anybody's any more.
+  if (gone !== null) return <LeavingPage why={gone}>{shape ?? <Splash />}</LeavingPage>;
+
   if (bare) return <EntryRouteContext value={route}>{children}</EntryRouteContext>;
   // The signed-out stage around a page of its own. One shape every time (the ground, a page while
   // the session loads, the page after), so React keeps the stage between them.
@@ -337,13 +358,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     // Either hold escalates to the first-load offline screen (8.12) when the socket never opens:
     // the profile query is what `loading` is waiting for, so without it a returning load with no
     // network holds on skeletons forever, with nothing said and nothing to retry.
-    return booted === 'app' && !isConsolePath(pathname) ? (
-      <FirstLoadHold>
-        <BootScreen pathname={pathname} />
-      </FirstLoadHold>
-    ) : (
-      <FirstLoadSplash />
-    );
+    return shape ? <FirstLoadHold>{shape}</FirstLoadHold> : <FirstLoadSplash />;
   }
   // At the URL asked for: no redirect, so a retry that works lands on the page the person wanted.
   if (route === 'signInFailed') return <SignInFailedScreen />;

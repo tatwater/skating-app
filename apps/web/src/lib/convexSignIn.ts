@@ -10,6 +10,7 @@ import {
 import { useConvex, useConvexAuth } from 'convex/react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { isConfigured } from './env';
+import { refuse, signedInHere, staysTheirs } from './startAfresh';
 
 /**
  * Whether Convex accepted the Clerk sign-in, for the gate (core's `readConvexSignIn`, which says why
@@ -119,14 +120,17 @@ function isFor(token: string, userId: string | null | undefined): boolean {
  * "none" for a sign-out: when the signal came back it sent everything that was waiting as nobody, and the
  * server refused it. Left without an answer it keeps the sign-in it has, which the server turns away with
  * everything behind it until the new one arrives.
+ *
+ * So once there's been one, it's never told "none". If that's so, the person has left, and the page starts
+ * afresh (`lib/startAfresh`); this goes on asking until it does.
  */
-async function tokenOnceHeard(ask: () => Promise<string | null>): Promise<string | null> {
+async function tokenOnceHeard(ask: () => Promise<string | null>): Promise<string> {
   for (;;) {
     try {
-      // "None" is an answer too: nobody's signed in. Clerk throws when it only couldn't ask.
-      return await ask();
+      const token = await ask();
+      if (token !== null) return token;
     } catch (error) {
-      if (clerkSaidNo(error)) throw error;
+      if (clerkSaidNo(error)) refuse();
     }
     await nextChance();
   }
@@ -134,8 +138,11 @@ async function tokenOnceHeard(ask: () => Promise<string | null>): Promise<string
 
 /**
  * Clerk's `useAuth`, made to start Convex afresh for every session and every retry, and, once it has had
- * a token, to answer "none" only when Clerk does (`tokenOnceHeard`). Before that it answers what
- * Clerk does: there's nothing waiting, and the gate's own screens say that the sign-in didn't work.
+ * a token, never to answer "none" (`tokenOnceHeard`). Before that it answers what Clerk does: there's
+ * nothing waiting, and the gate's own screens say that the sign-in didn't work.
+ *
+ * And never to name anybody but the first person it named: from the first render that Clerk says otherwise,
+ * or says nothing, Convex is told what it was told before.
  */
 export function useAuthForConvex(): ClerkAuth {
   const auth = useAuth();
@@ -154,12 +161,21 @@ export function useAuthForConvex(): ClerkAuth {
     getToken: async (options) => {
       const ask = () => auth.getToken(options);
       const asked = `${auth.sessionId}#${attempt}`;
-      const token = await (heard.current === asked ? tokenOnceHeard(ask) : ask());
-      if (token === null || !isFor(token, auth.userId)) return null;
+      const again = heard.current === asked;
+      const theirs = async () => {
+        const token = await ask();
+        return token !== null && isFor(token, auth.userId) ? token : null;
+      };
+      const token = await (again ? tokenOnceHeard(theirs) : theirs());
+      if (token === null || !auth.userId) return token;
       heard.current = asked;
+      signedInHere(auth.userId);
       return token;
     },
   };
+  const before = useRef(answer);
+  if (!staysTheirs(auth)) return before.current;
+  before.current = answer;
   return fresh ? ({ ...answer, isLoaded: false, isSignedIn: undefined } as ClerkAuth) : answer;
 }
 

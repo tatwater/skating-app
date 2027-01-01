@@ -33,6 +33,13 @@ const here = vi.hoisted(() => ({
 vi.mock('./signedOutHere', () => here);
 vi.mock('./boot', () => here);
 
+const afresh = vi.hoisted(() => ({
+  startSigningOut: vi.fn(),
+  startAfresh: vi.fn(),
+  notSignedOut: vi.fn(),
+}));
+vi.mock('./startAfresh', () => afresh);
+
 beforeEach(() => {
   Object.assign(auth, { isLoaded: true, isSignedIn: true, userId: 'user_a', sessionId: 'sess_a' });
 });
@@ -162,6 +169,25 @@ describe('useSignOut', () => {
     auth.signOut.mockRejectedValueOnce(new Error('offline'));
     await expect(result.current()).rejects.toThrow('offline');
     expect(told).toEqual(['boot signed out', 'leaving sess_a', 'still here sess_a']);
+  });
+
+  it('closes the connection before asking Clerk, and starts the page afresh once it has answered', async () => {
+    const order: string[] = [];
+    afresh.startSigningOut.mockImplementation((who: string) => order.push(`hang up for ${who}`));
+    afresh.startAfresh.mockImplementation(() => order.push('afresh'));
+    afresh.notSignedOut.mockImplementation(() => order.push('not signed out'));
+    auth.signOut.mockImplementation(async () => {
+      order.push('asked');
+      await Promise.resolve();
+      order.push('answered');
+    });
+    const { result } = renderHook(() => useSignOut());
+    await result.current();
+    expect(order).toEqual(['hang up for user_a', 'asked', 'answered', 'afresh']);
+    order.length = 0;
+    auth.signOut.mockRejectedValueOnce(new Error('offline'));
+    await expect(result.current()).rejects.toThrow('offline');
+    expect(order).toEqual(['hang up for user_a', 'not signed out']);
   });
 
   it('names no session when Clerk has none to name', async () => {
