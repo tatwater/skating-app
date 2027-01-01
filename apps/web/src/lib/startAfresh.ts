@@ -29,6 +29,8 @@ import { heldClient } from './convexClient';
 export type Leaving = 'signingOut' | 'notSignedOut' | 'signedOut' | 'refused' | 'left';
 
 let here: string | null = null;
+/** The sign-in that was last given a token, as `useAuthForConvex` names them. */
+let heard: string | null = null;
 let leaving: Leaving | null = null;
 const listeners = new Set<() => void>();
 const set = (now: Leaving) => {
@@ -48,9 +50,18 @@ export const useLeaving = (): Leaving | null =>
   );
 
 /** Convex has had this person's sign-in. */
-export function signedInHere(person: string): void {
-  here ??= person;
+export function signedInHere(person: string, signIn: string | null = heard): void {
+  heard = signIn;
+  if (here !== null) return;
+  here = person;
+  // The providers tell it "nobody" whenever they go, as they do in a crash, and it would send what's
+  // waiting as that. Nobody signed in, here, is another page's to say.
+  const client = heldClient();
+  if (client) client.clearAuth = () => {};
 }
+
+/** Whether this sign-in has had one: the page's to remember, as a crash takes the providers with it. */
+export const hadToken = (signIn: string): boolean => heard === signIn;
 
 /** Whether what Clerk says is still about the person this page is for. */
 export function staysTheirs(auth: {
@@ -99,11 +110,27 @@ function mark(pressed: { person: string; session: string } | null): void {
   }
 }
 
+const pressedBefore = (): boolean => {
+  try {
+    return leaving === null && window.sessionStorage.getItem(PRESSED) !== null;
+  } catch {
+    return false;
+  }
+};
+
+/** *Sign out* was pressed on the page before this one, and nobody has said yet whether it worked. */
+export const useSignOutPending = (): boolean =>
+  useSyncExternalStore(subscribe, pressedBefore, () => false);
+
 /**
  * Whether the person signed in here pressed *Sign out* on the page before this one, and is still in that
- * very session: it didn't go through. Once. Signing in again is another session, and so is anybody else's.
+ * very session: it didn't go through. Once, and only on Clerk's own word for who's here: the server's, which
+ * a page starts with, can be a moment old. Signing in again is another session, and so is anybody else's.
  */
-export function takeStillSignedIn(person: string, session: string | null | undefined): boolean {
+export function takeStillSignedIn(
+  person: string | null,
+  session: string | null | undefined,
+): boolean {
   if (leaving !== null) return false;
   try {
     const kept = window.sessionStorage.getItem(PRESSED);
@@ -182,7 +209,39 @@ export function takeSignedOut(): boolean {
 export const SETTLES_MS = 300;
 
 /** The browser's own, where a test can see it. */
-export const page = { reload: () => window.location.reload() };
+export const page = {
+  reload: () => window.location.reload(),
+  /** Whether the site answers at all. The browser can think it has no network, and be wrong. */
+  answers: async (): Promise<boolean> => {
+    if (navigator.onLine) return true;
+    try {
+      await fetch('/favicon.ico', {
+        method: 'HEAD',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(ASK_AGAIN_MS),
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+};
+
+/** How long before something that couldn't be reached is tried again, if the browser says nothing. */
+export const ASK_AGAIN_MS = 10_000;
+
+/** The browser finding a network again, or `ASK_AGAIN_MS`: it can be wrong about having none. */
+export function nextChance(): Promise<void> {
+  return new Promise((resolve) => {
+    const go = () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', go);
+      resolve();
+    };
+    const timer = setTimeout(go, ASK_AGAIN_MS);
+    window.addEventListener('online', go);
+  });
+}
 
 let unasked = false;
 /**
@@ -203,8 +262,8 @@ export function loadAgain(): void {
 
 /**
  * They've left: the page starts afresh, at the address it has by then. `signedOut` when nobody in this
- * browser did it, for the next page to say. With no network it waits for one: loading would leave the
- * browser's own error in its place.
+ * browser did it, for the next page to say. With no way to the site it waits for one: loading would leave
+ * the browser's own error in its place.
  */
 export function startAfresh({ signedOut = false } = {}): void {
   if (leaving === 'left' || leaving === 'signedOut') return;
@@ -212,16 +271,17 @@ export function startAfresh({ signedOut = false } = {}): void {
   const pressed = leaving === 'signingOut';
   set(pressed ? 'signedOut' : 'left');
   hangUp();
-  const load = () => {
-    if (!navigator.onLine) window.addEventListener('online', load, { once: true });
-    else if (pressed || counted(signedOut)) loadAgain();
+  const load = async () => {
+    while (!(await page.answers())) await nextChance();
+    if (pressed || counted(signedOut)) loadAgain();
   };
-  setTimeout(load, SETTLES_MS);
+  setTimeout(() => void load(), SETTLES_MS);
 }
 
 /** Test support: a page just loaded. */
 export function resetAfreshForTests(): void {
   here = null;
+  heard = null;
   leaving = null;
   unasked = false;
 }

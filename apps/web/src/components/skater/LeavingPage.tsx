@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react';
 
-import { type Leaving, loadAgain } from '@/lib/startAfresh';
+import { type Leaving, loadAgain, page } from '@/lib/startAfresh';
 import { useBrowserOnline } from '@/lib/useConnection';
 
 import { RegionBackdrop } from './RegionBackdrop';
@@ -31,10 +31,8 @@ export function LeavingPage({ why, children }: { why: Leaving; children: ReactNo
       // Nothing that would have to be fetched.
       backdrop={online ? <RegionBackdrop className={BACKDROP_FILL} /> : null}
       why={waitsForNetwork ? (pressed ? 'signedOutOffline' : 'offline') : why}
-      // With no network it would only leave the browser's own error here.
-      onReload={() => {
-        if (navigator.onLine) loadAgain();
-      }}
+      // With no way to the site it would only leave the browser's own error here.
+      onReload={() => void page.answers().then((there) => there && loadAgain())}
     />
   );
 }

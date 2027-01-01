@@ -1,0 +1,79 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { expect, it, vi } from 'vitest';
+
+const m = vi.hoisted(() => ({
+  made: 0,
+  clients: [] as unknown[],
+  crash: false,
+  only: ({ children }: { children?: ReactNode }) => children ?? null,
+}));
+// Node gets the server's build of Sentry, whose boundary only passes its children through.
+vi.mock('@sentry/tanstackstart-react', async () => {
+  const { Component } = await import('react');
+  type Props = { children: ReactNode; fallback: (at: { resetError: () => void }) => ReactNode };
+  return {
+    ErrorBoundary: class extends Component<Props, { crashed: boolean }> {
+      override state = { crashed: false };
+      static getDerivedStateFromError = () => ({ crashed: true });
+      override render() {
+        return this.state.crashed
+          ? this.props.fallback({ resetError: () => this.setState({ crashed: false }) })
+          : this.props.children;
+      }
+    },
+  };
+});
+vi.mock('@clerk/tanstack-react-start', () => ({ ClerkProvider: m.only }));
+vi.mock('convex/react', () => ({
+  ConvexReactClient: class {
+    constructor() {
+      m.made += 1;
+    }
+  },
+}));
+vi.mock('convex/react-clerk', () => ({
+  ConvexProviderWithClerk: ({ client, children }: { client: unknown; children: ReactNode }) => {
+    m.clients.push(client);
+    return children;
+  },
+}));
+vi.mock('../lib/convexSignIn', () => ({ useAuthForConvex: vi.fn() }));
+vi.mock('../lib/env', () => ({ env: { convexUrl: 'https://example.convex.cloud' } }));
+vi.mock('../lib/featureFlags', () => ({ FeatureFlagsProvider: m.only }));
+vi.mock('./Analytics', () => ({ AnalyticsBridge: () => null }));
+vi.mock('./SessionWatch', () => ({ SessionWatch: () => null }));
+vi.mock('./skater/auth/reverification', () => ({ ReverificationProvider: m.only }));
+vi.mock('./skater/CrashScreen', () => ({
+  CrashScreen: ({ onRetry }: { onRetry: () => void }) => (
+    <button type="button" onClick={onRetry}>
+      Try again
+    </button>
+  ),
+}));
+
+import { AppProviders } from './AppProviders';
+
+function Page() {
+  if (m.crash) throw new Error('a page that broke');
+  return <p>the page</p>;
+}
+
+it('a crash’s Try again goes on with the page’s one Convex client, where what’s waiting to be sent is', () => {
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const view = () => (
+    <AppProviders>
+      <Page />
+    </AppProviders>
+  );
+  const { rerender } = render(view());
+  expect(screen.getByText('the page')).toBeInTheDocument();
+  m.crash = true;
+  rerender(view());
+  m.crash = false;
+  act(() => void fireEvent.click(screen.getByRole('button', { name: 'Try again' })));
+  expect(screen.getByText('the page')).toBeInTheDocument();
+  expect(m.made).toBe(1);
+  expect(new Set(m.clients).size).toBe(1);
+  quiet.mockRestore();
+});
