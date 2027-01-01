@@ -72,6 +72,8 @@ export const Results: Story = {
   play: async ({ canvasElement }) => {
     for (const q of canvasElement.querySelectorAll<HTMLElement>('[data-theme-scope]')) {
       const p = await waitFor(() => must(plate(q)));
+      // A width taken in the face the browser falls back to isn't the one a skater sees.
+      await document.fonts.ready;
       const kickers = [...p.querySelectorAll('[data-slot="global-search-group-label"]')].map(
         (e) => e.textContent,
       );
