@@ -725,21 +725,46 @@ describe('the page around them', () => {
     expect(answerCount()).toBe(1);
   });
 
-  it('asks whose it is; each Esc closes one thing, and the focus goes back to its button', () => {
+  it('has one way to say anything about it, which an owner’s form is a choice in', () => {
     open([STILL]);
-    press('It’s my camera');
-    expect(question()).not.toBeNull();
-    // A picture opened large over the form is the first to go.
+    expect(within(pane()).queryByRole('button', { name: /my camera/ })).toBeNull();
+    inPane(/Something’s wrong/).focus();
+    press(/Something’s wrong/);
+    fireEvent.click(screen.getByRole('button', { name: 'It’s my camera' }));
+    expect(question()).toHaveAccessibleName('Is this your camera?');
+    // Full screen over the form is the first to go: each Esc closes one thing.
     press('Full screen');
     fireEvent.keyDown(screen.getByRole('dialog', { name: 'Shaker Landing' }), { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Shaker Landing' })).toBeNull();
     expect(question()).not.toBeNull();
     fireEvent.keyDown(question() as Element, { key: 'Escape' });
     expect(question()).toBeNull();
-    act(() => void vi.advanceTimersByTime(100));
-    expect(inPane('It’s my camera')).toHaveFocus();
+    wait(100);
+    expect(inPane(/Something’s wrong/)).toHaveFocus();
     fireEvent.keyDown(pane(), { key: 'Escape' });
     expect(screen.queryByRole('region', { name: 'Lake cams' })).toBeNull();
+  });
+
+  it.each(['Cancel', /^Back to/])('the owner’s form goes back to the camera by %s', (way) => {
+    open([STILL]);
+    press(/Something’s wrong/);
+    fireEvent.click(screen.getByRole('button', { name: 'It’s my camera' }));
+    fireEvent.click(within(question() as HTMLElement).getByRole('button', { name: way }));
+    expect(question()).toBeNull();
+    wait(100);
+    expect(inPane(/Something’s wrong/)).toHaveFocus();
+    // Asked again, it starts from the choices.
+    press(/Something’s wrong/);
+    expect(question()).toHaveAccessibleName('What’s wrong?');
+  });
+
+  it('an address that asks whose it is still opens the owner’s form', () => {
+    open([STILL], 'act=cams&cam=cam1&ask=mine');
+    expect(question()).toHaveAccessibleName('Is this your camera?');
+    fireEvent.click(within(question() as HTMLElement).getByRole('button', { name: 'Cancel' }));
+    expect(fakes.location.searchStr).toBe('?act=cams&cam=cam1');
+    wait(100);
+    expect(inPane(/Something’s wrong/)).toHaveFocus();
   });
 
   it('on a phone is what the lake’s sheet holds, and a question takes its place, not the player’s top', () => {
@@ -750,7 +775,7 @@ describe('the page around them', () => {
     expect(within(pane()).queryByRole('button', { name: 'Close lake cams' })).toBeNull();
     expect(screen.getAllByRole('button', { name: /^Close/ })).toHaveLength(1);
     beat();
-    press('It’s my camera');
+    press(/Something’s wrong/);
     expect(player()).toBeNull();
     expect(question()).not.toBeNull();
     // The frames in which the camera that went looks for somewhere to leave the focus.
@@ -759,7 +784,7 @@ describe('the page around them', () => {
     act(() => void vi.advanceTimersByTime(100));
     expect(question()).toBeNull();
     // A new button, in a sheet that came back, and still the one that was pressed.
-    expect(inPane('It’s my camera')).toHaveFocus();
+    expect(inPane(/Something’s wrong/)).toHaveFocus();
     expect(answerCount()).toBe(1);
   });
 

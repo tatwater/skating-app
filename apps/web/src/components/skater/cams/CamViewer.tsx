@@ -19,9 +19,10 @@ import { useLiveStart } from './useLiveStart';
 
 /**
  * A lake's cameras, one open (boards 1.2–1.6, 2.2–2.6): what it shows, how old that is, whose it is,
- * and the two things to say about it. The picture's own time sits under it, never on it.
+ * and the way to say something's wrong with it. The picture's own time sits under it, never on it.
  */
 
+/** *Something's wrong?*, and the owner's own ask, which it leads to. */
 export type CamAskKind = 'wrong' | 'mine';
 
 /** The `data-panel-trigger` of the button that asked: where the forms put the focus back. */
@@ -116,8 +117,6 @@ export interface CamViewerProps {
   /** Full screen: held by the page, since a phone turned on its side draws all of this afresh. */
   large?: boolean;
   onLarge: (large: boolean) => void;
-  /** The one last asked, whose button takes the focus back as its form closes. */
-  asked?: CamAskKind | undefined;
   onClose: () => void;
 }
 
@@ -130,7 +129,6 @@ export function CamViewer({
   onAsk,
   large = false,
   onLarge,
-  asked = 'wrong',
   onClose,
 }: CamViewerProps) {
   const { shows } = cam;
@@ -243,21 +241,17 @@ export function CamViewer({
         </div>
 
         <div className="flex min-h-13.5 shrink-0 flex-wrap items-center gap-x-(--space-5) gap-y-(--space-2) border-0 border-t border-solid border-line px-(--space-4) py-(--space-2_5) max-md:px-(--space-5)">
-          <AskButton
-            kind="wrong"
-            onAsk={onAsk}
-            {...(asked === 'wrong' ? { returnKey: camAskKey(cam._id) } : {})}
+          <Button
+            variant="bare"
+            size="sm"
+            data-attr="cams-ask-wrong"
+            data-panel-trigger={camAskKey(cam._id)}
+            onClick={() => onAsk('wrong')}
+            className="text-fg2 max-md:min-h-11"
           >
             <FontAwesomeIcon icon={faFlag} aria-hidden="true" />
             Something’s wrong
-          </AskButton>
-          <AskButton
-            kind="mine"
-            onAsk={onAsk}
-            {...(asked === 'mine' ? { returnKey: camAskKey(cam._id) } : {})}
-          >
-            It’s my camera
-          </AskButton>
+          </Button>
         </div>
       </CamsBody>
 
@@ -271,30 +265,5 @@ export function CamViewer({
         />
       )}
     </>
-  );
-}
-
-function AskButton({
-  kind,
-  returnKey,
-  onAsk,
-  children,
-}: {
-  kind: CamAskKind;
-  returnKey?: string;
-  onAsk: (kind: CamAskKind) => void;
-  children: ReactNode;
-}) {
-  return (
-    <Button
-      variant="bare"
-      size="sm"
-      data-attr={`cams-ask-${kind}`}
-      data-panel-trigger={returnKey}
-      onClick={() => onAsk(kind)}
-      className="text-fg2 last:ms-auto max-md:min-h-11"
-    >
-      {children}
-    </Button>
   );
 }

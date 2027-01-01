@@ -102,7 +102,6 @@ function Shown({
   nav,
   large,
   onLarge,
-  asked,
   onClose,
   phone,
 }: CamsPaneProps & { phone: boolean }) {
@@ -141,7 +140,6 @@ function Shown({
           : {})}
         large={large}
         onLarge={onLarge}
-        asked={asked}
         onAsk={(ask) => nav.push(nav.with({ cam: cam._id, ask }))}
         onClose={onClose}
       />

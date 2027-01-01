@@ -16,7 +16,7 @@ import { Textarea } from '../../../kit/textarea';
 import { toast } from '../../../kit/toast';
 import { CharactersLeft } from '../../feedback/CharactersLeft';
 import { useRoomToWrite } from '../../feedback/useRoomToWrite';
-import { CardRule, CardSection } from '../../panels/InsetCard';
+import { CardSection } from '../../panels/InsetCard';
 import { agoInSentence } from '../../panels/panelTime';
 import { answerOf, useSpareRead } from '../../panels/useSpareRead';
 import { StillWaiting } from '../../StillWaiting';
@@ -48,7 +48,7 @@ interface Told {
   sentAt: number;
 }
 
-/** The four reasons and the note. */
+/** The four reasons, the way to the owner's own form, and the note. */
 export function FlagCard({ cam, onDone, onClose, onMine }: CamAskProps & { onMine: () => void }) {
   const flag = useMutation(api.lakeCamsAsks.flag);
   const retract = useMutation(api.contentFlags.retract);
@@ -134,7 +134,7 @@ export function FlagCard({ cam, onDone, onClose, onMine }: CamAskProps & { onMin
                     Sent {agoInSentence(f.sentAt, now)}
                   </span>
                   {f.note !== undefined && (
-                    <p className="m-0 text-row leading-body wrap-anywhere whitespace-pre-wrap text-fg1">
+                    <p className="ph-no-capture m-0 text-row leading-body wrap-anywhere whitespace-pre-wrap text-fg1">
                       {f.note}
                     </p>
                   )}
@@ -154,21 +154,34 @@ export function FlagCard({ cam, onDone, onClose, onMine }: CamAskProps & { onMin
           </ul>
         </CardSection>
       )}
-      <RadioGroup
-        aria-label={W.title}
-        value={reason}
-        onValueChange={(value) => write({ reason: value as CamFlagReason })}
-      >
-        {REASONS.map((r) => (
-          <RadioRow
-            key={r}
-            value={r}
-            label={CAM_REASONS[r]}
-            className="max-md:min-h-11"
-            {...(held?.reason === r ? { description: W.addsToIt } : {})}
-          />
-        ))}
-      </RadioGroup>
+      <div className="flex flex-col">
+        <RadioGroup
+          aria-label={W.title}
+          value={reason}
+          onValueChange={(value) => write({ reason: value as CamFlagReason })}
+        >
+          {REASONS.map((r) => (
+            <RadioRow
+              key={r}
+              value={r}
+              label={CAM_REASONS[r]}
+              className="max-md:min-h-11"
+              {...(held?.reason === r ? { description: W.addsToIt } : {})}
+            />
+          ))}
+        </RadioGroup>
+        {/* One of the things it may be, and the one that isn't a flag: it goes to the owner's own form. */}
+        <Button
+          variant="bare"
+          className="h-auto min-h-td w-full border-0 border-t border-dotted border-line px-0 text-body text-fg1 [&>[data-slot=label]]:flex-1 max-md:min-h-11"
+          data-attr="cam-its-mine"
+          disabled={busy === 'send'}
+          onClick={onMine}
+        >
+          <span className="ps-[calc(var(--type-kick)+var(--space-2_5))]">{W.mine}</span>
+          <FontAwesomeIcon icon={faChevronRight} aria-hidden="true" className="ms-auto h-3" />
+        </Button>
+      </div>
       <div ref={room.around} className="flex flex-col gap-(--space-2)">
         <Field>
           <FieldLabel>{W.note}</FieldLabel>
@@ -189,16 +202,6 @@ export function FlagCard({ cam, onDone, onClose, onMine }: CamAskProps & { onMin
         <CharactersLeft length={note.length} max={most} cut={room.cut} className="self-end" />
       </div>
       <StillWaiting waiting={busy !== null} />
-      <CardRule />
-      <Button
-        className="w-full [&>[data-slot=label]]:flex-1 max-md:min-h-11"
-        data-attr="cam-its-mine"
-        disabled={busy === 'send'}
-        onClick={onMine}
-      >
-        {W.mine}
-        <FontAwesomeIcon icon={faChevronRight} aria-hidden="true" className="ml-auto h-3" />
-      </Button>
     </AskCard>
   );
 }

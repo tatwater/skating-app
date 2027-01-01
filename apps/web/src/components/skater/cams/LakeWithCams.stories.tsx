@@ -422,6 +422,7 @@ export const FormBesideTheCamera: Story = {
   play: async ({ canvasElement }) => {
     await phoneScreen(1440, 900);
     const page = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await page.findByRole('button', { name: 'Something’s wrong' }));
     await userEvent.click(await page.findByRole('button', { name: 'It’s my camera' }));
     const form = await theForm();
     const send = within(form).getByRole('button', { name: 'Ask us to take it down' });
@@ -468,15 +469,18 @@ export const FormOnAPhone: Story = {
     await phoneScreen(390, 844);
     useChromeStore.setState({ phoneDrawerSnap: 'half' });
     const page = within(canvasElement.ownerDocument.body);
-    const ask = await page.findByRole('button', { name: 'It’s my camera' });
+    const ask = await page.findByRole('button', { name: 'Something’s wrong' });
     ask.scrollIntoView({ block: 'nearest' });
     await userEvent.click(ask);
+    await userEvent.click(await page.findByRole('button', { name: 'It’s my camera' }));
     const form = await theForm();
     await expect(page.queryByRole('region', { name: 'Lake cams' })).toBeNull();
     await waitFor(() =>
       onTop(within(form).getByRole('button', { name: 'Ask us to take it down' })),
     );
     await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(page.getByRole('button', { name: 'It’s my camera' })).toHaveFocus());
+    await waitFor(() =>
+      expect(page.getByRole('button', { name: 'Something’s wrong' })).toHaveFocus(),
+    );
   },
 };

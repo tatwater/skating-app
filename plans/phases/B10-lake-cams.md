@@ -74,6 +74,7 @@ requests (§12), the tests (§13), and what is still open (§14).
     a tap. The privacy notice's two lines about it moved with this, in words the founder approved.
 20. **Full screen keeps the way to the lake's other cameras,** with the same arrows and count as the card, and
     it takes every kind of camera (§3.1).
+21. **The card has one button, *Something's wrong*,** and *It's my camera* is a choice inside it (§5).
 
 ## What the scoping checked (2027-01-01, late morning)
 
@@ -624,9 +625,9 @@ Showing a camera until its owner objects only works if objecting is easy. **This
 cameras** (D731).
 
 1. **Two ways to ask.** Most owners won't have an account, so the public support page gets a *Camera
-   owners* section with the support address. In the app, the flag on an open camera asks *What's wrong?*,
-   and *It's my camera* opens a short form. The other choices there are a wrong place, a wrong direction,
-   the wrong lake, and somebody's home.
+   owners* section with the support address. In the app, *Something's wrong* on an open camera asks *What's wrong?*:
+   a wrong place, a wrong direction, the wrong lake, somebody's home, or *It's my camera*, which opens a short
+   form of its own. That one isn't a second button on the card (the founder, 2027-01-01).
 2. **Both land in the Inbox's Support lane,** where email to support already goes. A request from the app
    arrives with its camera attached; staff pick the camera for one that came by email.
 3. **Staff press *Take it down*, then check who asked.** A wrong takedown costs skaters one picture for a
