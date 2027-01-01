@@ -125,9 +125,10 @@ const INTEGRATION_POINTS = new Map([
 ]);
 
 // What an element open inside a drawing is, beside its name (no tag's name starts with `#`): a
-// foreign element, or an integration point, whose content is HTML again. One with neither is HTML.
+// foreign element, an integration point, whose content is HTML again, or an HTML element in one.
 const FOREIGN_ELEMENT = '#foreign';
 const POINT = '#point';
+const HTML_ELEMENT = '#html';
 /** The root of each kind of drawing: the last one open says which elements are its points. */
 const ROOTS = { svg: '#svg', math: '#math' } as const;
 
@@ -488,8 +489,8 @@ const HTML_SPACES = /[\t\n ]+/g;
  *
  * Total and linear on any string. Without its quote prefixes, never longer than its input; so with
  * them, never longer than its input plus `2 × MAX_QUOTE_DEPTH` per line. A tag, comment or raw-text
- * element left open at the end takes the rest of the email with it, as it would in a browser — so a
- * `<script` is never followed by its content in the result.
+ * element left open at the end takes the rest of the email with it, as it would in a browser; in a
+ * drawing, as there, a raw-text element left open is hidden only until the drawing ends.
  */
 export function emailText(input: string): string {
   return emailTextWithin(input, Number.POSITIVE_INFINITY).text;
@@ -581,6 +582,19 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
   const breakOut = () => {
     while (inForeign()) drawing.cutTo(drawing.size - 1);
   };
+  // Whether a drawing that ended here by a guess may still be open in a browser.
+  const mayHold = () => around.closes('svg') || around.closes('math');
+  /**
+   * Closes what is open in the drawing from `at` in. What a browser may still hold open then stays
+   * open around the drawing: the HTML left unclosed in it, and with `guessed` the drawing itself, as
+   * a browser may put the next one inside it, where this one's own end tag ends both.
+   */
+  const cut = (at: number, guessed: boolean) => {
+    const [first, ...held] = drawing.cutTo(at) as [readonly string[], ...(readonly string[])[]];
+    const html = held.filter((labels) => labels.includes(HTML_ELEMENT));
+    for (const [name] of html) around.open(name as string);
+    if (guessed || (html.length > 0 && !first.includes(HTML_ELEMENT))) around.open(root);
+  };
   /**
    * Reads an end tag inside a drawing, and says whether it closed something in it. One naming an
    * element around the drawing ends it all, and is then read as HTML.
@@ -589,16 +603,17 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
     const at = drawing.last(name);
     const point = drawing.last(POINT);
     if (at >= 0) {
-      // Out past an open integration point, only a drawing or a point closes.
-      if (at >= point || FOREIGN.has(name) || INTEGRATION_POINTS.has(name)) drawing.cutTo(at);
+      // HTML open in an integration point keeps in the end tags of plain foreign elements around it.
+      const keptIn = at < point && drawing.last(HTML_ELEMENT) > at;
+      if (!keptIn || FOREIGN.has(name) || INTEGRATION_POINTS.has(name) || reachesOut(name)) {
+        cut(at, false);
+      }
       return true;
     }
     if (name === 'p' || name === 'br') breakOut();
     else if ((point < 0 || reachesOut(name)) && around.closes(name)) {
-      drawing.cutTo(0);
-      // A browser may ignore a misnested one, and so hold the next drawing in this one: then this
-      // one's own end tag ends that too, so it is left as one that may be open.
-      if (!around.endsWith(name)) around.open(root);
+      // A misnested one a browser may ignore; a `</form>` closes the form and not what it holds.
+      cut(0, !around.endsWith(name) || name === 'form');
     }
     return false;
   };
@@ -688,11 +703,11 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
     if (BREAKOUT.has(name)) breakOut();
     // In an integration point with no table of its own, a cell is the next one of the table around.
     const nextCell = drawing.last(POINT) >= 0 && !inForeign() && isTablePart(name);
-    if (nextCell && drawing.last('table') < 0 && around.closes('table')) drawing.cutTo(0);
+    if (nextCell && drawing.last('table') < 0 && around.closes('table')) cut(0, true);
     if (inHead && !HEAD_CONTENT.has(name)) inHead = false;
     // A foreign `<title/>`, `<style/>` or `<script/>` holds nothing, as in a browser; in HTML, and in
     // an integration point's HTML, the `/` means nothing and the element is raw text to its close.
-    if (RAW_TEXT.has(name) && inForeign() && selfClosed) continue;
+    if (RAW_TEXT.has(name) && (inForeign() || mayHold()) && selfClosed) continue;
     if (RAW_TEXT.has(name)) {
       const close = unclosed.has(name) ? -1 : closingTag(lower, name, i);
       if (close >= 0) {
@@ -702,7 +717,7 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
         continue;
       }
       // With no close, a foreign one is an element like any other, and ends where the drawing does.
-      if (!inForeign()) break;
+      if (!inForeign() && !mayHold()) break;
       unclosed.add(name);
     }
     if (name === 'head') {
@@ -720,11 +735,11 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
         const kind = drawing.last(ROOTS.svg) > drawing.last(ROOTS.math) ? 'svg' : 'math';
         const isPoint = INTEGRATION_POINTS.get(name) === kind;
         if (!selfClosed) drawing.push(name, isPoint ? POINT : FOREIGN_ELEMENT);
-      } else if (staysOpen(name)) drawing.push(name);
+      } else if (staysOpen(name)) drawing.push(name, HTML_ELEMENT);
       continue;
     }
     around.open(name);
-    if (HIDDEN.has(name)) {
+    if (HIDDEN.has(name) && !mayHold()) {
       hidden.set(name, (hidden.get(name) ?? 0) + 1);
       hiddenDepth++;
       continue;

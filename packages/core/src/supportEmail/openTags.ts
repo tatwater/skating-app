@@ -7,8 +7,8 @@
  * Not a tree builder. A browser's rules for what a misplaced end tag closes are long, and each one
  * missed would lose somebody's words, so {@link OpenHtml} has none: an element is closed only by
  * its own end tag met while it is the last one open, and in anything misnested it stays open. So
- * well-nested mail is read as a browser reads it, and the rest can only end a drawing too early,
- * which shows the drawing's own text, never too late.
+ * well-nested mail is read as a browser reads it, and a guess errs toward ending a drawing too early,
+ * which shows its own text, not too late, which loses a person's.
  *
  * Every step is constant time, but for cutting, which removes each entry once. So the whole stays
  * linear in the number of tags, however they nest: nothing here ever searches a stack.
@@ -26,7 +26,7 @@ const VOID = new Set(
 const DOCUMENT = new Set(['html', 'head', 'body']);
 
 /** The parts of a table, which a browser adds itself where they are not written. */
-const TABLE_PARTS = new Set('caption colgroup tbody td tfoot th thead tr'.split(' '));
+const TABLE_PARTS = new Set('caption col colgroup tbody td tfoot th thead tr'.split(' '));
 
 const HEADING = /^h[1-6]$/;
 /** Any heading's end tag closes whichever heading is open. */
@@ -40,7 +40,7 @@ export const isTablePart = (name: string) => TABLE_PARTS.has(name);
 
 /** Whether the end tag `</name>` closes one open outside a drawing even from inside its HTML. */
 export const reachesOut = (name: string) =>
-  name === 'table' || name === 'template' || TABLE_PARTS.has(name);
+  name === 'table' || name === 'template' || name === 'noscript' || TABLE_PARTS.has(name);
 
 /**
  * A stack whose entries each carry a few labels, and that knows where the last entry with any label
@@ -73,11 +73,11 @@ export class LabelStack {
     return this.size > 0 && this.last(label) === this.size - 1;
   }
 
-  /** Removes the entry at `size` and every one above it. */
-  cutTo(size: number): void {
-    while (this.entries.length > size) {
-      for (const label of this.entries.pop() as readonly string[]) this.places.get(label)?.pop();
-    }
+  /** Removes the entry at `size` and every one above it, and returns them, that one first. */
+  cutTo(size: number): (readonly string[])[] {
+    const cut = this.entries.splice(size);
+    for (const labels of cut) for (const label of labels) this.places.get(label)?.pop();
+    return cut;
   }
 }
 

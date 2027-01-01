@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { emailText, type ScannedTag, scanTag } from './emailText';
 
 /**
- * **`emailText` against a real parser** (parse5, the WHATWG parser jsdom uses). Two comparisons, and a looser third:
+ * **`emailText` against a real parser** (parse5, the WHATWG parser jsdom uses). Two
+ * comparisons, and a looser third:
  *
  * - a tag's end and its first `class`, `type` and `style` against parse5's tokenizer, over
  *   attribute soup (without `&`, as references in values are not decoded here);
@@ -16,16 +17,16 @@ import { emailText, type ScannedTag, scanTag } from './emailText';
  *   `mtext`), integration points' end tags that are not the open one's, and breakouts. With every element closed and
  *   well-formed attributes, the words must be the same; with elements left open, `<h1>` in `<h1>`
  *   or `<li>` in `<li>`, and attribute soup, their characters must (a stray end tag is a line
- *   break here and nothing in a browser, so it can split a word in two).
- *
- * And one that only asks that no word a browser shows is lost, over tags opened and closed in any
- * order, tables among them.
+ *   break here and nothing in a browser, so it can split a word in two). Where soup swallows an
+ *   `<svg` and leaves an HTML element of a foreign name (`<mi>`), this may show a later drawing's
+ *   own text too (see `openTags.ts`), so there it only must not lose any;
+ * - that no word a browser shows is lost, over tags opened and closed in any order, tables among
+ *   them.
  *
  * What it leaves out, and why:
  *
  * - tables, but for the last (a browser moves stray text out of a table, "foster parenting"),
- *   `select`, and the
- *   elements a browser reads as raw text that this does not (`textarea`, `xmp`, `iframe`,
+ *   `select`, and the elements a browser reads as raw text that this does not (`textarea`, `xmp`, `iframe`,
  *   `noembed`, `noframes`, `plaintext`);
  * - quote depth: only the words are compared, never their `> ` marks (depth follows quote tags,
  *   not the open-element stack, so malformed nesting can differ);
@@ -262,8 +263,8 @@ const foreign = fc
     // After `<svg/>` a `<title/>` is HTML's, raw text that would swallow the nodes after it.
     const inner = a.endsWith('/') && /^(title|style|script)\//.test(picked) ? '' : picked;
     // Only an end tag that is not the open element's own (that one closes it, tested on its own),
-    // and only in an svg or math still open: after `<svg/>` the inner element is HTML, and a
-    // browser closes foreign content up to an HTML element an end tag names (see the file's top).
+    // and only in an svg or math still open: after `<svg/>` the inner element is HTML, where a stray
+    // end tag is a line break here and nothing in a browser.
     const own = strayEnd.toLowerCase() === `</${inner.toLowerCase()}>`;
     const stray = own || a.endsWith('/') ? '' : strayEnd;
     const open = inner === '' ? '' : `<${inner}>${stray}`;
@@ -314,9 +315,12 @@ const documents = (blocks: fc.Arbitrary<string>, closed: boolean) =>
     ),
   })).doc;
 
+const POINT_TAG = /^<(desc|foreignObject|mi|mtext)>$/;
+
 /**
  * Tags opened and closed in any order at all, tables included, with a drawing in most: numbered
- * words, so a lost one can be named. No integration points, which have their own cases below.
+ * words, so a lost one can be named. Tables or integration points, not both: a table straight in
+ * another's drawing is a known limit, and the rest of those have their own cases below.
  */
 const misnested = fc
   .array(
@@ -325,18 +329,36 @@ const misnested = fc
         fc
           .constantFrom(
             ...'a b nobr div p span h1 h2 ul li dd section button form dialog'.split(' '),
-            ...'table tr td svg math g mtext'.split(' '),
+            ...'table tr td svg math g desc foreignObject mi mtext'.split(' '),
           )
           .map((name) => `${open}${name}>`),
       ),
-      fc.constantFrom('<svg>', '<svg>', '<svg/>', '<path/>', '<br>', '</body>'),
+      fc.constantFrom(
+        ...['<svg>', '<svg>', '<svg/>', '<path/>', '<title/>', '<style/>', '<br>', '</body>'],
+      ),
       fc.constant('word'),
     ),
     { maxLength: 14 },
   )
-  // An `<mtext>` in a `<math>` is an integration point.
-  .filter((parts) => !(parts.includes('<math>') && parts.includes('<mtext>')))
+  .filter((parts) => !parts.includes('<table>') || !parts.some((part) => POINT_TAG.test(part)))
+  // In HTML a `<title/>` or `<style/>` takes in the rest, as it does in a browser.
   .map((parts) => parts.map((part, k) => (part === 'word' ? `,${k},` : part)).join(''));
+
+/** Whether a browser's tree for `html` holds an HTML element named as an integration point is. */
+function hasHtmlOfForeignName(html: string): boolean {
+  const names = ['desc', 'foreignobject', 'mi', 'mtext'];
+  const found = (node: DefaultTreeAdapterTypes.Node): boolean =>
+    ('tagName' in node && node.namespaceURI === HTML_NS && names.includes(node.tagName)) ||
+    ('childNodes' in node && node.childNodes.some(found));
+  return found(parse(html));
+}
+
+/** Whether `part`'s characters are all in `whole`, in order. */
+function holdsInOrder(whole: string, part: string): boolean {
+  let at = 0;
+  for (const c of whole) if (c === part[at]) at++;
+  return at === part.length;
+}
 
 describe('emailText shows the words a browser shows', () => {
   it('on small documents of text, blocks, hidden content, svg and math, and attribute soup', () => {
@@ -354,7 +376,10 @@ describe('emailText shows the words a browser shows', () => {
     const joined = (w: string[]) => w.join('');
     fc.assert(
       fc.property(documents(block, false), (html) => {
-        expect(joined(words(emailText(html)))).toBe(joined(browserWords(html)));
+        const mine = joined(words(emailText(html)));
+        const browsers = joined(browserWords(html));
+        if (hasHtmlOfForeignName(html)) expect(holdsInOrder(mine, browsers)).toBe(true);
+        else expect(mine).toBe(browsers);
       }),
       { numRuns: 2_000 },
     );
@@ -385,6 +410,18 @@ describe('emailText shows the words a browser shows', () => {
       '<p><b></p><svg></b>after',
       '<b><p><svg></b>after',
       '<svg><math></svg>after',
+      '<li =="><svg width="16"><mtext>  </svg><svg><script/></mtext>aa</svg>after',
+      '<a><table><tr><td><svg></a><title/><path/></svg>after</td></tr></table>',
+      '<form><svg></form><title/></svg>after',
+      '<form><svg></form><math></svg>after',
+      '<svg><g><foreignObject>hidden</g><p>after',
+      '<math><mrow><mi>x</mrow><div>after',
+      '<svg><foreignObject><table><tr><td><svg><foreignObject></table></foreignObject></svg>after',
+      '<math><mi><div></math><svg></div></math>after',
+      '<table><tr><td></table><svg><desc><td><math></svg>after',
+      '<table><tr><td><svg><desc>hidden<col>after',
+      '<noscript><svg><desc></noscript>after',
+      '<table><svg><desc><b></table><svg></b>after',
       '<tr><math></tr><svg></math>after',
       '<div><table><td><math></div><svg></math>after',
       '<svg><template></svg>after',
