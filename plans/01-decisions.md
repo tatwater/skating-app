@@ -16813,9 +16813,12 @@ a possible grudge. The button was there all the same, and a press did nothing an
 - **Once it lands, the console's own receipt says so, with its Undo**, over the skating app's pages as over the console's.
 - **The report's page then says who took it down**, "You hid this report" for your own, with the way to its author's page,
   where it can be restored after the receipt has gone.
-- **Only staff who can read hidden content are told.** Everybody else reads the words they always did, and so does a
-  moderator whose own report it is: what a writer is told of a takedown is an open question, and the box doesn't say
-  either way.
+- **Only staff who can read hidden content are told who.** Everybody else reads the words they always did. Its writer is
+  told what D689 says, staff or not.
+- **It closes the flags on it, as Hide in the inbox does** (the founder's call): every open flag on the thing, in every
+  lane, with whoever sent them told. One the moderator sent themselves stays open for another moderator (D289). The Undo
+  opens them again and stops the notices; one somebody else decided in between stays decided. Flags on a post's own reports
+  aren't the post's, and stay open.
 
 **Related:** D32, D37, D226, D268.
 
@@ -16847,3 +16850,41 @@ the flag themselves found a hidden report with no Restore and no reason.
   were.
 
 **Related:** D3, D205, D225, D289.
+
+---
+
+## D688 — A flag about somebody on staff isn't theirs to read (B03; extends D269)
+
+**Decided (2027-01-01, the founder):** a moderator or an admin who is flagged, or wrote the thing flagged, could read who sent
+it, why, and what they said. Knowing that is a good reason not to complain about a moderator.
+
+- **They see one line: "A flag about you is waiting for another moderator."** It stands over every list in the inbox, on
+  their own person page, and where a link to the flag would have opened it. No number, lane or time goes with it, since any
+  of those could say which post it is.
+- **The server leaves the rest out**, open or decided: the lists and their filters, the item, its map, the counts and ages,
+  the day's chart, the Overview, Metrics, People, the record of what they wrote, every history, and a colleague's
+  decisions. Their figures leave it out too, so a lane's count is the rows under it.
+- **On the thing's own record nothing is said at all.** There, "one waits" would say on what.
+- **The safety emails go to one address, which may be theirs.** About somebody on staff they say only that one waits.
+- **Who may decide hasn't changed.** With one person on staff, a flag about them waits until there is another.
+- **What they can still work out:** when the line came and went.
+
+**Related:** D217, D227, D269, D289.
+
+---
+
+## D689 — Whoever wrote it is told when a moderator hides, removes or brings it back (B03; extends D248)
+
+**Decided (2027-01-01, the founder):** a report or comment that a moderator took down left its writer with "isn't available",
+or nothing at all.
+
+- **Its own place says so**, to them alone: "A moderator hid this. Only you and the moderators can see it", and for one
+  removed, that only the moderators can see it now.
+- **They get a notice**, by the same road as an access alert a moderator took down: with their settings for it, by email and
+  push. It doesn't say who or why.
+- **It waits a minute.** Undone by then, nobody hears of it. Brought back later, a second notice says so, and only if the
+  first was sent.
+- **Every report a post takes with it is one notice.** A hazard's sends none.
+
+**Related:** D32, D37, D169, D248.
+
