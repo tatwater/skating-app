@@ -82,24 +82,22 @@ function DepthLegend({
           Depth
         </span>
       )}
-      <div aria-hidden="true" className="flex gap-0.5">
-        {swatches.map((s) => (
-          <b
-            key={s.band}
-            data-band={s.band}
-            title={s.title}
-            className={cn('h-[9px] w-[26px]', BAND_CLASS[s.band])}
-          />
-        ))}
-      </div>
-      <div
-        aria-hidden="true"
-        className="flex gap-0.5 font-(family-name:--family-mono) text-[0.59375rem] leading-none font-medium text-fg2"
-      >
+      <div aria-hidden="true" className="flex gap-x-0.5 gap-y-[inherit]">
         {swatches.map((s, i) => (
-          <span key={s.band} className={i === last ? 'w-auto' : 'w-[26px]'}>
-            {s.figure}
-            {i === last && <span className="ml-[3px] text-fg3">{HEIGHT_UNIT[units]}</span>}
+          // A swatch is as wide as its figure where that's wider, as in large text: two figures never meet.
+          <span
+            key={s.band}
+            className={cn('flex flex-col gap-y-[inherit]', i !== last && 'min-w-[26px]')}
+          >
+            <b
+              data-band={s.band}
+              title={s.title}
+              className={cn('h-[9px]', i === last ? 'w-[26px]' : 'w-full', BAND_CLASS[s.band])}
+            />
+            <span className="pe-px font-(family-name:--family-mono) text-[0.59375rem] leading-none font-medium text-fg2">
+              {s.figure}
+              {i === last && <span className="ml-[3px] text-fg3">{HEIGHT_UNIT[units]}</span>}
+            </span>
           </span>
         ))}
       </div>
