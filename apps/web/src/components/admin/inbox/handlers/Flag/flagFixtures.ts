@@ -654,6 +654,15 @@ export const DOWN_ITEM: FlagItem = {
   },
 };
 
+/** The same, to the staffer who sent the flag (D289): nothing here is theirs to decide. */
+export const DOWN_REFUSED_ITEM: FlagItem = {
+  ...DOWN_ITEM,
+  can: {
+    dismiss: 'You filed this, so another staff member decides it.',
+    restore: 'You filed this, so another staff member decides it.',
+  },
+};
+
 /** Its author deleted it; the flag still waits. */
 export const GONE_ITEM: FlagItem = {
   ...COMMENT_ITEM,

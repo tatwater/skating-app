@@ -522,12 +522,18 @@ export function GoneSubject() {
   );
 }
 
-/** The content was already down when this flag was read: Restore is what the bar offers. */
-export function DownNote({ status }: { status: 'hidden' | 'removed' }) {
+/** The content is down; what Restore would do is said only to somebody the bar offers it to. */
+export function DownNote({
+  status,
+  canRestore,
+}: {
+  status: 'hidden' | 'removed';
+  canRestore: boolean;
+}) {
   return (
     <Note tone="warn" data-slot="subject-down" data-status={status}>
       <strong>{W.down[status]}</strong>
-      <span className="block">{W.downSub}</span>
+      {canRestore && <span className="block">{W.downSub}</span>}
     </Note>
   );
 }

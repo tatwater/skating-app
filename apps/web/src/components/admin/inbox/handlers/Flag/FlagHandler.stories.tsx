@@ -14,6 +14,7 @@ import {
   COMMENT_ITEM,
   DECIDED_ITEM,
   DOWN_ITEM,
+  DOWN_REFUSED_ITEM,
   ERASED_COMMENT_ITEM,
   GONE_ITEM,
   HAZARD_AUTO_ITEM,
@@ -609,6 +610,16 @@ export const AlreadyDown: Story = {
   },
 };
 
+/** Hidden, and the viewer sent the flag: the reason, and no word of a Restore they don't have. */
+export const DownAndRefused: Story = {
+  args: { item: DOWN_REFUSED_ITEM },
+  play: async ({ canvasElement }) => {
+    await expect(bar(canvasElement)).toBeNull();
+    await expect(slot(canvasElement, 'flag-refused')).toHaveTextContent('You filed this');
+    await expect(slot(canvasElement, 'subject-down')).not.toHaveTextContent('Restoring it');
+  },
+};
+
 /** Gone: its author deleted it; the flag waits, Dismiss only. */
 export const ContentGone: Story = {
   args: { item: GONE_ITEM },
@@ -618,11 +629,15 @@ export const ContentGone: Story = {
   },
 };
 
-/** A viewer whose `can` refuses every verb: no bar, and no key acts. */
+/** A viewer whose `can` refuses every verb: no bar, and no key acts. Why is said once, in its place. */
 export const EveryVerbRefused: Story = {
   args: SAFETY_ARGS && { ...SAFETY_ARGS, item: REFUSED_ITEM },
   play: async ({ canvasElement }) => {
     await expect(bar(canvasElement)).toBeNull();
+    await expect(slot(canvasElement, 'flag-refused')).toBeVisible();
+    await expect(slot(canvasElement, 'flag-refused')).toHaveTextContent(
+      /^You filed this, so another staff member decides it$/,
+    );
     pane(canvasElement).focus();
     await userEvent.keyboard('h');
     await expect(dialog()).toBeNull();
@@ -648,6 +663,7 @@ export const OwnFilingElsewhere: Story = {
     await expect(barButtons(canvasElement)).toEqual(['Dismiss']);
     await expect(within(canvasElement).queryByRole('button', { name: /^Hide/ })).toBeNull();
     await expect(within(canvasElement).queryByRole('button', { name: /^Remove/ })).toBeNull();
+    await expect(slot(canvasElement, 'flag-refused')).toHaveTextContent('You filed this');
     // Nor does its key act.
     pane(canvasElement).focus();
     await userEvent.keyboard('h');
@@ -725,6 +741,8 @@ export const RetractedAlert: Story = {
   args: { item: RETRACTED_ALERT_ITEM },
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'subject-retracted')).toHaveTextContent('Retracted on 14 Oct');
+    // Its own note says why: it isn't said twice.
+    await expect(canvasElement.querySelector('[data-slot="flag-refused"]')).toBeNull();
     await expect(barButtons(canvasElement)).toEqual(['Dismiss']);
     await waitFor(() =>
       expect(slots(canvasElement, 'life-station').at(-1)).toHaveTextContent('Retracted'),

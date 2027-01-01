@@ -10,11 +10,15 @@ import {
   CAN_ALL,
   COMMENT_ITEM,
   DOWN_ITEM,
+  DOWN_REFUSED_ITEM,
   GONE_ITEM,
   HAZARD_AUTO_ITEM,
+  OWN_FILING_ELSEWHERE_ITEM,
+  OWN_ITEM,
   PERSON_ITEM,
   POST_ITEM,
   REFUSED_ITEM,
+  RETRACTED_ALERT_ITEM,
   ROB_REPORT,
   SAFETY_ITEM,
   SAFETY_MANY,
@@ -39,6 +43,7 @@ import {
   liveFlags,
   occurrenceLine,
   reasonsOf,
+  refusedWhy,
   reportKicker,
   safetyTitle,
   standingMeta,
@@ -442,5 +447,28 @@ describe('the dialogs', () => {
   });
   test('the fixtures the stories read are the boards’', () => {
     expect(AROUND.reports).toHaveLength(3);
+  });
+});
+
+describe('why there are no buttons', () => {
+  const MINE = 'You filed this, so another staff member decides it.';
+
+  test('the server’s sentence, once, wherever a whole group is refused', () => {
+    expect(refusedWhy(REFUSED_ITEM)).toEqual([
+      'You filed this, so another staff member decides it',
+    ]);
+    expect(refusedWhy(DOWN_REFUSED_ITEM)).toEqual([MINE]);
+    expect(refusedWhy(OWN_ITEM)).toHaveLength(1);
+    // Dismiss is theirs; the takedown isn't.
+    expect(refusedWhy(OWN_FILING_ELSEWHERE_ITEM)).toEqual([MINE]);
+  });
+
+  test('nothing where something is offered, or where the content’s own note says why', () => {
+    expect(refusedWhy(SAFETY_ITEM)).toEqual([]);
+    expect(refusedWhy(DOWN_ITEM)).toEqual([]);
+    expect(refusedWhy(ALERT_ITEM)).toEqual([]);
+    expect(refusedWhy(RETRACTED_ALERT_ITEM)).toEqual([]);
+    expect(refusedWhy(GONE_ITEM)).toEqual([]);
+    expect(refusedWhy(PERSON_ITEM)).toEqual([]);
   });
 });

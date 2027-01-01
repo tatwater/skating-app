@@ -398,7 +398,7 @@ export function FlagBodyView({
       ) : (
         down !== null && (
           <div className="px-gutter pt-(--space-4)">
-            <DownNote status={down} />
+            <DownNote status={down} canRestore={allows(item.can, 'restore')} />
           </div>
         )
       )}
