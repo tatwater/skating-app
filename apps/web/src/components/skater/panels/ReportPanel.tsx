@@ -82,6 +82,7 @@ import { type PictureDrawn, ReportPicture } from './ReportPicture';
 import { accidentSpotOf, onTheMap, reportPageHazards } from './reportHazards';
 import {
   photoNumbers,
+  photoPlace,
   photosOverlay,
   placedReadings,
   readingsOverlay,
@@ -163,10 +164,14 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     lotUnnamed ? { waterBodyId: report.waterBodyId } : 'skip',
   );
   const lots = answerOf(lotsRead);
-  // For the lot alone: each hazard comes with its place already said.
+  // For that lot, and for what an open photo was taken near: each hazard comes with its place already said.
+  // The report is whole without them too.
+  const [photoOpened, setPhotoOpened] = useState(false);
   const landmarksRead = useSpareRead(
     api.landmarks.listForBody,
-    lotUnnamed ? { waterBodyId: report.waterBodyId } : 'skip',
+    report && (lotUnnamed || (photoOpened && photos?.some(({ coord }) => coord !== undefined)))
+      ? { waterBodyId: report.waterBodyId }
+      : 'skip',
   );
   const landmarks = answerOf(landmarksRead);
   // Who the viewer blocked themselves (D719): a blocked author's report dims, never hides (D3).
@@ -207,9 +212,14 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     const numbers = photoNumbers(mapUp ? photos : undefined);
     return (photos ?? []).map((photo) => {
       const pin = numbers.get(photo.photoId);
-      return pin === undefined ? photo : { ...photo, pin };
+      const place = photoPlace(photo.coord, landmarks);
+      return {
+        ...photo,
+        ...(pin !== undefined ? { pin } : {}),
+        ...(place !== undefined ? { place } : {}),
+      };
     });
-  }, [mapUp, photos]);
+  }, [mapUp, photos, landmarks]);
   const author = report ? (authors?.[report.authorId] ?? null) : null;
   // The map's key for the line: only once it knows whose track it is, so the author's own never reads
   // as someone else's first.
@@ -235,7 +245,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const phoneFit = useMemo(() => {
     const drawn = track !== undefined && (photos !== undefined || !hasPhotos) && !awaitingSpot;
     if (!drawn || body === undefined) return null;
-    const skated = overlaysBox(track$, photos$);
+    const skated = overlaysBox(track$, photos$, readings$);
     // Where someone went through is in the frame too. Alone it isn't one: the lake says where it is.
     const box =
       skated === null
@@ -682,6 +692,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
             }
           : {})}
         photoOpener={photoOpener}
+        onPhotoOpened={() => setPhotoOpened(true)}
         weather={weather}
         flagPhoto={me && !isOwn ? flagPhoto : undefined}
         share={canChange && report.postId ? <GroupShare postId={report.postId} /> : undefined}

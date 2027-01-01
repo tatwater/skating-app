@@ -17708,6 +17708,15 @@ that hasn't. It's on the report's map over its lake, and on the picture over Lat
 
 **Related:** D3, D502, D659, [`phase-B03`](./phases/B03-skater-web.md) §8.48.
 
+## D692 — A photo says what it was taken near (B03; extends D651)
+
+**Decided (2027-01-01, the founder):** in the viewer, a photo with a spot says the nearest place with a name: *near Shaker
+Bridge*. The names are the lake's landmarks, and it's near one where a hazard on that spot would be "by" it (D680), about 500 ft. With
+none that near it says nothing, and one the author gave no spot never guesses. The names are read once a photo is
+opened, so a report that's only read never asks for them.
+
+**Related:** [`phase-B03`](./phases/B03-skater-web.md) §8.48.
+
 ---
 
 ## D695 — Open water can be the whole lake, said outright (B03; amends D193, D210, D658)

@@ -116,6 +116,7 @@ export function ReportPanelView({
   comments,
   onSaveRescue,
   photoOpener,
+  onPhotoOpened,
 }: {
   data: ReportPanelData;
   /** Its map as a picture, where it's open over no map (`ReportPicture`). */
@@ -131,6 +132,8 @@ export function ReportPanelView({
   onSaveRescue?: (rescue: string | null) => Promise<boolean>;
   /** Filled with the way to open one of its photos from its pin on the map. */
   photoOpener?: Ref<OpenCardPhoto>;
+  /** One of its photos is being opened. */
+  onPhotoOpened?: () => void;
 }) {
   const filed = data.hazards.filter((hazard) => !hazard.also);
   const also = data.hazards.filter((hazard) => hazard.also);
@@ -326,6 +329,7 @@ export function ReportPanelView({
           photos={data.photos}
           by={data.author?.displayName}
           opener={photoOpener}
+          onOpened={onPhotoOpened}
           flag={flagPhoto}
           data-attr="report-photo"
         />

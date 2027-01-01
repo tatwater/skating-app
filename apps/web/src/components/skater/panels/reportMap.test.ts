@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readingsOf } from '../map/readingSpots';
 import {
   photoNumbers,
+  photoPlace,
   photosOverlay,
   placedReadings,
   readingsOverlay,
@@ -57,6 +58,20 @@ describe('reportMap', () => {
     expect(readingsOf(overlay)).toEqual(placed.filter((r) => r !== null));
     expect(readingsOverlay('r1', [null])).toBeNull();
     expect(placedReadings(undefined, 'us')).toEqual([]);
+  });
+
+  it('says where a photo was taken by the nearest place with a name, and nothing with none near', () => {
+    const coord = { lat: 43.65, lng: -72.33 };
+    const ramp = { name: 'Shaker Bridge', point: { lat: 43.651, lng: -72.33 } };
+    const far = { name: 'The Islands', point: { lat: 43.66, lng: -72.33 } };
+    expect(photoPlace(coord, [far, ramp])).toBe('near Shaker Bridge');
+    expect(photoPlace(coord, [far])).toBeUndefined();
+    // As far off as a hazard is no longer "by" it.
+    const brook = { name: 'Glen Falls Brook', point: { lat: 43.652, lng: -72.33 } };
+    expect(photoPlace(coord, [brook])).toBeUndefined();
+    expect(photoPlace(coord, [{ ...brook, areaSqM: 20_000 }])).toBe('near Glen Falls Brook');
+    expect(photoPlace(undefined, [ramp])).toBeUndefined();
+    expect(photoPlace(coord, undefined)).toBeUndefined();
   });
 
   it('goes on past Z', () => {

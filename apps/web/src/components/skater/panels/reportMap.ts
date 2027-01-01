@@ -1,5 +1,7 @@
 import {
+  hazardPlace,
   type LatLng,
+  type NamedPlace,
   readingMark,
   readingSpot,
   type ThicknessReading,
@@ -46,6 +48,18 @@ export function trackOverlay(
 export function photoNumbers(photos: readonly PlacedPhoto[] | undefined): Map<string, number> {
   const placed = (photos ?? []).filter((p) => p.coord !== undefined && p.thumbUrl !== null);
   return new Map(placed.map(({ photoId }, i) => [photoId, i + 1]));
+}
+
+/**
+ * Where a photo was taken, in words: the place a hazard on that spot would be "by" (D680), so the two never
+ * disagree. Past that it says nothing.
+ */
+export function photoPlace(
+  coord: LatLng | undefined,
+  landmarks: readonly NamedPlace[] | undefined,
+): string | undefined {
+  // "near", since the viewer's line has already said who it's by.
+  return coord && hazardPlace({ coord }, landmarks ?? []).placeLine?.replace(/^By /, 'near ');
 }
 
 export function photosOverlay(

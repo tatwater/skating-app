@@ -83,8 +83,9 @@ const OUTLINE_CREDIT = '© OpenStreetMap';
 
 /** Edge to edge of the card, against what's over it, as one block about the place. */
 const BLOCK =
-  '-mx-(--card-pad) -mt-(--space-5_5) block border-0 border-b border-solid border-line no-underline outline-none focus-visible:shadow-focus';
-const CUE = 'text-assist text-fg2 underline decoration-line2 underline-offset-[3px]';
+  'group relative -mx-(--card-pad) -mt-(--space-5_5) block border-0 border-b border-solid border-line no-underline outline-none';
+const CUE =
+  'text-assist text-fg2 underline decoration-line2 underline-offset-[3px] group-hover:text-fg group-hover:decoration-fg group-focus-visible:text-fg';
 
 function PictureLink({
   reportId,
@@ -124,6 +125,11 @@ function ToFullMap({
       className={BLOCK}
     >
       {children}
+      {/* Focus, inside and over the map: outside it, the card would cut the ring off at both sides. */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 hidden border-2 border-solid border-fg group-focus-visible:block"
+      />
     </Link>
   );
 }

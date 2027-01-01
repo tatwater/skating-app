@@ -69,7 +69,7 @@ function ReadingTag({
       <span
         aria-hidden="true"
         className={cn(
-          'absolute flex w-max flex-col overflow-hidden rounded-[3px] border border-solid border-fg bg-bg text-[0.6875rem] font-semibold tabular-nums ring-1 ring-(--map-ground)',
+          'absolute flex w-max flex-col overflow-hidden rounded-[3px] border border-solid border-fg bg-bg text-[11px] font-semibold tabular-nums ring-1 ring-(--map-ground)',
           PLATE_ON[side],
         )}
       >
@@ -81,7 +81,7 @@ function ReadingTag({
             className={cn('flex items-center gap-1 px-1', thin ? 'bg-warn text-bg' : 'text-fg')}
             style={{ height: READING_ROW }}
           >
-            <b className="text-[0.5625rem] font-medium">{letter}</b>
+            <b className="text-[9px] font-medium">{letter}</b>
             {text}
           </span>
         ))}

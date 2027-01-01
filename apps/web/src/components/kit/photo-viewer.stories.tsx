@@ -209,7 +209,9 @@ export const Dark: Story = {
 
 /** Beside a map that has them: the ones with a place wear their pin's number, here and in the viewer. */
 export const Numbered: Story = of(
-  FIVE.map((photo, i) => (i % 2 === 0 ? { ...photo, pin: i / 2 + 1 } : photo)),
+  FIVE.map((photo, i) =>
+    i % 2 === 0 ? { ...photo, pin: i / 2 + 1, place: 'near Shaker Bridge' } : photo,
+  ),
   async ({ canvasElement }) => {
     const thumb = within(canvasElement).getByRole('button', {
       name: 'Open photo 3 of 5, number 2 on the map: North basin, from the islands',
@@ -221,7 +223,7 @@ export const Numbered: Story = of(
     await expect(badge.width).toBeLessThan(box.width / 2);
     await userEvent.click(thumb);
     await atRest();
-    await expect(part('about')).toHaveTextContent(/Number 2 on the map$/);
+    await expect(part('about')).toHaveTextContent(/ · near Shaker Bridge · Number 2 on the map$/);
     await expectWhole();
     await userEvent.keyboard('{ArrowRight}');
     await count('Photo 4 of 5');

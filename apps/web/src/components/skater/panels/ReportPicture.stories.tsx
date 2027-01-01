@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useEffect, useState } from 'react';
 import { expect, waitFor, within } from 'storybook/test';
 
-import { must, phoneScreen, realPointer, realTouch } from '../../kit/storyKit';
+import { must, phoneScreen, realKeyboard, realPointer, realTouch } from '../../kit/storyKit';
 import { pairQuads, SkaterPair } from '../storySupport';
 import { PanelDrawer, PanelDrawerHost } from './PanelDrawer';
 import { REPORT_PAT, REPORT_THIN } from './panelFixtures';
@@ -300,5 +300,13 @@ export const Pointed: Story = {
     const wheel = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120 });
     must(picture.querySelector('[data-slot="hazard-mark"]')).dispatchEvent(wheel);
     await expect(wheel.defaultPrevented).toBe(false);
+    // By a key, its ring is whole: inside the card's edges.
+    await realPointer().park();
+    (must(picture.previousElementSibling).querySelector('nav a:last-child') as HTMLElement).focus();
+    await realKeyboard().press('{Tab}');
+    await expect(picture).toHaveFocus();
+    const ring = must(picture.lastElementChild).getBoundingClientRect();
+    await expect(ring.width).toBe(picture.getBoundingClientRect().width);
+    await expect(ring.height).toBeGreaterThan(100);
   },
 };

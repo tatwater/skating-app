@@ -1480,6 +1480,28 @@ describe('the photos’ numbers', () => {
     expect(names()).toEqual(['Open photo 1 of 3', 'Open photo 2 of 3', 'Open photo 3 of 3']);
   });
 
+  it('come with what each is near, in the viewer, where the lake has a place with a name there', async () => {
+    three();
+    fakes.queries.set('landmarks:listForBody', [
+      { name: 'Shaker Bridge', point: { lat: 43.641, lng: -72.32 } },
+    ]);
+    renderPanel();
+    const second = await screen.findByRole('button', { name: /^Open photo 2/ });
+    // Only the viewer says it, so the lake's named places are read once one is open.
+    const loads = () => fakes.calls.some((c) => c.name === 'landmarks:listForBody');
+    expect(loads()).toBe(false);
+    await userEvent.click(second);
+    expect(loads()).toBe(true);
+    const viewer = await screen.findByRole('dialog', { name: /Photo 2 of 3/ });
+    expect(viewer).toHaveTextContent('Photo by Pat Lacasse · near Shaker Bridge');
+    // The one before it says nothing of where it was taken.
+    await waitFor(() => expect(viewer).toContainElement(document.activeElement as HTMLElement));
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(await screen.findByRole('dialog', { name: /Photo 1 of 3/ })).not.toHaveTextContent(
+      'near',
+    );
+  });
+
   it('aren’t on one over Latest whose lake has no outline to draw a picture of', async () => {
     three();
     act(() => publishMapInstance(map, true));
