@@ -20,6 +20,7 @@ const m = vi.hoisted(() => ({
 vi.mock('convex/react', () => ({
   useMutation: () => m.mutation,
   useAction: () => vi.fn(),
+  useConvex: () => undefined,
   useConvexAuth: () => ({ isLoading: true, isAuthenticated: false }),
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
