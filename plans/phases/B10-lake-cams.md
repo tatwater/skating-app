@@ -72,6 +72,8 @@ requests (§12), the tests (§13), and what is still open (§14).
     Safety lane (§5).
 20. **A live camera starts by itself, without sound, when it's opened** (§3.1). The plan first had it wait for
     a tap. The privacy notice's two lines about it moved with this, in words the founder approved.
+20. **Full screen keeps the way to the lake's other cameras,** with the same arrows and count as the card, and
+    it takes every kind of camera (§3.1).
 
 ## What the scoping checked (2027-01-01, late morning)
 
@@ -570,6 +572,12 @@ Not proven: real YouTube answers, which need the key, and a real certificate's e
   requirements ask for it. Send the site's address only, never the lake's page.
 - **We send YouTube no name and no account.** Nothing about the viewer goes in the player's address or its
   settings. The privacy notice promises this.
+- **Full screen is a view of ours,** whatever the camera shows: a bar over it with its name, how old or live it is,
+  *previous*, *N of M*, *next* and close, and its words under it. *N of M* opens the lake's cameras beside the
+  player, or under it on an upright screen, and never over it. The arrow keys step, Esc closes that list and then
+  the view, and closing lands on the card of the camera last seen. It stays open through a phone turned on its
+  side. YouTube's own full-screen button still fills the screen with the bare player. A stream starts again on
+  the way in and out, since a browser reloads a frame that moves on the page.
 
 ### §3.2 — The map mark
 

@@ -25,9 +25,9 @@ import { OwnerCard } from './asks/OwnerCard';
 import { CamsPane } from './CamsPane';
 import { camera, changed, HOUR, LAST, LIVE, MANY, OFF, OLD, OUTLINE, STILL } from './camFixtures';
 import { CAMS_CLOSED, camsEdit } from './camsNav';
+import { playerIsClear, withoutYouTube } from './playerStories';
 import { agedCams, type LakeCamView } from './useLakeCams';
 import { openCams } from './useOpenCams';
-import { withoutYouTube } from './withoutYouTube';
 
 /**
  * Lake cams where a skater meets them (boards 1.1–2.6): the marks on the lake with the way each one
@@ -84,6 +84,7 @@ const signedIn = () => ({
 function Lake({ cams, at = '', mode }: { cams: readonly LakeCamView[]; at?: string; mode: Mode }) {
   const phone = useIsPhone();
   const [search, setSearch] = useState(at);
+  const [large, setLarge] = useState(false);
   const [float, setFloat] = useState<HTMLElement | null>(null);
   const params = new URLSearchParams(search);
   const open = params.get('act') === 'cams';
@@ -125,6 +126,8 @@ function Lake({ cams, at = '', mode }: { cams: readonly LakeCamView[]; at?: stri
       lakeName="Mascoma Lake"
       polygon={OUTLINE}
       nav={nav}
+      large={large}
+      onLarge={setLarge}
       asked={last.current}
       onClose={close}
     />
@@ -329,6 +332,70 @@ export const LiveOnAPhone: Story = {
       const shown = Math.min(box.bottom, window.innerHeight) - Math.max(box.top, 0);
       expect(shown / box.height).toBeGreaterThan(0.5);
     });
+  },
+};
+
+/**
+ * Every kind of camera full screen, at a phone's width, on its side, and a desktop's: nothing runs off, each
+ * control is a finger's size on a phone, and the player is big enough and clear of ours, the menu open or not.
+ */
+export const FullScreenAtEverySize: Story = {
+  ...lakeStory(SEVERAL, `act=cams&cam=${STILL._id}`),
+  tags: ['!dev'],
+  play: async () => {
+    const page = within(document.body);
+    useChromeStore.setState({ phoneDrawerSnap: 'half' });
+    await phoneScreen(390, 844);
+    await userEvent.click(await page.findByRole('button', { name: 'Full screen' }));
+    for (const [width, height] of [
+      [390, 844],
+      [320, 568],
+      [667, 375],
+      [568, 320],
+      [1440, 900],
+    ] as const) {
+      await phoneScreen(width, height);
+      // Turned on its side, or a wider window: the same camera, still full screen.
+      const large = await page.findByRole('dialog');
+      await settled(large);
+      const fits = async () => {
+        for (const part of large.querySelectorAll('button, a, h2, p')) {
+          const box = part.getBoundingClientRect();
+          await expect(box.left, part.textContent ?? '').toBeGreaterThanOrEqual(0);
+          await expect(box.right, part.textContent ?? '').toBeLessThanOrEqual(width);
+          if (width < 768 && part.matches('button, a'))
+            await expect(box.height).toBeGreaterThanOrEqual(43.5);
+        }
+      };
+      for (const _ of SEVERAL) {
+        await fits();
+        const words = large.querySelector('[data-slot="dialog-title"]');
+        if (words?.textContent === 'Sunset Cam') {
+          const player = await waitFor(() => must(large.querySelector('iframe')));
+          const clear = () => playerIsClear(player);
+          await waitFor(clear);
+          const count = within(large).getByRole('button', { name: /Choose a camera/ });
+          await userEvent.click(count);
+          await fits();
+          await expect(large.querySelector('iframe')).toBe(player);
+          await waitFor(clear);
+          await userEvent.click(count);
+        }
+        await userEvent.click(within(large).getByRole('button', { name: 'Next camera' }));
+      }
+    }
+    // By the keys: on to the next, its menu closed before the full screen, and back where it was opened from.
+    const large = page.getByRole('dialog');
+    await userEvent.keyboard('{ArrowRight}');
+    await expect(large).toHaveAccessibleName('Sunset Cam');
+    await userEvent.click(within(large).getByRole('button', { name: /Choose a camera/ }));
+    await userEvent.keyboard('{Escape}');
+    await expect(within(large).queryByRole('list')).toBeNull();
+    await expect(large).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(page.queryByRole('dialog')).toBeNull());
+    await expect(page.getByRole('heading', { name: 'Sunset Cam' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Full screen' })).toHaveFocus();
   },
 };
 

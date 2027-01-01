@@ -1,72 +1,195 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faXmark } from '@fortawesome/sharp-light-svg-icons';
+import { faChevronLeft, faChevronRight, faXmark } from '@fortawesome/sharp-light-svg-icons';
+import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { cn } from '@/lib/utils';
-import { AGE_TONE, agoWords, ONE_VIEW, pictureAlt, timeWords } from './camWords';
-import type { CamShowing } from './useLakeCams';
+import { CamShows, LiveDot, type OpenCam, Says } from './CamParts';
+import { CAM_ROW, CamRow } from './CamRow';
+import { type CamPlace, COUNT, HeadButton } from './CamViewer';
+import { AGE_TONE, agoWords, ONE_VIEW, timeWords } from './camWords';
 
-/** A picture as large as the window takes it, whole, its age still beside it. */
+/**
+ * A camera as large as the window takes it, whatever it shows, with the way to the lake's others: a bar
+ * over it and its words under it. The list opens **beside** the camera, or under it on an upright screen:
+ * nothing of ours may lie over YouTube's player.
+ */
 export function CamFullScreen({
-  name,
-  picture,
   credit,
-  now,
+  place,
+  opener,
   onClose,
-}: {
-  name: string;
-  picture: CamShowing<'picture'>;
+  ...open
+}: OpenCam & {
   credit: string | null;
-  now: number;
+  place?: CamPlace;
+  /** The button that opened it, or the one in its place since: where the focus goes back. */
+  opener: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }) {
+  const { cam, outline, now, start } = open;
+  const { as } = cam.shows;
+  const [choosing, setChoosing] = useState(false);
+  const count = useRef<HTMLButtonElement>(null);
+  const current = useRef<HTMLButtonElement>(null);
+  const list = useId();
+  useEffect(() => {
+    if (choosing) current.current?.focus();
+  }, [choosing]);
+  const chosen = () => {
+    count.current?.focus();
+    setChoosing(false);
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === 'ArrowLeft') place?.onStep(-1);
+    else if (event.key === 'ArrowRight') place?.onStep(1);
+  };
+
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog
+      open
+      onOpenChange={(stays, { reason }) => {
+        if (stays) return;
+        if (choosing && place && reason === 'escape-key') chosen();
+        else onClose();
+      }}
+    >
       <DialogContent
         size="viewer"
         data-slot="cam-full-screen"
-        className="inset-0 border-0 bg-bg pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+        finalFocus={opener}
+        onKeyDown={onKeyDown}
+        className="inset-0 overflow-x-hidden overflow-y-auto border-0 bg-bg pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="flex min-h-14 shrink-0 items-center gap-(--space-3) px-(--space-6) py-(--space-2) max-md:px-(--space-5)">
-          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-(--space-3_5) gap-y-(--space-1)">
-            <DialogTitle className="text-[1.0625rem] leading-tight tracking-normal normal-case">
-              {name}
+        <div className="flex shrink-0 flex-wrap items-center gap-x-(--space-3) px-(--space-6) py-(--space-2) max-md:px-(--space-5)">
+          {/* On a narrow screen it has a line of its own, under the controls. */}
+          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-(--space-3_5) gap-y-(--space-1) max-[35rem]:order-last max-[35rem]:basis-full max-[35rem]:pb-(--space-2)">
+            <DialogTitle className="text-[1.0625rem] leading-tight tracking-normal normal-case [overflow-wrap:anywhere]">
+              {cam.name}
             </DialogTitle>
-            <span
-              className={cn(
-                'font-(family-name:--family-mono) text-mono-sm text-fg2',
-                AGE_TONE[picture.age],
-              )}
-            >
-              {picture.age !== 'fresh' && 'Last picture, '}
-              {timeWords(picture.changedAt, now)} · {agoWords(picture.changedAt, now)}
-            </span>
+            <Standing {...open} />
           </div>
+          {place && (
+            <div className="flex shrink-0 items-center gap-(--space-0_5) max-[35rem]:-ms-(--space-2_5) max-[35rem]:me-auto">
+              <HeadButton
+                label="Previous camera"
+                icon={faChevronLeft}
+                attr="cams-previous"
+                onClick={() => place.onStep(-1)}
+              />
+              <Button
+                ref={count}
+                variant="bare"
+                size="sm"
+                data-attr="cams-choose"
+                aria-label={`${place.index + 1} of ${place.cams.length}. Choose a camera`}
+                aria-expanded={choosing}
+                aria-controls={choosing ? list : undefined}
+                onClick={() => setChoosing(!choosing)}
+                className={cn(COUNT, 'max-md:min-h-btn')}
+              >
+                {place.index + 1} of {place.cams.length}
+              </Button>
+              <HeadButton
+                label="Next camera"
+                icon={faChevronRight}
+                attr="cams-next"
+                onClick={() => place.onStep(1)}
+              />
+              <span role="status" className="sr-only">
+                {cam.name}
+              </span>
+            </div>
+          )}
           <DialogClose
             render={
               <Button
                 variant="bare"
                 size="icon"
                 aria-label="Close full screen"
-                className="-me-(--space-2_5) shrink-0"
+                className="-me-(--space-2_5) shrink-0 max-[35rem]:ms-auto"
               />
             }
           >
             <FontAwesomeIcon icon={faXmark} aria-hidden="true" />
           </DialogClose>
         </div>
-        <div className="min-h-0 flex-1 px-(--space-4) max-md:px-0">
-          <img
-            src={picture.url}
-            alt={pictureAlt(name, picture, now)}
-            className="block size-full object-contain"
-          />
+
+        <div className="flex min-h-[12.5rem] flex-1 px-(--space-4) max-md:px-0 portrait:flex-col">
+          <div
+            ref={start.stage}
+            data-slot="cam-stage"
+            className="relative min-h-[12.5rem] min-w-0 flex-1 overflow-hidden"
+          >
+            <CamShows {...open} />
+          </div>
+          {choosing && place && (
+            <ul
+              id={list}
+              aria-label="Lake cams"
+              className="m-0 max-h-1/2 shrink-0 list-none overflow-y-auto border-0 border-solid border-line p-0 portrait:border-t landscape:max-h-none landscape:w-[min(24rem,50%)] landscape:border-s"
+            >
+              {place.cams.map((other) => {
+                const here = other._id === cam._id;
+                return (
+                  <li key={other._id}>
+                    <button
+                      ref={here ? current : undefined}
+                      type="button"
+                      data-attr="cams-open"
+                      aria-current={here || undefined}
+                      onClick={() => {
+                        chosen();
+                        if (!here) place.onPick(other);
+                      }}
+                      className={cn(
+                        CAM_ROW,
+                        'w-full cursor-pointer border-0 bg-transparent text-start font-[inherit]',
+                        here && 'bg-raise',
+                      )}
+                    >
+                      <CamRow cam={other} outline={outline} now={now} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
-        <p className="m-0 shrink-0 px-(--space-6) py-(--space-4) text-assist leading-normal text-fg2 max-md:px-(--space-5)">
-          {ONE_VIEW}
-          {credit !== null && ` ${credit}`}
-        </p>
+
+        <div className="flex shrink-0 flex-col gap-(--space-1) px-(--space-6) py-(--space-4) max-md:px-(--space-5)">
+          <Says {...open} />
+          {as !== 'off' && (
+            <p className="m-0 text-assist leading-normal text-fg2">
+              {ONE_VIEW}
+              {credit !== null && as !== 'link' && ` ${credit}`}
+            </p>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );
+}
+
+/** How old or how live it is, beside its name. */
+function Standing({ cam: { shows }, picture, now }: OpenCam) {
+  const type = 'font-(family-name:--family-mono) text-mono-sm text-fg2';
+  if (picture !== null) {
+    return (
+      <span className={cn(type, AGE_TONE[picture.age])}>
+        {picture.age !== 'fresh' && 'Last picture, '}
+        {timeWords(picture.changedAt, now)} · {agoWords(picture.changedAt, now)}
+      </span>
+    );
+  }
+  if (shows.as === 'video') {
+    return (
+      <span className={type}>
+        <LiveDot />
+        Live
+      </span>
+    );
+  }
+  return shows.as === 'off' ? <span className={type}>Off</span> : null;
 }

@@ -7,8 +7,8 @@ import { pairQuads, SkaterPair } from '../storySupport';
 import { CamList } from './CamList';
 import { CamViewer, type CamViewerProps } from './CamViewer';
 import { LAST, LINKED, LIVE, MANY, MINUTE, OFF, OLD, OUTLINE, ROAD, STILL } from './camFixtures';
+import { playerIsClear, withoutYouTube } from './playerStories';
 import { agedCams, type LakeCamView } from './useLakeCams';
-import { withoutYouTube } from './withoutYouTube';
 
 /**
  * A lake's cameras (boards 1.2–2.6), dark and light: the plate that floats over the map, and the same
@@ -45,12 +45,19 @@ const viewer = (cam: LakeCamView, over: Partial<CamViewerProps> = {}) =>
       outline={OUTLINE}
       now={BOARD_NOON}
       onAsk={fn()}
+      onLarge={fn()}
       onClose={fn()}
       {...over}
     />
   ));
 
-const PLACE = { index: 1, total: 5, onStep: fn(), onList: fn() };
+const PLACE = {
+  cams: agedCams(MANY, BOARD_NOON),
+  index: 1,
+  onStep: fn(),
+  onPick: fn(),
+  onList: fn(),
+};
 
 export const Picture: Story = {
   render: () => viewer(STILL),
@@ -135,19 +142,6 @@ export const Many: Story = {
     )),
 };
 
-/** What a player may never be: small, or under anything of ours. */
-async function playerIsClear(root: HTMLElement) {
-  const player = must(root.querySelector('iframe'));
-  const box = player.getBoundingClientRect();
-  await expect(box.width).toBeGreaterThanOrEqual(200);
-  await expect(box.height).toBeGreaterThanOrEqual(200);
-  for (const x of [0.02, 0.25, 0.5, 0.75, 0.98])
-    for (const y of [0.02, 0.25, 0.5, 0.75, 0.98])
-      await expect(
-        document.elementFromPoint(box.left + x * box.width, box.top + y * box.height),
-      ).toBe(player);
-}
-
 /** The player's own box, at a phone's width, the smallest phone's and a desktop's. */
 export const PlayerIsNeverCovered: Story = {
   tags: ['!dev'],
@@ -160,6 +154,7 @@ export const PlayerIsNeverCovered: Story = {
         place={PLACE}
         phone
         onAsk={fn()}
+        onLarge={fn()}
         onClose={fn()}
       />
     </section>
@@ -174,7 +169,7 @@ export const PlayerIsNeverCovered: Story = {
       const player = await waitFor(() => must(canvasElement.querySelector('iframe')));
       await expect(player.dataset.src).toMatch(/^https:\/\/www\.youtube-nocookie\.com\/embed\//);
       player.scrollIntoView({ block: 'nearest' });
-      await waitFor(() => playerIsClear(canvasElement));
+      await waitFor(() => playerIsClear(player));
     }
   },
 };
@@ -197,6 +192,7 @@ export const OnAPhone: Story = {
             place={PLACE}
             phone
             onAsk={fn()}
+            onLarge={fn()}
             onClose={fn()}
           />
         </section>

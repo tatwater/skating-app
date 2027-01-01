@@ -11,6 +11,7 @@ import type { LakeOutline } from './CamDrawing';
 import { CamList } from './CamList';
 import { type CamAskKind, CamsHead, CamViewer } from './CamViewer';
 import { camsEdit } from './camsNav';
+import type { LakeCamView } from './useLakeCams';
 import type { OpenCams } from './useOpenCams';
 
 export interface CamsPaneProps {
@@ -19,6 +20,9 @@ export interface CamsPaneProps {
   /** The lake's shape, for the drawing that stands in for a picture. */
   polygon: unknown;
   nav: PageNav;
+  /** The open one fills the screen: kept by the page through a turned phone and the next camera. */
+  large: boolean;
+  onLarge: (large: boolean) => void;
   /** What was last asked about the open one. */
   asked?: CamAskKind | undefined;
   onClose: () => void;
@@ -96,6 +100,8 @@ function Shown({
   lakeName,
   polygon,
   nav,
+  large,
+  onLarge,
   asked,
   onClose,
   phone,
@@ -119,9 +125,10 @@ function Shown({
   const { cams, now } = lake;
   if (cam !== undefined) {
     const index = cams.indexOf(cam);
+    const pick = ({ _id }: LakeCamView) => nav.replace(nav.with(camsEdit([_id])));
     const step = (by: -1 | 1) => {
       const next = cams[(index + by + cams.length) % cams.length];
-      if (next) nav.replace(nav.with(camsEdit([next._id])));
+      if (next) pick(next);
     };
     return (
       <CamViewer
@@ -130,8 +137,10 @@ function Shown({
         now={now}
         phone={phone}
         {...(cams.length > 1
-          ? { place: { index, total: cams.length, onStep: step, onList: toList } }
+          ? { place: { cams, index, onStep: step, onPick: pick, onList: toList } }
           : {})}
+        large={large}
+        onLarge={onLarge}
         asked={asked}
         onAsk={(ask) => nav.push(nav.with({ cam: cam._id, ask }))}
         onClose={onClose}

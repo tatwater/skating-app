@@ -44,27 +44,31 @@ export interface LiveStart {
  * When a live camera's player may load (the founder, 2027-01-01): by itself, once its camera has been the
  * one open for a beat with more than half of its place in view and nothing over it. `stream` names the one
  * stream it's for, or is `null` for a camera that isn't live. Any other stream, or none, takes the player
- * away, and coming back starts it again.
+ * away, and coming back starts it again. So does a change of `view`, the card or the full screen: a frame
+ * can't be moved on a page without loading again. A press holds for its stream in both.
  */
-export function useLiveStart(stream: string | null): LiveStart {
+export function useLiveStart(stream: string | null, view: string): LiveStart {
+  const place = stream === null ? null : `${stream} ${view}`;
   const [watching, setWatching] = useState<string | null>(null);
+  const [pressed, setPressed] = useState<string | null>(null);
   const [stage, setStage] = useState<HTMLElement | null>(null);
   const still = useMediaQuery(lessMotion);
   const sparing = useMediaQuery(lessData);
   const saving = useMediaQuery(savesData);
   const startsItself = !still && !sparing && !saving && typeof IntersectionObserver !== 'undefined';
-  const playing = stream !== null && watching === stream;
-  if (watching !== null && !playing) setWatching(null);
+  const playing = stream !== null && (watching === place || pressed === stream);
+  if (watching !== null && watching !== place) setWatching(null);
+  if (pressed !== null && pressed !== stream) setPressed(null);
 
   useEffect(() => {
-    if (stream === null || stage === null || playing || !startsItself) return;
+    if (place === null || stage === null || playing || !startsItself) return;
     let beat: number | undefined;
     let inView = false;
     const wait = () => {
       window.clearTimeout(beat);
       if (inView && !document.hidden) beat = window.setTimeout(start, BEAT_MS);
     };
-    const start = () => (covered(stage) ? wait() : setWatching(stream));
+    const start = () => (covered(stage) ? wait() : setWatching(place));
     const observer = new IntersectionObserver(
       (entries) => {
         inView = (entries.at(-1)?.intersectionRatio ?? 0) >= MORE_THAN_HALF;
@@ -79,7 +83,7 @@ export function useLiveStart(stream: string | null): LiveStart {
       observer.disconnect();
       document.removeEventListener('visibilitychange', wait);
     };
-  }, [stream, stage, playing, startsItself]);
+  }, [place, stage, playing, startsItself]);
 
-  return { playing, startsItself, stage: setStage, watch: () => setWatching(stream) };
+  return { playing, startsItself, stage: setStage, watch: () => setPressed(stream) };
 }

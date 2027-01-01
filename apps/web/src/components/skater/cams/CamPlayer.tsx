@@ -1,5 +1,3 @@
-import type { Ref } from 'react';
-
 /**
  * **How a live camera starts by itself without sound.** `mute=1` isn't in YouTube's own documentation of
  * the player's address (checked 2027-01-01), though the player honors it. If YouTube ever drops it, browsers
@@ -15,17 +13,9 @@ const STARTS_SILENT = 'autoplay=1&mute=1';
  * and only the site's own origin as the referrer: the player refuses without one, and the lake's page is
  * nobody else's business. Nothing of ours is ever drawn over it, and its sound is turned on in it.
  */
-export function CamPlayer({
-  videoId,
-  name,
-  ref,
-}: {
-  videoId: string;
-  name: string;
-  ref?: Ref<HTMLDivElement>;
-}) {
+export function CamPlayer({ videoId, name }: { videoId: string; name: string }) {
   return (
-    <div ref={ref} data-slot="cam-player" className="size-full bg-black">
+    <div data-slot="cam-player" className="size-full bg-black">
       <iframe
         src={`https://www.youtube-nocookie.com/embed/${videoId}?${STARTS_SILENT}&playsinline=1&rel=0`}
         title={`${name}, live on YouTube`}
