@@ -264,6 +264,19 @@ describe('FlagDialog', () => {
       });
     });
 
+    it('has the form with no signal too, and what was sent over it once that comes', async () => {
+      fakes.queries.set('contentFlags:mine', undefined);
+      const view = render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      expect(screen.queryByRole('radio')).toBeNull();
+      await screen.findByRole('radio', { name: 'Spam' }, { timeout: 3_000 });
+      expect(screen.queryByText(/flagged this already/)).toBeNull();
+      serve(SPAM);
+      view.rerender(<FlagDialog target="report" targetId="r1" />);
+      await press('See what you sent');
+      expect(screen.getByRole('listitem')).toHaveTextContent('Spam');
+    });
+
     it('takes each back by itself, and says an email to staff can’t be', async () => {
       serve(SPAM, UNSAFE);
       render(<FlagDialog target="report" targetId="r1" />);
@@ -271,7 +284,7 @@ describe('FlagDialog', () => {
       await press('Take it back: Spam');
       expect(fakes.mutations.get('contentFlags:retract')).toHaveBeenCalledWith({ flagId: 'f1' });
       const said = await screen.findByText(/^Taken back: Spam\./);
-      expect(said).toHaveTextContent('Nobody will look into it.');
+      expect(said).toHaveTextContent('It’s off the moderators’ list.');
       expect(said).toHaveRole('status');
       expect(screen.getByRole('dialog')).toHaveFocus();
       expect(screen.getAllByRole('listitem')).toHaveLength(1);
@@ -307,7 +320,7 @@ describe('FlagDialog', () => {
       expect(screen.queryByText(/^Taken back/)).toBeNull();
     });
 
-    it('offers no way back for one that can’t be, and says so when a moderator got there first', async () => {
+    it('offers no way back for one that can’t be, and says when nothing’s waiting any more', async () => {
       const server = serve({ ...SPAM, canTakeBack: false });
       const view = render(<FlagDialog target="report" targetId="r1" />);
       await press('Flag');
@@ -315,7 +328,10 @@ describe('FlagDialog', () => {
       expect(screen.queryByRole('button', { name: /^Take it back/ })).toBeNull();
       server.set();
       view.rerender(<FlagDialog target="report" targetId="r1" />);
-      expect(screen.getByText('A moderator has looked at this since.')).toBeInTheDocument();
+      // A moderator's decision or their own other tab: it says only what's true of both.
+      expect(
+        screen.getByText('Nothing you’ve sent about this is waiting for a moderator now.'),
+      ).toBeInTheDocument();
     });
 
     it('can say more, and thanks them for adding to it rather than for a new one', async () => {

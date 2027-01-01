@@ -1,8 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faFlag } from '@fortawesome/sharp-light-svg-icons';
 import { FLAG_NOTE_MAX_CHARS, flagNoteRoom } from '@skating/core';
-import { useRef, useState } from 'react';
-import { useMinuteNow } from '@/lib/useMinuteNow';
+import { useEffect, useRef, useState } from 'react';
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { Button } from '../../kit/button';
 import {
@@ -46,11 +45,14 @@ export interface FlagDialogViewProps {
   onTakeBack?: (flagId: string) => Promise<void>;
   /** It opened, or has closed and gone: what was sent is only asked for in between. */
   onShown?: (shown: boolean) => void;
-  /** The instant its ages are read against: the live clock's, but for a story. */
+  /** The instant its ages are read against: when it opened, but for a story. */
   now?: number;
 }
 
 const NONE_SENT: readonly SentFlag[] = [];
+
+/** How long the form waits to hear what was sent before. With no signal that never comes. */
+const WAIT_FOR_SENT_MS = 1_500;
 
 /**
  * Flag something for a moderator (D32): a reason, an optional note, then "Thanks". The server keeps
@@ -85,12 +87,21 @@ export function FlagDialogView({
   /** The last of them, said until something else is done. */
   const [gone, setGone] = useState<SentFlag | null>(null);
   const popup = useRef<HTMLDivElement>(null);
-  const open = useRef(false);
+  const showing = useRef(false);
   const toEnd = useCaretAtEnd();
-  const live = useMinuteNow();
-  const now = pinned ?? live;
+  // Read as it opens, and not as the minutes turn: a thread has one of these under each comment, and an age
+  // that moved would have its line read out again over somebody's typing.
+  const [opened, setOpened] = useState(() => Date.now());
+  const now = pinned ?? opened;
+  const [open, setOpen] = useState(false);
 
   if (face === null && sent !== undefined) setFace(sent.length > 0 ? 'mine' : 'form');
+  // Out on the ice with no signal, a flag can still be written. What was sent is said over the form, if it comes.
+  useEffect(() => {
+    if (!open || face !== null) return;
+    const timer = setTimeout(() => setFace((is) => is ?? 'form'), WAIT_FOR_SENT_MS);
+    return () => clearTimeout(timer);
+  }, [open, face]);
   const done = state === 'sent' || state === 'added';
   const mine = face === 'mine' && !done;
   // A row goes when the server says it's taken it back, whichever of its answer and its list comes first.
@@ -143,7 +154,7 @@ export function FlagDialogView({
       await onSubmit(reason, words === '' ? undefined : words);
       out.done();
       // Closed meanwhile, the next flag here is another one, and hasn't been sent.
-      if (open.current) setState(adds ? 'added' : 'sent');
+      if (showing.current) setState(adds ? 'added' : 'sent');
     } catch (error) {
       out.failed();
       // What the server said no with is a toast (D268), with what was typed still here. The line below
@@ -155,11 +166,13 @@ export function FlagDialogView({
   return (
     <Dialog
       onOpenChange={(next) => {
-        open.current = next;
+        showing.current = next;
+        setOpen(next);
         if (!next) {
           flag.closed();
           return;
         }
+        setOpened(Date.now());
         setState('idle');
         setGone(null);
         // Words half written are what they came back for.
@@ -202,7 +215,7 @@ export function FlagDialogView({
               : 'A moderator reads every flag. A dangerously false ice report is treated as a safety issue.'}
           </DialogDescription>
         </DialogHeader>
-        <DialogBody loading={face === null}>
+        <DialogBody loading={face === null || (mine && sent === undefined)}>
           {done ? (
             <p role="status" className="m-0">
               {state === 'added'
@@ -254,6 +267,7 @@ export function FlagDialogView({
               {(most > 0 || note !== '') && (
                 <div ref={room.around} className="flex flex-col gap-(--space-3)">
                   <Textarea
+                    className="ph-no-capture"
                     aria-label={held === undefined ? 'Note (optional)' : 'What to add'}
                     placeholder={
                       held === undefined

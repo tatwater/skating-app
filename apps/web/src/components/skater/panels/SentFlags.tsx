@@ -39,7 +39,7 @@ export function SentFlags({
         {gone !== null
           ? takenBackWords(gone)
           : flags.length === 0
-            ? 'A moderator has looked at this since.'
+            ? 'Nothing you’ve sent about this is waiting for a moderator now.'
             : null}
       </div>
       {flags.length > 0 && (
@@ -86,5 +86,5 @@ const takenBackWords = (flag: SentFlag): string =>
   `Taken back: ${reasonWords(flag.reason)}. ${
     flag.emailedStaff
       ? 'Our staff got an email about it when you sent it, and that can’t be undone, so they may still take a look.'
-      : 'Nobody will look into it.'
+      : 'It’s off the moderators’ list.'
   }`;
