@@ -2,9 +2,9 @@ import { ClerkProvider } from '@clerk/tanstack-react-start';
 import * as Sentry from '@sentry/tanstackstart-react';
 import { ConvexReactClient } from 'convex/react';
 import { ConvexProviderWithClerk } from 'convex/react-clerk';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useState } from 'react';
 import { CLERK_APPEARANCE } from '../lib/clerkAppearance';
-import { holdClient } from '../lib/convexClient';
+import { holdClient, providersWereUp } from '../lib/convexClient';
 import { useAuthForConvex } from '../lib/convexSignIn';
 import { env } from '../lib/env';
 import { FeatureFlagsProvider } from '../lib/featureFlags';
@@ -55,14 +55,18 @@ function AuthedProviders({ children }: { children: ReactNode }) {
   // A new one for a crash's *Try again*: the last one may be stopped, waiting for a sign-in that another
   // wouldn't start again. It goes on by itself, as what's waiting to be sent is in it (`lib/convexClient`).
   const [convex] = useState(() => new ConvexReactClient(env.convexUrl));
-  useEffect(() => holdClient(convex), [convex]);
+  // Before any effect of the page's own, which may be to close every connection there is.
+  useLayoutEffect(() => holdClient(convex), [convex]);
+  // Until Clerk answers, its provider goes by what the server said as the page loaded. After a crash that's
+  // long ago: somebody who has signed in since would read as gone, and the page would start afresh.
+  const [clerkStartsOn] = useState(() => (providersWereUp() ? { initialState: undefined } : {}));
   const { resolvedTheme } = useTheme();
   // `resolvedTheme` is undefined until the provider has read the OS scheme on the client. Light is
   // the D34 default, so falling back to it matches what the surrounding page paints on first frame.
   const appearance = CLERK_APPEARANCE[resolvedTheme === 'dark' ? 'dark' : 'light'];
 
   return (
-    <ClerkProvider appearance={appearance}>
+    <ClerkProvider appearance={appearance} {...clerkStartsOn}>
       {/* Clerk's `useAuth`, made to start Convex afresh for each session (`lib/convexSignIn`). */}
       <ConvexProviderWithClerk client={convex} useAuth={useAuthForConvex}>
         {/* PostHog on a yes only (B07-4), and the flags it no longer serves. */}

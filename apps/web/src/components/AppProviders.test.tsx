@@ -1,11 +1,13 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   made: 0,
   clients: [] as unknown[],
   crash: false,
+  /** How many were held by the time of the page's own first effect. */
+  heldAtFirst: [] as number[],
   only: ({ children }: { children?: ReactNode }) => children ?? null,
 }));
 // Node gets the server's build of Sentry, whose boundary only passes its children through.
@@ -57,6 +59,7 @@ import { AppProviders } from './AppProviders';
 
 function Page() {
   if (m.crash) throw new Error('a page that broke');
+  useEffect(() => void m.heldAtFirst.push(heldClients().length), []);
   return <p>the page</p>;
 }
 
@@ -79,5 +82,7 @@ it('a crash’s Try again connects anew, and the client with what’s waiting to
   expect(heldClients()).toEqual([first, second]);
   expect(heldClients()[0]).toBe(first);
   expect(heldClient()).toBe(second);
+  // Nobody leaving closes the last one and misses this one.
+  expect(m.heldAtFirst).toEqual([1, 2]);
   quiet.mockRestore();
 });

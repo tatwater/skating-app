@@ -19,6 +19,8 @@ const m = vi.hoisted(() => ({
   hangsUp: false,
   /** Who Clerk has signed in. `undefined`: it's signing somebody out, and says nothing meanwhile. */
   person: 'kate' as string | null | undefined,
+  /** What its provider goes by until clerk-js has answered: nothing once that's `null`. */
+  until: null as { word: string | null | undefined } | null,
   /** What asking Clerk runs into, where that isn't whether the server can be reached. */
   clerk: null as 'up' | (() => Error) | null,
   /** How often Clerk itself has said no. */
@@ -83,7 +85,7 @@ function useAuth() {
       clerk.add(onChange);
       return () => void clerk.delete(onChange);
     },
-    () => m.person,
+    () => (m.until ? m.until.word : m.person),
   );
   return {
     isLoaded: person !== undefined,
@@ -103,7 +105,7 @@ vi.mock('./env', () => ({ isConfigured: { sentry: false } }));
 
 const { retryConvexSignIn, useAuthForConvex, useConvexSignIn } = await import('./convexSignIn');
 const { anythingSending, sending } = await import('./sends');
-const { heldClients, holdClient } = await import('./convexClient');
+const { heldClients, holdClient, providersWereUp } = await import('./convexClient');
 const { useSignOut } = await import('./sheetOwner');
 const afresh = await import('./startAfresh');
 const { useConnection } = await import('./useConnection');
@@ -271,6 +273,15 @@ const reload = vi.spyOn(afresh.page, 'reload').mockImplementation(() => {});
 vi.spyOn(afresh.page, 'answers').mockImplementation(async () => m.online);
 /** The providers, on a client of their own, as `AppProviders` has them: a *Try again* too. */
 function mount() {
+  // The server's word as the page loads, and nobody's after a crash: with Clerk's own provider, that's
+  // `AppProviders.clerk.test.tsx`.
+  const until = { word: providersWereUp() ? undefined : m.person };
+  m.until = until;
+  setTimeout(() => {
+    if (m.until !== until) return;
+    m.until = null;
+    act(tellClerks);
+  }, 30);
   client = connect();
   holdClient(client);
   render(
@@ -314,7 +325,14 @@ beforeEach(() => {
   reload.mockClear();
   window.sessionStorage.clear();
   afresh.resetAfreshForTests();
-  Object.assign(m, { online: true, hangsUp: false, person: 'kate', clerk: null, noes: 0 });
+  Object.assign(m, {
+    online: true,
+    hangsUp: false,
+    person: 'kate',
+    clerk: null,
+    noes: 0,
+    until: null,
+  });
   Socket.forget();
   read = { signIn: '', connection: '', seen: [] };
 });
@@ -441,52 +459,61 @@ describe('a write sent with no signal', () => {
     expect(read.signIn).toBe('confirmed');
   });
 
-  it('stays hers whatever order it all happens in, and is sent in the end if she stays', {
-    timeout: 60_000,
-  }, async () => {
-    for (let seed = 1; seed <= 40; seed++) {
-      seeded(seed);
-      afresh.resetAfreshForTests();
-      window.sessionStorage.clear();
-      reload.mockClear();
-      Object.assign(m, { online: true, hangsUp: seed % 2 === 0, person: 'kate', clerk: null });
-      Socket.forget();
-      // Its own, so that Convex's waits don't move it.
-      let n = seed * 7919;
-      const any = (upTo: number) => {
-        n = (n * 48_271) % 2_147_483_647;
-        return n % upTo;
-      };
-      await open();
-      signal(false);
-      send();
-      let up = true;
-      const leaves = seed % 3 === 0;
-      for (let step = 0; step < 14; step++) {
-        const what = any(5);
-        if (what === 0) signal(!m.online, any(2) === 0);
-        if (what === 1) m.clerk = m.clerk === null ? unreachable : null;
-        if (what === 2 && up) {
-          crash();
-          up = false;
-        } else if (what > 1 && !up) {
-          mount();
-          up = true;
+  it.each([
+    ['was there as the page loaded', 'kate'],
+    ['signed in on it', null],
+  ])(
+    'stays hers whatever order it all happens in, and is sent in the end if she stays: she %s',
+    {
+      timeout: 60_000,
+    },
+    async (_, atFirst) => {
+      for (let seed = 1; seed <= 40; seed++) {
+        seeded(seed);
+        afresh.resetAfreshForTests();
+        window.sessionStorage.clear();
+        reload.mockClear();
+        Object.assign(m, { online: true, hangsUp: seed % 2 === 0, person: atFirst, clerk: null });
+        Socket.forget();
+        // Its own, so that Convex's waits don't move it.
+        let n = seed * 7919;
+        const any = (upTo: number) => {
+          n = (n * 48_271) % 2_147_483_647;
+          return n % upTo;
+        };
+        await open();
+        await person('kate');
+        await pass(1000);
+        signal(false);
+        send();
+        let up = true;
+        const leaves = seed % 3 === 0;
+        for (let step = 0; step < 14; step++) {
+          const what = any(5);
+          if (what === 0) signal(!m.online, any(2) === 0);
+          if (what === 1) m.clerk = m.clerk === null ? unreachable : null;
+          if (what === 2 && up) {
+            crash();
+            up = false;
+          } else if (what > 1 && !up) {
+            mount();
+            up = true;
+          }
+          await pass([300, 5000, 30_000, 70_000][any(4)] as number, 2000);
         }
-        await pass([300, 5000, 30_000, 70_000][any(4)] as number, 2000);
+        if (!up) mount();
+        if (leaves) await person('bo');
+        m.clerk = null;
+        signal(true);
+        await pass(200_000, 2000);
+        const as = Socket.ranAs;
+        if (leaves) expect([seed, as.filter((who) => who !== 'kate')]).toEqual([seed, []]);
+        else expect([seed, as, read.signIn]).toEqual([seed, ['kate'], 'confirmed']);
+        expect([seed, reload.mock.calls.length]).toEqual([seed, leaves ? 1 : 0]);
+        await close();
       }
-      if (!up) mount();
-      if (leaves) await person('bo');
-      m.clerk = null;
-      signal(true);
-      await pass(200_000, 2000);
-      const as = Socket.ranAs;
-      if (leaves) expect([seed, as.filter((who) => who !== 'kate')]).toEqual([seed, []]);
-      else expect([seed, as, read.signIn]).toEqual([seed, ['kate'], 'confirmed']);
-      expect([seed, reload.mock.calls.length]).toEqual([seed, leaves ? 1 : 0]);
-      await close();
-    }
-  });
+    },
+  );
 
   it('doesn’t go out on the next person’s token in the moment before the page knows of them', async () => {
     await open();
