@@ -18,6 +18,7 @@ vi.mock('convex/react', () => ({
   // What the console's Undo calls, which the control brings with it.
   useConvex: () => mocks.convex,
   useQuery: (_ref: unknown, args: unknown) => (args === 'skip' ? undefined : mocks.reports),
+  useQueries: (asked: object) => ('read' in asked ? { read: mocks.reports } : {}),
   useMutation: () => () =>
     new Promise((resolve, reject) => {
       mocks.refuse = reject;
@@ -191,6 +192,13 @@ it('a post’s receipt counts the reports the server took down, whatever the box
   await user.click(screen.getByRole('button', { name: 'Hide' }));
   await act(async () => mocks.land());
   expect(mocks.toasts[0]).toMatchObject({ description: 'Its 3 reports went with it' });
+});
+
+it('a post’s count that can’t be read leaves the box standing, over every report in it', async () => {
+  mocks.reports = new Error('no such function') as never;
+  render(<ModeratorActions targetType="post" targetId="p1" />);
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Moderate' }));
+  expect(await screen.findByRole('dialog')).toHaveTextContent('out of the app for every skater');
 });
 
 describe('HazardModeratorControls', () => {

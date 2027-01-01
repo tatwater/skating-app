@@ -47,6 +47,7 @@ import { doorHref } from '../lib/sheetDoors';
 import { useSignedInArgs, useSignedInQueries } from '../lib/signedInArgs';
 import { thinIceContextOf } from '../lib/thinIceView';
 import { useUnits } from '../lib/unitsStore';
+import { useSpareRead } from '../lib/useSpareRead';
 import { recordedOn, trackOwnerLabel, withCredit } from '../lib/watchSkates';
 import { AccidentLine, AccidentMark, AccidentStorySection, useLakeTimeZone } from './AccidentStory';
 import { Comments } from './CommentThread';
@@ -76,10 +77,11 @@ export function ReportDetail({ reportId }: { reportId: string }) {
     useSignedInArgs({ reportId: reportId as Id<'reports'> }),
   );
   // A report a moderator took down is served to nobody: its writer is told so, and shown their words.
-  const own = useQuery(
+  const ownRead = useSpareRead(
     api.moderation.ownReportTakedown,
     useSignedInArgs(report === null ? { reportId } : 'skip'),
   );
+  const own = ownRead instanceof Error ? null : ownRead;
   // The Post's words and its other lakes (A10 / D186); `null` until it loads or when not visible.
   const post = useQuery(
     api.posts.getForReport,

@@ -36,6 +36,7 @@ vi.mock('convex/react', () => ({
   useConvex: () => ({}),
   useMutation: () => mocks.mutate,
   useQuery: () => undefined,
+  useQueries: () => ({}),
 }));
 vi.mock('@/components/kit/toast', async (original) => ({
   ...(await original<typeof import('@/components/kit/toast')>()),

@@ -76,6 +76,17 @@ describe('a report that isn’t there', () => {
     );
   });
 
+  it.each(['member', 'moderator'])(
+    'reads as ever to a %s when neither can be read',
+    async (role) => {
+      as(role);
+      fakes.queries.set('moderation:reportTakedown', new Error('no such function'));
+      fakes.queries.set('moderation:ownReportTakedown', new Error('no such function'));
+      draw();
+      expect(await screen.findByText(TODAY)).toBeInTheDocument();
+    },
+  );
+
   const MINE = {
     status: 'hidden',
     title: 'Before the wind',

@@ -1,9 +1,9 @@
 import { api } from '@skating/convex/api';
 import { formatSkateTime, HIDDEN_BY_MODERATOR, REMOVED_BY_MODERATOR } from '@skating/core';
-import { useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 import { H4, Paragraph, YStack } from 'tamagui';
 import { useSignedInArgs } from '../lib/signedInArgs';
+import { answerOf, useSpareRead } from '../lib/useSpareRead';
 
 /**
  * Somebody's own report after a moderator took it down (D689): what happened, who can see it, and their
@@ -37,7 +37,10 @@ export function OwnTakedown({
  * what the notice about one leads to. The web's `OwnCommentTakedowns`.
  */
 export function OwnCommentTakedowns({ reportId }: { reportId: string }) {
-  const mine = useQuery(api.moderation.ownCommentTakedowns, useSignedInArgs({ reportId }));
+  // Under every report's comments, so one that can't be read never takes the report with it.
+  const mine = answerOf(
+    useSpareRead(api.moderation.ownCommentTakedowns, useSignedInArgs({ reportId })),
+  );
   if (!mine || mine.length === 0) return null;
   return (
     <YStack gap="3">

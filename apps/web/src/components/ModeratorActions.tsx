@@ -6,6 +6,7 @@ import { type ReactNode, useState } from 'react';
 import { useRole } from '@/lib/useRole';
 import { useSaidMutation } from './admin/said';
 import { UndoProvider, useUndo, useUndoServer } from './admin/shell/undo';
+import { answerOf, useSpareRead } from './skater/panels/useSpareRead';
 import { Button } from './ui/button';
 import {
   Dialog,
@@ -138,9 +139,12 @@ function Takedown({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const reports = useQuery(
-    api.moderation.reportsUpInPost,
-    open && targetType === 'post' ? { postId: targetId } : 'skip',
+  // The box holds without it, saying "every report in it".
+  const reports = answerOf(
+    useSpareRead(
+      api.moderation.reportsUpInPost,
+      open && targetType === 'post' ? { postId: targetId } : 'skip',
+    ),
   );
 
   const act = async (status: 'hidden' | 'removed') => {

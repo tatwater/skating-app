@@ -1,11 +1,11 @@
 import { api } from '@skating/convex/api';
 import { HIDDEN_BY_MODERATOR, REMOVED_BY_MODERATOR } from '@skating/core';
-import { useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 
 import { useSignedInArgs } from '@/lib/signedInArgs';
 
 import { dayInSentence, dayLabel } from './panelTime';
+import { answerOf, useSpareRead } from './useSpareRead';
 
 /**
  * What somebody reads of their own report or comment after a moderator takes it down (D689): what happened,
@@ -41,7 +41,10 @@ export function OwnReportTakedown({
 
 /** Their comments on one report, under its thread, which serves them to nobody. */
 export function OwnCommentTakedowns({ reportId, now }: { reportId: string; now: number }) {
-  const mine = useQuery(api.moderation.ownCommentTakedowns, useSignedInArgs({ reportId }));
+  // Under every report's comments, so one that can't be read never takes the report with it.
+  const mine = answerOf(
+    useSpareRead(api.moderation.ownCommentTakedowns, useSignedInArgs({ reportId })),
+  );
   if (!mine || mine.length === 0) return null;
   return (
     <ul

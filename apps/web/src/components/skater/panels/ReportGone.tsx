@@ -1,6 +1,6 @@
 import { api } from '@skating/convex/api';
 import { Link } from '@tanstack/react-router';
-import { useConvexAuth, useQuery } from 'convex/react';
+import { useConvexAuth } from 'convex/react';
 
 import { useSignedInArgs } from '@/lib/signedInArgs';
 import { useRole } from '@/lib/useRole';
@@ -8,6 +8,7 @@ import { useRole } from '@/lib/useRole';
 import { Button } from '../../kit/button';
 import { PanelLoading, PanelUnavailable } from './InsetCard';
 import { OwnReportTakedown } from './OwnTakedowns';
+import { answerOf, useSpareRead } from './useSpareRead';
 
 /**
  * A report `reports.get` answers with nothing (D685, D689). Everybody reads that it may have been removed,
@@ -18,16 +19,22 @@ import { OwnReportTakedown } from './OwnTakedowns';
 export function ReportGone({ reportId }: { reportId: string }) {
   const { can, isLoading } = useRole();
   const staff = can('content.read');
-  const told = useQuery(
+  const toldRead = useSpareRead(
     api.moderation.reportTakedown,
     useSignedInArgs(staff ? { reportId } : 'skip'),
   );
   const { isAuthenticated } = useConvexAuth();
-  const own = useQuery(api.moderation.ownReportTakedown, useSignedInArgs({ reportId }));
+  const ownRead = useSpareRead(api.moderation.ownReportTakedown, useSignedInArgs({ reportId }));
   // Never the words for a missing report first, and the true ones after.
-  if (isLoading || (staff && told === undefined) || (isAuthenticated && own === undefined)) {
+  if (
+    isLoading ||
+    (staff && toldRead === undefined) ||
+    (isAuthenticated && ownRead === undefined)
+  ) {
     return <PanelLoading />;
   }
+  // One that couldn't be read is left unsaid: the words for a report that isn't there still hold.
+  const [told, own] = [answerOf(toldRead), answerOf(ownRead)];
   if (own) {
     return (
       <PanelUnavailable

@@ -21,6 +21,12 @@ describe('somebody’s own comments a moderator took down', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('draws nothing, and leaves the report standing, on a server that hasn’t got the read yet', () => {
+    fakes.queries.set('moderation:ownCommentTakedowns', new Error('no such function'));
+    const { container } = render(<OwnCommentTakedowns reportId="r1" now={NOW} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it('says what happened to each, with the words of a hidden one', () => {
     fakes.queries.set('moderation:ownCommentTakedowns', [
       { id: 'c2', status: 'removed', body: null, createdAt: NOW },
