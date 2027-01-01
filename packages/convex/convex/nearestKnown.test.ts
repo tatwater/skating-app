@@ -106,7 +106,7 @@ describe('nearestKnownOf: the nearest listed body within the margin', () => {
       [1_900, 1_900 + 2_000],
     ]);
     const read = await t.run(async (ctx) => {
-      const { listedBodiesNearCoord } = await import('./waterBodies');
+      const { listedBodiesNearCoord } = await import('./lib/geoNear');
       return (await listedBodiesNearCoord(ctx, ASK, NEAREST_KNOWN_MARGIN_M)).byId.size;
     });
     expect(read).toBe(1);

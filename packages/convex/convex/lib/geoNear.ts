@@ -1,6 +1,6 @@
 /**
  * **The listed bodies whose box meets a box, read from the geo index** (Ma214) — the one candidate
- * read behind coord resolution (`waterBodies.listedBodiesNearCoord`: reports, tracks, put-ins, access
+ * read behind coord resolution (`listedBodiesNearCoord`: reports, tracks, put-ins, access
  * points, hazards, Corpus requests) and an orphan bay's holders (`lib/bayHolders`).
  *
  * ## Why not the map's cells
@@ -410,4 +410,89 @@ export function vouchedNearest(
       ? null
       : distanceToPolygonMeters(near.coord, body.polygon as unknown as Polygon | MultiPolygon);
   return { body, sure: vouches(near, meters, bufferMeters) };
+}
+
+/**
+ * Half-width (degrees) of the box searched around a coord, ~1.1 km — comfortably wider than the
+ * `AUTOSELECT_BUFFER_M` parking-approach buffer the caller then measures against, so the ranking
+ * step never has to reject a candidate the lookup should have offered it.
+ */
+const NEAR_COORD_MARGIN_DEG = 0.01;
+
+/** Most bodies one coord's lookup keeps: the map's own viewport limit. */
+const NEAR_COORD_LIMIT = 1000;
+
+/**
+ * The listed bodies worth testing a single coord against — the candidate lookup shared by
+ * `resolveBodyForCoord` and the Phase 08 track resolver (D44).
+ *
+ * One small box, **no zoom cutoff** — a body you are standing on must be found however unprominent
+ * it is. Read from the geo index since Ma214 (this file's read): every listed body whose box meets
+ * the box, the box tested on each index row, so only those are read whole — where the map's cells,
+ * which carry no box, read every body filed in a cell the box touched. When not `truncated`, every
+ * listed body whose box meets, most prominent first (that read's answer wherever it was complete).
+ * The coord's own cells are read first, so every body whose box contains it is kept
+ * (`pointComplete`) unless the transaction itself is nearly spent. Bounded by what the transaction
+ * has left: a caller making several lookups in one transaction passes `share` (the lookups it still
+ * runs), and never throws on the read's account. **A `truncated` answer is not the nearest body
+ * there is**: resolve through `vouchedNearest` (or `vouches`), and take the "no
+ * body" path when it is not sure. Its predecessor needed
+ * a second tier scanning every `isLarge` body (Champlain's centroid is nowhere near most of its
+ * shoreline); a bbox-covering index makes size a non-issue, so that scan is gone.
+ */
+export async function listedBodiesNearCoord(
+  ctx: QueryCtx,
+  coord: { lat: number; lng: number },
+  /**
+   * How far from `coord` a body may be and still be a candidate, in meters.
+   *
+   * **Pass this whenever you know it.** Convex has no projection — reading a candidate reads its
+   * whole document, `polygon` included — so the box's *area* is the read bill (every body whose
+   * box meets it is read whole), and the default margin is ~1,113 m because that is what coord→lake
+   * resolution needs. A caller testing 250 m that accepts the default reads **20× the area it
+   * needs**; one testing 30 m reads **1,377×**.
+   *
+   * That is not hypothetical. A06d's parking pass ran 95,294 lookups on the default and spent
+   * **104.95 GB of database I/O — 1.1 MB per lot** — enough to disable the deployment, because
+   * Champlain's ~300 KB polygon was re-read for every lot within a kilometer of it.
+   *
+   * Safe to tighten to exactly the radius you test: the lookup matches on **bbox**
+   * intersection, and a polygon within *r* of a point always has a bbox within *r* of it. Omit it
+   * only when you genuinely want the resolution-grade net.
+   */
+  marginMeters?: number,
+  /** How many lookups this transaction still runs, this one included. */
+  opts: { share?: number } = {},
+): Promise<NearCoord> {
+  // Longitude degrees shrink with latitude, so the two axes are converted separately — a symmetric
+  // degree margin is ~40% wider in latitude than longitude at 44°N, which is harmless when it is
+  // generous and a missed body when it is tight.
+  const latMargin =
+    marginMeters === undefined ? NEAR_COORD_MARGIN_DEG : marginMeters / METERS_PER_DEG_LAT;
+  const lngMargin =
+    marginMeters === undefined
+      ? NEAR_COORD_MARGIN_DEG
+      : marginMeters / (METERS_PER_DEG_LAT * Math.max(0.1, Math.cos((coord.lat * Math.PI) / 180)));
+
+  const box = {
+    minLat: coord.lat - latMargin,
+    maxLat: coord.lat + latMargin,
+    minLng: coord.lng - lngMargin,
+    maxLng: coord.lng + lngMargin,
+  };
+  const near = await listedBodiesMeetingBox(ctx, box, {
+    limit: NEAR_COORD_LIMIT,
+    point: coord,
+    ...opts,
+  });
+  if (near.truncated) {
+    // Never where: the point may be where somebody is standing (D535).
+    console.warn(
+      `listedBodiesNearCoord stopped early with ${near.byId.size} candidates (${near.bound}${near.pointComplete ? ', the bodies under it whole' : ''}); a nearer body may have been missed (A01, Ma214).`,
+    );
+  }
+  const reachMeters =
+    METERS_PER_DEG_LAT *
+    Math.min(latMargin, lngMargin * Math.max(0.1, Math.cos((coord.lat * Math.PI) / 180)));
+  return { ...near, coord, box, reachMeters };
 }

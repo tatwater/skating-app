@@ -9,7 +9,9 @@ import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { useState } from 'react';
 import { Button, Paragraph, Text, XStack, YStack } from 'tamagui';
+import { knownWaterIn } from '../lib/newWater';
 import { Input } from './ThemedInputs';
+import { useToast } from './Toast';
 
 /**
  * "You skated somewhere we don't have on the map" — the D14/D36 create-or-attach flow, reached only
@@ -23,7 +25,8 @@ import { Input } from './ThemedInputs';
  * 2. **Attaching beats creating.** The ranked matches are shown *first* and creating requires
  *    explicitly rejecting them ("None of these"). The cheapest dedup is the one that never creates
  *    the duplicate, and a skater who attaches to the existing lake has done more good than one who
- *    mints a second copy of it.
+ *    mints a second copy of it. And the server matches the track again as the lake is added: one that
+ *    came onto the map since the skate was uploaded takes the skate, whatever was answered here.
  *
  * Either way the new body is auto-visible and reviewed after the fact (D37) with its dedup verdict
  * stamped — so a moderator sees it in the merge queue even when the skater was sure it was new.
@@ -56,6 +59,7 @@ export function NewWaterPrompt({
     ...(name ? { name } : {}),
   });
   const createBody = useMutation(api.waterBodies.create);
+  const toast = useToast();
 
   if (candidates === undefined) return null;
 
@@ -90,12 +94,12 @@ export function NewWaterPrompt({
       });
       onResolved(id);
     } catch (e) {
-      // `removed_water` (A07b): a takedown cannot be re-drawn around; the skate attaches to the
-      // removed body instead, which the server names.
-      const data =
-        e instanceof ConvexError ? (e.data as { code?: string; waterBodyId?: string }) : null;
-      if (data?.code === 'removed_water' && data.waterBodyId) {
-        onResolved(data.waterBodyId);
+      // Water we already have, on the map or taken off it, can't be drawn over: the server names it,
+      // and the skate goes on a report there, with a toast saying why (D268).
+      const known = knownWaterIn(e);
+      if (known !== null) {
+        toast(known.message);
+        onResolved(known.waterBodyId);
         return;
       }
       setError(messageOf(e));

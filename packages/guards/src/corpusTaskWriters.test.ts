@@ -59,7 +59,8 @@ const SOURCE_WRITERS: Record<string, string> = {
   'waterBodies.ts#importReconciliation': 'an NHD id written: an id a task’s search text carries',
   'waterBodies.ts#backfillWaterBodyKeys': 'a key minted: an id a task’s search text carries',
   // B01-7b: the duplicate flags a pair task is read from.
-  'waterBodies.ts#create': 'D36’s drawing, flagged at birth: a pair’s lister (in review: none yet)',
+  'waterBodies.ts#createFromTrack':
+    'D36’s drawing, flagged at birth: a pair’s lister (in review: none yet)',
   'waterBodies.ts#resolveIncomingMergeDuplicates':
     'a loser’s flags cleared before its delete (its tasks leave `deleted`)',
   'corpusDuplicates.ts#redupBodiesImpl':
@@ -206,7 +207,8 @@ const SCORE_WRITERS: Record<string, string> = {
     'the import: insert and patch, the patch carrying the stored richness; its sync re-ranks',
   'waterBodies.ts#backfillCells':
     'the richness term restored: a body whose score moved re-ranks its tasks (`rankFollowsScore`)',
-  'waterBodies.ts#create': 'a drawing scored at birth: its sync files (and ranks) its tasks',
+  'waterBodies.ts#createFromTrack':
+    'a drawing scored at birth: its sync files (and ranks) its tasks',
   'lib/standing.ts#transitionStanding':
     'every standing change and boost re-scores with fresh richness: `rankFollowsScore`',
 };

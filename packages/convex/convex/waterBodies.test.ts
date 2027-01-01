@@ -231,6 +231,33 @@ async function seedTrackCreateArgs(
   };
 }
 
+/**
+ * A pond, and a skate whose recorder kept a point a kilometer: the pond lies at the middle of the
+ * track, between two of its points, so matching the track finds nothing there while the shape drawn
+ * from it does. That leaves the ranked matches, and the verdict stamped on the drawing, to say so.
+ */
+async function seedPondBetweenPoints(
+  t: ReturnType<typeof convexTest>,
+  asMember: ReturnType<ReturnType<typeof convexTest>['withIdentity']>,
+) {
+  const at = (lngs: number[]) => ({
+    path: { type: 'LineString' as const, coordinates: lngs.map((lng) => [lng, 20]) },
+  });
+  const pond = await seedTrackCreateArgs(t, 'clerk_member', { name: 'Hidden Pond' });
+  await t.run((ctx) =>
+    ctx.db.patch(pond.activityId, at(Array.from({ length: 12 }, (_, i) => 20.0545 + i * 1e-4))),
+  );
+  const pondId = await asMember.mutation(api.waterBodies.create, pond);
+  const skate = await seedTrackCreateArgs(t, 'clerk_member', {
+    name: 'Hidden Pond',
+    lng: 20.0001,
+  });
+  await t.run((ctx) =>
+    ctx.db.patch(skate.activityId, at(Array.from({ length: 12 }, (_, i) => 20 + i * 0.01))),
+  );
+  return { pondId, skate };
+}
+
 describe('waterBodies.create (path-only, D14/D36)', () => {
   test('rejects unauthenticated callers', async () => {
     const t = convexTestWithGeo();
@@ -382,34 +409,21 @@ describe('waterBodies.create (path-only, D14/D36)', () => {
   test('refuses to mint a duplicate silently — the user must say "none of these" (D36)', async () => {
     const t = convexTestWithGeo();
     const asMember = await seedUser(t, 'clerk_member');
-    const first = await seedTrackCreateArgs(t, 'clerk_member', { name: 'Hidden Pond' });
-    await asMember.mutation(api.waterBodies.create, first);
-
-    // A second skate over the same water, without the explicit confirmation.
-    const second = await seedTrackCreateArgs(t, 'clerk_member', {
-      name: 'Hidden Pond',
-      lat: 20.0005,
-    });
+    const { skate } = await seedPondBetweenPoints(t, asMember);
     await expect(
-      asMember.mutation(api.waterBodies.create, { ...second, confirmedNew: false }),
+      asMember.mutation(api.waterBodies.create, { ...skate, confirmedNew: false }),
     ).rejects.toThrow(/already know about/i);
   });
 
   test('stamps the dedup verdict + candidates even when the user confirms it is new — this is what feeds the merge queue', async () => {
     const t = convexTestWithGeo();
     const asMember = await seedUser(t, 'clerk_member');
-    const first = await seedTrackCreateArgs(t, 'clerk_member', { name: 'Hidden Pond' });
-    const firstId = await asMember.mutation(api.waterBodies.create, first);
-
-    const second = await seedTrackCreateArgs(t, 'clerk_member', {
-      name: 'Hidden Pond',
-      lat: 20.0005,
-    });
-    const secondId = await asMember.mutation(api.waterBodies.create, second);
-    const body = await t.run((ctx) => ctx.db.get(secondId));
+    const { pondId, skate } = await seedPondBetweenPoints(t, asMember);
+    const drawnId = await asMember.mutation(api.waterBodies.create, skate);
+    const body = await t.run((ctx) => ctx.db.get(drawnId));
 
     expect(body?.dedupStatus).not.toBe('clean');
-    expect(body?.duplicateCandidateIds).toContain(firstId);
+    expect(body?.duplicateCandidateIds).toContain(pondId);
     // ...and it is STILL listed: hiding it would take reports filed against it off the map on a
     // machine's guess (D3). A moderator merges it; the classifier never does.
     expect(body?.removedAt).toBeUndefined();
@@ -418,21 +432,103 @@ describe('waterBodies.create (path-only, D14/D36)', () => {
   test('a drawing flagged on create writes why, and files no Duplicates task while in review (GR2)', async () => {
     const t = convexTestWithGeo();
     const asMember = await seedUser(t, 'clerk_member');
-    const first = await seedTrackCreateArgs(t, 'clerk_member', { name: 'Hidden Pond' });
-    const firstId = await asMember.mutation(api.waterBodies.create, first);
-    const second = await seedTrackCreateArgs(t, 'clerk_member', {
-      name: 'Hidden Pond',
-      lat: 20.0005,
-    });
-    const secondId = await asMember.mutation(api.waterBodies.create, second);
-    const body = await t.run((ctx) => ctx.db.get(secondId));
-    expect(body?.duplicateCandidateIds).toEqual([firstId]);
+    const { pondId, skate } = await seedPondBetweenPoints(t, asMember);
+    const drawnId = await asMember.mutation(api.waterBodies.create, skate);
+    const body = await t.run((ctx) => ctx.db.get(drawnId));
+    expect(body?.duplicateCandidateIds).toEqual([pondId]);
     expect(body?.dedupEvidence).toEqual([
-      expect.objectContaining({ otherId: firstId, reason: 'create-overlap' }),
+      expect.objectContaining({ otherId: pondId, reason: 'create-overlap' }),
     ]);
     // Both drawings are in review: the pair is the Inbox's, never a Duplicates task (D289).
     const tasks = await t.run((ctx) => ctx.db.query('corpusTasks').collect());
     expect(tasks.filter((x) => x.kind === 'pair')).toEqual([]);
+  });
+
+  test('a pond taken off the map can’t be drawn over from a track that only passed it', async () => {
+    const t = convexTestWithGeo();
+    const asMember = await seedUser(t, 'clerk_member');
+    const { pondId, skate } = await seedPondBetweenPoints(t, asMember);
+    await t.run((ctx) =>
+      patchBody(ctx, pondId, { removedAt: Date.now(), removalReason: 'landowner_request' }),
+    );
+    await expect(asMember.mutation(api.waterBodies.create, skate)).rejects.toMatchObject({
+      data: { code: 'removed_water', waterBodyId: pondId },
+    });
+  });
+});
+
+describe('waterBodies.create matches the track again (D36)', () => {
+  /** A pond two people skated before it was on the map: one has added it, the other is about to. */
+  async function twoSkatesOnePond({ away = 0, name = 'Hidden Pond' } = {}) {
+    const t = convexTestWithGeo();
+    const first = await seedUser(t, 'clerk_first');
+    const second = await seedUser(t, 'clerk_second');
+    const theirs = await seedTrackCreateArgs(t, 'clerk_first', { name });
+    const mine = await seedTrackCreateArgs(t, 'clerk_second', {
+      name: 'Other Pond',
+      lat: 20 + away,
+    });
+    const pondId = await first.mutation(api.waterBodies.create, theirs);
+    return { t, second, mine, pondId };
+  }
+
+  test('a pond added since the skate was uploaded takes it, whatever was answered', async () => {
+    const { t, second, mine, pondId } = await twoSkatesOnePond();
+    for (const confirmedNew of [true, false]) {
+      await expect(
+        second.mutation(api.waterBodies.create, { ...mine, confirmedNew }),
+      ).rejects.toMatchObject({
+        data: {
+          code: 'known_water',
+          waterBodyId: pondId,
+          message:
+            'That skate was on or right beside Hidden Pond, which we already have. You can report it there.',
+        },
+      });
+    }
+    // Nothing was drawn, and the skate is still theirs to report there.
+    const { bodies, skate } = await t.run(async (ctx) => ({
+      bodies: await ctx.db.query('waterBodies').collect(),
+      skate: await ctx.db.get(mine.activityId),
+    }));
+    expect(bodies.map((b) => b._id)).toEqual([pondId]);
+    expect(skate?.waterBodyId).toBeUndefined();
+  });
+
+  test('beside one is on it, as it is at upload; water of its own down the way is new', async () => {
+    // The pond reaches `PATH_BUFFER_M` from the skate it was drawn from, and a track matches within
+    // 120 m of that.
+    const beside = await twoSkatesOnePond({ away: 0.0011 });
+    await expect(beside.second.mutation(api.waterBodies.create, beside.mine)).rejects.toMatchObject(
+      { data: { code: 'known_water', waterBodyId: beside.pondId } },
+    );
+    const apart = await twoSkatesOnePond({ away: 0.004 });
+    const id = await apart.second.mutation(api.waterBodies.create, apart.mine);
+    expect(id).not.toBe(apart.pondId);
+  });
+
+  test('a lake with no name is still said', async () => {
+    const { second, mine } = await twoSkatesOnePond({ name: '' });
+    await expect(second.mutation(api.waterBodies.create, mine)).rejects.toThrow(
+      /right beside Unnamed water, which we already have/,
+    );
+  });
+
+  test('one taken off the map keeps the code the phone builds in the field know', async () => {
+    const { t, second, mine, pondId } = await twoSkatesOnePond();
+    await t.run((ctx) =>
+      patchBody(ctx, pondId, { removedAt: Date.now(), removalReason: 'landowner_request' }),
+    );
+    await expect(second.mutation(api.waterBodies.create, mine)).rejects.toMatchObject({
+      data: { code: 'removed_water', waterBodyId: pondId },
+    });
+  });
+
+  test('a rejected drawing stops nobody', async () => {
+    const { t, second, mine, pondId } = await twoSkatesOnePond();
+    const asMod = await seedUser(t, 'clerk_mod', 'moderator');
+    await asMod.mutation(api.waterBodies.reject, { waterBodyId: pondId });
+    await expect(second.mutation(api.waterBodies.create, mine)).resolves.not.toBe(pondId);
   });
 });
 

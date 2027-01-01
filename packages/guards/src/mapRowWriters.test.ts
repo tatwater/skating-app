@@ -60,7 +60,7 @@ const WRITERS: Record<string, 'writer' | string> = {
   'waterBodies.ts:importCanonical': 'writer',
   'waterBodies.ts:backfillCells': 'writer',
   'waterBodies.ts:backfillRepresentativePoint': 'writer',
-  'waterBodies.ts:create': 'writer',
+  'waterBodies.ts:createFromTrack': 'writer',
   'waterBodies.ts:moveDrawnReview': 'writer',
   'waterBodies.ts:mergeBodyInto': 'writer',
   'waterBodies.ts:setModeratorTownsImpl': 'writer',
@@ -224,7 +224,7 @@ test('every write of a body the compiler finds reaches the map writer, or writes
   // summary — so a probe that stopped working cannot pass vacuously.
   for (const key of [
     'waterBodies.ts:importCanonical',
-    'waterBodies.ts:create',
+    'waterBodies.ts:createFromTrack',
     'lib/standing.ts:transitionStanding',
     'waterBodies.ts:mergeBodyInto',
     'lib/bodySummary.ts:recomputeBodySummary',

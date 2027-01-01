@@ -60,14 +60,7 @@ import {
   query,
 } from './_generated/server';
 import { addToTickRun } from './cronRuns';
-import {
-  bayStampFor,
-  classifyTrackSamples,
-  MAX_TRACK_POINTS,
-  rankSampleBodies,
-  toDedupActivity,
-  trackRefusal,
-} from './gpsActivities';
+import { bayStampFor, MAX_TRACK_POINTS, toDedupActivity, trackRefusal } from './gpsActivities';
 import { scheduleLetGo } from './lib/activityConnections';
 import { getCurrentProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
@@ -75,6 +68,7 @@ import { deleteDeliveredSkate } from './lib/deliveredSkates';
 import { isDev } from './lib/deployment';
 import { ACCOUNT_BOUND_TRACK_PROVIDERS } from './lib/enums';
 import { isListed } from './lib/listing';
+import { classifyTrackSamples, rankSampleBodies } from './lib/trackBodies';
 import { literals } from './lib/validators';
 
 const maker = literals(ACCOUNT_BOUND_TRACK_PROVIDERS);
