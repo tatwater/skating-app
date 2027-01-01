@@ -15,6 +15,7 @@ import { Section } from '@/components/kit/section-slug';
 import { SkeletonText } from '@/components/kit/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { cn } from '@/lib/utils';
+import { ReportWords } from '../../inbox/handlers/Flag/parts';
 import { type Loadable, readState } from '../../reads/consoleReads';
 import { personName } from '../person/personModel';
 import { type RecordLinkTo, RecordOpens } from './RecordOpens';
@@ -314,8 +315,12 @@ function PlateView({ view }: { view: ItemView }) {
               {plate.display}
             </DisplayWord>
           )}
-          {plate.text !== null && (
-            <p className="m-0 text-body leading-body text-fg1">{titleText(plate.text)}</p>
+          {plate.post !== null ? (
+            <ReportWords notes={plate.text?.text ?? null} post={plate.post} />
+          ) : (
+            plate.text !== null && (
+              <p className="m-0 text-body leading-body text-fg1">{titleText(plate.text)}</p>
+            )
           )}
         </div>
       )}
