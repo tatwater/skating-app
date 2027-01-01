@@ -922,7 +922,7 @@ async function comesBackWith(ctx: QueryCtx, reads: ReadBudget, reportId: Id<'rep
   return {
     comments: { count: up.length, capped: comments.length > COMES_BACK_COMMENTS },
     ratings: {
-      count: Math.min(ratings.length, COMES_BACK_RATINGS),
+      count: ratings.slice(0, COMES_BACK_RATINGS).filter((r) => !r.uncounted).length,
       capped: ratings.length > COMES_BACK_RATINGS,
     },
   };

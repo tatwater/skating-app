@@ -16968,10 +16968,9 @@ a possible grudge. The button was there all the same, and a press did nothing an
 - **Whoever did the blocking doesn't see the button** on the web. They know there's a block, so it tells them
   nothing new. The phone app still shows it.
 - **One they gave before the block still shows as theirs.** *Helpful* is there as before, and counts.
-- **Whoever was blocked still sees it, and a press still does nothing.** Words there would be how they find out. What they
-  should see is an open question.
+- **Whoever was blocked still sees it**, and a press is theirs, as on any report (D730).
 
-**Related:** D32, D50.
+**Related:** D32, D50, D730.
 
 ## D648 — Staff see which ways to sign in an account has, and how many people have each (B01; extends D475)
 
@@ -18015,3 +18014,34 @@ is all of it. One marked on the lake by itself was "part of the lake".
   on the map never moves it. The ring round the lake is away meanwhile: a bay's parts are by its chips.
 
 **Related:** D3, D193, D615, D625, [`phase-B03`](./phases/B03-skater-web.md) §8.57.
+
+---
+
+## D730 — A hazard is by "a skater", and a thumbs-down across a block is kept and not counted (B03; amends D647, D719)
+
+**Decided (the founder, 2027-01-01):** two answers to what D647 and D719 left open, and two that followed from them.
+
+- **A hazard's page says "Reported by a skater"** across a block, and the same when the reporter's account was deleted.
+- ***Not helpful* from somebody the author blocked shows as theirs, as on any report, and is left out of the count.**
+  Nothing tells them about a block.
+- **The phone app shows no number beside *Not helpful*.** The button stays, as on the web.
+- **The words on deleting an account say what stays and how it reads**: reports and comments under "Deleted skater", hazards as
+  by "a skater".
+
+**The rest is the builder's calls, which the founder can change:**
+- **The server sends the same in both cases**, with no id, for the pins drawn as one with the hazard too; and it's the same from
+  the day a deletion is asked for. Somebody leaving reads it on their own hazards too. **Signed out it's "a skater" too**, where
+  the page named nobody. Staff who read content get the name, or what a deletion left of it.
+- **The press is stored with a mark (`uncounted`)**, and is left out of everything about the report or hazard and its author: the
+  tally, a report's freshness for a bounty, the author's points and badges, a notice, the automatic flag and the trend staff
+  read. **The badge the rater has for what they did themselves counts it**, as it counts any.
+- **Nobody is sent how many pressed *Not helpful***, now that no app shows it. Staff still have the automatic flag and the trend.
+- **The mark is never sent, and isn't in the person's own copy of their data**; the answer is. Deleting an account leaves it
+  where the person's other ratings stay.
+- **Whether it counts is settled when it's pressed.** One from before a block stays counted, and one from during it stays
+  uncounted once the block is lifted, until it's given again.
+- **It takes an earlier *Helpful* away**, as it does anywhere. *Helpful* counts as it always did, and a bounty one fulfilled
+  stays so.
+- **It's the same whoever did the blocking.** Whoever did is offered the button on the phone alone (D647).
+
+**Related:** D3, D32, D50, D62, D647, D665, D719.

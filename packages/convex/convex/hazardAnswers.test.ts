@@ -123,6 +123,12 @@ describe('inReport', () => {
     expect(await by(reader)).toEqual([{ name: null }, undefined]);
     expect(await by(other)).toEqual([{ name: null }, undefined]);
     expect(await by(author)).toEqual([{ name: 'owner' }, undefined]);
+    // Staff are told, whoever did the blocking, as the hazard's own page tells them.
+    await t.run(async (ctx) => {
+      for (const { id } of [reader, other]) await ctx.db.patch(id, { role: 'moderator' });
+    });
+    for (const who of [reader, other])
+      expect(await by(who)).toEqual([{ name: 'owner' }, undefined]);
     await t.run((ctx) => ctx.db.patch(owner.id, { deletionRequestedAt: NOW }));
     expect(await by(author)).toEqual([{ name: null }, undefined]);
   });

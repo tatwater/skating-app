@@ -435,6 +435,15 @@ describe('ReportPanel', () => {
       expect(screen.getByText('Thin ice marked that day.')).toBeInTheDocument();
       blocked.unmount();
 
+      // Staff are told, whoever they've blocked, and still see that they blocked them.
+      const before = fakes.queries.get('profiles:current') as object;
+      fakes.queries.set('profiles:current', { ...before, role: 'moderator' });
+      const staff = renderPanel();
+      expect(await screen.findByText('Also marked by Pat Lacasse')).toBeInTheDocument();
+      expect(screen.getByText('Thin ice marked by Pat Lacasse.')).toBeInTheDocument();
+      staff.unmount();
+      fakes.queries.set('profiles:current', before);
+
       fakes.queries.set('blocks:blockedUserIds', []);
       fakes.queries.set('profiles:publicByIds', {
         u1: { displayName: 'Deleted skater', username: '', deleted: true },

@@ -4,6 +4,7 @@ import {
   ACCIDENT_COMMENT_NOTE,
   CONFLICTING_LABEL,
   CONFLICTING_WHY,
+  can,
   conditionsSourceLine,
   describeSightings,
   describeSnow,
@@ -202,6 +203,7 @@ export function ReportDetail({
   const markedBy = markedByFor(author, {
     own: isOwn,
     blocked: authorBlocked,
+    staff: can(me?.role, 'content.read', me ?? {}),
     ready: me !== undefined && authors !== undefined && (!me || blockedIds !== undefined),
   });
   // Whom a spot held, and when. The readings wait for it, so no name changes as they're read.
@@ -533,7 +535,7 @@ export function ReportDetail({
         </Text>
       ) : null}
 
-      {/* Thumbs (D50): counts visible to all; rating enabled for a signed-in non-author. */}
+      {/* Thumbs (D50): how many found it helpful is for everyone; rating enabled for a signed-in non-author. */}
       <Separator />
       <ThumbControl
         targetType="report"
