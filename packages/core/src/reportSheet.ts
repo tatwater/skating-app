@@ -1234,7 +1234,7 @@ export const sheetQualityChoices = (state: ReportSheetState): readonly SkateQual
 
 /**
  * How it was, as it will be posted. The author's own pick stays in the state as they left it, so *From shore*
- * back to *On the ice* gives it back, as it does the audience (D650).
+ * back to *On the ice* gives it back, as it does the audience (D703).
  */
 export const sheetQuality = (state: ReportSheetState): SkateQuality | undefined =>
   shownQuality({

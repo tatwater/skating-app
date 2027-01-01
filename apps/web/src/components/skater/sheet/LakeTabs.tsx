@@ -34,7 +34,8 @@ import { answersNeeded, gapsFor, lakeIsTracks } from './sheetModel';
  * The kit's focus ring turned inward: what fills the bar's whole height has no room for one outside it, and
  * the row that scrolls cuts off all but a line.
  */
-const FOCUS_INSIDE = 'focus-visible:shadow-[inset_0_0_0_3px_var(--bg),inset_0_0_0_4px_var(--fg)]';
+export const FOCUS_INSIDE =
+  'focus-visible:shadow-[inset_0_0_0_3px_var(--bg),inset_0_0_0_4px_var(--fg)]';
 
 /** From this many lakes there's a list of them all: two are both in sight, or a swipe apart. */
 export const LAKES_LISTED_FROM = 3;

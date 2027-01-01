@@ -11,6 +11,7 @@ import {
 import { updateSheet, useSheet } from '@/lib/sheetStore';
 import { cn } from '@/lib/utils';
 import { deviceZone } from './deviceZone';
+import { FOCUS_INSIDE } from './LakeTabs';
 import { roomInPost } from './postLimit';
 import type { AnotherReportSlotProps } from './sheetSlots';
 
@@ -100,7 +101,8 @@ export function AnotherReport({
         data-attr="sheet-another-report"
         {...(variant === 'icon' ? { 'aria-label': 'Another report' } : {})}
         className={cn(
-          'flex cursor-pointer items-center gap-(--space-2) border-solid border-line bg-transparent text-kick leading-none font-semibold tracking-head text-fg2 uppercase outline-none hover:text-fg focus-visible:shadow-focus data-popup-open:bg-panel data-popup-open:text-fg',
+          'flex cursor-pointer items-center gap-(--space-2) border-solid border-line bg-transparent text-kick leading-none font-semibold tracking-head text-fg2 uppercase outline-none hover:text-fg data-popup-open:bg-panel data-popup-open:text-fg',
+          variant === 'button' ? 'focus-visible:shadow-focus' : FOCUS_INSIDE,
           variant === 'tab' && 'h-full border-0 border-r px-(--space-4_5)',
           variant === 'icon' && 'h-full w-12 shrink-0 justify-center border-0 border-l',
           variant === 'button' &&

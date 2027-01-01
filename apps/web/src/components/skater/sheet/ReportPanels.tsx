@@ -238,7 +238,7 @@ export function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
  * with the reason under them, and what will be posted is what is lit. The author's own answer stays
  * in the sheet, so correcting the reading (or taking the section off) gives it back. Somebody who wasn't
  * on the ice is offered *Don't go* alone (D629). *How good it was* is theirs whatever the ice did, if they
- * were out on it (D650).
+ * were out on it (D703).
  */
 function Audience({
   sheet,

@@ -1,5 +1,5 @@
 /**
- * **How it was, from somebody who wasn't on it** (D650): one rule, read by the web, the phone, the server
+ * **How it was, from somebody who wasn't on it** (D703): one rule, read by the web, the phone, the server
  * and the emails.
  *
  * *Great*, *Good* and *Fair* each say that the ice was skated and how well. From shore nobody skated it, and

@@ -919,7 +919,7 @@ export function validateReportInput(
   if (input.skateEndPrecision !== undefined) normalized.skateEndPrecision = input.skateEndPrecision;
   if (input.observedFrom !== undefined) normalized.observedFrom = input.observedFrom;
   if (sightings.length > 0) normalized.sightings = sightings;
-  // Left off rather than refused, so an older phone's *Great* from shore still posts (D650).
+  // Left off rather than refused, so an older phone's *Great* from shore still posts (D703).
   const quality = shownQuality(input);
   if (quality !== undefined) normalized.skateQuality = quality;
   const readingsKept = { readings: normalizedReadings };
