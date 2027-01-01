@@ -1073,6 +1073,46 @@ describe('data into the map', () => {
     expect(goTo()).toBe(1);
   });
 
+  describe('a hazard opened from a report', () => {
+    const opened = (over = {}) =>
+      panelMapSpec('mascoma', { hazardId: 'h1', reveal: true, ...over });
+    const NO_PHOTOS = { type: 'FeatureCollection' as const, features: [] };
+    const at = (x: number, y: number) =>
+      vi.spyOn(map(), 'project').mockReturnValue({ x, y } as never);
+
+    it('is gone to once where it’s off the map, and a pan after that is left alone', async () => {
+      const { rerender } = await mount();
+      at(1400, 400);
+      rerender(<Harness spec={opened()} />);
+      expect(map().panBy).toHaveBeenCalledExactlyOnceWith([440, 0]);
+      rerender(<Harness spec={opened({ photos: { key: 'p', data: NO_PHOTOS } })} />);
+      expect(map().panBy).toHaveBeenCalledOnce();
+      // Opened again, it's asked for again.
+      rerender(<Harness spec={lakeMapSpec('mascoma')} />);
+      rerender(<Harness spec={opened()} />);
+      expect(map().panBy).toHaveBeenCalledTimes(2);
+    });
+
+    it('moves nothing where it can be seen', async () => {
+      const { rerender } = await mount();
+      at(500, 400);
+      rerender(<Harness spec={opened()} />);
+      expect(map().panBy).not.toHaveBeenCalled();
+      expect(map().fitBounds).toHaveBeenCalledOnce();
+    });
+
+    it('waits for the page’s own frame', async () => {
+      const order: string[] = [];
+      const spec = opened();
+      render(<Harness spec={spec} />);
+      map().fitBounds.mockImplementation(() => order.push('frame'));
+      map().panBy.mockImplementation(() => order.push('mark'));
+      at(1400, 400);
+      await act(async () => map().fire('load'));
+      expect(order).toEqual(['frame', 'mark']);
+    });
+  });
+
   it('hides the put-ins with their switch, and their key with them', async () => {
     useSkaterMapStore.setState({ layers: { ...DEFAULT_MAP_LAYERS, putIns: false } });
     await mount();

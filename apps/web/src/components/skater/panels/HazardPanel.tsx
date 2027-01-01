@@ -112,11 +112,19 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const loading = usePanelLoadingSpec();
   const { source, behind } = usePanelDoor(loading.focus);
   const fromMap = source === 'map' || source === 'water_body';
+  // Opened from a report on this lake, whose map this is: it's left as it is, and only goes to a mark that
+  // can't be seen (`reveal`).
+  const fromReport =
+    source === undefined && bodyId !== undefined && loading.focus?.bodyId === bodyId;
   const fit = useMemo(
     () =>
       strayFit ??
-      (phone ? hazardCardFit(`hazard:${hazardId}`, hazardBbox, bodyBbox, fromMap) : undefined),
-    [strayFit, phone, hazardId, hazardBbox, bodyBbox, fromMap],
+      (!phone
+        ? undefined
+        : fromReport
+          ? null
+          : hazardCardFit(`hazard:${hazardId}`, hazardBbox, bodyBbox, fromMap)),
+    [strayFit, phone, hazardId, hazardBbox, bodyBbox, fromMap, fromReport],
   );
   // **The camera waits for both reads — the camera, and nothing else.** `bodyId` alone is not
   // enough to frame on: it arrives with the hazard, one round trip before the lake does, and
@@ -136,9 +144,11 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
         : panelMapSpec(bodyId, {
             hazardId,
             ...(subAreaId !== undefined ? { subAreaId } : {}),
-            ...(framed ? (fit ? { fit } : {}) : { fit: loading.fit }),
+            ...(framed ? (fit !== undefined ? { fit } : {}) : { fit: loading.fit }),
+            // From the map or the lake's own list, the camera stays as they have it (board 2.1).
+            reveal: framed && !fromMap,
           }),
-    [bodyId, subAreaId, framed, hazard, hazardId, fit, loading],
+    [bodyId, subAreaId, framed, hazard, hazardId, fit, loading, fromMap],
   );
   useMapSpec(spec);
   usePanelViewed('hazard_viewed', hazardId);

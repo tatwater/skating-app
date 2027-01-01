@@ -343,7 +343,7 @@ describe('HazardPanel', () => {
     expect(screen.getByText('Recently seen')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Mascoma Lake' })).toHaveAttribute('href', '/water/w1');
     const spec = useSkaterMapStore.getState().specs.view;
-    expect(spec?.focus).toEqual({ bodyId: 'w1', hazardId: 'h1' });
+    expect(spec?.focus).toEqual({ bodyId: 'w1', hazardId: 'h1', reveal: true });
     expect(fakes.capture).toHaveBeenCalledWith('hazard_viewed', { source: 'deep_link' });
     expect(panelFakes.actions.get('weather:getWeatherSinceForBody')).toHaveBeenCalledWith({
       hazardId: 'h1',
@@ -368,6 +368,28 @@ describe('HazardPanel', () => {
       renderPanel();
       await screen.findByRole('dialog', { name: 'Open water / lead' });
       expect(framedAs()).toMatchObject({ kind: 'point', key: 'card:hazard:h1' });
+    } finally {
+      restore();
+    }
+  });
+
+  it('opened from a report, asks the map for its mark and leaves the frame be; pressed on the map or the list, neither', async () => {
+    seed();
+    const restore = stubPhone();
+    try {
+      const shown = () => useSkaterMapStore.getState().specs.view;
+      // The report's own map was on this lake, and its door says nothing.
+      openOverLake(<HazardPanel hazardId="h1" />);
+      await screen.findByRole('dialog', { name: 'Open water / lead' });
+      expect(shown()).toMatchObject({ focus: { hazardId: 'h1', reveal: true }, fit: null });
+      cleanup();
+      for (const panelSource of ['map', 'water_body']) {
+        panelFakes.state = { panelSource };
+        openOverLake(<HazardPanel hazardId="h1" />);
+        await screen.findByRole('dialog', { name: 'Open water / lead' });
+        expect(shown()?.focus).toEqual({ bodyId: 'w1', hazardId: 'h1' });
+        cleanup();
+      }
     } finally {
       restore();
     }

@@ -87,6 +87,7 @@ import {
   resolveMapSpec,
 } from './mapSpec';
 import { forgetPress, pressOpened } from './openedPress';
+import { onceStill, showOnMap } from './showOnMap';
 import { activeMapHandlers, publishMapInstance, useLatest } from './useMapSpec';
 import { useSkaterMapData, type ViewportQuery } from './useSkaterMapData';
 
@@ -420,6 +421,8 @@ export default function SkaterMapCanvas() {
   /** The map last sent to a frame, which it may still be on its way to. */
   const framing = useRef<maplibregl.Map | null>(null);
   const [pendingFit, setPendingFit] = useState<MapFit | null>(null);
+  /** The same, as of this commit rather than the next. */
+  const aboutToFit = useRef(false);
 
   useEffect(() => {
     const map = liveMap();
@@ -454,7 +457,10 @@ export default function SkaterMapCanvas() {
         case 'fit': {
           const key = fitKey(op.fit);
           if (key === null) lastFitKey.current = null;
-          else if (key !== lastFitKey.current) setPendingFit(op.fit);
+          else if (key !== lastFitKey.current) {
+            aboutToFit.current = true;
+            setPendingFit(op.fit);
+          }
           break;
         }
         case 'overlay': {
@@ -517,6 +523,7 @@ export default function SkaterMapCanvas() {
         : key;
     framing.current = map;
     movedByHand.current = false;
+    aboutToFit.current = false;
     setPendingFit(null);
   }, [pendingFit, focusBody, bayOnLake, liveMap, specRef]);
 
@@ -770,6 +777,21 @@ export default function SkaterMapCanvas() {
     const [depth] = controlBoxes(DEPTH_KEY);
     return boxes.filter((box) => box.left !== depth?.left || box.top !== depth.top);
   }, [containerRef, controlBoxes, boxesIn, reserved]);
+  // A hazard opened from a report or a link, off the map as it stands or under something: the map goes to it,
+  // once whatever frame the page asked for is in. In plain view already, nothing moves.
+  const openedHazard = spec.focus?.reveal ? (spec.focus.hazardId ?? null) : null;
+  const revealed = useRef<string | null>(null);
+  useEffect(() => {
+    if (openedHazard === null) revealed.current = null;
+    const map = liveMap();
+    const mark = data.hazardMarks.find((m) => standsFor(m, openedHazard));
+    if (!map || !mark || revealed.current === openedHazard || pendingFit || aboutToFit.current)
+      return;
+    return onceStill(map, () => {
+      revealed.current = openedHazard;
+      showOnMap(map, map.project([mark.lng, mark.lat]), covers());
+    });
+  }, [openedHazard, data.hazardMarks, pendingFit, liveMap, covers]);
   // The depth key gives way to a mark: on a phone's map it would lie over a put-in, or a hazard.
   const onMarksPlaced = useCallback(
     (marks: readonly Rect[]) => {
