@@ -161,7 +161,9 @@ describe('someone else’s profile', () => {
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Block Pat Lacasse?')).toBeInTheDocument();
     // What they'd want to know first: who's told, and what the other one can still do.
-    expect(dialog).toHaveAccessibleDescription(/They aren’t told/);
+    expect(dialog).toHaveAccessibleDescription(
+      /We don’t tell them, but they’ll see “Blocked” on your reports/,
+    );
     expect(dialog).toHaveAccessibleDescription(/can still see your reports and comment on them/);
     expect(dialog).toHaveAccessibleDescription(/reports stay on the map/);
     const confirm = within(dialog).getByRole('button', { name: 'Block' });
@@ -293,6 +295,21 @@ describe('someone else’s profile', () => {
       page();
       expect(screen.getByText('Profile not available')).toBeInTheDocument();
       expect(screen.queryByText(/block/i)).toBeNull();
+    });
+
+    it('isn’t said of somebody on their way out, who isn’t here for anyone', () => {
+      fakes.queries.set('blocks:myBlocks', [{ ...THEM, leaving: true }]);
+      page();
+      expect(screen.getByText('Profile not available')).toBeInTheDocument();
+    });
+
+    it('isn’t asked for somebody suspended, whom the server would refuse', () => {
+      fakes.queries.set('profiles:current', { _id: 'me', status: 'suspended' });
+      fakes.queries.set('blocks:myBlocks', () => {
+        throw new ConvexError('Account is suspended');
+      });
+      page();
+      expect(screen.getByText('Profile not available')).toBeInTheDocument();
     });
 
     it('waits for the answer rather than saying the wrong one first', () => {

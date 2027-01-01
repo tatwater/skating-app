@@ -50,7 +50,7 @@ export function BlockDialog({
           >
             <p>
               You won’t see each other’s profiles or comments, and you won’t be notified of theirs.
-              They aren’t told.
+              We don’t tell them, but they’ll see “Blocked” on your reports.
             </p>
             <p>
               They can still see your reports and comment on them. Other people will see those

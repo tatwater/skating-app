@@ -109,6 +109,18 @@ describe('blocks.myBlocks', () => {
   });
 });
 
+describe('blocks.myBlocks, of somebody on their way out', () => {
+  test('says so, since their own page is nobody’s to find', async () => {
+    const t = convexTest(schema, modules);
+    const a = await seedUser(t, 'a');
+    const b = await seedUser(t, 'b');
+    await a.as.mutation(api.blocks.block, { targetUserId: b.id });
+    expect((await a.as.query(api.blocks.myBlocks, {}))[0]).not.toHaveProperty('leaving');
+    await t.run((ctx) => ctx.db.patch(b.id, { deletionRequestedAt: 1 }));
+    expect(await a.as.query(api.blocks.myBlocks, {})).toMatchObject([{ leaving: true }]);
+  });
+});
+
 describe('blocks.blockedUserIds', () => {
   test('unions both directions — outgoing AND incoming blocks (D32)', async () => {
     const t = convexTest(schema, modules);

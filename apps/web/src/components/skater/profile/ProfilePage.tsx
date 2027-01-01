@@ -2,7 +2,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBan, faPen, faRotateLeft } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { DELETION_GRACE_MS, isLeaving, normalizeUsername } from '@skating/core';
+import { canActNow, DELETION_GRACE_MS, isLeaving, normalizeUsername } from '@skating/core';
 import type { HistoryState } from '@tanstack/react-router';
 import { useMutation, useQueries, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
@@ -72,10 +72,9 @@ export function ProfilePage({
   const unblock = useMutation(api.blocks.unblock);
   // The reader's own blocks and nobody else's: somebody who was blocked by this person finds them not
   // available, as they'd find a page that isn't there.
-  const myBlocks = useQuery(
-    api.blocks.myBlocks,
-    useSignedInArgs(profile === null && me ? {} : 'skip'),
-  );
+  // Somebody suspended isn't asked about: the server has no list of theirs to give.
+  const asksBlocks = profile === null && me != null && canActNow(me, Date.now());
+  const myBlocks = useQuery(api.blocks.myBlocks, useSignedInArgs(asksBlocks ? {} : 'skip'));
 
   const [blocking, setBlocking] = useState(false);
   const [blockState, setBlockState] = useState<DialogState>('idle');
@@ -87,8 +86,9 @@ export function ProfilePage({
   if (profile === undefined) model = { kind: 'loading' };
   else if (profile === null) {
     const handle = normalizeUsername(username);
-    const theirs = myBlocks?.find((b) => b.username === handle);
-    if (me !== null && myBlocks === undefined) model = { kind: 'loading' };
+    // Somebody on their way out isn't here for anyone, the people who blocked them included.
+    const theirs = myBlocks?.find((b) => b.username === handle && !b.leaving);
+    if (me === undefined || (asksBlocks && myBlocks === undefined)) model = { kind: 'loading' };
     else if (theirs === undefined) model = { kind: 'unavailable' };
     else {
       model = {
