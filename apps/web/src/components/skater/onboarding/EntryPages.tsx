@@ -20,7 +20,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useAnalytics } from '@/lib/analytics';
 import { analyticsConfigured } from '@/lib/analyticsClient';
 import { carryAccount, carryHomeTown, useEntryStore } from '@/lib/entryHold';
-import { useSignOut } from '@/lib/sheetOwner';
 
 import { AnalyticsStep } from '../analytics/AnalyticsAsk';
 import { useAnalyticsAnswer } from '../analytics/useAnalyticsAnswer';
@@ -32,6 +31,7 @@ import {
 } from '../settings/geocoder';
 import { ProfilePhoto } from '../settings/ProfilePhoto';
 import { useProfilePhoto } from '../settings/useProfilePhoto';
+import { useSignOutQuestion } from '../settings/useSignOutQuestion';
 import { AccountStep, type UsernameAvailability } from './AccountStep';
 import { clientReport, toastRefusal, toastSaveRefusal } from './consentRefusal';
 import { type OnboardingStep, onboardingStepShown, welcomeStepShown } from './entrySearch';
@@ -86,7 +86,7 @@ export function OnboardingPage({
 }) {
   const email = useEmail();
   const { user } = useUser();
-  const signOut = useSignOut();
+  const [signOut, question] = useSignOutQuestion();
   const account = useEntryStore((s) => s.account);
   const fields = useEntryStore((s) => s.fields);
   const taken = useEntryStore((s) => s.taken);
@@ -100,44 +100,53 @@ export function OnboardingPage({
 
   if (shown === 'terms') {
     return (
-      <TermsFlow
-        account={account}
-        step={ONBOARDING_COPY.terms.step}
-        email={email}
-        onBackToAccount={() => onStep('account')}
-        onSignOut={() => void signOut()}
-      />
+      <>
+        <TermsFlow
+          account={account}
+          step={ONBOARDING_COPY.terms.step}
+          email={email}
+          onBackToAccount={() => onStep('account')}
+          onSignOut={signOut}
+        />
+        {question}
+      </>
     );
   }
   return (
-    <AccountStep
-      initial={fields}
-      prefillName={clerkNameParts(user)}
-      taken={taken}
-      now={Date.now()}
-      email={email}
-      useAvailability={useUsernameAvailability}
-      onContinue={(typed, draft) => {
-        carryAccount(typed, draft);
-        onStep('terms');
-      }}
-      onSignOut={() => void signOut()}
-    />
+    <>
+      <AccountStep
+        initial={fields}
+        prefillName={clerkNameParts(user)}
+        taken={taken}
+        now={Date.now()}
+        email={email}
+        useAvailability={useUsernameAvailability}
+        onContinue={(typed, draft) => {
+          carryAccount(typed, draft);
+          onStep('terms');
+        }}
+        onSignOut={signOut}
+      />
+      {question}
+    </>
   );
 }
 
 /** `/terms` (boards 10.3–10.5 for an existing account): the Terms step alone, no counter. */
 export function TermsPage() {
   const email = useEmail();
-  const signOut = useSignOut();
+  const [signOut, question] = useSignOutQuestion();
   return (
-    <TermsFlow
-      account={null}
-      step={null}
-      email={email}
-      onBackToAccount={() => {}}
-      onSignOut={() => void signOut()}
-    />
+    <>
+      <TermsFlow
+        account={null}
+        step={null}
+        email={email}
+        onBackToAccount={() => {}}
+        onSignOut={signOut}
+      />
+      {question}
+    </>
   );
 }
 
@@ -159,8 +168,18 @@ function localZone(): string {
  */
 export function KnowBeforeYouGoPage() {
   const email = useEmail();
-  const signOut = useSignOut();
   const analytics = useAnalytics();
+  /** Which *Sign out* was pressed: the season card's own is counted, once they do leave. */
+  const fromSeason = useRef(false);
+  const [signOut, question] = useSignOutQuestion({
+    onLeaving: () => {
+      if (fromSeason.current) analytics.capture('season_check_signed_out');
+    },
+  });
+  const signOutFrom = (season: boolean) => () => {
+    fromSeason.current = season;
+    signOut();
+  };
   const { sessionId } = useAuth();
   const profile = useQuery(api.profiles.current, {});
   const watch = useQuery(api.consent.watchAnchor, {});
@@ -183,12 +202,15 @@ export function KnowBeforeYouGoPage() {
 
   if (outdated) {
     return (
-      <OutdatedStep
-        kicker={KNOW_BEFORE_YOU_GO_NAME}
-        email={email}
-        onReload={reloadPage}
-        onSignOut={() => void signOut()}
-      />
+      <>
+        <OutdatedStep
+          kicker={KNOW_BEFORE_YOU_GO_NAME}
+          email={email}
+          onReload={reloadPage}
+          onSignOut={signOut}
+        />
+        {question}
+      </>
     );
   }
   if (flavor === null || !profile) return null;
@@ -236,30 +258,30 @@ export function KnowBeforeYouGoPage() {
   };
 
   return (
-    <KnowBeforeYouGoFlow
-      step={profile.welcomeStep !== undefined ? ONBOARDING_COPY.questions.step : null}
-      // Straight from the receipt: the first question, never the season card.
-      flavor={fromReceipt ? 'never' : flavor}
-      season={
-        profile.knowBeforeYouGoAt !== undefined
-          ? {
-              label: watch?.label ?? KNOW_BEFORE_YOU_GO_NAME,
-              displayName: profile.displayName,
-              givenName: profile.givenName,
-              lastAt: profile.knowBeforeYouGoAt,
-              timeZone: localZone(),
-            }
-          : undefined
-      }
-      busy={busy}
-      email={email}
-      onComplete={() => void onComplete()}
-      onSeasonSignOut={() => {
-        analytics.capture('season_check_signed_out');
-        void signOut();
-      }}
-      onSignOut={() => void signOut()}
-    />
+    <>
+      <KnowBeforeYouGoFlow
+        step={profile.welcomeStep !== undefined ? ONBOARDING_COPY.questions.step : null}
+        // Straight from the receipt: the first question, never the season card.
+        flavor={fromReceipt ? 'never' : flavor}
+        season={
+          profile.knowBeforeYouGoAt !== undefined
+            ? {
+                label: watch?.label ?? KNOW_BEFORE_YOU_GO_NAME,
+                displayName: profile.displayName,
+                givenName: profile.givenName,
+                lastAt: profile.knowBeforeYouGoAt,
+                timeZone: localZone(),
+              }
+            : undefined
+        }
+        busy={busy}
+        email={email}
+        onComplete={() => void onComplete()}
+        onSeasonSignOut={signOutFrom(true)}
+        onSignOut={signOutFrom(false)}
+      />
+      {question}
+    </>
   );
 }
 
@@ -299,15 +321,18 @@ export function WelcomePage({
 /** Usage analytics (B07-4): Yes or No, saved to the profile; the page moves on when it lands. */
 function WelcomeAnalytics() {
   const email = useEmail();
-  const signOut = useSignOut();
+  const [signOut, question] = useSignOutQuestion();
   const { busy, answer } = useAnalyticsAnswer();
   return (
-    <AnalyticsStep
-      busy={busy}
-      onAnswer={(value) => void answer(value)}
-      email={email}
-      onSignOut={() => void signOut()}
-    />
+    <>
+      <AnalyticsStep
+        busy={busy}
+        onAnswer={(value) => void answer(value)}
+        email={email}
+        onSignOut={signOut}
+      />
+      {question}
+    </>
   );
 }
 
@@ -328,7 +353,7 @@ function WelcomeAnalytics() {
  */
 function WelcomeHome() {
   const email = useEmail();
-  const signOut = useSignOut();
+  const [signOut, question] = useSignOutQuestion();
   const analytics = useAnalytics();
   const setHome = useMutation(api.profiles.setHome);
   const advance = useMutation(api.consent.advanceWelcome);
@@ -383,53 +408,56 @@ function WelcomeHome() {
   };
 
   return (
-    <HomeStep
-      address={address}
-      onAddressChange={(value) => {
-        setChosen(null);
-        setAddress(value);
-        // The picked address is gone, and its town with it; a typed address supersedes a locate.
-        carryHomeTown(null);
-        supersede();
-      }}
-      lookup={lookup}
-      chosen={chosen}
-      onPick={(s) => {
-        setChosen(s);
-        setAddress(s.label);
-        carryHomeTown(s.town ?? null);
-        supersede();
-      }}
-      locate={locate}
-      saving={saving}
-      skipping={skipping}
-      email={email}
-      onUseLocation={startLocate}
-      onSave={() => {
-        if (chosen === null || busy.current) return;
-        // The picked address supersedes a location still being read: a late fix is dropped.
-        supersede();
-        void save({ lat: chosen.lat, lng: chosen.lng });
-      }}
-      onSkip={async () => {
-        if (busy.current) return;
-        busy.current = true;
-        setSkipping(true);
-        // Skipped: no home, so no address and no town for the Profile step to take from it.
-        forgetPicked();
-        supersede();
-        try {
-          await advance({ from: 'home' });
-          analytics.capture('welcome_step_finished', { step: 'home', outcome: 'skipped' });
-        } catch (error) {
-          toastRefusal(error);
-        } finally {
-          busy.current = false;
-          setSkipping(false);
-        }
-      }}
-      onSignOut={() => void signOut()}
-    />
+    <>
+      <HomeStep
+        address={address}
+        onAddressChange={(value) => {
+          setChosen(null);
+          setAddress(value);
+          // The picked address is gone, and its town with it; a typed address supersedes a locate.
+          carryHomeTown(null);
+          supersede();
+        }}
+        lookup={lookup}
+        chosen={chosen}
+        onPick={(s) => {
+          setChosen(s);
+          setAddress(s.label);
+          carryHomeTown(s.town ?? null);
+          supersede();
+        }}
+        locate={locate}
+        saving={saving}
+        skipping={skipping}
+        email={email}
+        onUseLocation={startLocate}
+        onSave={() => {
+          if (chosen === null || busy.current) return;
+          // The picked address supersedes a location still being read: a late fix is dropped.
+          supersede();
+          void save({ lat: chosen.lat, lng: chosen.lng });
+        }}
+        onSkip={async () => {
+          if (busy.current) return;
+          busy.current = true;
+          setSkipping(true);
+          // Skipped: no home, so no address and no town for the Profile step to take from it.
+          forgetPicked();
+          supersede();
+          try {
+            await advance({ from: 'home' });
+            analytics.capture('welcome_step_finished', { step: 'home', outcome: 'skipped' });
+          } catch (error) {
+            toastRefusal(error);
+          } finally {
+            busy.current = false;
+            setSkipping(false);
+          }
+        }}
+        onSignOut={signOut}
+      />
+      {question}
+    </>
   );
 }
 
@@ -464,7 +492,7 @@ function WelcomeProfile({
   visibility: 'public' | 'private';
 }) {
   const email = useEmail();
-  const signOut = useSignOut();
+  const [signOut, question] = useSignOutQuestion();
   const analytics = useAnalytics();
   const update = useMutation(api.profiles.updateProfile);
   const advance = useMutation(api.consent.advanceWelcome);
@@ -506,22 +534,25 @@ function WelcomeProfile({
   };
 
   return (
-    <ProfileStep
-      photo={
-        <ProfilePhoto
-          name={name}
-          {...photo}
-          words={{ add: <AddPhotoLabel />, hint: ONBOARDING_COPY.profile.photoHint }}
-        />
-      }
-      draft={draft}
-      onDraftChange={setDraft}
-      saving={saving}
-      skipping={skipping}
-      email={email}
-      onDone={() => void finish('saved')}
-      onSkip={() => void finish('skipped')}
-      onSignOut={() => void signOut()}
-    />
+    <>
+      <ProfileStep
+        photo={
+          <ProfilePhoto
+            name={name}
+            {...photo}
+            words={{ add: <AddPhotoLabel />, hint: ONBOARDING_COPY.profile.photoHint }}
+          />
+        }
+        draft={draft}
+        onDraftChange={setDraft}
+        saving={saving}
+        skipping={skipping}
+        email={email}
+        onDone={() => void finish('saved')}
+        onSkip={() => void finish('skipped')}
+        onSignOut={signOut}
+      />
+      {question}
+    </>
   );
 }
