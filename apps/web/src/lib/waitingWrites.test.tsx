@@ -124,6 +124,11 @@ class Socket {
   open() {
     this.readyState = 1;
     this.onopen?.();
+    // Convex's client hangs up on a server it hasn't heard from in a minute.
+    const ping = setInterval(() => {
+      if (this.readyState === 1 && !this.deaf) this.say({ type: 'Ping' });
+      else clearInterval(ping);
+    }, 15_000);
   }
   drop() {
     this.readyState = 3;
@@ -303,7 +308,10 @@ describe('Clerk can’t be reached, and everything else can', () => {
   it('a page just opened says so too when it’s only out of reach, as long as Clerk takes over it', async () => {
     m.clerk = unreachable;
     await open();
-    await pass(12 * 60_000);
+    // Four asks of Convex's, at 162 s of Clerk's tries each.
+    await pass(10 * 60_000);
+    expect(read.signIn).toBe('settling');
+    await pass(60_000);
     expect(read.signIn).toBe('refused');
   });
 
