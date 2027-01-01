@@ -460,12 +460,14 @@ export function PlacingFrameView({
                     compact
                     label={sectorLabel(sector, partAxis(pending.where, body))}
                     {...(pending.where?.sector === sector ? { tier: 'solid' as const } : {})}
-                    onClick={() =>
+                    onClick={() => {
+                      // A part takes the spot's place, and what was said of the spot goes with it.
+                      setLetGo(null);
                       setPending((p) => ({
                         ...p,
                         where: patchPart(p.where, p.where?.sector === sector ? undefined : sector),
-                      }))
-                    }
+                      }));
+                    }}
                   />
                 ))}
               </fieldset>

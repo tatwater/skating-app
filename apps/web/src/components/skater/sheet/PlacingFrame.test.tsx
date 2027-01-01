@@ -465,6 +465,15 @@ describe('open water on a lake too long for its parts', () => {
     expect(screen.getByText('Near Burlington')).toBeInTheDocument();
   });
 
+  it('a part picked in the spot’s place isn’t told the spot was too far off', () => {
+    ask({ ...named, sector: 'E' });
+    press('A part of the lake');
+    tap({ lat: 44.3, lng: -73.33 });
+    expect(screen.getByText(/too far from Burlington/)).toBeInTheDocument();
+    press('Near shore');
+    expect(screen.queryByText(/too far from Burlington/)).toBeNull();
+  });
+
   it('a spot cleared leaves the landmark chosen, and its water to mark', () => {
     ask(named);
     tap({ lat: 44.3, lng: -73.33 });
