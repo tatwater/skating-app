@@ -14,9 +14,9 @@ import { dayMonth, recordDate } from '../../frame/bodyModel';
  * The Standing tab's arithmetic: what keeps an active body active at each 1 July rollover, laid on
  * the years ahead. Pure, with `now` passed in.
  *
- * The rule is core's `retentionReason` (D177, D245): any one of use within the last
- * `INACTIVE_SEASONS` completed seasons, a positive map boost, a favorite or a saved put-in keeps an
- * active body active. Three of those hold until someone takes them away, so their lanes run off
+ * The rule is core's `retentionReason` (D177, D245, D740): any one of use within the last
+ * `INACTIVE_SEASONS` completed seasons, a positive map boost, a favorite, a saved put-in or a lake
+ * cam keeps an active body active. All but use hold until something changes, so their lanes run off
  * the end; use lapses on a date the calendar alone decides, so its lane stops there.
  */
 
@@ -49,10 +49,16 @@ export type RetentionFacts = {
    * past the rollover's bounds is kept though this tab counts it whole). `null`: not recorded.
    */
   putInKeeps: boolean | null;
+  /** How many of its lake cams keep it active (D740), as the next rollover would count them. */
+  lakeCams: number | null;
+  /** It has more cameras than the rule reads: there are at least `lakeCams`. */
+  lakeCamsCapped?: boolean;
+  /** Whether its cameras keep it active at the next rollover, as `putInKeeps`. */
+  lakeCamKeeps: boolean | null;
 };
 
 export type RetentionLane = {
-  key: 'curated' | 'favorited' | 'put_in' | 'activity';
+  key: 'curated' | 'favorited' | 'put_in' | 'lake_cam' | 'activity';
   label: string;
   value: string;
   /** Where it stops holding: the rollover it fails at. `null` holds until someone changes it. */
@@ -112,6 +118,12 @@ const KIND_WORD: Record<ActivityKind, string> = {
 const plural = (n: number, one: string, many: string) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
+/** How many keep it; *Keeps it* where the rollover says so and no count does. */
+function countWords(n: number | null, capped: boolean | undefined, one: string, many: string) {
+  if (n === null || n === 0) return 'Keeps it';
+  return capped ? `${n.toLocaleString('en-US')}+ ${many}` : plural(n, one, many);
+}
+
 /**
  * The lanes for an **active** body. A reason that doesn't hold draws no lane; a reason nobody has
  * read yet draws none either, and is named in `notRecorded` so the foot never claims more than it
@@ -152,12 +164,15 @@ export function retentionModel(facts: RetentionFacts, now: number): RetentionMod
       key: 'put_in',
       label: 'Saved put-ins',
       // Past the read's end the number is a floor, never presented as whole.
-      value:
-        facts.savedPutIns === null || facts.savedPutIns === 0
-          ? 'Keeps it'
-          : facts.savedPutInsCapped
-            ? `${facts.savedPutIns.toLocaleString('en-US')}+ put-ins`
-            : plural(facts.savedPutIns, 'put-in', 'put-ins'),
+      value: countWords(facts.savedPutIns, facts.savedPutInsCapped, 'put-in', 'put-ins'),
+      end: null,
+    });
+  }
+  if (facts.lakeCamKeeps === true) {
+    lanes.push({
+      key: 'lake_cam',
+      label: 'Lake cams',
+      value: countWords(facts.lakeCams, facts.lakeCamsCapped, 'camera', 'cameras'),
       end: null,
     });
   }
@@ -165,7 +180,7 @@ export function retentionModel(facts: RetentionFacts, now: number): RetentionMod
   const activityHolds =
     activity != null &&
     retentionReason(
-      { lastActivityAt: activity.at, favorited: false, hasPutIn: false },
+      { lastActivityAt: activity.at, favorited: false, hasPutIn: false, hasLakeCam: false },
       seasonOf(now) + 1,
     ) === 'activity';
   if (activity && activityHolds) {
@@ -183,6 +198,7 @@ export function retentionModel(facts: RetentionFacts, now: number): RetentionMod
     facts.curatedBoost === null && 'the map boost',
     facts.favorites === null && 'favorites',
     facts.putInKeeps === null && 'saved put-ins',
+    facts.lakeCamKeeps === null && 'lake cams',
     facts.lastActivity === null && 'the last report',
   ].filter((m): m is string => m !== false);
 

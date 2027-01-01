@@ -43,6 +43,7 @@ import {
   SCOPE_ALL,
   STANDING_BEAT_MS,
   STANDING_STALE_MS,
+  seasonOf,
   standingOf,
   standingWalkGoing,
   standingWindow,
@@ -62,6 +63,7 @@ import {
 import { DRY_RUN_NOTE } from './importRuns';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
+import { camsHoldingLake } from './lib/lakeCams/rows';
 import { DOC_MAX, OverBudget, ReadBudget, sizePage } from './lib/readBudget';
 import {
   affords,
@@ -250,7 +252,7 @@ export const listRecentActivations = query({
 const FAVORITES_CAP = 1_000;
 
 /**
- * **The facts the retention rule reads about one body** (D177, D245) — the Standing tab's lanes:
+ * **The facts the retention rule reads about one body** (D177, D245, D740) — the Standing tab's lanes:
  *
  * - `lastActivity` — the newest report, matched track or hazard on it, and which; absent when there
  *   has never been one (`lastActivityOf`, the reads `lastActivityAt` makes for the rollover);
@@ -259,7 +261,9 @@ const FAVORITES_CAP = 1_000;
  * - `favorites` — how many skaters favorited it, counted to {@link FAVORITES_CAP} (`favoritesCapped`);
  * - `savedPutIns` — its saved put-ins, by the rollover's rule (`hasSavedPutIn`): the `visible` rows
  *   (official, mapped, or a persisted derived one) no moderator's hidden coordinate suppresses, among
- *   the stored rows read (`savedPutInsCapped` when there are more).
+ *   the stored rows read (`savedPutInsCapped` when there are more);
+ * - `lakeCams` — its cameras that keep it active at the next rollover (`camsHoldingLake`, D740), if
+ *   nothing about them changes first (`lakeCamsCapped` when there are more than the rule reads).
  *
  * `null` for a body that doesn't exist.
  */
@@ -293,6 +297,7 @@ export const retentionForBody = query({
       .take(FAVORITES_CAP + 1);
     // The rollover's own rule, so the tab and the walk cannot disagree about a launch.
     const putIns = await savedPutInsOf(ctx, waterBodyId, SAVED_PUT_IN_TAB_READ);
+    const cams = await camsHoldingLake(ctx, waterBodyId, seasonOf(Date.now()) + 1);
     return {
       ...(lastActivity !== undefined ? { lastActivity } : {}),
       ...(curatedBoost !== undefined ? { curatedBoost } : {}),
@@ -310,6 +315,10 @@ export const retentionForBody = query({
        * one above: a body past the rollover's bounds is kept there though this tab counts it whole.
        */
       putInKeeps: await hasSavedPutIn(ctx, waterBodyId),
+      lakeCams: cams.holding,
+      lakeCamsCapped: cams.capped,
+      /** Whether its cameras keep it active at the rollover, by the same read. */
+      lakeCamKeeps: cams.keeps,
     };
   },
 });
@@ -321,7 +330,8 @@ export const retentionForBody = query({
  * campaign** (A07b, founder call 2026-09-16, option (b)).
  *
  * A body stays active on any evidence of *access or use*: a put-in, a curated boost, any human
- * attachment (a report, a hazard, a track, a favorite, a bounty, a body feature, a hand-drawn bay),
+ * attachment (a report, a hazard, a track, a favorite, a bounty, a body feature, a hand-drawn bay, a
+ * lake cam), as the prunes do — any camera's row, as any put-in's: the July rule is the narrower one —
  * an admission by request, a user-drawn origin, or a name on the caller's keep list (the
  * design-corpus mentions, matched offline by `seed-destinations seed-standing`). Everything else
  * becomes dormant with reason `inactive` — and comes back the moment someone reports, tracks or
@@ -434,16 +444,17 @@ function madeDormantThisJuly(body: Doc<'waterBodies'>, carrySince: number | unde
 
 /**
  * One page of the season rollover: every active body with no evidence of use in the retention
- * window, no standing human decision and no saved put-in becomes dormant (`inactive`) — or, dry, is
+ * window, no standing human decision, no saved put-in and no lake cam that counts becomes dormant (`inactive`) — or, dry, is
  * counted as one that would.
  *
  * `season` is the season being rolled *into*; the window is the `INACTIVE_SEASONS` before it — see
- * `inactivityCutoffMs`. Up to six index reads per active body (three for `lastActivityAt`, one for a
- * favorite, and the saved-put-in rule's two bounded reads — its visible rows, then its hidden
- * coordinates only when it has any: `savedPutInsOf`), one for its library row when it goes dormant,
+ * `inactivityCutoffMs`. Up to seven index reads per active body (three for `lastActivityAt`, one for a
+ * favorite, the saved-put-in rule's two bounded reads — its visible rows, then its hidden
+ * coordinates only when it has any: `savedPutInsOf` — and one for its lake cams), one more for each
+ * camera it has (`camsHoldingLake`), one for its library row when it goes dormant,
  * plus the demotion's own, each body in its own nested transaction (below). `retainedBy` names what
- * kept each retained body, first reason first (see `retentionReason`): its `put_in` count is the bodies
- * only a put-in kept (D245). `dormant` is the page's share of the going-dormant list (D410), in
+ * kept each retained body, first reason first (see `retentionReason`): its `put_in` count is the
+ * bodies a put-in kept and nothing before it did (D245), its `lake_cam` those only a camera kept (D740). `dormant` is the page's share of the going-dormant list (D410), in
  * the order the page met them — with, on an applied walk, any body an earlier try of this
  * July's pass made dormant (`carried`, D418). `documentsRead` and `bytesRead` are what the
  * page's transaction read in all, its nested decisions included, so a walk can say what it cost.
@@ -669,6 +680,7 @@ async function rolloverBody(
       curatedBoost: body.curatedBoost,
       favorited: await anyFavorite(ctx, body._id),
       hasPutIn: await hasSavedPutIn(ctx, body._id),
+      hasLakeCam: (await camsHoldingLake(ctx, body._id, season)).keeps,
     },
     season,
   );
@@ -1009,7 +1021,7 @@ export function rolloverStartArgs(season: number, applied: boolean) {
     stages: [
       {
         name: 'rollover',
-        detail: `demoteInactiveBodies — active bodies with nothing in the last ${INACTIVE_SEASONS} seasons and no boost, favorite or saved put-in become dormant`,
+        detail: `demoteInactiveBodies — active bodies with nothing in the last ${INACTIVE_SEASONS} seasons and no boost, favorite, saved put-in or lake cam that counts become dormant`,
       },
     ],
   };
@@ -1104,8 +1116,8 @@ export function walkCounts(t: WalkTally, applied: boolean): { name: string; valu
     { name: 'dormantPages', value: t.dormantPages },
     { name: 'documentsRead', value: t.documentsRead },
     { name: 'bytesRead', value: t.bytesRead },
-    // What kept them, first reason first — `retainedBy.put_in` is the bodies only a put-in kept
-    // (D245), the number a dry run before the first live July is for.
+    // What kept them, first reason first — `retainedBy.put_in` is the bodies a put-in
+    // kept and nothing before it did (D245), `retainedBy.lake_cam` those only a camera kept (D740).
     ...RETENTION_REASONS.map((r) => ({ name: `retainedBy.${r}`, value: t.retainedBy[r] })),
   ];
 }

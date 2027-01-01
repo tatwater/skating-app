@@ -58,6 +58,8 @@ export const LATE_INTERVALS = 3;
 export const LATE_FLOOR_MS = 30 * MINUTE;
 /** The newest looks kept for staff. */
 export const MAX_KEPT_CHECKS = 50;
+/** Dark this long, a camera is listed for staff, in case it has moved. Sooner, it may be a storm. */
+export const DARK_FOR_STAFF_MS = 7 * DAY;
 /** What a picture camera's uptime is measured over. */
 export const UPTIME_WINDOW_MS = 30 * DAY;
 
@@ -69,6 +71,13 @@ export const DEFAULT_VIEW_WIDTH_DEG = 60;
 export const VIEW_WEDGE_METERS = 400;
 /** Cameras this close share one mark. */
 export const SAME_SPOT_METERS = 30;
+
+// --- Which cameras keep a lake active (holds.ts)
+/**
+ * A camera not seen working for this long no longer keeps its lake active through July. A day over a
+ * year: one working on 1 July still counts at the next, leap years too.
+ */
+export const CAMERA_HOLDS_LAKE_MS = 366 * DAY;
 
 // --- How many, and how long
 /** The most cameras staff may add to one water body. A merge may leave a lake with more. */

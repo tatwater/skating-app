@@ -1,5 +1,7 @@
 export * from './address';
 export * from './age';
+export * from './holds';
+export * from './look';
 export * from './pace';
 export * from './placement';
 export * from './settings';

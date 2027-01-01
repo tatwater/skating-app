@@ -1,8 +1,9 @@
 /**
- * `pnpm --filter @skating/seed-lake-cams seed [--prod] [--corpus=<bodies.ndjson>]`
+ * `pnpm --filter @skating/seed-lake-cams seed [--apply] [--prod] [--corpus=<bodies.ndjson>]`
  *
- * **A dry run, and nothing else yet.** It checks `cameras.json`, matches each camera to its water
- * body, writes `.report.json` and changes nothing. The write waits for the phase's contract.
+ * **A dry run unless it's told `--apply`.** It checks `cameras.json`, says which deployment answered,
+ * matches each camera to its water body there, writes `.report.json`, and with `--apply` adds the ones
+ * that are missing. `--prod` is production; without it, dev.
  *
  * `--corpus` matches against the ETL merge's `bodies.ndjson` and reaches no deployment.
  */
@@ -13,7 +14,8 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { convexRun, openTarget } from '@skating/run-log';
 import { readArgs } from './args';
-import { type CandidateBody, describePlan, planLoad } from './plan';
+import { addRows, describeLoaded, type Loaded, lakeFinder, readKnown } from './deployment';
+import { type CandidateBody, describePlan, findWaterBody, type LoadPlan, planLoad } from './plan';
 import type { CameraList } from './types';
 import { validateList } from './validate';
 
@@ -32,23 +34,14 @@ async function bodiesFromFile(path: string): Promise<CandidateBody[]> {
   return bodies;
 }
 
-function bodiesFromDeployment(prod: boolean): CandidateBody[] {
-  const { call } = openTarget(convexRun, { prod, tag: 'lake-cams' });
-  const bodies: CandidateBody[] = [];
-  let cursor: string | undefined;
-  for (;;) {
-    const page = call<{ bodies: CandidateBody[]; cursor: string; isDone: boolean }>(
-      'waterBodies:listNamedForSeeding',
-      cursor === undefined ? {} : { cursor },
-    );
-    bodies.push(...page.bodies);
-    if (page.isDone) return bodies;
-    cursor = page.cursor;
-  }
+/** Says the plan, and keeps it beside what was done with it. */
+function report(plan: LoadPlan, done: Loaded[] | null): void {
+  writeFileSync(REPORT, `${JSON.stringify({ plan, done }, null, 2)}\n`);
+  say(`report written to ${REPORT}`);
 }
 
-async function main(): Promise<number> {
-  const args = readArgs(process.argv.slice(2));
+export async function main(argv: readonly string[]): Promise<number> {
+  const args = readArgs(argv);
   if (!args.ok) {
     say(args.why);
     return 2;
@@ -59,23 +52,43 @@ async function main(): Promise<number> {
     for (const problem of problems) say(problem);
     return 1;
   }
-  const bodies =
-    args.corpus === undefined ? bodiesFromDeployment(args.prod) : await bodiesFromFile(args.corpus);
-  say(`${bodies.length} named water bodies read`);
-  // No query lists the cameras a deployment holds until the contract lands, so none are assumed.
-  const plan = planLoad(list, bodies, []);
+
+  if (args.corpus !== undefined) {
+    const bodies = await bodiesFromFile(args.corpus);
+    say(`${bodies.length} named water bodies read from the file; no deployment asked`);
+    const plan = planLoad(list, (lake) => findWaterBody(lake, bodies), { here: [], gone: [] });
+    for (const line of describePlan(plan)) say(line);
+    report(plan, null);
+    return 0;
+  }
+
+  const { call } = openTarget(convexRun, { prod: args.prod, tag: 'lake-cams' });
+  const known = readKnown(call);
+  say('finding each camera’s lake, one read a lake: about a minute');
+  const plan = planLoad(list, lakeFinder(call), known);
   for (const line of describePlan(plan)) say(line);
-  writeFileSync(REPORT, `${JSON.stringify(plan, null, 2)}\n`);
-  say(`report written to ${REPORT}; nothing else was changed`);
-  return 0;
+  if (!args.apply) {
+    report(plan, null);
+    say('a dry run: nothing was written. --apply adds them');
+    return 0;
+  }
+  const done = addRows(
+    call,
+    plan.create.map(({ row }) => row),
+  );
+  for (const line of describeLoaded(done)) say(line);
+  report(plan, done);
+  return done.some(({ did }) => did === 'refused') ? 1 : 0;
 }
 
-main().then(
-  (status) => {
-    process.exitCode = status;
-  },
-  (error: unknown) => {
-    say(`failed: ${error instanceof Error ? error.message : String(error)}`);
-    process.exitCode = 1;
-  },
-);
+if (import.meta.main) {
+  main(process.argv.slice(2)).then(
+    (status) => {
+      process.exitCode = status;
+    },
+    (error: unknown) => {
+      say(`failed: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = 1;
+    },
+  );
+}

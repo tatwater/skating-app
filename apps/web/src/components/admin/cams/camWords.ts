@@ -1,0 +1,63 @@
+import type { CameraHiddenReason, CameraStanding, OwnerNoSource } from '@skating/core';
+
+/** What staff read about taking a lake cam down, in the Inbox and on the lake's page alike. */
+
+/** How an owner's "no" reached us, as a person picks it. */
+export const OWNER_NO_WORDS: Record<OwnerNoSource, string> = {
+  asked: 'The owner asked',
+  terms: 'Their terms say no',
+};
+
+/** Why a camera is hidden completely, as a person picks it. */
+export const HIDDEN_WORDS: Record<CameraHiddenReason, string> = {
+  owner_wants_no_link: 'The owner doesn’t want the link either',
+  shows_a_home: 'It shows somebody’s home',
+  no_lake_in_view: 'There’s no lake in view',
+  gone_for_good: 'It’s gone for good',
+};
+
+export type TakeDownFact = { label: string; value: string };
+
+/** What *Take it down* does: now, what stays, and later. */
+export function takeDownFacts(standing: CameraStanding, hasLink: boolean): TakeDownFact[] {
+  return [
+    {
+      label: 'Now',
+      value:
+        standing === 'play'
+          ? 'Picture stops, our copy is deleted'
+          : 'We don’t show its picture, and now we never will',
+    },
+    {
+      label: 'Stays',
+      value: hasLink
+        ? 'The mark, with a link to their site'
+        : 'Nothing for skaters: we have no page of theirs to link to',
+    },
+    { label: 'Later', value: 'Can’t be added back without their yes' },
+  ];
+}
+
+/** What *Hide it completely* does. */
+export function hideFacts(
+  standing: CameraStanding,
+  reason: CameraHiddenReason | null,
+): TakeDownFact[] {
+  return [
+    {
+      label: 'Now',
+      value:
+        standing === 'play'
+          ? 'The mark and the link go, our copy is deleted'
+          : 'The mark and the link go',
+    },
+    { label: 'Stays', value: 'Staff still see it here, so we know it if somebody suggests it' },
+    {
+      label: 'Later',
+      value:
+        reason === 'owner_wants_no_link'
+          ? 'Their picture can’t come back without their yes'
+          : 'You can stop hiding it',
+    },
+  ];
+}

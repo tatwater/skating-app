@@ -7,10 +7,11 @@
  * file later disagrees with a row, the console is where it's changed.
  */
 
-import { sourceIdentity } from './identity';
-import type { Camera, CameraList, CameraSource, LatLng } from './types';
+import { cameraSourceKey } from '@skating/core';
+import { type CameraRow, rowOf, staffRowOf } from './row';
+import type { Camera, CameraList, LatLng } from './types';
 
-/** A corpus row, as `waterBodies:listNamedForSeeding` sends it. */
+/** A corpus row, as the ETL's merge writes it. */
 export interface CandidateBody {
   _id: string;
   name?: string;
@@ -18,21 +19,28 @@ export interface CandidateBody {
   bbox?: { minLat: number; minLng: number; maxLat: number; maxLng: number };
 }
 
-/** A camera already in the deployment: whoever added it, and whatever state it is in. */
-export interface ExistingCamera {
-  /** Our key, on a row a run created. */
+/** A camera's lake, or why it has none yet. */
+export type FoundLake = { id: string } | { why: string };
+
+/** How a camera already in the deployment, or deleted from it, is recognized. */
+export interface KnownCamera {
   key?: string;
-  /** Its source, in this list's terms, so a row staff made by hand is recognized too. */
-  source?: CameraSource;
+  sourceKey?: string;
+}
+
+export interface Known {
+  here: readonly KnownCamera[];
+  /** Deleted by staff, so never brought back. */
+  gone: readonly KnownCamera[];
 }
 
 export interface LoadPlan {
-  create: { camera: Camera; waterBodyId: string }[];
+  create: { standing: Camera['standing'] | 'staff only'; row: CameraRow }[];
   /** In the deployment already, so never written. */
-  leave: Camera[];
+  there: string[];
+  gone: string[];
   /** Can't go in yet, and why. */
-  held: { camera: Camera; why: string }[];
-  staffOnly: { create: string[]; leave: string[]; held: { key: string; why: string }[] };
+  held: { key: string; why: string }[];
 }
 
 function contains(box: CandidateBody['bbox'], at: LatLng): boolean {
@@ -51,17 +59,13 @@ function contains(box: CandidateBody['bbox'], at: LatLng): boolean {
  * kilometers apart.
  */
 export function findWaterBody(
-  camera: Camera,
+  { name, state, near }: NonNullable<Camera['waterBody']>,
   bodies: readonly CandidateBody[],
-): { id: string } | { why: string } {
-  const wanted = camera.waterBody;
-  if (wanted === null) return { why: camera.missingWaterBody ?? 'no water body named' };
-  const label = `${wanted.name} (${wanted.state})`;
-  const named = bodies.filter(
-    (b) => b.name === wanted.name && b.states?.includes(wanted.state) === true,
-  );
-  if (named.length === 0) return { why: camera.missingWaterBody ?? `no row named ${label}` };
-  const here = named.filter((b) => contains(b.bbox, wanted.near));
+): FoundLake {
+  const label = `${name} (${state})`;
+  const named = bodies.filter((b) => b.name === name && b.states?.includes(state) === true);
+  if (named.length === 0) return { why: `no row named ${label}` };
+  const here = named.filter((b) => contains(b.bbox, near));
   const [only] = here;
   if (only === undefined) return { why: `no ${label} where the list says it is` };
   if (here.length > 1) return { why: `${here.length} rows named ${label} at the same place` };
@@ -70,54 +74,61 @@ export function findWaterBody(
 
 export function planLoad(
   list: CameraList,
-  bodies: readonly CandidateBody[],
-  existing: readonly ExistingCamera[],
+  lakeOf: (lake: NonNullable<Camera['waterBody']>) => FoundLake,
+  known: Known,
 ): LoadPlan {
-  const keys = new Set(existing.flatMap((row) => (row.key === undefined ? [] : [row.key])));
-  const sources = new Set(
-    existing.flatMap((row) => {
-      const identity = row.source === undefined ? null : sourceIdentity(row.source);
-      return identity === null ? [] : [identity];
-    }),
-  );
-  const plan: LoadPlan = {
-    create: [],
-    leave: [],
-    held: [],
-    staffOnly: { create: [], leave: [], held: [] },
+  const plan: LoadPlan = { create: [], there: [], gone: [], held: [] };
+  const recognizer = (rows: readonly KnownCamera[]) => {
+    const keys = new Set(rows.flatMap((r) => r.key ?? []));
+    const sources = new Set(rows.flatMap((r) => r.sourceKey ?? []));
+    return ({ key, source }: Pick<CameraRow, 'key' | 'source'>) => {
+      const sourceKey = cameraSourceKey(source);
+      return keys.has(key) || (sourceKey !== null && sources.has(sourceKey));
+    };
   };
+  const isHere = recognizer(known.here);
+  const isGone = recognizer(known.gone);
+  /** Whether the deployment knows this camera already, which settles it. */
+  const settled = (row: Pick<CameraRow, 'key' | 'source'>) => {
+    if (isHere(row)) plan.there.push(row.key);
+    else if (isGone(row)) plan.gone.push(row.key);
+    else return false;
+    return true;
+  };
+
   for (const camera of list.cameras) {
-    const identity = sourceIdentity(camera.source);
-    if (keys.has(camera.key) || (identity !== null && sources.has(identity))) {
-      plan.leave.push(camera);
-      continue;
-    }
-    const found = findWaterBody(camera, bodies);
-    if ('id' in found) plan.create.push({ camera, waterBodyId: found.id });
-    else plan.held.push({ camera, why: found.why });
+    const { key, standing, waterBody } = camera;
+    // Its lake isn't needed to recognize it, so one whose lake is gone is still left alone.
+    if (settled(rowOf(camera, ''))) continue;
+    const lake: FoundLake =
+      waterBody === null
+        ? { why: camera.missingWaterBody ?? 'no water body named' }
+        : lakeOf(waterBody);
+    if ('id' in lake) plan.create.push({ standing, row: rowOf(camera, lake.id) });
+    else plan.held.push({ key, why: lake.why });
   }
-  for (const row of list.notGoingIn) {
-    if (keys.has(row.key)) plan.staffOnly.leave.push(row.key);
-    else if (row.covers > 1)
-      plan.staffOnly.held.push({
-        key: row.key,
-        why: `stands for ${row.covers} cameras the list doesn't name one by one`,
+  for (const camera of list.notGoingIn) {
+    const row = staffRowOf(camera);
+    if (settled(row)) continue;
+    if (camera.covers > 1) {
+      plan.held.push({
+        key: camera.key,
+        why: `stands for ${camera.covers} cameras the list doesn't name one by one`,
       });
-    else plan.staffOnly.create.push(row.key);
+    } else plan.create.push({ standing: 'staff only', row });
   }
   return plan;
 }
 
 /** The plan in a few lines, each held camera named: those are somebody's to-do. */
-export function describePlan(plan: LoadPlan): string[] {
-  const count = (standing: Camera['standing']) =>
-    plan.create.filter((c) => c.camera.standing === standing).length;
+export function describePlan({ create, there, gone, held }: LoadPlan): string[] {
+  const count = (standing: LoadPlan['create'][number]['standing']) =>
+    create.filter((c) => c.standing === standing).length;
   return [
-    `${plan.create.length} to add: ${count('show')} to show, ${count('link')} links, ${count('off')} off`,
-    `${plan.leave.length} already there, left alone`,
-    `${plan.held.length} held`,
-    ...plan.held.map(({ camera, why }) => `  ${camera.key}: ${why}`),
-    `staff only: ${plan.staffOnly.create.length} to add, ${plan.staffOnly.leave.length} already there, ${plan.staffOnly.held.length} held`,
-    ...plan.staffOnly.held.map(({ key, why }) => `  ${key}: ${why}`),
+    `${create.length} to add: ${count('show')} to show, ${count('link')} links, ${count('off')} off, ${count('staff only')} for staff only`,
+    `${there.length} already there, left alone`,
+    `${gone.length} deleted by staff, not brought back${gone.length > 0 ? `: ${gone.join(', ')}` : ''}`,
+    `${held.length} held`,
+    ...held.map(({ key, why }) => `  ${key}: ${why}`),
   ];
 }

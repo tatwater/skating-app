@@ -28,6 +28,8 @@ const NONE: RetentionFacts = {
   favorites: 0,
   savedPutIns: 0,
   putInKeeps: false,
+  lakeCams: 0,
+  lakeCamKeeps: false,
 };
 
 describe('the activity lane agrees with the rollover rule', () => {
@@ -36,8 +38,10 @@ describe('the activity lane agrees with the rollover rule', () => {
       fc.property(instant, fc.integer({ min: -2, max: 8 }), (at, ahead) => {
         const season = seasonOf(at) + ahead;
         const retained =
-          retentionReason({ lastActivityAt: at, favorited: false, hasPutIn: false }, season) ===
-          'activity';
+          retentionReason(
+            { lastActivityAt: at, favorited: false, hasPutIn: false, hasLakeCam: false },
+            season,
+          ) === 'activity';
         // Retained into every season up to `holdsThrough`, never past it.
         expect(retained).toBe(season <= activityHoldsThrough(at));
       }),
@@ -95,12 +99,13 @@ describe('rolloversBetween', () => {
 });
 
 describe('retentionModel', () => {
-  it('draws the board: boost, favorites and put-ins hold; the report ends at 1 Jul 2030', () => {
+  it('draws the board: boost, favorites, put-ins and lake cams hold; the report ends at 1 Jul 2030', () => {
     const model = retentionModel(MASCOMA_RETENTION, BODY_NOW);
     expect(model.lanes.map((l) => [l.label, l.value, l.end])).toEqual([
       ['Map boost', '0.3 · 19 Sep', null],
       ['Favorites', '9 skaters', null],
       ['Saved put-ins', '3 put-ins', null],
+      ['Lake cams', '2 cameras', null],
       ['On the water', '10 Oct · a report', Date.UTC(2030, 6, 1)],
     ]);
     expect(model.rollovers.map((r) => r.label)).toEqual(['2027', '2028', '2029', '2030']);
@@ -111,7 +116,7 @@ describe('retentionModel', () => {
 
   it('never draws a reason that is not held, and never zero for one not read', () => {
     const wired = retentionModel(RETENTION_PART_UNREAD, BODY_NOW);
-    expect(wired.lanes.map((l) => l.key)).toEqual(['curated', 'put_in']);
+    expect(wired.lanes.map((l) => l.key)).toEqual(['curated', 'put_in', 'lake_cam']);
     expect(wired.notRecorded).toBe('favorites and the last report');
     expect(wired.foot).toBe('Any one keeps it.');
   });
@@ -206,6 +211,29 @@ describe('whether its put-ins keep it — the rollover’s own answer', () => {
     expect(model.lanes).toEqual([]);
     expect(model.notRecorded).toBe('saved put-ins');
     expect(model.foot).toBe('');
+  });
+});
+
+describe('whether its lake cams keep it', () => {
+  const model = (facts: Partial<RetentionFacts>) => retentionModel({ ...NONE, ...facts }, BODY_NOW);
+
+  it('draws the lane only when the rollover’s rule says so, with how many', () => {
+    expect(model({ lakeCams: 0, lakeCamKeeps: false }).lanes).toEqual([]);
+    const one = model({ lakeCams: 1, lakeCamKeeps: true });
+    expect(one.lanes.map((l) => [l.key, l.label, l.value, l.end])).toEqual([
+      ['lake_cam', 'Lake cams', '1 camera', null],
+    ]);
+    expect(one.foot).toBe('Any one keeps it.');
+    expect(model({ lakeCams: 48, lakeCamsCapped: true, lakeCamKeeps: true }).lanes[0]?.value).toBe(
+      '48+ cameras',
+    );
+  });
+
+  it('not read is not recorded, never no', () => {
+    const unread = model({ lakeCams: null, lakeCamKeeps: null });
+    expect(unread.lanes).toEqual([]);
+    expect(unread.notRecorded).toBe('lake cams');
+    expect(unread.foot).toBe('');
   });
 });
 
