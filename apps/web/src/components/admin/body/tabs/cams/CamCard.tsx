@@ -131,6 +131,7 @@ export function CamCard({
       foot={
         actions && (
           <InsetCardFoot
+            className="h-auto min-h-(--space-14) flex-wrap py-(--space-2_5)"
             end={removable ? button('Remove', 'R', () => setAsking('remove')) : undefined}
           >
             {button('Edit', 'E', actions.edit)}
