@@ -9,6 +9,7 @@ import { Link } from '@tanstack/react-router';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 
 import { toastServerRefusal } from '../../../lib/limitToast';
+import { sending, useSending } from '../../../lib/sends';
 import { useCoarsePointer } from '../../../lib/useCoarsePointer';
 import {
   AlertDialog,
@@ -303,7 +304,7 @@ function CommentRow({
                       >
                         Edit
                       </Button>
-                      <DeleteComment onDelete={() => onRemove(node.id)} />
+                      <DeleteComment commentId={node.id} onDelete={() => onRemove(node.id)} />
                     </>
                   )}
                   {renderActions?.(node)}
@@ -547,15 +548,24 @@ function threadCompose(thread: Element | null): HTMLElement | null {
 /**
  * A comment's *Delete*, asked first (Ma281): it can't be brought back, so the same confirmation a
  * report's *Delete* asks. A refusal is a toast, and the dialog stays open to try again (D268); a
- * delete that lands closes it, and the comment leaves the thread.
+ * delete that lands closes it, and the comment leaves the thread. Once sent there's no calling it back,
+ * so what said *Cancel* only closes.
  *
  * Focus, as the dialog closes: back on *Delete* when the comment stays (canceled, or refused). A
  * deleted comment takes its *Delete* with it, so focus goes to the thread's compose box, the next
  * thing someone who just tidied a thread is likely to want, rather than falling to the page.
  */
-export function DeleteComment({ onDelete }: { onDelete: () => Promise<void> }) {
+export function DeleteComment({
+  commentId,
+  onDelete,
+}: {
+  commentId: string;
+  onDelete: () => Promise<void>;
+}) {
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  // On its way still, when it's closed and opened again with no signal.
+  const what = `comment:delete:${commentId}`;
+  const busy = useSending(what);
   const trigger = useRef<HTMLButtonElement>(null);
   // Found when the dialog opens: by the time it closes, the row (and the trigger) may be gone.
   const thread = useRef<Element | null>(null);
@@ -583,17 +593,20 @@ export function DeleteComment({ onDelete }: { onDelete: () => Promise<void> }) {
           <AlertDialogTitle>{DELETE_COMMENT_TITLE}</AlertDialogTitle>
           <AlertDialogDescription>{DELETE_COMMENT_WORDS}</AlertDialogDescription>
         </AlertDialogHeader>
+        <StillWaiting
+          waiting={busy}
+          className="shrink-0 px-gutter py-(--space-3) max-md:px-(--space-5)"
+        />
         <AlertDialogFooter>
-          <AlertDialogCancel />
+          <AlertDialogCancel>{busy ? 'Close' : 'Cancel'}</AlertDialogCancel>
           <AlertDialogAction
             destructive
             apart={DOUBLE_TAP_MS}
             loading={busy}
             data-attr="comment-delete-confirm"
             onClick={async () => {
-              setBusy(true);
               try {
-                await onDelete();
+                await sending(what, onDelete());
                 deleted.current = true;
                 setOpen(false);
               } catch (err) {
@@ -602,8 +615,6 @@ export function DeleteComment({ onDelete }: { onDelete: () => Promise<void> }) {
                   description: writeError(err, 'Check your connection and try again.'),
                   tone: 'bad',
                 });
-              } finally {
-                setBusy(false);
               }
             }}
           >

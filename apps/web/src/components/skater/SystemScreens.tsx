@@ -245,6 +245,29 @@ export function OfflineView({ backdrop, lastTriedAt, onRetry }: OfflineViewProps
 
 // ── 8.13 / 8.17 Offline over the page ────────────────────────────────────────────────────────
 
+/** What somebody may be part-way down: the page, and a report or a hazard open over it or beside it. */
+const READ_IN = ['skater-page', 'panel-drawer-body', 'inset-card-body']
+  .map((slot) => `[data-slot="${slot}"]`)
+  .join();
+
+/** Somebody part-way down something keeps their place in it as the strip comes and goes. */
+function keepPlaces(strip: HTMLElement, it: 'comes' | 'goes') {
+  const shell = strip.closest('[data-slot="skater-shell"]');
+  const top = (el: Element) => el.getBoundingClientRect().top;
+  const places = [...(shell?.querySelectorAll(READ_IN) ?? [])].map((el) => {
+    return { el, at: el.scrollTop, under: top(el) };
+  });
+  // How far it moves each of them, by what's there now: a phone may have been turned since it came.
+  strip.style.display = 'none';
+  const moves = places.map(({ el, under }) => under - top(el));
+  strip.style.display = '';
+  places.forEach(({ el, at }, i) => {
+    const by = moves[i] as number;
+    if (it === 'goes') el.scrollTop = at - by;
+    else if (at > 0) el.scrollTop = at + by;
+  });
+}
+
 export interface OfflinePlateProps {
   /** When the connection was last up: how old what's on screen is. */
   since: number | null;
@@ -266,17 +289,11 @@ export function OfflinePlate({ since, onRetry }: OfflinePlateProps) {
   const online = useBrowserOnline();
   const [triedWithNone, setTriedWithNone] = useState(false);
   const strip = useRef<HTMLDivElement>(null);
-  // Somebody part-way down the page keeps their place in it as the strip comes and goes.
   useLayoutEffect(() => {
     const own = strip.current;
-    const shell = own?.closest('[data-slot="skater-shell"]');
-    const page = shell?.querySelector('[data-slot="skater-page"]');
-    if (!own || !page) return;
-    if (page.scrollTop > 0) page.scrollTop += own.offsetHeight;
-    return () => {
-      // What it takes now: a phone turned on its side since has another height for it.
-      page.scrollTop -= own.offsetHeight;
-    };
+    if (!own) return;
+    keepPlaces(own, 'comes');
+    return () => keepPlaces(own, 'goes');
   }, []);
   return (
     <div

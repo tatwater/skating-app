@@ -49,7 +49,7 @@ export interface FlagDialogViewProps {
   unsent?: UnsentFlag;
   /** What this reader has sent about it already: `undefined` while that's being read. */
   sent?: readonly SentFlag[] | undefined;
-  /** What was sent couldn't be read: the form, with nothing said of what was sent or wasn't. */
+  /** What was sent couldn't be read: the form, and a word that there may be something. */
   unread?: boolean;
   onTakeBack?: (flagId: string) => Promise<void>;
   /** One that's on its way back already, from when the box was open before. */
@@ -64,6 +64,9 @@ const NONE_SENT: readonly SentFlag[] = [];
 
 /** How long the form waits to hear what was sent before. With no signal that never comes. */
 const WAIT_FOR_SENT_MS = 1_500;
+/** Said over the form, which with nothing over it would say that they've sent nothing. */
+export const CANT_TELL =
+  'We can’t check right now whether you’ve flagged this already. You can still send it.';
 
 /**
  * Flag something for a moderator (D32): a reason, an optional note, then "Thanks". The server keeps
@@ -95,6 +98,7 @@ export function FlagDialogView({
   const { reason, note } = flag;
   const [state, setState] = useState<'idle' | 'sent' | 'added' | 'failed'>('idle');
   const [face, setFace] = useState<'mine' | 'form' | null>(null);
+  const [waited, setWaited] = useState(false);
   const [taking, setTaking] = useState<SentFlag | null>(null);
   const takingId = taking?.flagId ?? takingBack;
   const [takenBack, setTakenBack] = useState<readonly string[]>([]);
@@ -112,11 +116,19 @@ export function FlagDialogView({
   if (face === null && sent !== undefined) setFace(sent.length > 0 ? 'mine' : 'form');
   if (face !== 'form' && unread) setFace('form');
   // Out on the ice with no signal, a flag can still be written. What was sent is said over the form, if it comes.
+  const reading = sent === undefined && !unread;
   useEffect(() => {
-    if (!open || face !== null) return;
-    const timer = setTimeout(() => setFace((is) => is ?? 'form'), WAIT_FOR_SENT_MS);
-    return () => clearTimeout(timer);
-  }, [open, face]);
+    if (!open || !reading) return;
+    const timer = setTimeout(() => {
+      setWaited(true);
+      setFace((is) => is ?? 'form');
+    }, WAIT_FOR_SENT_MS);
+    return () => {
+      clearTimeout(timer);
+      setWaited(false);
+    };
+  }, [open, reading]);
+  const cantTell = unread || (reading && waited);
   const done = state === 'sent' || state === 'added';
   const mine = face === 'mine' && !done;
   // A row goes when the server says it's taken it back, whichever of its answer and its list comes first.
@@ -263,6 +275,11 @@ export function FlagDialogView({
                   </Button>
                 </p>
               )}
+              <div role="status" className="contents">
+                {cantTell && !flag.sending && (
+                  <p className="m-0 text-assist leading-snug text-fg2">{CANT_TELL}</p>
+                )}
+              </div>
               <RadioGroup
                 aria-label="Reason"
                 value={reason}

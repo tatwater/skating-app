@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useBrowserOnline } from '@/lib/useConnection';
 import { cn } from '@/lib/utils';
@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils';
  * what it's waiting on. Convex holds a write until the connection is back and then sends it, once, so
  * none of this is a failure. It holds it in the page's memory, though: another page of the app is fine,
  * and a closed or reloaded tab loses it. So the words ask for the one thing it takes.
+ *
+ * Said at once as something's sent, it's brought into view: a card's foot can be over half of it.
  *
  * Said at once when the browser knows it has no network, and otherwise after `SLOW_ANSWER_MS`, in words
  * that don't blame the connection. Once it's said there's no signal, that stays as the signal comes back:
@@ -46,11 +48,20 @@ export function StillWaiting({ waiting, className }: { waiting: boolean; classNa
   let words: string | null = null;
   if (waiting && (lostSignal || !online)) words = WAITING_FOR_SIGNAL;
   else if (waiting && slow) words = STILL_TRYING;
+
+  const line = useRef<HTMLParagraphElement>(null);
+  const waited = useRef(waiting);
+  useEffect(() => {
+    // Only under the press that sent it. Later, or as the place opens, they may be reading elsewhere.
+    if (waiting && !waited.current) line.current?.scrollIntoView?.({ block: 'nearest' });
+    waited.current = waiting;
+  }, [waiting]);
   return (
     // Always here, so what comes into it is read out, and no box of its own to take a gap while empty.
     <div role="status" className="contents">
       {words !== null && (
         <p
+          ref={line}
           data-slot="still-waiting"
           className={cn('m-0 text-assist leading-snug text-fg1', className)}
         >

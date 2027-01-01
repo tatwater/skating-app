@@ -72,7 +72,7 @@ export function Comments({
         await sending('comment', edit({ commentId: commentId as Id<'comments'>, body }));
       }}
       onRemove={async (commentId) => {
-        await sending('comment', remove({ commentId: commentId as Id<'comments'> }));
+        await remove({ commentId: commentId as Id<'comments'> });
       }}
       renderActions={(node) =>
         node.comment && !node.comment.isOwn ? (

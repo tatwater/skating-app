@@ -1,14 +1,15 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { type ReactElement, type ReactNode, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
+import { useChromeStore } from '@/stores/chromeStore';
 import { must, phoneScreen, settled } from '../kit/storyKit';
 import { LatestFrame } from './latest/LatestFrame';
-import { CommentThreadView } from './panels/CommentThread';
+import { CommentThreadView, DeleteComment } from './panels/CommentThread';
 import { FlagDialogView } from './panels/FlagDialogView';
 import { CardHead, InsetCard, PanelColumn } from './panels/InsetCard';
 import { PanelDrawer } from './panels/PanelDrawer';
-import { RatingsRowView } from './panels/RatingsRow';
+import { DOUBLE_TAP_MS, RatingsRowView } from './panels/RatingsRow';
 import { StoryRouter } from './panels/storyRouter';
 import { SkaterFrame } from './SkaterFrame';
 import { WAITING_FOR_SIGNAL } from './StillWaiting';
@@ -78,14 +79,14 @@ function Report() {
 
 const card = { onClose, returnKey: 'story', label: 'Report', foot: <Thumbs /> };
 
-function Page({ children }: { children: ReactNode }) {
+function Page({ children, offline = true }: { children: ReactNode; offline?: boolean }) {
   return (
     <StoryRouter>
       <SkaterFrame
         page="/latest"
         topBar={<div className="h-(--size-top) bg-panel" />}
         phoneChrome={<div className="h-13 bg-panel" />}
-        overlay={<OfflinePlate since={AT} onRetry={onRetry} />}
+        overlay={offline ? <OfflinePlate since={AT} onRetry={onRetry} /> : null}
       >
         {children}
       </SkaterFrame>
@@ -181,6 +182,9 @@ const story = (
     await userEvent.type(q.getByRole('textbox', { name: 'Add a comment' }), 'Thanks for going.');
     await userEvent.click(q.getByRole('button', { name: 'Post' }));
     await expect(q.getAllByText(WAITING_FOR_SIGNAL)).toHaveLength(2);
+    // All of it shows, over the card's foot.
+    const post = must(open.querySelector('[data-slot="comment-compose"]'));
+    await expect(onTop(within(post as HTMLElement).getByText(WAITING_FOR_SIGNAL))).toBe(true);
 
     await userEvent.click(q.getByRole('button', { name: /^Flag/ }));
     const dialog = await within(document.body).findByRole('dialog', { name: 'Flag this report' });
@@ -260,5 +264,114 @@ export const PartWayDownAPage: Story = {
     await press();
     await expect(plate()).toBeNull();
     await expect(Math.abs(top() - turned)).toBeLessThan(1);
+  },
+};
+
+const SIGNAL = 'story-signal';
+
+/** A report long enough to be part-way down, open as the signal comes and goes. */
+function Reading({ where }: { where: 'lake' | 'latest' }) {
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    const turn = () => setOffline((is) => !is);
+    window.addEventListener(SIGNAL, turn);
+    return () => window.removeEventListener(SIGNAL, turn);
+  }, []);
+  const report = (
+    <>
+      <CardHead kind="Report" title="Fish Creek Ponds" />
+      <div className="h-[100rem] shrink-0 pt-[40rem]">
+        <p>What was being read</p>
+      </div>
+    </>
+  );
+  return (
+    <Page offline={offline}>
+      {where === 'latest' ? (
+        <LatestFrame
+          filters={<p>Filters</p>}
+          feed={<p>The feed</p>}
+          aside={<p>Wanted</p>}
+          report={
+            <PanelDrawer backTo="Latest" {...card}>
+              {report}
+            </PanelDrawer>
+          }
+        />
+      ) : (
+        <div className="h-full md:w-(--size-sidebar)">
+          <PanelColumn behind={<p>The lake’s sidebar</p>}>
+            <InsetCard backTo="Fish Creek Ponds" {...card}>
+              {report}
+            </InsetCard>
+          </PanelColumn>
+        </div>
+      )}
+    </Page>
+  );
+}
+
+/** So does what was being read in a report open over the page, or beside its lake. */
+const partWayDown = (where: 'lake' | 'latest', phone?: [number, number]): Story => ({
+  render: () => <Reading where={where} />,
+  tags: ['!dev'],
+  play: async () => {
+    if (phone) await phoneScreen(...phone);
+    const reading = await within(document.body).findByText('What was being read');
+    const body = must(
+      reading.closest('[data-slot="panel-drawer-body"], [data-slot="inset-card-body"]'),
+    );
+    const sheet = document.querySelector<HTMLElement>('[data-slot="phone-lake-drawer"]');
+    const still = () => (sheet ? settled(sheet) : undefined);
+    if (sheet) {
+      // Half-way up, a finger can't scroll it.
+      useChromeStore.getState().setPhoneDrawerSnap('full');
+      await waitFor(() => expect(sheet).toHaveAttribute('data-snap', 'full'));
+      await still();
+    }
+    body.scrollTop = 500;
+    const plate = () => document.querySelector('[data-slot="offline-plate"]');
+    const top = () => reading.getBoundingClientRect().top;
+    const was = top();
+    window.dispatchEvent(new Event(SIGNAL));
+    await waitFor(() => expect(plate()).not.toBeNull());
+    await expect(Math.abs(top() - was)).toBeLessThan(1);
+    await still();
+    await expect(Math.abs(top() - was)).toBeLessThan(1);
+    window.dispatchEvent(new Event(SIGNAL));
+    await waitFor(() => expect(plate()).toBeNull());
+    await expect(Math.abs(top() - was)).toBeLessThan(1);
+    await still();
+    await expect(Math.abs(top() - was)).toBeLessThan(1);
+  },
+});
+
+export const PartWayDownAReportOverLatest = partWayDown('latest');
+export const PartWayDownAReportOverLatestOnAPhone = partWayDown('latest', [390, 844]);
+export const PartWayDownAReportBesideALake = partWayDown('lake');
+export const PartWayDownAReportBesideALakeOnAPhone = partWayDown('lake', [390, 844]);
+
+/** A comment's delete, sent: what it's waiting on, and a way to close it that doesn't say it's stopped. */
+export const DeletingACommentOnAPhone: Story = {
+  render: () => (
+    <div className="p-(--space-5)">
+      <DeleteComment commentId="story" onDelete={never} />
+    </div>
+  ),
+  tags: ['!dev'],
+  play: async () => {
+    await phoneScreen(390, 844);
+    const q = within(document.body);
+    await userEvent.click(await q.findByRole('button', { name: 'Delete' }));
+    const asked = await q.findByRole('alertdialog');
+    const go = within(asked).getByRole('button', { name: /Delete comment/ });
+    await userEvent.click(go);
+    await new Promise((resolve) => setTimeout(resolve, DOUBLE_TAP_MS + 50));
+    await userEvent.click(go);
+    const words = await within(asked).findByText(WAITING_FOR_SIGNAL);
+    await settled(asked);
+    await expect(onTop(words)).toBe(true);
+    await expect(within(asked).queryByRole('button', { name: 'Cancel' })).toBeNull();
+    await expect(onTop(within(asked).getByRole('button', { name: 'Close' }))).toBe(true);
   },
 };

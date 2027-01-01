@@ -738,7 +738,7 @@ describe('DeleteComment', () => {
 
   it('asks first, in the founder’s words, and Cancel keeps the comment', async () => {
     const onDelete = vi.fn(() => Promise.resolve());
-    render(<DeleteComment onDelete={onDelete} />);
+    render(<DeleteComment commentId="c1" onDelete={onDelete} />);
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Delete this comment?' });
     expect(dialog).toHaveTextContent(
@@ -751,7 +751,7 @@ describe('DeleteComment', () => {
 
   it('takes a double tap on it for one press', async () => {
     const onDelete = vi.fn(() => Promise.resolve());
-    render(<DeleteComment onDelete={onDelete} />);
+    render(<DeleteComment commentId="c1" onDelete={onDelete} />);
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     const action = await screen.findByRole('button', { name: /Delete comment/ });
     let at = 5000;
@@ -771,12 +771,40 @@ describe('DeleteComment', () => {
 
   it('closes once the delete lands', async () => {
     const onDelete = vi.fn(() => Promise.resolve());
-    render(<DeleteComment onDelete={onDelete} />);
+    render(<DeleteComment commentId="c1" onDelete={onDelete} />);
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await confirmDelete();
     expect(onDelete).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(m.toast).not.toHaveBeenCalled();
+  });
+
+  it('with no signal says what it’s waiting on, and offers no Cancel for what can’t be called back', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    let land = () => {};
+    const onDelete = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          land = resolve;
+        }),
+    );
+    render(<DeleteComment commentId="c1" onDelete={onDelete} />);
+    const press = (name: string) => userEvent.click(screen.getByRole('button', { name }));
+    await press('Delete');
+    expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
+    await confirmDelete();
+    expect(screen.getByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    await press('Close');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    // Opened again it's still on its way, and isn't sent twice.
+    await press('Delete');
+    expect(screen.getByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
+    await confirmDelete();
+    expect(onDelete).toHaveBeenCalledOnce();
+    await act(async () => land());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    online.mockRestore();
   });
 
   it('hands focus to the thread’s compose box once the comment is gone', async () => {
@@ -811,7 +839,7 @@ describe('DeleteComment', () => {
   });
 
   it('hands focus back to Delete when the comment stays', async () => {
-    render(<DeleteComment onDelete={vi.fn(() => Promise.resolve())} />);
+    render(<DeleteComment commentId="c1" onDelete={vi.fn(() => Promise.resolve())} />);
     const button = screen.getByRole('button', { name: 'Delete' });
     await userEvent.click(button);
     await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
@@ -821,7 +849,7 @@ describe('DeleteComment', () => {
 
   it('toasts a refusal and stays open to try again', async () => {
     const onDelete = vi.fn(() => Promise.reject(new Error('offline')));
-    render(<DeleteComment onDelete={onDelete} />);
+    render(<DeleteComment commentId="c1" onDelete={onDelete} />);
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await confirmDelete();
     await waitFor(() =>

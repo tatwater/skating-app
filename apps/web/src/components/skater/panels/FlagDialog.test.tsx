@@ -17,7 +17,7 @@ vi.mock('@/components/kit/toast', async (load) => ({
 import { forgetAccountScoped } from '@/lib/accountScoped';
 import { WAITING_FOR_SIGNAL } from '../StillWaiting';
 import { FlagDialog } from './FlagDialog';
-import { FlagDialogView } from './FlagDialogView';
+import { CANT_TELL, FlagDialogView } from './FlagDialogView';
 import { type FlagReason, type FlagTarget, flagReasons } from './flagReasons';
 
 beforeEach(() => {
@@ -45,14 +45,15 @@ describe('FlagDialog', () => {
   });
 
   it.each(['report', 'photo', 'comment', 'user', 'hazard'] as const)(
-    'flags a %s though what was sent before can’t be read, and says nothing of it',
+    'flags a %s though what was sent before can’t be read, and says only that',
     async (target) => {
       fakes.queries.set('contentFlags:mine', new Error('[CONVEX Q(contentFlags:mine)] no such'));
       render(<FlagDialog target={target} targetId="x1" />);
       await userEvent.click(screen.getByRole('button', { name: 'Flag' }));
       // At once, with no wait for an answer that isn't coming.
       await userEvent.click(screen.getByRole('radio', { name: 'Spam' }));
-      expect(screen.queryByText(/already|Nothing you’ve sent|See what you sent/)).toBeNull();
+      expect(screen.getByText(CANT_TELL)).toBeInTheDocument();
+      expect(screen.queryByText(/You’ve flagged|Nothing you’ve sent|See what you sent/)).toBeNull();
       await userEvent.click(screen.getByRole('button', { name: 'Send' }));
       expect(fakes.mutations.get('contentFlags:flag')).toHaveBeenCalledWith({
         targetType: target,
@@ -318,11 +319,40 @@ describe('FlagDialog', () => {
       await press('Flag');
       expect(screen.queryByRole('radio')).toBeNull();
       await screen.findByRole('radio', { name: 'Spam' }, { timeout: 3_000 });
-      expect(screen.queryByText(/flagged this already/)).toBeNull();
+      // A form with nothing over it would say that they've sent nothing.
+      expect(screen.getByText(CANT_TELL)).toBeInTheDocument();
       serve(SPAM);
       view.rerender(<FlagDialog target="report" targetId="r1" />);
+      expect(screen.queryByText(CANT_TELL)).toBeNull();
       await press('See what you sent');
       expect(screen.getByRole('listitem')).toHaveTextContent('Spam');
+    });
+
+    it('doesn’t say it can’t tell while it’s only asking, nor of a flag that’s on its way', async () => {
+      fakes.queries.set('contentFlags:mine', undefined);
+      let land = () => {};
+      const send = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            land = resolve;
+          }),
+      );
+      fakes.mutations.set('contentFlags:flag', send);
+      render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      await userEvent.click(await screen.findByRole('radio', { name: 'Spam' }, { timeout: 3_000 }));
+      await userEvent.type(screen.getByRole('textbox'), 'Again.');
+      await press('Cancel');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      // Words half written have the form at once.
+      await press('Flag');
+      expect(screen.getByRole('radio', { name: 'Spam' })).toBeInTheDocument();
+      expect(screen.queryByText(CANT_TELL)).toBeNull();
+      expect(await screen.findByText(CANT_TELL, {}, { timeout: 3_000 })).toBeInTheDocument();
+      await press('Send');
+      expect(send).toHaveBeenCalledOnce();
+      expect(screen.queryByText(CANT_TELL)).toBeNull();
+      await act(async () => land());
     });
 
     it('has the form if the list fails while it’s being read, and the list again once it comes', async () => {
@@ -333,7 +363,7 @@ describe('FlagDialog', () => {
       fakes.queries.set('contentFlags:mine', new Error('down'));
       view.rerender(<FlagDialog target="report" targetId="r1" />);
       expect(screen.getByRole('radio', { name: 'Spam' })).toBeInTheDocument();
-      expect(screen.queryByText(/already/)).toBeNull();
+      expect(screen.getByText(CANT_TELL)).toBeInTheDocument();
       serve(SPAM);
       view.rerender(<FlagDialog target="report" targetId="r1" />);
       await press('See what you sent');
