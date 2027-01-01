@@ -21,7 +21,6 @@
  */
 
 import { ACCIDENT_SUBJECT_PREFIX } from './accident';
-import { haversineMeters } from './geometry';
 import type { HeldWords } from './heldWords';
 import { shownQuality } from './howItWas';
 import { givenNameOf } from './profile';
@@ -48,6 +47,7 @@ import {
   thinIceOf,
 } from './thinIce';
 import { shownThinIceContext } from './thinIceReach';
+import { lineMeters } from './track';
 import {
   HAZARD_TYPE_LABELS,
   type HazardType,
@@ -434,12 +434,6 @@ export function groupShareCalls(report: {
 
 /** A track's length in miles, to a tenth, from its `[lng, lat]` points; `null` under a tenth. */
 export function trackMiles(line: readonly (readonly [number, number])[]): number | null {
-  let meters = 0;
-  for (let i = 1; i < line.length; i++) {
-    const a = line[i - 1] as readonly [number, number];
-    const b = line[i] as readonly [number, number];
-    meters += haversineMeters({ lat: a[1], lng: a[0] }, { lat: b[1], lng: b[0] });
-  }
-  const miles = Math.round((meters / 1609.344) * 10) / 10;
+  const miles = Math.round((lineMeters(line) / 1609.344) * 10) / 10;
   return miles >= 0.1 ? miles : null;
 }

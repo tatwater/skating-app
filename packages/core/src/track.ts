@@ -18,7 +18,9 @@
  */
 
 import type { LineString } from 'geojson';
+import { pathMeters } from './drawnSize';
 import { haversineMeters, type LatLng } from './geometry';
+import { longDistance, type Units } from './units';
 
 /**
  * One recorded GPS fix. A superset of `hazardProjection.ts`'s `DirectionalFix` (same `LatLng`), with
@@ -446,6 +448,65 @@ export function clipPathEnds(
   if (kept === null) return null;
   if (kept[0] === 0 && kept[1] === coords.length - 1) return path;
   return { type: 'LineString', coordinates: coords.slice(kept[0], kept[1] + 1) };
+}
+
+/**
+ * Shorter than this, a track says no distance: a recorder left on by the car wanders a few meters, and
+ * "0 miles" beside a skate reads as a mistake. At it, both units round to a tenth or more, so nobody is
+ * shown nothing of a track that another reader sees a figure for.
+ */
+export const TRACK_DISTANCE_FLOOR_M = 100;
+
+/** How long a line is, in meters, from its `[lng, lat]` points. */
+export function lineMeters(line: readonly (readonly number[])[]): number {
+  return pathMeters(line.map(([lng, lat]) => ({ lat: lat as number, lng: lng as number })));
+}
+
+/**
+ * How far a track goes, in meters, as whoever holds this line may be told it, or `null` where it's too
+ * short to say. The line is the whole of what it's measured from: hand it the one that is *shown*.
+ */
+export function trackDistance(line: readonly (readonly number[])[]): number | null {
+  const meters = lineMeters(line);
+  return meters >= TRACK_DISTANCE_FLOOR_M ? meters : null;
+}
+
+/**
+ * The distance readers get for a track, from its author's whole line: of the line readers are drawn and
+ * nothing else (`clipPathEnds`), so where the launch is hidden it says nothing of how long the hidden
+ * ends are. `null` when they are drawn no line, or too little of one.
+ */
+export function readersTrackDistance(
+  line: readonly (readonly number[])[],
+  hidesPutIn: boolean,
+): number | null {
+  if (!hidesPutIn) return trackDistance(line);
+  const shown = clipPathEnds({ type: 'LineString', coordinates: line as number[][] });
+  return shown === null ? null : trackDistance(shown.coordinates);
+}
+
+/**
+ * What an author is told of the track on their report: how far it goes, and, with the launch hidden, what
+ * readers are told instead. `null` for one too short to say.
+ */
+export function ownTrackWords(
+  line: readonly (readonly number[])[],
+  hidesPutIn: boolean,
+  units: Units,
+): { yours: string; readers?: string } | null {
+  const whole = trackDistance(line);
+  if (whole === null) return null;
+  const yours = longDistance(whole, units);
+  const shown = readersTrackDistance(line, hidesPutIn);
+  const theirs = shown === null ? null : longDistance(shown, units);
+  return {
+    yours: `Your track, ${yours}`,
+    ...(theirs === null
+      ? { readers: 'With your launch hidden, readers won’t see how far you went.' }
+      : theirs !== yours
+        ? { readers: `Readers see ${theirs}, without the ends near your launch.` }
+        : {}),
+  };
 }
 
 /**

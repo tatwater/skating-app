@@ -3,6 +3,7 @@ import {
   endTimeRow,
   formatSkateTime,
   lengthGiven,
+  ownTrackWords,
   precisionForChoice,
   reportEndMs,
   reportsInTimeOrder,
@@ -20,6 +21,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { Button, Text, XStack, YStack } from 'tamagui';
 import { useSheet } from '../../lib/sheetStore';
+import { trackPointsFor } from '../../lib/trackPoints';
+import { useUnits } from '../../lib/unitsStore';
 import { Input } from '../ThemedInputs';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SheetSection, SubLabel } from './SheetSection';
@@ -263,6 +266,22 @@ export function EndTimeSection({ report, body, dispatch, gaps, editing, timeZone
   );
 }
 
+/** How far the track went, for its author, and what readers are told where the launch is hidden. */
+function TrackDistance({ report }: Pick<SectionProps, 'report'>) {
+  const { trackDraftId, activityId } = report;
+  const line = useMemo(
+    () => trackPointsFor(trackDraftId, activityId).map((p) => [p.lng, p.lat]),
+    [trackDraftId, activityId],
+  );
+  const words = ownTrackWords(line, report.sheet.scalars.showPutIn === false, useUnits());
+  if (words === null) return null;
+  return (
+    <SheetHint>
+      {words.readers === undefined ? words.yours : `${words.yours}. ${words.readers}`}
+    </SheetHint>
+  );
+}
+
 /** *Started* and *How long* — a start time or a duration; only the resolved start is stored. */
 function StartWindow({ report, dispatch }: Pick<SectionProps, 'report' | 'dispatch'>) {
   const sheet = report.sheet;
@@ -317,6 +336,7 @@ function StartWindow({ report, dispatch }: Pick<SectionProps, 'report' | 'dispat
             {'  '}from your track · {duration ?? ''} on the ice
           </Text>
         </Text>
+        <TrackDistance report={report} />
         {trouble !== null ? (
           // The track's times aren't theirs to change here, so the way out is not to say this one.
           <YStack gap="2" alignItems="flex-start">

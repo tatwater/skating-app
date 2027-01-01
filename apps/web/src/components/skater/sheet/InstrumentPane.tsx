@@ -1,4 +1,3 @@
-import { api } from '@skating/convex/api';
 import {
   asksForPlace,
   dayStartOf,
@@ -16,13 +15,11 @@ import {
   updateReport,
   waterMeant,
 } from '@skating/core';
-import { useQuery } from 'convex/react';
 import type * as maplibregl from 'maplibre-gl';
 import { useCallback, useMemo, useState } from 'react';
 import { MapOverlay } from '@/components/skater/map/MapOverlay';
 import { forgetRefusedSpot, sayRefusedSpot } from '@/components/skater/refusedSpot';
 import { updateSheet } from '@/lib/sheetStore';
-import { useSheetTracks } from '@/lib/sheetTracks';
 import { useUnits } from '@/lib/units';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { useMinuteNow } from '@/lib/useMinuteNow';
@@ -41,6 +38,7 @@ import { mapProjection } from './instrumentProjection';
 import { LakePlaceLine } from './LakePlaceLine';
 import { placedSpots, spotsBeside } from './placedSpots';
 import { endChips } from './reportCalendar';
+import { useSheetTrackPath } from './sheetTrackPath';
 import { Timeline } from './Timeline';
 import { useArrivedAt } from './useArrivedAt';
 import { useBayBehind } from './useBayBehind';
@@ -160,18 +158,7 @@ export function InstrumentPane({
   }, [ordered, report.id, timeZone, now, endMs, startMs, dayMs, offIce, sun, ladder]);
 
   // The linked track, when a server activity is attached (an import, an unreported skate).
-  const mine = useQuery(api.gpsActivities.listMine, report.activityId !== undefined ? {} : 'skip');
-  const timedTracks = useSheetTracks();
-  const track = useMemo(() => {
-    const path = mine?.find((a) => a.activityId === report.activityId)?.path;
-    if (path?.type === 'LineString') return path.coordinates as number[][];
-    // `listMine` is the newest twenty, and the watch card offers older skates than that: one it
-    // doesn't name still draws from the timed points this tab holds for it (an import, a watch skate).
-    const points = report.activityId !== undefined ? timedTracks[report.activityId] : undefined;
-    return points !== undefined && points.length >= 2
-      ? points.map((p) => [p.lng, p.lat])
-      : undefined;
-  }, [mine, timedTracks, report.activityId]);
+  const track = useSheetTrackPath(report);
 
   const units = useUnits();
   const bay = useBayBehind(body);

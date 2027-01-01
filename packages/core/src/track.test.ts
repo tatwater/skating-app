@@ -10,11 +10,15 @@ import {
   DEFAULT_MIN_DISTANCE_M,
   downsample,
   evaluateTrackPoint,
+  ownTrackWords,
+  PUT_IN_CLIP_M,
   processTrack,
+  readersTrackDistance,
   smoothTrack,
   type TrackPoint,
   toGeoJsonLineString,
   toGpx,
+  trackDistance,
   trackMidpoint,
   trackStats,
   trimStationaryTail,
@@ -510,5 +514,83 @@ describe('clipTrackEnds — the same trim on timed points (D478)', () => {
     expect(thinned[0]).toBe(track[20]);
     expect(thinned.at(-1)).toBe(track[39]);
     expect(clipTrackEnds(track, 600, 4)).toEqual([]);
+  });
+});
+
+describe('how far a track goes, for its author and for a reader', () => {
+  const line = (n: number, spacing = 20) =>
+    (toGeoJsonLineString(straightTrack(n, spacing, 3)) as { coordinates: number[][] }).coordinates;
+
+  it('says it in the reader’s units, with both figures where the launch is hidden', () => {
+    // 15.1 km, in 100 m steps.
+    const long = line(152, 100);
+    expect(ownTrackWords(long, false, 'us')).toEqual({ yours: 'Your track, 9.4 miles' });
+    expect(ownTrackWords(long, false, 'metric')).toEqual({ yours: 'Your track, 15 kilometers' });
+    expect(ownTrackWords(long, true, 'us')).toEqual({
+      yours: 'Your track, 9.4 miles',
+      readers: 'Readers see 9.1 miles, without the ends near your launch.',
+    });
+  });
+
+  it('says one figure where the two round to the same', () => {
+    // 39 km of it: three hundred meters is lost in the rounding.
+    expect(ownTrackWords(line(391, 100), true, 'metric')).toEqual({
+      yours: 'Your track, 39 kilometers',
+    });
+  });
+
+  it('says nothing of a track of a few meters, and never a zero', () => {
+    expect(ownTrackWords([], false, 'us')).toBeNull();
+    expect(ownTrackWords([[LNG, LAT]], false, 'us')).toBeNull();
+    expect(ownTrackWords(line(4), false, 'us')).toBeNull();
+    for (const units of ['us', 'metric'] as const) {
+      const least = ownTrackWords(line(7), false, units);
+      expect(least?.yours).toMatch(/^Your track, 0\.1 /);
+    }
+  });
+
+  it('tells readers nothing where hiding the launch leaves nothing to draw', () => {
+    expect(readersTrackDistance(line(15), true)).toBeNull();
+    expect(ownTrackWords(line(15), true, 'us')).toEqual({
+      yours: 'Your track, 0.2 miles',
+      readers: 'With your launch hidden, readers won’t see how far you went.',
+    });
+  });
+
+  it('a hidden launch’s figure is of the line readers are drawn, so the hidden ends change nothing in it', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 20, max: 80 }),
+        fc.array(
+          fc.tuple(
+            fc.double({ min: -1, max: 1, noNaN: true }),
+            fc.double({ min: -1, max: 1, noNaN: true }),
+          ),
+          {
+            maxLength: 12,
+          },
+        ),
+        (n, wander) => {
+          const shown = line(n, 40);
+          const [first] = shown as [number[]];
+          // However the skater wandered on the way to the first point, and whatever that adds to their own
+          // distance, a reader's figure depends only on the line the reader has.
+          const ends = wander.map(([a, b]) => [
+            (first[0] as number) + a * 0.001,
+            (first[1] as number) + b * 0.001,
+          ]);
+          const whole = [...ends, ...shown];
+          const drawn = clipPathEnds({ type: 'LineString', coordinates: whole });
+          const readers = readersTrackDistance(whole, true);
+          expect(readers).toBe(drawn === null ? null : trackDistance(drawn.coordinates));
+          const own = trackDistance(whole);
+          if (readers !== null && own !== null) {
+            // At least the two clips are off it, and no reader's figure is ever the whole one.
+            expect(own - readers).toBeGreaterThanOrEqual(2 * PUT_IN_CLIP_M - 1e-6);
+          }
+          expect(readersTrackDistance(whole, false)).toBe(own);
+        },
+      ),
+    );
   });
 });
