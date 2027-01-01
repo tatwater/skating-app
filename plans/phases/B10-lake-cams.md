@@ -296,7 +296,7 @@ changes.
 
 - `itsMyCamera`'s `replyTo` is where an owner wants the answer, kept on the ticket as `replyToEmail` only when it
   isn't the account's own, and never on the camera. It goes with the ticket, by any door that erases one.
-- Both answer `null`, and both refuse a camera deleted or hidden. One already down to its link still takes an ask.
+- `flag` answers the flag's id and `itsMyCamera` the ticket's, and both refuse a camera deleted or hidden. One already down to its link still takes an ask.
 - `deleteCamera` closes every open flag on the camera as handled, *The camera was removed*, and no undo puts one
   back. An owner's ticket stays open.
 - `suggest` answers `{ did: 'sent' } | { did: 'have_it'; cameraId } | { did: 'known' }`. `known` is one staff keep
@@ -416,6 +416,7 @@ sees a skater's address. The builder picks, and the privacy notice follows.
   itself. After a week it's listed for staff, in case it has moved. Only staff remove one, when its owner
   says it's gone for good.
 - **One that has never worked for us says so:** *"This camera is off. We haven't seen it working yet."*
+- **One we only link to can't be checked,** so once staff mark it off, it says that and asks to be told when it's back.
 - **A camera with no lake in view is a staff-only row** with the reason, so a suggestion of it is
   recognized. Skaters never see it.
 
@@ -453,6 +454,7 @@ III.E.4. We sign nobody in to YouTube, so everything we get from it is what they
 - **YouTube's player loads on a tap,** through YouTube's privacy-enhanced address, because YouTube learns
   something about the viewer once it loads. The page must send its address along (the `Referer` header);
   YouTube's minimum requirements ask for it. Send the site's address only, never the lake's page.
+- **A tap every time.** Going to another camera and back, or a stream that stops and starts, waits for a new tap.
 - **We send YouTube no name and no account.** Nothing about the viewer goes in the player's address or its
   settings, and nothing of YouTube's loads before the tap: no script, no poster. The privacy notice
   promises this.
