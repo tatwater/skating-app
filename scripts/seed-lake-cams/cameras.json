@@ -30,8 +30,25 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 44.28637,
+        "lng": -73.98434,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The stream's sponsor, the Golden Arrow resort on the west shore, as mapped. The picture has a large building's shadow on the ice."
+      },
+      "direction": {
+        "degrees": 20,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "It looks up the length of the lake, with the sun behind it."
+      },
+      "width": {
+        "degrees": 80,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "memphremagog-goodrich-library",
@@ -63,8 +80,25 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 44.93579,
+        "lng": -72.21022,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The library named in the stream, as mapped."
+      },
+      "direction": {
+        "degrees": 328,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "Owl's Head, at 334 degrees, is just right of center."
+      },
+      "width": {
+        "degrees": 60,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "champlain-echo",
@@ -96,8 +130,25 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 44.47659,
+        "lng": -73.22105,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The ECHO building named in the stream, as mapped."
+      },
+      "direction": {
+        "degrees": 355,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Water on the left and the waterfront ahead mean north from this shore. The buildings in view were not matched to the map."
+      },
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "champlain-ferry-dock-marina",
@@ -129,9 +180,26 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null,
-      "confirm": "The spot on the lake."
+      "position": {
+        "lat": 44.4743,
+        "lng": -73.2215,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The marina's published address, 1 King Street, as mapped."
+      },
+      "direction": {
+        "degrees": 270,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Mooring posts, then the breakwater across the horizon, a headland to the right and the sun to the left."
+      },
+      "confirm": "The spot on the lake.",
+      "width": {
+        "degrees": 90,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "champlain-bay-harbor-marina",
@@ -163,9 +231,26 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null,
-      "confirm": "The spot on the lake."
+      "position": {
+        "lat": 44.54734,
+        "lng": -73.21967,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The marina, as mapped. Its docks fill the picture."
+      },
+      "direction": {
+        "degrees": 30,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The marina is on the south shore, the headland on the left fits Coates Island, and the far shore is open behind it."
+      },
+      "confirm": "The spot on the lake.",
+      "width": {
+        "degrees": 100,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "A very wide lens: the horizon bends."
+      }
     },
     {
       "key": "champlain-us2-milton",
@@ -199,11 +284,23 @@
       "position": {
         "lat": 44.627625,
         "lng": -73.242972,
-        "source": "vermontRoadFeed",
+        "source": "published",
+        "publisher": "vermontRoadFeed",
         "checkedOn": "2027-01-01",
         "check": "The picture prints \"US-2 Milton\", which fits the published position."
       },
-      "direction": null
+      "direction": {
+        "degrees": 275,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The causeway runs off at 293 degrees and is right of center, with the lake to its left."
+      },
+      "width": {
+        "degrees": 70,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "champlain-us2-alburgh",
@@ -237,11 +334,23 @@
       "position": {
         "lat": 44.99878,
         "lng": -73.3311,
-        "source": "vermontRoadFeed",
+        "source": "published",
+        "publisher": "vermontRoadFeed",
         "checkedOn": "2027-01-01",
         "check": "The picture prints \"US-2 Alburgh\", which fits the published position."
       },
-      "direction": null
+      "direction": {
+        "degrees": 285,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The Rouses Point bridge, at 267 degrees, is left of center."
+      },
+      "width": {
+        "degrees": 70,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "champlain-vt78-alburgh-east",
@@ -275,11 +384,23 @@
       "position": {
         "lat": 44.975151,
         "lng": -73.227072,
-        "source": "vermontRoadFeed",
+        "source": "published",
+        "publisher": "vermontRoadFeed",
         "checkedOn": "2027-01-01",
         "check": "The picture prints \"VT-78 ALburgh East\", which fits the published position."
       },
-      "direction": null
+      "direction": {
+        "degrees": 125,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The bridge to Swanton, at 114 degrees, is left of center."
+      },
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "champlain-vt78-alburgh-west",
@@ -313,13 +434,25 @@
       "position": {
         "lat": 44.975151,
         "lng": -73.227872,
-        "source": "vermontRoadFeed",
+        "source": "published",
+        "publisher": "vermontRoadFeed",
         "checkedOn": "2027-01-01",
         "check": "The picture prints \"VT-78 Alburgh West\", which fits the published position."
       },
-      "direction": null,
+      "direction": {
+        "degrees": 230,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The road runs off southwest, right of center, with the water to its left."
+      },
       "weakView": true,
-      "notes": "One corner of water. Several houses are in the frame."
+      "notes": "One corner of water. Several houses are in the frame.",
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "hardwick-vt14",
@@ -353,11 +486,23 @@
       "position": {
         "lat": 44.534464,
         "lng": -72.374039,
-        "source": "vermontRoadFeed",
+        "source": "published",
+        "publisher": "vermontRoadFeed",
         "checkedOn": "2027-01-01",
         "check": "The picture prints \"VT-14 Hardwick\", which fits the published position."
       },
-      "direction": null
+      "direction": {
+        "degrees": 185,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The sun's glint, at 206 degrees when the picture was taken, is well right of center."
+      },
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "champlain-port-henry",
@@ -391,11 +536,23 @@
       "position": {
         "lat": 44.05275,
         "lng": -73.4535,
-        "source": "usgs",
+        "source": "published",
+        "publisher": "usgs",
         "checkedOn": "2027-01-01",
         "check": "The picture prints \"Lake Champlain at Port Henry, NY\", which fits the published position."
       },
-      "direction": null
+      "direction": {
+        "degrees": 95,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The shore here faces east. Fog hid the far side, so only the near jetty fixes it."
+      },
+      "width": {
+        "degrees": 65,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "champlain-rouses-point",
@@ -429,11 +586,23 @@
       "position": {
         "lat": 44.99627778,
         "lng": -73.3598056,
-        "source": "usgs",
+        "source": "published",
+        "publisher": "usgs",
         "checkedOn": "2027-01-01",
         "check": "The picture prints \"Richelieu River at Rouses Point, NY\", which fits the published position."
       },
-      "direction": null
+      "direction": {
+        "degrees": 90,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The Rouses Point bridge crosses the left third, and its far end is at 81 degrees."
+      },
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "moosehead-misty-morning",
@@ -465,9 +634,26 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null,
-      "notes": "Every past stream on the channel matches too, so only a live one counts."
+      "position": {
+        "lat": 45.6802,
+        "lng": -69.7525,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The cottages' listed address, 3867 Rockwood Road, placed by the house numbers mapped on either side. Mount Kineo's outline and the shore on the right fit it."
+      },
+      "direction": {
+        "degrees": 35,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "Mount Kineo, at about 33 degrees from there, is at the center."
+      },
+      "notes": "Every past stream on the channel matches too, so only a live one counts.",
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "grand-lake-eastgrander",
@@ -501,7 +687,11 @@
       },
       "position": null,
       "direction": null,
-      "notes": "The corpus calls East Grand Lake \"Grand Lake\"."
+      "notes": "The corpus calls East Grand Lake \"Grand Lake\".",
+      "noPin": "It looks like somebody's home, so it gets no pin and no direction.",
+      "noDirection": "It looks like somebody's home, so it gets no pin and no direction.",
+      "width": null,
+      "privateHome": true
     },
     {
       "key": "squam-rockywold-deephaven",
@@ -533,8 +723,25 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 43.77553,
+        "lng": -71.54222,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The camps, as mapped. Which part of their shore it is on is not known."
+      },
+      "direction": {
+        "degrees": 207,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The sun, at 210 degrees when the picture was taken, is just right of center."
+      },
+      "width": {
+        "degrees": 90,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "A very wide lens: the horizon bends."
+      }
     },
     {
       "key": "first-connecticut-lopstick",
@@ -566,10 +773,27 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null,
+      "position": {
+        "lat": 45.1044,
+        "lng": -71.2883,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The lodge's published address, 45 Stewart Young Road, placed only as far as the road."
+      },
+      "direction": {
+        "degrees": 183,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The sun, at 210 degrees when the picture was taken, is far right, and the lake is on the left."
+      },
       "weakView": true,
-      "notes": "A strip of lake past a yard."
+      "notes": "A strip of lake past a yard.",
+      "width": {
+        "degrees": 90,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "A very wide lens: the yard bends."
+      }
     },
     {
       "key": "island-pond",
@@ -601,8 +825,25 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 44.81342,
+        "lng": -71.88138,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The village center by the pond. The camera is across the street from a pavilion that was not found on the map."
+      },
+      "direction": {
+        "degrees": 120,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Shadows that must fall to 30 degrees run straight left across the picture."
+      },
+      "width": {
+        "degrees": 70,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "champlain-champlain-marina",
@@ -634,8 +875,25 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 44.55283,
+        "lng": -73.23209,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The marina, as mapped. Its docks fill the picture."
+      },
+      "direction": {
+        "degrees": 30,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The cove opens northeast between two wooded points, as in the picture."
+      },
+      "width": {
+        "degrees": 70,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "chocorua-lake",
@@ -668,8 +926,20 @@
         "lookedOn": "2027-01-01"
       },
       "position": null,
-      "direction": null,
-      "notes": "Run for the lake's conservancy."
+      "direction": {
+        "degrees": 332,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Mount Chocorua is near the center, and from anywhere on the south half of the lake it is at 331 to 333 degrees."
+      },
+      "notes": "Run for the lake's conservancy.",
+      "noPin": "Nothing says which part of the shore it is on, or whose it is.",
+      "width": {
+        "degrees": 70,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "sebec-sunrise",
@@ -703,7 +973,11 @@
       },
       "position": null,
       "direction": null,
-      "notes": "The same channel has a second Sebec Lake stream (at Merrill's Marina), so the name of the lake alone does not pick one."
+      "notes": "The same channel has a second Sebec Lake stream (at Merrill's Marina), so the name of the lake alone does not pick one.",
+      "noPin": "It looks like somebody's home, so it gets no pin and no direction.",
+      "noDirection": "It looks like somebody's home, so it gets no pin and no direction.",
+      "width": null,
+      "privateHome": true
     },
     {
       "key": "mooselookmeguntic-dunn-compound",
@@ -735,8 +1009,25 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 44.9628,
+        "lng": -70.79612,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The rental property's published address, 22 Haines Landing Road, as mapped."
+      },
+      "direction": {
+        "degrees": 175,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The sun, at 210 degrees when the picture was taken, is at the right edge."
+      },
+      "width": {
+        "degrees": 85,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "From the sun on the right edge to the shore on the left."
+      }
     },
     {
       "key": "hebron-monson",
@@ -768,9 +1059,26 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null,
-      "confirm": "That the lake in view is Lake Hebron."
+      "position": {
+        "lat": 45.28561,
+        "lng": -69.49969,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "Lakeshore House, which the picture names, as mapped."
+      },
+      "direction": {
+        "degrees": 240,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The sun, at 211 degrees when the picture was taken, is at the left, and the lake opens out west of there."
+      },
+      "confirm": "That the lake in view is Lake Hebron.",
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "moosehead-birches-1",
@@ -802,8 +1110,25 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 45.70049,
+        "lng": -69.78709,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The resort, which the picture names, as mapped."
+      },
+      "direction": {
+        "degrees": 93,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "Mount Kineo, at 91 degrees, is just left of center."
+      },
+      "width": {
+        "degrees": 100,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "A very wide lens: the porch bends."
+      }
     },
     {
       "key": "moosehead-birches-2",
@@ -835,8 +1160,25 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 45.70049,
+        "lng": -69.78709,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The resort, which the picture names, as mapped."
+      },
+      "direction": {
+        "degrees": 95,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "Mount Kineo, at 91 degrees, is just left of center."
+      },
+      "width": {
+        "degrees": 80,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "moosehead-moose-river-inlet",
@@ -868,8 +1210,25 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 45.6511,
+        "lng": -69.744,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The south bank where the river meets the lake, from the picture. The sled shop it names is listed at 4008 Rockwood Road, which the mapped house numbers put over two miles away, so one of the two is wrong."
+      },
+      "direction": {
+        "degrees": 45,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The river runs out to the lake to the northeast."
+      },
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "moosehead-blair-hill",
@@ -901,8 +1260,25 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 45.49131,
+        "lng": -69.57989,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The inn, which the picture names, as mapped."
+      },
+      "direction": {
+        "degrees": 266,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "Big Moose Mountain, at 266 degrees, is at the center, and Little Moose Mountain, at 239, is at the left."
+      },
+      "width": {
+        "degrees": 80,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Two mountains 27 degrees apart take up a third of the picture."
+      }
     },
     {
       "key": "moosehead-indian-hill",
@@ -934,8 +1310,25 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 45.44951,
+        "lng": -69.59008,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The store, which the picture names, as mapped."
+      },
+      "direction": {
+        "degrees": 350,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "It looks up the lake, and the hill right of center fits Burnt Jacket Mountain, at 358 degrees."
+      },
+      "width": {
+        "degrees": 60,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "moosehead-wildlands-barn",
@@ -967,8 +1360,25 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 45.49131,
+        "lng": -69.57989,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Put at Blair Hill Inn, because a listing says the barn is across the street from it. No address of its own was found."
+      },
+      "direction": {
+        "degrees": 305,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Big Moose Mountain, at 266 degrees, is at the left edge, and Burnt Jacket Mountain, at 347, is near the right."
+      },
+      "width": {
+        "degrees": 95,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Two mountains 81 degrees apart take up most of the picture."
+      }
     },
     {
       "key": "morey-resort",
@@ -999,8 +1409,25 @@
         "evidence": "Looked for terms on the owner's site and found none either way.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 43.91077,
+        "lng": -72.15453,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The resort, which the picture names, as mapped. Which building it is on is not known."
+      },
+      "direction": {
+        "degrees": 10,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The resort is at the south end, and the sun is behind the camera."
+      },
+      "width": {
+        "degrees": 70,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "champlain-westport-marina-1",
@@ -1030,9 +1457,26 @@
         "evidence": "Looked for terms on the owner's site and found none either way.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null,
-      "notes": "The address has no secure form, so it can only be shown through our own copy."
+      "position": {
+        "lat": 44.18234,
+        "lng": -73.43098,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The marina, as mapped."
+      },
+      "direction": {
+        "degrees": 50,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Open water straight out from a shore that faces northeast. Fog hid the far side."
+      },
+      "notes": "The address has no secure form, so it can only be shown through our own copy.",
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "champlain-westport-marina-2",
@@ -1062,9 +1506,26 @@
         "evidence": "Looked for terms on the owner's site and found none either way.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null,
-      "notes": "The address has no secure form, so it can only be shown through our own copy."
+      "position": {
+        "lat": 44.18234,
+        "lng": -73.43098,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The marina, as mapped."
+      },
+      "direction": {
+        "degrees": 130,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Land on the right and water on the left mean southeast on this shore."
+      },
+      "notes": "The address has no secure form, so it can only be shown through our own copy.",
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "champlain-westport-marina-3",
@@ -1094,9 +1555,26 @@
         "evidence": "Looked for terms on the owner's site and found none either way.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null,
-      "notes": "The address has no secure form, so it can only be shown through our own copy."
+      "position": {
+        "lat": 44.18234,
+        "lng": -73.43098,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The marina, as mapped."
+      },
+      "direction": {
+        "degrees": 325,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Land on the left and water on the right mean northwest on this shore."
+      },
+      "notes": "The address has no secure form, so it can only be shown through our own copy.",
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "schoodic-lake-view-landing",
@@ -1127,8 +1605,25 @@
         "evidence": "Looked for terms on the owner's site and found none either way.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 45.32339,
+        "lng": -68.92587,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The hamlet of Lake View at the lake's south end, which the picture names, as mapped. The landing itself was not found."
+      },
+      "direction": {
+        "degrees": 25,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Shadows run away from the camera toward the lake, so the sun, at 212 degrees, is behind it."
+      },
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "west-pond-ebeemee",
@@ -1160,7 +1655,11 @@
         "lookedOn": "2027-01-01"
       },
       "position": null,
-      "direction": null
+      "direction": null,
+      "noPin": "It looks like somebody's home, so it gets no pin and no direction.",
+      "noDirection": "It looks like somebody's home, so it gets no pin and no direction.",
+      "width": null,
+      "privateHome": true
     },
     {
       "key": "stillwater-reservoir",
@@ -1191,8 +1690,25 @@
         "evidence": "Looked for terms on the owner's site and found none either way.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 43.89048,
+        "lng": -75.03632,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The hotel beside the boat launch, as mapped. The camera is on a raised deck facing the launch."
+      },
+      "direction": {
+        "degrees": 85,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The mapped boat launch is at 80 degrees from the hotel, and the launch kiosk is left of center."
+      },
+      "width": {
+        "degrees": 70,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "old-forge-lakefront",
@@ -1223,9 +1739,26 @@
         "evidence": "Looked for terms on the owner's site and found none either way.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null,
-      "missingWaterBody": "The corpus has no Old Forge Pond. OpenStreetMap has its water, as way/168359396, tagged as a river, so the merge left it out."
+      "position": {
+        "lat": 43.70981,
+        "lng": -74.97281,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Across the main road from the pond, by the hardware store. The building was not identified."
+      },
+      "direction": {
+        "degrees": 100,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The pond is east of there, and the afternoon sun is not in the picture."
+      },
+      "missingWaterBody": "The corpus has no Old Forge Pond. OpenStreetMap has its water, as way/168359396, tagged as a river, so the merge left it out.",
+      "width": {
+        "degrees": 80,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
     },
     {
       "key": "old-forge-lakefront-2",
@@ -1256,9 +1789,17 @@
         "evidence": "Looked for terms on the owner's site and found none either way.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
+      "position": {
+        "lat": 43.70981,
+        "lng": -74.97281,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The same flagpole and park as the first camera, so about the same place."
+      },
       "direction": null,
-      "missingWaterBody": "The corpus has no Old Forge Pond. OpenStreetMap has its water, as way/168359396, tagged as a river, so the merge left it out."
+      "missingWaterBody": "The corpus has no Old Forge Pond. OpenStreetMap has its water, as way/168359396, tagged as a river, so the merge left it out.",
+      "noDirection": "It turns: it looked at a road, then at the pond eleven minutes later.",
+      "width": null
     },
     {
       "key": "champlain-point-bay-marina",
@@ -1288,8 +1829,16 @@
         "evidence": "The owner's terms rule out copying, republishing, and letting others \"'frame' or 'mirror'\" the site: https://www.pointbaymarina.com/terms-conditions",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 44.2741,
+        "lng": -73.2859,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The marina, as mapped."
+      },
+      "direction": null,
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
     },
     {
       "key": "champlain-heros-welcome",
@@ -1319,8 +1868,16 @@
         "evidence": "Its video host, ipcamlive, allows watching only there or on a site where the camera's owner placed the stream.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 44.81645,
+        "lng": -73.29055,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The store, as mapped."
+      },
+      "direction": null,
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
     },
     {
       "key": "champlain-lake-champlain-yacht-club",
@@ -1350,8 +1907,16 @@
         "evidence": "Its page doesn't show what the camera runs on.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 44.4113,
+        "lng": -73.248,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The club's published address, 2790 Harbor Road, placed by the house numbers mapped north of it."
+      },
+      "direction": null,
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
     },
     {
       "key": "lake-george-steamboat-company",
@@ -1381,8 +1946,16 @@
         "evidence": "Its page doesn't show what the camera runs on.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
-      "direction": null
+      "position": {
+        "lat": 43.42094,
+        "lng": -73.70943,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The company, as mapped."
+      },
+      "direction": null,
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
     },
     {
       "key": "winnipesaukee-wolfeboro",
@@ -1414,7 +1987,10 @@
       },
       "position": null,
       "direction": null,
-      "confirm": "Open it by hand first: Skyline refuses automated requests, so nothing here has checked it."
+      "confirm": "Open it by hand first: Skyline refuses automated requests, so nothing here has checked it.",
+      "noPin": "Nobody here has seen its picture.",
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
     },
     {
       "key": "inlet",
@@ -1440,7 +2016,10 @@
       "position": null,
       "direction": null,
       "confirm": "Open it by hand first: Skyline refuses automated requests, so nothing here has checked it.",
-      "missingWaterBody": "The launch list does not name the lake."
+      "missingWaterBody": "The launch list does not name the lake.",
+      "noPin": "Nobody here has seen its picture.",
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
     },
     {
       "key": "blue-mountain-adirondack-experience",
@@ -1470,10 +2049,18 @@
         "evidence": "Looked for terms on the owner's site and found none either way.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
+      "position": {
+        "lat": 43.86954,
+        "lng": -74.43314,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The museum, as mapped."
+      },
       "direction": null,
       "lastSeen": null,
-      "notes": "An EarthCam player, whose stream is offline. The page has a second camera, which faces the museum campus and the mountain."
+      "notes": "An EarthCam player, whose stream is offline. The page has a second camera, which faces the museum campus and the mountain.",
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
     },
     {
       "key": "rich-lake-goodnow-mountain",
@@ -1507,13 +2094,21 @@
       "position": {
         "lat": 43.96018,
         "lng": -74.20994,
-        "source": "phenocam",
+        "source": "published",
+        "publisher": "phenocam",
         "checkedOn": "2027-01-01",
         "check": "The fire tower on Goodnow Mountain, as its page gives it. No current picture to check it against."
       },
-      "direction": null,
+      "direction": {
+        "degrees": 337.5,
+        "source": "published",
+        "publisher": "phenocam",
+        "checkedOn": "2027-01-01",
+        "check": "Its page gives the orientation as NNW."
+      },
       "lastSeen": "2026-03-13",
-      "notes": "Its page gives the orientation as NNW. Its robots.txt disallows /data/, where the picture is, so the checker must not poll it."
+      "notes": "Its page gives the orientation as NNW. Its robots.txt disallows /data/, where the picture is, so the checker must not poll it.",
+      "width": null
     },
     {
       "key": "winnipesaukee-echo-shores",
@@ -1546,7 +2141,11 @@
       "position": null,
       "direction": null,
       "lastSeen": "2020-05-05",
-      "noLink": "Browsers warn people away from its secure address."
+      "noLink": "Browsers warn people away from its secure address.",
+      "noPin": "It may be at somebody's home.",
+      "noDirection": "It may be at somebody's home.",
+      "width": null,
+      "privateHome": true
     },
     {
       "key": "schoodic-north-end",
@@ -1579,7 +2178,10 @@
       "position": null,
       "direction": null,
       "lastSeen": "2026-06-23",
-      "notes": "Frozen on that day's picture, which its page still shows."
+      "notes": "Frozen on that day's picture, which its page still shows.",
+      "noPin": "Only the end of the lake is known.",
+      "noDirection": "Its last picture was not matched to the map.",
+      "width": null
     },
     {
       "key": "schoodic-third",
@@ -1612,7 +2214,10 @@
       "position": null,
       "direction": null,
       "lastSeen": null,
-      "notes": "It sends empty files, each with a new time, so a new time alone does not mean a new picture."
+      "notes": "It sends empty files, each with a new time, so a new time alone does not mean a new picture.",
+      "noPin": "Nobody here has seen its picture.",
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
     },
     {
       "key": "champlain-point-bay-marina-2",
@@ -1642,9 +2247,17 @@
         "evidence": "The owner's terms rule out copying, republishing, and letting others \"'frame' or 'mirror'\" the site: https://www.pointbaymarina.com/terms-conditions",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
+      "position": {
+        "lat": 44.2741,
+        "lng": -73.2859,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The marina, as mapped."
+      },
       "direction": null,
-      "lastSeen": null
+      "lastSeen": null,
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
     },
     {
       "key": "winnisquam-marine-1",
@@ -1676,10 +2289,18 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
+      "position": {
+        "lat": 43.50097,
+        "lng": -71.5102,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The marina, as mapped."
+      },
       "direction": null,
       "lastSeen": null,
-      "notes": "Its stream has ended, and nobody knows what a new one will be called, so staff match it when it returns."
+      "notes": "Its stream has ended, and nobody knows what a new one will be called, so staff match it when it returns.",
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
     },
     {
       "key": "winnisquam-marine-2",
@@ -1711,10 +2332,18 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
+      "position": {
+        "lat": 43.50097,
+        "lng": -71.5102,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The marina, as mapped."
+      },
       "direction": null,
       "lastSeen": null,
-      "notes": "Its stream has ended, and nobody knows what a new one will be called, so staff match it when it returns."
+      "notes": "Its stream has ended, and nobody knows what a new one will be called, so staff match it when it returns.",
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
     },
     {
       "key": "winnipesaukee-winni-marine-docks",
@@ -1746,10 +2375,18 @@
         "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
         "lookedOn": "2027-01-01"
       },
-      "position": null,
+      "position": {
+        "lat": 43.602,
+        "lng": -71.457,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The marina's published address, 96 Channel Lane, placed only as far as the road."
+      },
       "direction": null,
       "lastSeen": null,
-      "notes": "Its stream has ended, and nobody knows what a new one will be called, so staff match it when it returns. Its page has two ended videos and does not say which is the Weirs."
+      "notes": "Its stream has ended, and nobody knows what a new one will be called, so staff match it when it returns. Its page has two ended videos and does not say which is the Weirs.",
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
     },
     {
       "key": "winnipesaukee-winni-marine-weirs",
@@ -1784,7 +2421,10 @@
       "position": null,
       "direction": null,
       "lastSeen": null,
-      "notes": "Its stream has ended, and nobody knows what a new one will be called, so staff match it when it returns. Its page has two ended videos and does not say which is the Weirs."
+      "notes": "Its stream has ended, and nobody knows what a new one will be called, so staff match it when it returns. Its page has two ended videos and does not say which is the Weirs.",
+      "noPin": "Its page does not say where it stands.",
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
     },
     {
       "key": "wentworth-moose-point",
@@ -1819,7 +2459,11 @@
       "position": null,
       "direction": null,
       "lastSeen": "2026-12-29",
-      "notes": "The channel is in a private person's name, so credit the association."
+      "notes": "The channel is in a private person's name, so credit the association.",
+      "noPin": "It may be at somebody's home.",
+      "noDirection": "It may be at somebody's home.",
+      "width": null,
+      "privateHome": true
     },
     {
       "key": "wentworth-fernald-shores",
@@ -1852,7 +2496,11 @@
       "position": null,
       "direction": null,
       "lastSeen": null,
-      "notes": "The association's page no longer mentions this camera."
+      "notes": "The association's page no longer mentions this camera.",
+      "noPin": "It may be at somebody's home.",
+      "noDirection": "It may be at somebody's home.",
+      "width": null,
+      "privateHome": true
     },
     {
       "key": "wentworth-hersey-shore",
@@ -1885,7 +2533,11 @@
       "position": null,
       "direction": null,
       "lastSeen": null,
-      "notes": "The association's page no longer mentions this camera."
+      "notes": "The association's page no longer mentions this camera.",
+      "noPin": "It may be at somebody's home.",
+      "noDirection": "It may be at somebody's home.",
+      "width": null,
+      "privateHome": true
     }
   ],
   "notGoingIn": [

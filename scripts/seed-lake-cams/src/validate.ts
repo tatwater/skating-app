@@ -4,7 +4,7 @@
  */
 
 import { sourceIdentity } from './identity';
-import type { Camera, CameraList, CameraSource, LatLng, PositionSource } from './types';
+import type { Camera, CameraList, CameraSource, LatLng, Provenance, Publisher } from './types';
 
 const STANDINGS = ['show', 'link', 'off'];
 const KINDS = ['youtube', 'still', 'link'];
@@ -15,8 +15,10 @@ const SOURCES_FOR_KIND: Record<string, string[]> = {
   link: ['page'],
 };
 
-/** Whose published position each is, and the sources that may use it. */
-const POSITION_FITS: Record<PositionSource, (source: CameraSource) => boolean> = {
+const CONFIDENCES = ['high', 'medium', 'low'];
+
+/** Each publisher, and the cameras it publishes. */
+const PUBLISHES: Record<Publisher, (source: CameraSource) => boolean> = {
   vermontRoadFeed: (s) => s.type === 'vermontRoads',
   usgs: (s) => s.type === 'usgs',
   phenocam: (s) => s.type === 'picture' && new URL(s.url).hostname === 'phenocam.nau.edu',
@@ -87,9 +89,48 @@ function sourceProblems(camera: Camera): string[] {
   return problems;
 }
 
+/** A value is published by the camera's own publisher or is our guess, and says what it rests on. */
+function provenanceProblems(camera: Camera, what: string, value: Provenance): string[] {
+  if (value.source === 'guess') {
+    return CONFIDENCES.includes(value.confidence) && filled(value.reason)
+      ? []
+      : [`guesses its ${what} without a confidence and a reason`];
+  }
+  if (value.source !== 'published') return [`has a ${what} that is neither published nor a guess`];
+  const problems: string[] = [];
+  const publishes = PUBLISHES[value.publisher];
+  if (publishes === undefined) problems.push(`has a published ${what} that doesn't say whose`);
+  else if (!publishes(camera.source))
+    problems.push(`has a ${what} from ${value.publisher} but isn't their camera`);
+  if (!filled(value.check) || !isDay(value.checkedOn))
+    problems.push(`has a published ${what} nobody checked`);
+  return problems;
+}
+
+function placementProblems(camera: Camera): string[] {
+  const { position, direction, width } = camera;
+  const problems: string[] = [];
+  for (const [what, value] of Object.entries({ position, direction, width })) {
+    if (value !== null) problems.push(...provenanceProblems(camera, what, value));
+  }
+  if (position !== null && !inRegion(position)) problems.push('its position is outside our region');
+  if (direction !== null && !(direction.degrees >= 0 && direction.degrees < 360))
+    problems.push('needs its direction from 0 up to 360 degrees');
+  if (width !== null && !(width.degrees > 0 && width.degrees <= 180))
+    problems.push('needs its width above 0 and up to 180 degrees');
+  if (width !== null && direction === null) problems.push('has a width but no direction');
+  if (filled(camera.noPin) !== (position === null))
+    problems.push('needs either a position or why it has none');
+  if (filled(camera.noDirection) !== (direction === null))
+    problems.push('needs either a direction or why it has none');
+  if (camera.privateHome === true && (position !== null || direction !== null))
+    problems.push("may be at somebody's home, so it can't be placed");
+  return problems;
+}
+
 function cameraProblems(camera: Camera): string[] {
   const problems: string[] = [];
-  const { standing, kind, permission, position, waterBody } = camera;
+  const { standing, kind, permission, waterBody } = camera;
   if (!SLUG.test(camera.key)) problems.push('needs a key of lowercase words joined by hyphens');
   if (!STANDINGS.includes(standing)) problems.push(`unknown standing "${standing}"`);
   if (!KINDS.includes(kind)) problems.push(`unknown kind "${kind}"`);
@@ -124,16 +165,7 @@ function cameraProblems(camera: Camera): string[] {
     if (!inRegion(waterBody.near)) problems.push('its water body is outside our region');
   }
 
-  if (position !== null) {
-    const fits = POSITION_FITS[position.source];
-    if (fits === undefined) problems.push('has a position without a published source');
-    else if (!fits(camera.source))
-      problems.push(`has a ${position.source} position but isn't their camera`);
-    if (!filled(position.check) || !isDay(position.checkedOn))
-      problems.push('has a position nobody checked');
-    if (!inRegion(position)) problems.push('its position is outside our region');
-  }
-  if (camera.direction !== null) problems.push('has a direction, which only a person may set');
+  problems.push(...placementProblems(camera));
 
   if (standing === 'off') {
     if (camera.lastSeen !== null && !isDay(camera.lastSeen))

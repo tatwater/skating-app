@@ -50,7 +50,16 @@ export type CameraSource =
  */
 export type PermissionBasis = 'writtenTerms' | 'nothingForbids' | 'linkOnly' | 'ownerForbids';
 
-export type PositionSource = 'vermontRoadFeed' | 'usgs' | 'phenocam';
+/** Who publishes where a camera is. */
+export type Publisher = 'vermontRoadFeed' | 'usgs' | 'phenocam';
+
+/**
+ * Where one value of a placement came from: the camera's own publisher, or **our guess**, which the
+ * founder checks. A person's placement is made in the console, so no value here may say it is one.
+ */
+export type Provenance =
+  | { source: 'published'; publisher: Publisher; checkedOn: string; check: string }
+  | { source: 'guess'; confidence: 'high' | 'medium' | 'low'; reason: string };
 
 export interface Camera {
   /** Ours, and permanent: how a second run knows the camera it loaded. */
@@ -67,10 +76,17 @@ export interface Camera {
   owner: { name: string; page: string };
   credit: string;
   permission: { basis: PermissionBasis; evidence: string; lookedOn: string };
-  /** Only ever a published position, and it says whose. */
-  position: (LatLng & { source: PositionSource; checkedOn: string; check: string }) | null;
-  /** Always null here: no source we trust says which way a camera looks, so a person sets it. */
-  direction: null;
+  position: (LatLng & Provenance) | null;
+  /** Why it has no pin: exactly when `position` is null. */
+  noPin?: string;
+  /** The middle of the view, in degrees clockwise from true north. */
+  direction: ({ degrees: number } & Provenance) | null;
+  /** Why it has no direction: exactly when `direction` is null. */
+  noDirection?: string;
+  /** How wide the view is, in degrees. Only with a direction. */
+  width: ({ degrees: number } & Provenance) | null;
+  /** It is, or may be, at somebody's home: it gets no pin and no direction, so neither finds it. */
+  privateHome?: boolean;
   /** For `off`: the day it last worked, or null when we have never seen it working. */
   lastSeen?: string | null;
   /** Why the owner's page must not be linked. */

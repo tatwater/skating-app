@@ -38,6 +38,14 @@ describe('the launch list', () => {
   test('holds no YouTube video id, title or poster', () => {
     expect(JSON.stringify(list)).not.toMatch(/videoId|"titles?"|watch\?v=|youtu\.be|ytimg/);
   });
+  test('calls a placement published only where its owner publishes one', () => {
+    const published = list.cameras.filter((c) => c.position?.source === 'published');
+    expect(published.map((c) => c.source.type).sort()).toEqual(
+      ['picture', 'usgs', 'usgs', ...Array(5).fill('vermontRoads')].sort(),
+    );
+    const directions = list.cameras.filter((c) => c.direction?.source === 'published');
+    expect(directions.map((c) => c.key)).toEqual(['rich-lake-goodnow-mountain']);
+  });
   test('holds no database id', () => {
     expect(JSON.stringify(list)).not.toMatch(/"_id"|waterBodyId/);
   });
@@ -48,6 +56,7 @@ const ROAD = 'champlain-us2-milton';
 const USGS = 'champlain-port-henry';
 const PICTURE = 'morey-resort';
 const LINK = 'champlain-point-bay-marina';
+const HOME = 'west-pond-ebeemee';
 const bad = (value: unknown) => value as never;
 
 describe('each rule', () => {
@@ -274,13 +283,52 @@ describe('each rule', () => {
       (c) => {
         if (c.position) c.position.source = bad(undefined);
       },
-      'without a published source',
+      'neither published nor a guess',
     ],
     [
-      "somebody else's position",
+      'a placement that claims to be a person',
+      YT,
+      (c) => {
+        if (c.direction) c.direction.source = bad('person');
+      },
+      'neither published nor a guess',
+    ],
+    [
+      'a guess with no confidence',
+      YT,
+      (c) => {
+        if (c.position?.source === 'guess') c.position.confidence = bad('sure');
+      },
+      'without a confidence',
+    ],
+    [
+      'a guess with no reason',
+      YT,
+      (c) => {
+        if (c.width?.source === 'guess') c.width.reason = '';
+      },
+      'guesses its width without',
+    ],
+    [
+      'a published position that names nobody',
+      USGS,
+      (c) => {
+        if (c.position?.source === 'published') c.position.publisher = bad('them');
+      },
+      "doesn't say whose",
+    ],
+    [
+      'a position somebody else published',
       PICTURE,
       (c) => {
-        c.position = { lat: 43.9, lng: -72.1, source: 'usgs', checkedOn: '2027-01-01', check: 'x' };
+        c.position = {
+          lat: 43.9,
+          lng: -72.1,
+          source: 'published',
+          publisher: 'usgs',
+          checkedOn: '2027-01-01',
+          check: 'x',
+        };
       },
       "isn't their camera",
     ],
@@ -288,7 +336,7 @@ describe('each rule', () => {
       'an unchecked position',
       USGS,
       (c) => {
-        if (c.position) c.position.check = '';
+        if (c.position?.source === 'published') c.position.check = '';
       },
       'nobody checked',
     ],
@@ -301,12 +349,68 @@ describe('each rule', () => {
       'position is outside',
     ],
     [
-      'a direction',
+      'a direction past the circle',
       YT,
       (c) => {
-        c.direction = bad(90);
+        if (c.direction) c.direction.degrees = 360;
       },
-      'only a person may set',
+      'direction from 0',
+    ],
+    [
+      'a direction that is not a number',
+      YT,
+      (c) => {
+        if (c.direction) c.direction.degrees = bad(undefined);
+      },
+      'direction from 0',
+    ],
+    [
+      'a width of nothing',
+      YT,
+      (c) => {
+        if (c.width) c.width.degrees = 0;
+      },
+      'width above 0',
+    ],
+    [
+      'a width with no direction',
+      YT,
+      (c) => {
+        c.direction = null;
+      },
+      'width but no direction',
+    ],
+    [
+      'a missing pin with no reason',
+      YT,
+      (c) => {
+        c.position = null;
+      },
+      'why it has none',
+    ],
+    [
+      'a missing direction with no reason',
+      LINK,
+      (c) => {
+        delete c.noDirection;
+      },
+      'needs either a direction',
+    ],
+    [
+      'a pin at a private home',
+      HOME,
+      (c) => {
+        c.position = { lat: 45.4, lng: -69, source: 'guess', confidence: 'low', reason: 'x' };
+      },
+      "can't be placed",
+    ],
+    [
+      'a direction at a private home',
+      HOME,
+      (c) => {
+        c.direction = { degrees: 10, source: 'guess', confidence: 'low', reason: 'x' };
+      },
+      "can't be placed",
     ],
     [
       'an off camera with no last-seen',
