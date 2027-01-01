@@ -61,6 +61,8 @@ describe('questionsForUnit', () => {
       p0: 'Located by "the north end"',
     });
     expect(q['accessConditions.icy_lot.where']).toBeUndefined();
+    // What a skater writes in their own words is theirs to write, never a reader's to guess (D620).
+    expect(q['accessConditions.other_condition']).toBeUndefined();
     // Every value Jev may return was offered: no question, no value.
     const nouls = Object.keys(q).filter((k) => q[k]?.type === 'noul');
     expect(nouls).toHaveLength(

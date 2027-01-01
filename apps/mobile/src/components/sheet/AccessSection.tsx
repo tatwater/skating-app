@@ -1,8 +1,9 @@
 import {
-  ACCESS_CONDITION_REASONS,
+  ACCESS_CONDITION_CHOICES,
   ACCESS_LINE_MAX_CHARS,
+  ACCESS_LINE_NEEDS_PLACE,
   ACCESS_REASON_LABELS,
-  type AccessConditionReason,
+  type AccessConditionChoice,
   type LatLng,
   PUT_IN_OFF_SHORE_WORDS,
   putInOnShore,
@@ -38,7 +39,8 @@ const NAMED_PUT_INS = 4;
  *
  * Then the conditions — a plank, a muddy launch, an icy lot — as chips against the chosen put-in
  * or lot, riding A06d's decaying, corroborated alerts with this Report as provenance (D197), and a
- * one-line note. Never blockers: the chips here say what to bring, not that the launch is closed.
+ * one-line note, which is enough by itself when no chip fits (D620). Never blockers: what is said here
+ * is what to bring or expect, not that the launch is closed.
  */
 export function AccessSection({ report, body, dispatch, gaps, editing, timeZone }: SectionProps) {
   const sheet = report.sheet;
@@ -242,7 +244,7 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
         ) : target ? (
           <>
             <XStack gap={6} flexWrap="wrap">
-              {ACCESS_CONDITION_REASONS.map((reason) => {
+              {ACCESS_CONDITION_CHOICES.map((reason) => {
                 const selected = conditions.includes(reason);
                 return (
                   <SheetChip
@@ -257,7 +259,7 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
                               type: 'select',
                               field: 'accessConditions',
                               key: reason,
-                              value: reason as AccessConditionReason,
+                              value: reason as AccessConditionChoice,
                             },
                       )
                     }
@@ -265,19 +267,22 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
                 );
               })}
             </XStack>
-            {conditions.length > 0 ? (
-              <Input
-                placeholder="One line for the next skater — where the plank is, where to park"
-                value={sheet.scalars.accessNote ?? ''}
-                onChangeText={(text) =>
-                  dispatch({ type: 'setScalar', key: 'accessNote', value: text })
-                }
-              />
-            ) : null}
-            {conditions.length > 0 && room !== null ? <SheetHint>{room.words}</SheetHint> : null}
+            <Input
+              placeholder="One line for the next skater — where the plank is, where to park"
+              accessibilityLabel="A line about what you found at the launch"
+              value={sheet.scalars.accessNote ?? ''}
+              onChangeText={(text) =>
+                dispatch({ type: 'setScalar', key: 'accessNote', value: text })
+              }
+            />
+            {room !== null ? <SheetHint>{room.words}</SheetHint> : null}
           </>
         ) : (
-          <SheetHint>Pick your put-in or lot to say what you found there.</SheetHint>
+          <SheetHint>
+            {sheet.scalars.accessNote?.trim()
+              ? ACCESS_LINE_NEEDS_PLACE
+              : 'Pick your put-in or lot to say what you found there.'}
+          </SheetHint>
         )}
       </YStack>
 

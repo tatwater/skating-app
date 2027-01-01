@@ -58,8 +58,38 @@ export const ACCESS_CONDITION_REASONS = [
   'walk_in',
   'plowed_trail',
   'snowed_in',
+  'other_condition',
 ] as const;
 export type AccessConditionReason = (typeof ACCESS_CONDITION_REASONS)[number];
+
+/**
+ * The conditions a skater taps, and the ones a reader of prose may suggest (D620). `other_condition` is
+ * neither: it's what a line written with nothing tapped is filed as, so the words alone are enough.
+ */
+export const ACCESS_CONDITION_CHOICES = ACCESS_CONDITION_REASONS.filter(
+  (reason) => reason !== 'other_condition',
+);
+export type AccessConditionChoice = Exclude<AccessConditionReason, 'other_condition'>;
+
+/** Is this a condition with a chip of its own? */
+export function isAccessConditionChoice(reason: string): reason is AccessConditionChoice {
+  return isAccessCondition(reason) && reason !== 'other_condition';
+}
+
+/**
+ * The two reasons that say nothing by themselves (D620): what they mean is all in the note, so one without
+ * a note is refused.
+ */
+export function accessReasonNeedsNote(reason: string): boolean {
+  return reason === 'other' || reason === 'other_condition';
+}
+
+/** What the server says to one that came without. */
+export const ACCESS_NOTE_NEEDED = 'Say what it is in the note.';
+
+/** Under Access while the launch or lot a new report's line was about is no longer picked. */
+export const ACCESS_LINE_NEEDS_PLACE =
+  'Pick your put-in or lot, or the line you wrote about it won’t go up.';
 
 /** The reasons that are the lot's own: they file against it even when a put-in is chosen too (D197). */
 const LOT_SHAPED_REASONS: ReadonlySet<string> = new Set(['icy_lot', 'snowed_in', 'plowed_trail']);
@@ -121,6 +151,20 @@ export const ACCESS_REASON_LABELS: Record<AccessReason, string> = {
   walk_in: 'Walk in',
   plowed_trail: 'Plowed trail',
   snowed_in: 'Snowed in',
+  other_condition: 'Worth knowing',
+};
+
+/**
+ * What the picker calls each blocker. `other` is posted as "Access problem", which picks nothing out of a
+ * list that is all access problems, so there it's "Something else" (D620).
+ */
+export const ACCESS_PROBLEM_CHOICE_LABELS: Record<AccessAlertReason, string> = {
+  road_closed: ACCESS_REASON_LABELS.road_closed,
+  gate_locked: ACCESS_REASON_LABELS.gate_locked,
+  not_plowed: ACCESS_REASON_LABELS.not_plowed,
+  lot_full: ACCESS_REASON_LABELS.lot_full,
+  private_no_access: ACCESS_REASON_LABELS.private_no_access,
+  other: 'Something else',
 };
 
 /**
@@ -145,6 +189,7 @@ const ACCESS_FINDING_CLASS: Record<AccessReason, AccessFindingClass> = {
   plank_needed: 'caution',
   walk_in: 'note',
   plowed_trail: 'note',
+  other_condition: 'note',
 };
 
 /** The class a stored reason is; one this version doesn't know is a problem until it says otherwise. */

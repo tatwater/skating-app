@@ -876,6 +876,35 @@ describe('sheet-shaped Report drafts (A10-3)', () => {
 });
 
 describe('the condition alerts file after the Post (D197 / §7.2)', () => {
+  it('files a line written with no chip by itself, and never beside one (D620)', () => {
+    const at = { observedAt: NOW - 60_000 };
+    const written = observedSheet({ putInId: 'pi-1', accessNote: ' Park on the left. ' });
+    expect(accessConditionFilings(written)).toEqual([
+      {
+        targetType: 'put_in',
+        putInId: 'pi-1',
+        reason: 'other_condition',
+        note: 'Park on the left.',
+        ...at,
+      },
+    ]);
+    expect(
+      accessConditionFilings(
+        sheetReducer(written, {
+          type: 'select',
+          field: 'accessConditions',
+          key: 'walk_in',
+          value: 'walk_in',
+        }),
+      ).map(({ reason, note }) => [reason, note]),
+    ).toEqual([['walk_in', 'Park on the left.']]);
+    // Nothing but spaces is nothing, and a line about nowhere has nowhere to go up.
+    expect(accessConditionFilings(observedSheet({ putInId: 'pi-1', accessNote: '  ' }))).toEqual(
+      [],
+    );
+    expect(accessConditionFilings(observedSheet({ accessNote: 'Park on the left.' }))).toEqual([]);
+  });
+
   it('accessConditionFilings targets the put-in, the lot for lot-shaped reasons, nothing with no target', () => {
     const chips = (s: ReportSheetState) =>
       [
