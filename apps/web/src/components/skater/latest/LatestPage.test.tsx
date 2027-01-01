@@ -215,8 +215,14 @@ describe('LatestPage', () => {
 
   it('opens a report with the thickness its card was read against (D715)', () => {
     m.filters = { thicknessFloorCm: 8 };
-    page({ report: 'rep1' });
+    page({ report: REPORT.reportId });
     expect(m.hosts.at(-1)?.host.askedCm).toBe(8);
+  });
+
+  it('says a report plainly that wasn’t opened from one of the filter’s cards', () => {
+    m.filters = { thicknessFloorCm: 8 };
+    page({ report: 'somebody-sent-me-this' });
+    expect(m.hosts.at(-1)?.host.askedCm).toBeUndefined();
   });
 
   it('goes back one step a close, however often it’s asked, and none once it’s closed', () => {

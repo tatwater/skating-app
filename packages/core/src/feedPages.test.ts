@@ -88,9 +88,59 @@ describe('asking again for a smaller page', () => {
     let state = askMore(firstAsk(0, 1), 'a', 20, 1);
     state = askSmaller(state, 0, 2);
     expect(state.asks).toEqual([
-      { id: 2, cursor: null, numItems: 1, plain: true },
+      { id: 2, cursor: null, numItems: 1, endCursor: 'a', plain: true },
       { id: 1, cursor: 'a', numItems: 2 },
     ]);
+  });
+
+  it('cuts a page in two where the server says, when there are pages after it, and keeps them', () => {
+    const split = { id: 9, at: 'm', end: 'a' };
+    const two = askMore(firstAsk(0, 20), 'a', 20, 1);
+    expect(askSmaller(two, 0, 3, split)).toEqual({
+      asks: [
+        { id: 3, cursor: null, numItems: 20, endCursor: 'm' },
+        { id: 9, cursor: 'm', numItems: 20, endCursor: 'a' },
+        { id: 1, cursor: 'a', numItems: 20 },
+      ],
+      gaveUp: false,
+    });
+    // With none after it, half of it is enough to show, and the rest is asked for when it's wanted.
+    expect(askSmaller(firstAsk(0, 20), 0, 3, split).asks).toEqual([
+      { id: 3, cursor: null, numItems: 10 },
+    ]);
+  });
+
+  it('leaves no gap between its pages, and no post in two, however they are cut', () => {
+    // A list of rows by their place in it. A page goes from its cursor to its end, or as far as its size.
+    const rows = 40;
+    const reads = (ask: PageAsks['asks'][number]) => {
+      const from = Number(ask.cursor ?? 0);
+      const to = ask.endCursor !== undefined ? Number(ask.endCursor) : from + ask.numItems;
+      return { from, to: Math.min(rows, to) };
+    };
+    fc.assert(
+      fc.property(fc.array(fc.tuple(fc.nat(9), fc.nat(3)), { maxLength: 40 }), (steps) => {
+        let id = 0;
+        let state = firstAsk(id++, 8);
+        for (const [pick, what] of steps) {
+          const at = pick % state.asks.length;
+          const ask = state.asks[at] as PageAsks['asks'][number];
+          const { from, to } = reads(ask);
+          if (what === 0) {
+            const end = reads(state.asks[state.asks.length - 1] as typeof ask).to;
+            state = askMore(state, String(end), 8, id++);
+          } else if (what === 1) state = askSmaller(state, ask.id, id++);
+          else if (what === 2 && to - from > 1) {
+            const mid = String(from + Math.floor((to - from) / 2));
+            state = askSmaller(state, ask.id, id++, { id: id++, at: mid, end: String(to) });
+          } else state = askAgain(state, ask.id, `p${from}`, id++, String(to));
+          const spans = state.asks.map(reads);
+          expect(spans[0]?.from).toBe(0);
+          for (const [i, span] of spans.entries())
+            if (i > 0) expect(span.from).toBe(spans[i - 1]?.to);
+        }
+      }),
+    );
   });
 
   it('leaves everything alone for a page it no longer asks for', () => {
@@ -145,18 +195,26 @@ describe('a post that came without what’s in it', () => {
     gaveUp: false,
   };
 
-  it('is asked for again whole, in its own place', () => {
-    expect(askAgain(asks, 0, 'p0', 5).asks).toEqual([
-      { id: 5, cursor: null, numItems: 1, again: 'p0' },
+  it('is asked for again whole, in its own place, and as far as its page went', () => {
+    expect(askAgain(asks, 0, 'p0', 5, 'a').asks).toEqual([
+      { id: 5, cursor: null, numItems: 1, endCursor: 'a', again: 'p0' },
       { id: 1, cursor: 'a', numItems: 2 },
     ]);
     // A page that came whole isn't one.
-    expect(askAgain(asks, 1, 'p1', 5).asks).toEqual(asks.asks);
+    expect(askAgain(asks, 1, 'p1', 5, 'b').asks).toEqual(asks.asks);
+  });
+
+  it('lets go of a later page that was given up on, and never of itself', () => {
+    const gone = { id: 2, cursor: 'b', numItems: 1, plain: true as const };
+    const after = askAgain({ asks: [...asks.asks, gone], gaveUp: true }, 0, 'p0', 5, 'a');
+    expect(after).toMatchObject({ asks: [{ id: 5 }, { id: 1 }], gaveUp: false });
+    const last = { asks: asks.asks.slice(0, 1), gaveUp: true };
+    expect(askAgain(last, 0, 'p0', 5, 'a').asks).toHaveLength(1);
   });
 
   it('is found by the ask that got it, and never by one that came whole', () => {
     const answers = { 0: answer('p0'), 1: answer('p1') };
-    expect(plainAskOf(asks.asks, answers, 'p0')?.id).toBe(0);
+    expect(plainAskOf(asks.asks, answers, 'p0')).toEqual({ id: 0, end: 'a' });
     expect(plainAskOf(asks.asks, answers, 'p1')).toBeUndefined();
     expect(plainAskOf(asks.asks, {}, 'p0')).toBeUndefined();
     expect(plainAskOf(asks.asks, { 0: new Error('down') }, 'p0')).toBeUndefined();
@@ -165,10 +223,12 @@ describe('a post that came without what’s in it', () => {
   it('is never lost by a try, whatever comes of it', () => {
     fc.assert(
       fc.property(fc.boolean(), (better) => {
-        const tried = askAgain(asks, 0, 'p0', 5);
+        const tried = askAgain(asks, 0, 'p0', 5, 'a');
         const after = better ? tried : askSmaller(tried, 5, 6);
         expect(after.gaveUp).toBe(false);
         expect(after.asks.map((a) => a.cursor)).toEqual([null, 'a']);
+        // What was posted since is in it as well, and can't take its place.
+        expect(after.asks[0]?.endCursor).toBe('a');
       }),
     );
   });
@@ -190,17 +250,30 @@ describe('a post that came without what’s in it', () => {
       const error = new Error('timed out');
       expect(readPages(asks.asks, { 0: answer('p0'), 1: error })).toEqual({
         ...first,
-        refused: { ask: asks.asks[1], error },
+        refused: { ask: asks.asks[1], error, split: null },
       });
       const split = answer('p1', { pageStatus: 'SplitRequired' });
       expect(readPages(asks.asks, { 0: answer('p0'), 1: split })).toEqual({
         ...first,
-        refused: { ask: asks.asks[1], error: null },
+        refused: { ask: asks.asks[1], error: null, split: null },
+      });
+      const cut = answer('p1', { pageStatus: 'SplitRequired', splitCursor: 'm' });
+      expect(readPages(asks.asks, { 0: answer('p0'), 1: cut }).refused?.split).toEqual({
+        at: 'm',
+        end: 'a',
       });
     });
 
     it('knows a place in a list that’s gone', () => {
       expect(lostItsPlace(new Error('InvalidCursor: gone'))).toBe(true);
+      // As production says it, with the message taken out.
+      const redacted = (data: unknown) => Object.assign(new Error('Server Error'), { data });
+      const system = { isConvexSystemError: true, paginationError: 'InvalidCursor' };
+      expect(lostItsPlace(redacted(system))).toBe(true);
+      expect(lostItsPlace(redacted({ ...system, paginationError: 'Other' }))).toBe(false);
+      expect(lostItsPlace(redacted({ paginationError: 'InvalidCursor' }))).toBe(false);
+      expect(lostItsPlace(redacted('InvalidCursor'))).toBe(false);
+      expect(lostItsPlace(redacted(null))).toBe(false);
       expect(lostItsPlace(new Error('timed out'))).toBe(false);
       expect(lostItsPlace(null)).toBe(false);
     });

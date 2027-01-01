@@ -15,6 +15,7 @@ import {
   noHomeLine,
   notLoadedLine,
   notLoadedPosts,
+  onFilteredCard,
   openGroup,
   reportsIn,
   saysGroups,
@@ -515,6 +516,15 @@ describe('a post that came without its reports (D705)', () => {
     });
     expect(groups.flatMap((g) => [...g.rows, ...g.held]).map(rowId)).toEqual(['a']);
     expect(notLoadedPosts(posts)).toEqual([bare]);
+  });
+
+  it('has no report on a card of the list, where a strip’s isn’t one either (D715)', () => {
+    const posts = [post('a', 1), bare];
+    expect(onFilteredCard('a-r', posts, new Set())).toBe(true);
+    expect(onFilteredCard('a-r', posts, new Set(['a-r']))).toBe(false);
+    expect(onFilteredCard('big-r', posts, new Set())).toBe(false);
+    expect(onFilteredCard(undefined, posts, new Set())).toBe(false);
+    expect(onFilteredCard(null, posts, new Set())).toBe(false);
   });
 
   it('is said over the list to be uncounted among the warnings, never to have none', () => {

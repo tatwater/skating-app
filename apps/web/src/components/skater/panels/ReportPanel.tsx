@@ -85,7 +85,7 @@ export interface ReportPanelHost {
   /** Esc and the head. The host navigates (the card is still a URL: `?report=`). */
   onClose: () => void;
   /** The thickness the host's list is asked for, so a converted figure here is the one its card had. */
-  askedCm?: number;
+  askedCm?: number | undefined;
 }
 
 /**

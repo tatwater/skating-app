@@ -26,8 +26,10 @@ export interface PagesThatFit<Item> {
   loadMore: (numItems: number) => void;
   /** Ask once more for a post that came without what's in it. */
   tryAgain: (postId: string) => void;
-  /** The post being asked for again. */
-  trying: string | undefined;
+  /** The posts being asked for again. */
+  trying: readonly string[];
+  /** The next page didn't come at all. Asked for again only by the reader, or it would be for ever. */
+  failed: boolean;
 }
 
 /** Every ask's number. Sent as the page's `id`, so asking again is a new read and not the last one's answer. */
@@ -46,11 +48,11 @@ export function usePagesThatFit<Query extends PaginatedQueryReference>(
   args: PaginatedQueryArgs<Query> | 'skip',
   {
     initialNumItems,
-    onStillRefused,
+    onRefused,
   }: {
     initialNumItems: number;
-    /** A post a reader asked for again came back no better. */
-    onStillRefused?: () => void;
+    /** A post a reader asked for again came back no better, or the next page didn't come at all. */
+    onRefused?: (what: 'again' | 'more') => void;
   },
 ): PagesThatFit<PaginatedQueryItem<Query>> {
   const argsKey = JSON.stringify(args);
@@ -75,14 +77,19 @@ export function usePagesThatFit<Query extends PaginatedQueryReference>(
       args === 'skip'
         ? {}
         : Object.fromEntries(
-            pages.asks.map(({ id, cursor, numItems, plain }) => [
+            pages.asks.map(({ id, cursor, numItems, endCursor, plain }) => [
               String(id),
               {
                 query,
                 args: {
                   ...(args as object),
                   ...(plain === true ? { plain } : {}),
-                  paginationOpts: { id, cursor, numItems },
+                  paginationOpts: {
+                    id,
+                    cursor,
+                    numItems,
+                    ...(endCursor !== undefined ? { endCursor } : {}),
+                  },
                 },
               },
             ]),
@@ -93,21 +100,33 @@ export function usePagesThatFit<Query extends PaginatedQueryReference>(
   const { items, last, refused } = readPages(args === 'skip' ? [] : pages.asks, answers);
 
   const refusedId = refused?.ask.id ?? null;
-  const again = refused?.ask.again !== undefined;
+  const splitAt = refused?.split?.at ?? null;
+  const splitEnd = refused?.split?.end ?? null;
+  const none = refused?.ask.plain === true && items.length > 0;
   const error = refused?.error ?? null;
-  const stillRefused = useRef(onStillRefused);
+  const told = useRef(onRefused);
+  // The asks a reader pressed for, until they're answered. One that's in can fail again much later, being
+  // live, and nobody is waiting for it then.
+  const pressed = useRef(new Set<number>());
   useEffect(() => {
-    stillRefused.current = onStillRefused;
+    told.current = onRefused;
+    for (const id of pressed.current) {
+      const answer = answers[String(id)];
+      if (answer !== undefined && !(answer instanceof Error)) pressed.current.delete(id);
+    }
   });
   useEffect(() => {
     if (refusedId === null || pages.gaveUp) return;
     const lost = lostItsPlace(error);
     if (error !== null && !lost && isConfigured.sentry) Sentry.captureException(error);
-    if (again) stillRefused.current?.();
+    if (pressed.current.delete(refusedId) && !lost) told.current?.('again');
+    else if (none && !lost) told.current?.('more');
+    const split =
+      splitAt !== null && splitEnd !== null ? { id: nextId(), at: splitAt, end: splitEnd } : null;
     change((prev) =>
-      lost ? firstAsk(nextId(), initialNumItems) : askSmaller(prev, refusedId, nextId()),
+      lost ? firstAsk(nextId(), initialNumItems) : askSmaller(prev, refusedId, nextId(), split),
     );
-  }, [refusedId, again, error, pages.gaveUp, change, initialNumItems]);
+  }, [refusedId, splitAt, splitEnd, none, error, pages.gaveUp, change, initialNumItems]);
 
   // A page that's up and then can't be read again (it's live, and grows) stays up while a smaller one is
   // asked for, and so does the list around a post that's being tried again.
@@ -139,12 +158,15 @@ export function usePagesThatFit<Query extends PaginatedQueryReference>(
       change((prev) => askMore(prev, last?.continueCursor ?? '', numItems, nextId()));
     },
     tryAgain: (postId) => {
-      const plain = settling ? undefined : plainAskOf(pages.asks, answers, postId);
-      if (plain !== undefined) change((prev) => askAgain(prev, plain.id, postId, nextId()));
+      const plain = plainAskOf(pages.asks, answers, postId);
+      if (plain === undefined) return;
+      const id = nextId();
+      pressed.current.add(id);
+      change((prev) => askAgain(prev, plain.id, postId, id, plain.end));
     },
-    trying: settling
-      ? pages.asks.find((ask) => ask.again !== undefined && answers[String(ask.id)] === undefined)
-          ?.again
-      : undefined,
+    trying: pages.asks.flatMap(({ id, again }) =>
+      again !== undefined && answers[String(id)] === undefined ? [again] : [],
+    ),
+    failed: pages.gaveUp && refused !== null,
   };
 }

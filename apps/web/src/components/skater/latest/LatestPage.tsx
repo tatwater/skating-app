@@ -12,9 +12,11 @@ import {
   LATEST_HEADS_WAIT_MS,
   latestFeedGroups,
   leftOutLine,
+  MORE_NOT_LOADED,
   noHomeLine,
   notLoadedLine,
   notLoadedPosts,
+  onFilteredCard,
   openGroup,
   POST_STILL_NOT_LOADED,
   type PostCardData,
@@ -73,8 +75,9 @@ export const PAGE_SIZE = 20;
 const WANTED_PLACES = 3;
 const WANTED_READ = 24;
 
-/** A post asked for again that came back no better (D705). */
-const stillNotLoaded = () => toast({ title: POST_STILL_NOT_LOADED, tone: 'bad' });
+/** A post asked for again that came back no better, or a next page that didn't come (D705). */
+const saidRefused = (what: 'again' | 'more') =>
+  toast({ title: what === 'again' ? POST_STILL_NOT_LOADED : MORE_NOT_LOADED, tone: 'bad' });
 
 /** A search leaves nothing out: no strip stands over it. */
 const NONE_ABOVE: ReadonlySet<string> = new Set();
@@ -117,21 +120,21 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   const feed = usePagesThatFit(
     api.posts.listFeed,
     useSignedInArgs(searching ? 'skip' : { filters: askLeftOut(value), ...skaterArg }),
-    { initialNumItems: PAGE_SIZE, onStillRefused: stillNotLoaded },
+    { initialNumItems: PAGE_SIZE, onRefused: saidRefused },
   );
   const found = usePagesThatFit(
     api.posts.searchFeed,
     useSignedInArgs(
       query !== undefined ? { query, filters: askLeftOut(value), ...skaterArg } : 'skip',
     ),
-    { initialNumItems: PAGE_SIZE, onStillRefused: stillNotLoaded },
+    { initialNumItems: PAGE_SIZE, onRefused: saidRefused },
   );
   const page = searching ? found : feed;
   const searchMeta = useQuery(
     api.posts.searchFeed,
     useSignedInArgs(
       query !== undefined
-        ? { query, filters: value, ...skaterArg, paginationOpts: META_PAGE }
+        ? { query, filters: value, ...skaterArg, paginationOpts: META_PAGE, plain: true }
         : 'skip',
     ),
   );
@@ -139,7 +142,7 @@ export function LatestPage({ search }: { search: LatestSearch }) {
     api.posts.listFeed,
     useSignedInArgs(
       !searching && skater !== undefined
-        ? { filters: value, skater, paginationOpts: META_PAGE }
+        ? { filters: value, skater, paginationOpts: META_PAGE, plain: true }
         : 'skip',
     ),
   );
@@ -256,13 +259,16 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   const groups = grouped
     ? latestFeedGroups({ ...loaded, filters: value, units, stops })
     : undefined;
+  // Which heading is true of a post that came without its reports, nobody knows: they're after the last.
+  const notLoaded = grouped ? notLoadedPosts(posts) : [];
   const [sought, setSought] = useState<SoughtPage>();
   // Gone with its list too, which asks for nothing when it's come back to.
   if (sought !== undefined && sought.list !== listKey) setSought(undefined);
   const rowsFor = (of: FilterGroup | 'list') => {
     if (of === 'list') return rowCount;
     const group = groups?.find((g) => g.key === of);
-    return group && group.rows.length + group.held.length;
+    // One that came without its reports may be this group's: nobody can say there was nothing.
+    return group && group.rows.length + group.held.length + notLoaded.length;
   };
   const loadMoreFor = (of: FilterGroup | 'list') => {
     setSought({ list: listKey, for: of, rows: rowsFor(of) ?? 0 });
@@ -279,8 +285,6 @@ export function LatestPage({ search }: { search: LatestSearch }) {
         lift: liftNow,
         favorites: favoritePosts ?? [],
       });
-  // Which heading is true of a post that came without its reports, nobody knows: they're after the last.
-  const notLoaded = grouped ? notLoadedPosts(posts) : [];
   const rowCount =
     groups?.reduce((n, g) => n + g.rows.length + g.held.length, notLoaded.length) ??
     sections.reduce((n, s) => n + s.items.length, 0);
@@ -470,7 +474,7 @@ export function LatestPage({ search }: { search: LatestSearch }) {
             }
             notLoaded={notLoaded}
             onTryAgain={page.tryAgain}
-            retryingId={page.trying}
+            retryingIds={page.trying}
             noHome={
               homeless && chosen.radiusMinutes !== undefined
                 ? { line: noHomeLine(posts, bodies), onSet: () => goTo('/settings/home') }
@@ -484,7 +488,8 @@ export function LatestPage({ search }: { search: LatestSearch }) {
             onLoadMore={() => loadMoreFor('list')}
             noneFor={cameUpEmpty(sought, {
               list: listKey,
-              canLoadMore: status === 'CanLoadMore',
+              // Not of a page that didn't come.
+              canLoadMore: status === 'CanLoadMore' && !page.failed,
               rowsFor,
             })}
             exhausted={exhausted}
@@ -544,7 +549,9 @@ export function LatestPage({ search }: { search: LatestSearch }) {
               host={{
                 backTo: 'Latest',
                 onClose: closeReport,
-                askedCm: value.thicknessFloorCm,
+                askedCm: onFilteredCard(search.report, posts, leftOut)
+                  ? value.thicknessFloorCm
+                  : undefined,
               }}
             />
           ) : undefined

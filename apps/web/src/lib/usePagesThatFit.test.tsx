@@ -10,7 +10,7 @@ const m = vi.hoisted(() => ({
   sentry: true,
 }));
 interface Ask {
-  paginationOpts: { numItems: number; cursor: string | null; id: number };
+  paginationOpts: { numItems: number; cursor: string | null; id: number; endCursor?: string };
   plain?: boolean;
   filter?: string;
 }
@@ -60,12 +60,15 @@ function list(n: number, { heavy = [] as number[], broken = [] as number[], most
 
 const named = (r: number) => ({ postId: `p${r}`, notLoaded: true });
 
-const use = (args: Record<string, unknown> | 'skip' = {}, onStillRefused?: () => void) =>
+const use = (
+  args: Record<string, unknown> | 'skip' = {},
+  onRefused?: (what: 'again' | 'more') => void,
+) =>
   renderHook(
     ({ args }) =>
       usePagesThatFit(query, args as never, {
         initialNumItems: 20,
-        ...(onStillRefused ? { onStillRefused } : {}),
+        ...(onRefused ? { onRefused } : {}),
       }),
     { initialProps: { args } },
   );
@@ -247,15 +250,138 @@ describe('usePagesThatFit', () => {
       const all = [named(0), { postId: 'p1' }, { postId: 'p2' }];
       waiting = true;
       act(() => result.current.tryAgain('p0'));
-      expect(result.current).toMatchObject({ results: all, trying: 'p0', status: 'LoadingMore' });
+      expect(result.current).toMatchObject({ results: all, trying: ['p0'], status: 'LoadingMore' });
       waiting = false;
       rerender({ args: {} });
-      expect(result.current).toMatchObject({ results: all, trying: undefined });
+      expect(result.current).toMatchObject({ results: all, trying: [] });
       expect(still).toHaveBeenCalledTimes(1);
       // And it can be asked for again.
       act(() => result.current.tryAgain('p0'));
-      expect(still).toHaveBeenCalledTimes(2);
+      expect(still.mock.calls).toEqual([['again'], ['again']]);
     });
+
+    it('says nothing when it’s read, and then can’t be much later', () => {
+      let down = true;
+      const told = vi.fn();
+      m.serve = three(() => down);
+      const { result, rerender } = use({}, told);
+      down = false;
+      act(() => result.current.tryAgain('p0'));
+      expect(result.current.results[0]).toEqual({ postId: 'p0' });
+      down = true;
+      rerender({ args: {} });
+      expect(result.current.results[0]).toEqual(named(0));
+      expect(told).not.toHaveBeenCalled();
+    });
+
+    it('can be tried while another page loads, and after one that didn’t come', () => {
+      let down = true;
+      const serve = three(() => down);
+      let later: unknown;
+      m.serve = (ask) => (ask.paginationOpts.cursor !== null ? later : serve(ask));
+      const { result, rerender } = use();
+      act(() => result.current.loadMore(20));
+      expect(result.current.status).toBe('LoadingMore');
+      down = false;
+      act(() => result.current.tryAgain('p0'));
+      expect(result.current.results).toEqual([{ postId: 'p0' }]);
+      // Again from the start, with a next page that never comes.
+      down = true;
+      later = TIMED_OUT;
+      rerender({ args: { filter: 'b' } });
+      act(() => result.current.loadMore(20));
+      expect(result.current.failed).toBe(true);
+      down = false;
+      act(() => result.current.tryAgain('p0'));
+      expect(result.current).toMatchObject({ results: [{ postId: 'p0' }], failed: false });
+    });
+  });
+
+  describe('while the list is live', () => {
+    /** Rows by their place. Newer ones come in at the top, where a page that has no end of its own starts. */
+    const live = (rows: () => string[], broken: string[] = [], most = 100) => {
+      const pages = new Map<number, string>();
+      return ({ paginationOpts: { id, numItems, cursor, endCursor }, plain }: Ask) => {
+        const all = rows();
+        const from = cursor === null ? 0 : all.indexOf(cursor) + 1;
+        const end = endCursor ?? pages.get(id);
+        const to = end !== undefined ? all.indexOf(end) + 1 : Math.min(all.length, from + numItems);
+        const page = all.slice(from, to);
+        const last = page[page.length - 1] as string;
+        pages.set(id, last);
+        if (page.length > most)
+          return {
+            page: [],
+            isDone: false,
+            continueCursor: last,
+            pageStatus: 'SplitRequired',
+            splitCursor: page[Math.floor(page.length / 2) - 1],
+          };
+        if (page.some((r) => broken.includes(r) && !(plain === true && r === last)))
+          return TIMED_OUT;
+        return {
+          page: page.map((r) =>
+            plain === true && r === last ? { postId: r, notLoaded: true } : { postId: r },
+          ),
+          isDone: to >= all.length,
+          continueCursor: last,
+        };
+      };
+    };
+    const ids = (results: unknown[]) => results.map((r) => (r as { postId: string }).postId);
+
+    it('tries a post again beside one posted since, and loses neither', () => {
+      let rows = ['b', 'c', 'd'];
+      const broken = ['b'];
+      m.serve = live(() => rows, broken);
+      const { result, rerender } = use();
+      act(() => result.current.loadMore(20));
+      act(() => result.current.loadMore(20));
+      expect(result.current.results[0]).toEqual({ postId: 'b', notLoaded: true });
+      rows = ['a', ...rows];
+      rerender({ args: {} });
+      // The new one was never tried without its reports, so it has them.
+      expect(result.current.results.slice(0, 2)).toEqual([
+        { postId: 'a' },
+        { postId: 'b', notLoaded: true },
+      ]);
+      act(() => result.current.tryAgain('b'));
+      expect(ids(result.current.results)).toEqual(['a', 'b', 'c', 'd']);
+      broken.pop();
+      act(() => result.current.tryAgain('b'));
+      expect(result.current.results).toEqual(['a', 'b', 'c', 'd'].map((postId) => ({ postId })));
+    });
+
+    it('keeps a reader’s place far down when what was posted since is too much for the first page', () => {
+      let rows = Array.from({ length: 60 }, (_, i) => `p${i}`);
+      m.serve = live(() => rows, [], 20);
+      const { result, rerender } = use();
+      act(() => result.current.loadMore(20));
+      act(() => result.current.loadMore(20));
+      expect(result.current.results).toHaveLength(60);
+      rows = ['new', ...rows];
+      rerender({ args: {} });
+      expect(ids(result.current.results)).toEqual(rows);
+      expect(result.current.status).toBe('Exhausted');
+    });
+  });
+
+  it('says so once when the next page doesn’t come, and waits for the reader', () => {
+    const told = vi.fn();
+    const whole = list(25);
+    m.serve = (ask) => (ask.paginationOpts.cursor !== null ? TIMED_OUT : whole(ask));
+    const { result, rerender } = use({}, told);
+    expect(result.current.failed).toBe(false);
+    act(() => result.current.loadMore(20));
+    expect(told.mock.calls).toEqual([['more']]);
+    expect(result.current).toMatchObject({ failed: true, status: 'CanLoadMore' });
+    const before = m.asks.length;
+    rerender({ args: {} });
+    expect(m.asks).toHaveLength(before);
+    m.serve = whole;
+    act(() => result.current.loadMore(20));
+    expect(result.current.failed).toBe(false);
+    expect(told).toHaveBeenCalledTimes(1);
   });
 
   it('says nothing to Sentry where there is none', () => {

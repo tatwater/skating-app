@@ -524,21 +524,24 @@ describe('FeedCard', () => {
       vi.useFakeTimers();
       const { onOpenReport, unmount } = draw();
       const words = screen.getByText(WORDS);
-      const mouse = (detail: number) =>
+      // Not every browser says of a click that it was a mouse's: the press before it does.
+      const press = () =>
         fireEvent(
           words,
-          Object.assign(new MouseEvent('click', { bubbles: true, cancelable: true, detail }), {
-            pointerType: 'mouse',
-          }),
+          Object.assign(new MouseEvent('pointerdown', { bubbles: true }), { pointerType: 'mouse' }),
         );
+      const mouse = (detail: number) => {
+        press();
+        fireEvent.click(words, { detail });
+      };
       // A drag ends in a click, with the words chosen.
-      fireEvent.pointerDown(words);
+      press();
       choose(words);
-      mouse(1);
+      fireEvent.click(words, { detail: 1 });
       // The next click lets them go: the browser has, by the time it's a click.
-      fireEvent.pointerDown(words);
+      press();
       window.getSelection()?.removeAllRanges();
-      mouse(1);
+      fireEvent.click(words, { detail: 1 });
       vi.advanceTimersByTime(1000);
       // Two clicks choose a word.
       mouse(1);

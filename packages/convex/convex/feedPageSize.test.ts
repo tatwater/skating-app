@@ -220,6 +220,41 @@ describe('a post without its reports', () => {
     expect(found.page).toEqual(feed.page);
   });
 
+  test('says there are others only where a reader could open one', async () => {
+    const t = world();
+    const lakes = [await seedLake(t, 'Goose Pond'), await seedLake(t, 'Hidden Pond')];
+    await seedPosts(t, 1, { lakes, hidden: [1] });
+    const feed = await t.withIdentity(READER).query(api.posts.listFeed, plain);
+    expect(feed.page[0]?.notLoaded).toMatchObject({ bodyName: 'Goose Pond', others: false });
+  });
+
+  test('comes alone: one posted since, in the same page, is whole', async () => {
+    const t = world();
+    const lakes = [await seedLake(t, 'Goose Pond')];
+    const [newer, older] = await seedPosts(t, 2, { lakes });
+    const as = t.withIdentity(READER);
+    const first = await as.query(api.posts.listFeed, {
+      paginationOpts: { numItems: 2, cursor: null },
+    });
+    for (const sent of [
+      await as.query(api.posts.listFeed, {
+        plain: true,
+        paginationOpts: { numItems: 1, cursor: null, endCursor: first.continueCursor },
+      }),
+      await as.query(api.posts.searchFeed, {
+        query: 'pond',
+        plain: true,
+        paginationOpts: { numItems: 2, cursor: null },
+      }),
+    ])
+      expect(sent.page.map((p) => [p.postId, p.reports.length, p.notLoaded !== undefined])).toEqual(
+        [
+          [newer, 1, false],
+          [older, 0, true],
+        ],
+      );
+  });
+
   test('isn’t there where the post would show nothing', async () => {
     const t = world();
     await seedPosts(t, 1, { lakes: [await seedLake(t, 'Hidden Pond')], hidden: [0] });

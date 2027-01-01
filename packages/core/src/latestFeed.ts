@@ -364,6 +364,19 @@ export const NOT_LOADED_HEADING = 'Didn’t load here';
 export const notLoadedPosts = (posts: readonly PostCardData[]): PostCardData[] =>
   posts.filter((post) => post.notLoaded !== undefined);
 
+/**
+ * Is this report read off a card of the filtered list, and so said as that card says it (D715)? One that a strip
+ * over the list shows is on a card that was never asked about the filter.
+ */
+export const onFilteredCard = (
+  reportId: string | null | undefined,
+  posts: readonly PostCardData[],
+  above: ReadonlySet<string>,
+): boolean =>
+  reportId != null &&
+  !above.has(reportId) &&
+  posts.some((post) => post.reports.some((report) => report.reportId === reportId));
+
 /** Said over the groups: what's warned of there can't count these, and they're at the other end of the list. */
 export const notLoadedLine = (count: number): string | null =>
   count === 0

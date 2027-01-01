@@ -1,6 +1,8 @@
 /** Latest when a page of it is too much to read (D705), with the paging it has in the app. */
 import {
   type FeedFilters,
+  LOAD_MORE_NONE,
+  MORE_NOT_LOADED,
   NOT_LOADED_HEADING,
   notLoadedLine,
   POST_NOT_LOADED_WORDS,
@@ -111,6 +113,22 @@ it('gives a post it can’t read its name and its link, says its warnings aren�
   expect(panelFakes.navigate).toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
   expect(screen.getByText('Pond day 1')).toBeInTheDocument();
+});
+
+it('says so when the next posts don’t come, and never that there were none', () => {
+  const six = latestOf(2);
+  fakes.queries.set('posts:listFeed', (ask: Ask) =>
+    ask.paginationOpts.cursor === null ? six(ask) : TIMED_OUT,
+  );
+  render(<LatestPage search={{}} />);
+  toast.mockClear();
+  fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+  expect(toast.mock.calls).toEqual([[{ title: MORE_NOT_LOADED, tone: 'bad' }]]);
+  expect(screen.queryByText(LOAD_MORE_NONE)).toBeNull();
+  expect(screen.getByText('Pond day 1')).toBeInTheDocument();
+  fakes.queries.set('posts:listFeed', six);
+  fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+  expect(screen.getByText('Pond day 2')).toBeInTheDocument();
 });
 
 it('asks for that post again when it’s told to, and says so when it’s no better', () => {

@@ -100,13 +100,16 @@ describe('the thickness on a card', () => {
       'about 8″ · estimated',
     ]);
     expect(card([{ method: 'poke', pokeCount: 2 }, inches(4)])).toEqual([
-      '4″ · measured once',
       '2 pokes · one poke test',
-    ]);
-    // A spot that gave way with no figure is the warning; the four inches are somewhere else.
-    expect(card([{ method: 'estimated', supportable: false }, inches(4)])).toEqual([
       '4″ · measured once',
     ]);
+    // The way the warned-of one was found is first, whatever usually is.
+    expect(card([inches(4), inches(1.5, 'estimated')])).toEqual([
+      'about 1.5″ · estimated',
+      '4″ · measured once',
+    ]);
+    // A spot that gave way with no figure is the warning, and the four inches would stand for the lake.
+    expect(card([{ method: 'estimated', supportable: false }, inches(4)])).toEqual([]);
     // One reading, whatever the warning said of it, and with a spot that only held.
     expect(card([inches(1.5)])).toEqual([]);
     expect(card([{ ...inches(4), supportable: false }])).toEqual([]);
@@ -176,7 +179,15 @@ describe('the thickness on a card', () => {
           expect(warned !== undefined).toBe(thinIce !== null);
           const others = readings.filter((r) => r !== warned);
           const more = thicknessFoundOf({ readings: others }).length > 0;
-          expect(card.thicknessLabels).toEqual(thinIce && !more ? [] : labels);
+          const own = thicknessLabels(
+            thicknessFoundOf({ readings: warned ? [warned] : [] }),
+            units,
+          );
+          const alone = warned !== undefined && (!more || own.length === 0);
+          expect([...card.thicknessLabels].sort()).toEqual(alone ? [] : [...labels].sort());
+          // And the way the warned-of one was found is first.
+          if (warned !== undefined && !alone)
+            expect(thicknessForCard({ readings })[0]?.method).toBe(warned.method);
           expect(card.thinIceLabel === null).toBe(thinIce === null);
         },
       ),

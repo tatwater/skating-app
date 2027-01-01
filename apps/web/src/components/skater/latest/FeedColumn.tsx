@@ -46,7 +46,7 @@ export interface FeedColumnProps {
   notLoaded?: readonly PostCardData[];
   onTryAgain?: (postId: string) => void;
   /** The post being asked for again. */
-  retryingId?: string | undefined;
+  retryingIds?: readonly string[] | undefined;
   /** What the list leaves out or couldn't load, said at the top (D676, D705). */
   leftOut?: string | null;
   /** A drive time is picked with no home set: what that does here, and the way to setting one (D677). */
@@ -161,7 +161,7 @@ function Rows({
   selectedReportId,
   onOpenLake,
   onTryAgain,
-  retryingId,
+  retryingIds = [],
 }: Pick<
   FeedColumnProps,
   | 'now'
@@ -170,7 +170,7 @@ function Rows({
   | 'selectedReportId'
   | 'onOpenLake'
   | 'onTryAgain'
-  | 'retryingId'
+  | 'retryingIds'
 > & {
   rows: readonly LatestRow[];
   /** Nothing is listed after these: the last one carries no rule. */
@@ -187,7 +187,7 @@ function Rows({
         selectedReportId={selectedReportId}
         last={endsList && i === rows.length - 1}
         onTryAgain={onTryAgain}
-        retrying={retryingId === row.data.postId}
+        retrying={retryingIds.includes(row.data.postId)}
       />
     ) : (
       <WeatherMatchCard

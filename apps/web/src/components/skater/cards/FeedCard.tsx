@@ -5,7 +5,14 @@ import {
   type PostCardData,
   waterBodyDisplayName,
 } from '@skating/core';
-import { type MouseEvent as ReactMouseEvent, useEffect, useId, useRef, useState } from 'react';
+import {
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { useUnits } from '@/lib/units';
 
 import { cn } from '@/lib/utils';
@@ -238,20 +245,24 @@ const DOUBLE_CLICK_MS = 300;
  */
 function useWordsPress(open: () => void) {
   const chosen = useRef(false);
+  // Off the press, since not every browser says it of a click.
+  const byMouse = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const anyChosen = () => window.getSelection()?.isCollapsed === false;
   return {
-    onPointerDown: () => {
+    onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+      byMouse.current = event.pointerType === 'mouse';
       chosen.current = anyChosen();
     },
     onClick: (event: ReactMouseEvent<HTMLElement>) => {
       clearTimeout(timer.current);
       const letGo = chosen.current;
       chosen.current = false;
+      const mouse = byMouse.current;
+      byMouse.current = false;
       if (!isPlainLeftClick(event) || event.detail > 1 || letGo || anyChosen()) return;
-      if ((event.nativeEvent as PointerEvent).pointerType === 'mouse')
-        timer.current = setTimeout(open, DOUBLE_CLICK_MS);
+      if (mouse) timer.current = setTimeout(open, DOUBLE_CLICK_MS);
       else open();
     },
   };

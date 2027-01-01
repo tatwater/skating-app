@@ -380,7 +380,7 @@ describe('FeedColumn', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onTryAgain).toHaveBeenCalledWith('big');
     expect(props.onOpenReport).not.toHaveBeenCalled();
-    rerender(<FeedColumn {...props} retryingId="big" />);
+    rerender(<FeedColumn {...props} retryingIds={['big']} />);
     expect(screen.getByRole('button', { name: /Try again/ })).toHaveAttribute('aria-busy', 'true');
   });
 

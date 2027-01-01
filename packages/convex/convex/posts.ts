@@ -315,7 +315,10 @@ export const listFeed = query({
     season: v.optional(v.number()),
     /** Only this skater's Posts, by username. Absent or blank ⇒ everyone's. */
     skater: v.optional(v.string()),
-    /** The Posts without their Reports: what a client asks for once one alone couldn't be read (D705). */
+    /**
+     * The last Post of the page without its Reports: what a client asks for once one alone couldn't be read (D705).
+     * A page is live, and any before it are newer and came in since, so nobody has tried those: they come whole.
+     */
     plain: v.optional(v.boolean()),
   },
   handler: async (ctx, { paginationOpts, filters: rawFilters, season, skater, plain }) => {
@@ -383,7 +386,8 @@ export const listFeed = query({
     }
     const page: PostCardData[] = [];
     for (const post of result.page) {
-      const card = await (plain === true ? toPlainPostCard : toPostCard)(ctx, post, viewer);
+      const bare = plain === true && post === result.page[result.page.length - 1];
+      const card = await (bare ? toPlainPostCard : toPostCard)(ctx, post, viewer);
       if (card) page.push(card);
     }
     // `season` + `isPastSeason` are what let the client label the fallback instead of silently mixing
@@ -646,7 +650,8 @@ export const searchFeed = query({
 
     const page: PostCardData[] = [];
     for (const post of posts) {
-      const card = await (plain === true ? toPlainPostCard : toPostCard)(ctx, post, viewer);
+      const bare = plain === true && post === posts[posts.length - 1];
+      const card = await (bare ? toPlainPostCard : toPostCard)(ctx, post, viewer);
       if (card) page.push(card);
     }
     const last = posts[posts.length - 1];

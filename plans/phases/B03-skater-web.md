@@ -3256,6 +3256,9 @@ one there can be reads alone in 0.33 s.
 - **A full page of everyday trips of twenty lakes had stopped loading**, not only the largest ones. Cards came to read hazards in
   §8.44 and §8.45, and that took the last of the room.
 - **Fewer reads a report isn't a small change**: 15 of its 23 are photos, each with a row of its own.
+- **Asking again for a page of a live list can lose a post**, where a newer one has come in at its top. A page asked for again
+  says where it ends, as well as where it starts. Checked on the same backend: twelve of the largest posts sent back and cut in
+  two until they fit came to five pages, with each post in one of them.
 
 **What it left.**
 - The card's chip and the report's own line say "0–½″" of an "at most ½". Only the warning says "up to".

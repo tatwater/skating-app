@@ -17,10 +17,13 @@ import {
   latestFeedGroups,
   latestFeedSections,
   leftOutLine,
+  MORE_NOT_LOADED,
   noHomeLine,
   notLoadedLine,
   notLoadedPosts,
+  onFilteredCard,
   POST_STILL_NOT_LOADED,
+  POST_TRY_AGAIN,
   type PostCardData,
   postCardForCachedReport,
   type SoughtPage,
@@ -122,9 +125,10 @@ export default function NewsfeedScreen() {
     loadMore,
     tryAgain,
     trying,
+    failed,
   } = usePagesThatFit(api.posts.listFeed, useSignedInArgs({ filters: askLeftOut(asking) }), {
     initialNumItems: PAGE_SIZE,
-    onStillRefused: () => toast(POST_STILL_NOT_LOADED),
+    onRefused: (what) => toast(what === 'again' ? POST_STILL_NOT_LOADED : MORE_NOT_LOADED),
   });
   const { posts: results, leftOut } = useMemo(() => splitLeftOut(items), [items]);
   const units = useUnits();
@@ -278,12 +282,14 @@ export default function NewsfeedScreen() {
     recommendedIds,
   };
   const groups = inGroups ? latestFeedGroups({ ...loaded, filters: asking, units, stops }) : [];
+  const notLoaded = inGroups ? notLoadedPosts(results) : [];
   const [sought, setSought] = useState<SoughtPage>();
   // Gone with its list too, which asks for nothing when it's come back to.
   if (sought !== undefined && sought.list !== filtersKey) setSought(undefined);
   const rowsFor = (of: FilterGroup | 'list') => {
     const group = groups.find((g) => g.key === of);
-    return group && group.rows.length + group.held.length;
+    // One that came without its reports may be this group's: nobody can say there was nothing.
+    return group && group.rows.length + group.held.length + notLoaded.length;
   };
   const moreInGroup = (group: FilterGroup) => {
     const next = moreOfGroup(groups, group, stops, loaded);
@@ -293,7 +299,6 @@ export default function NewsfeedScreen() {
     loadMore(PAGE_SIZE);
   };
   // The line over the groups, as it was when the top of the list was last in view: see `groupedItems`.
-  const notLoaded = inGroups ? notLoadedPosts(results) : [];
   const top = topLine(
     groups,
     inGroups
@@ -319,7 +324,8 @@ export default function NewsfeedScreen() {
     asked: asked?.list === filtersKey ? asked.last : undefined,
     noneFor: cameUpEmpty(sought, {
       list: filtersKey,
-      canLoadMore: status === 'CanLoadMore',
+      // Not of a page that didn't come.
+      canLoadMore: status === 'CanLoadMore' && !failed,
       rowsFor,
     }),
   };
@@ -399,6 +405,8 @@ export default function NewsfeedScreen() {
         onEndReached={() => {
           // Only under the live list, once it draws: a held or cached list would read pages unseen.
           if (isOfflineFallback || !headsKnown || status !== 'CanLoadMore') return;
+          // One that didn't come is asked for again by a press: the list's end is reached again by itself.
+          if (failed) return;
           // The end of a list in groups is its last group's.
           const last = groups[groups.length - 1];
           if (last && groupItems.length > 0 && scrolledUnder.current === filtersKey)
@@ -518,7 +526,7 @@ export default function NewsfeedScreen() {
               now={now}
               onOpenReport={setSelectedReportId}
               onTryAgain={tryAgain}
-              retrying={trying === item.data.postId}
+              retrying={trying.includes(item.data.postId)}
             />
           );
         }}
@@ -545,6 +553,12 @@ export default function NewsfeedScreen() {
             <YStack padding="3" alignItems="center">
               <Spinner color="primary" />
             </YStack>
+          ) : failed && groupItems.length === 0 && !isOfflineFallback ? (
+            <YStack padding="3" alignItems="center">
+              <Button size="sm" variant="outlined" onPress={() => loadMore(PAGE_SIZE)}>
+                {POST_TRY_AGAIN}
+              </Button>
+            </YStack>
           ) : undefined
         }
       />
@@ -563,7 +577,14 @@ export default function NewsfeedScreen() {
         <BottomSheetScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
           {selectedReportId ? (
             <MapSelectionProvider>
-              <ReportDetail reportId={selectedReportId} askedCm={asking.thicknessFloorCm} />
+              <ReportDetail
+                reportId={selectedReportId}
+                askedCm={
+                  !isOfflineFallback && onFilteredCard(selectedReportId, results, recommendedIds)
+                    ? asking.thicknessFloorCm
+                    : undefined
+                }
+              />
             </MapSelectionProvider>
           ) : null}
         </BottomSheetScrollView>

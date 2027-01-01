@@ -17698,7 +17698,8 @@ report says what was seen: the report, the cards, the group email, the sheet and
   one, so it never argues with the warning, and it says nothing of what any of it is good for (D3).
 - **Nothing is added where there is nothing to add**: the only reading is the thin one, or a thickness filter is on, whose own
   line gives both ends (D676). Under *Thin ice marked* a card keeps the mark alone (D657).
-- **Two ways of finding it are still two chips**, and a guess is never in a measured range.
+- **Two ways of finding it are still two chips**, the thin one's first, and a guess is never in a measured range.
+- **A spot that didn't hold, with no figure, leaves the warning alone**: "4″ · measured once" beside it would stand for the lake.
 
 **Related:** D3, D502, D628, D657, D676, [`phase-B03`](./phases/B03-skater-web.md) §8.52.
 
@@ -17712,7 +17713,10 @@ posts. Enough big ones together passed what one read may use, and the whole page
 - **A page that is too much is asked for again in halves**, down to one post. An ordinary page is still twenty.
 - **A post that can't be read by itself keeps its place**: whose it is, its lakes, a link to it, that it didn't load, and *Try
   again*. It never says what the report held, or that there was nothing in it, and under a filter it's in a group of its own.
-- **Nobody's report is left out quietly, and the rest of the page doesn't wait for it.** A refusal to *Try again* is a toast.
+- **Nobody's report is left out quietly, and the rest of the page doesn't wait for it.** A refusal to *Try again* is a toast, and
+  so is a next page that didn't come, which is never called "No more found".
+- **The list is live, and nothing in it is lost to that.** A page that outgrows a read while somebody is far down the list is
+  cut in two, and what's after it stays. A post that comes in beside one that didn't load is shown whole.
 - **The two limits behind it stay**: twenty reports in a post (D626), and how much one report may hold.
 
 **Not chosen:** a card that opens with its first few lakes. It hides a warning on the others.

@@ -75,7 +75,7 @@ export function ReportDetail({
 }: {
   reportId: string;
   /** The thickness the list it's opened over is asked for, so a converted figure here is the one its card had. */
-  askedCm?: number;
+  askedCm?: number | undefined;
 }) {
   const units = useUnits();
   const router = useRouter();

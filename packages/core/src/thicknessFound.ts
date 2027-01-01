@@ -107,17 +107,22 @@ export function thicknessFoundOf(
 
 /**
  * What a card says of it: all that was found, or nothing where the one thing found is what the thin-ice
- * warning says already (D704). The warned-of reading stays in it with the others: a thicker figure left by
- * itself beside the warning would read as the lake's.
+ * warning says already (D704). The warned-of reading is in it with the others, and the way it was found comes
+ * first: a thicker figure left by itself beside the warning would read as the lake's. So with a spot that
+ * didn't hold and nobody gave a figure for, the warning stands alone.
  */
 export function thicknessForCard(
   iceThickness: { readings: readonly ThicknessReading[] } | undefined,
 ): ThicknessFound[] {
   const warned = warnedReading(iceThickness);
+  const found = thicknessFoundOf(iceThickness);
+  if (warned === undefined) return found;
   const others = iceThickness?.readings.filter((reading) => reading !== warned) ?? [];
-  return warned !== undefined && thicknessFoundOf({ readings: others }).length === 0
-    ? []
-    : thicknessFoundOf(iceThickness);
+  const [own] = thicknessFoundOf({ readings: [warned] });
+  if (own === undefined || thicknessFoundOf({ readings: others }).length === 0) return [];
+  const isOwn = (one: ThicknessFound) =>
+    one.method === own.method && (one.pokes === undefined) === (own.pokes === undefined);
+  return [...found.filter(isOwn), ...found.filter((one) => !isOwn(one))];
 }
 
 /** How many times, as a plain count: for a way found more than once, or beside another. */
