@@ -1100,8 +1100,11 @@ export type InboxRowView = RowBase &
         bouncedAt: number | null;
         /** Kept for a legal reason (B06, D458): the row's chip. Read from the ticket row. */
         legalHold: boolean;
-        /** From a lake cam's owner (B10): the row's chip. */
-        cameraOwner: boolean;
+        /**
+         * The row's chip (B10): `owner` for one who asked from the camera itself, `about` where staff picked
+         * the camera, which says nothing of who wrote.
+         */
+        lakeCam: 'owner' | 'about' | null;
       }
   );
 

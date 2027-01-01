@@ -252,7 +252,7 @@ function openFacts(row: InboxRowView): Pick<RowView, 'chips' | 'title' | 'sub'> 
         sub: join(row.fromSkate && FROM_SKATE, row.drawer?.displayName),
       };
     case 'ticket': {
-      const chips: RowChip[] = ticketChips(row.category, row.cameraOwner).map((label) => ({
+      const chips: RowChip[] = ticketChips(row.category, row.lakeCam).map((label) => ({
         label,
         tone: 'default',
       }));

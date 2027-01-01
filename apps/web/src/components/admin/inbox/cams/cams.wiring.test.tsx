@@ -189,7 +189,7 @@ describe('one that came by email', () => {
     expect(camera()).toBeNull();
     // Nothing of the cameras is read until staff go to pick one.
     expect(h.asked.some((a) => a.name === 'lakeCamsStaff:list')).toBe(false);
-    press('Pick their lake cam');
+    press('Pick the lake cam');
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'morey' } });
     await act(async () =>
       fireEvent.click(screen.getByRole('option', { name: /Lake Morey Resort/ })),
@@ -214,13 +214,13 @@ describe('one that came by email', () => {
 
   it('offers nobody the pick who can’t write on the ticket', () => {
     mount({ ...OWNER_EMAILED, can: { ...OWNER_EMAILED.can, note: 'Not yours' } } as TicketItem);
-    expect(within(pane()).queryByRole('button', { name: 'Pick their lake cam' })).toBeNull();
+    expect(within(pane()).queryByRole('button', { name: 'Pick the lake cam' })).toBeNull();
   });
 
   it('a backend a deploy behind still offers it', () => {
     const { camera: _, replyTo: __, ...older } = OWNER_EMAILED.ticket;
     mount({ ...OWNER_EMAILED, ticket: older } as TicketItem);
-    expect(within(pane()).getByRole('button', { name: 'Pick their lake cam' })).toBeVisible();
+    expect(within(pane()).getByRole('button', { name: 'Pick the lake cam' })).toBeVisible();
   });
 });
 

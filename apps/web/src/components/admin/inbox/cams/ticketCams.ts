@@ -34,7 +34,7 @@ export const CAM_WORDS = {
   showing: 'Showing',
 
   // ── Picking one for an email ──
-  pick: 'Pick their lake cam',
+  pick: 'Pick the lake cam',
   pickWhy: 'If they run one of our lake cams, pick it and you can take it down from here.',
   pickAnother: 'Pick another',
   unpick: 'Not about a camera',

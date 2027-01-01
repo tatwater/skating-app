@@ -13,7 +13,7 @@ import type { EraseChoice, EraseScope } from './TicketErase';
 import { TicketView, type TicketViewProps } from './TicketView';
 import { useTicketDraft } from './ticketDrafts';
 import { TICKET_NOW, TICKET_TZ } from './ticketFixtures';
-import { askerShown, signedReply, signoffOf, type TicketItem } from './ticketModel';
+import { askerShown, lakeCamOf, signedReply, signoffOf, type TicketItem } from './ticketModel';
 import { TICKET_WORDS as W } from './ticketWords';
 import {
   type EraseAnswer,
@@ -327,7 +327,7 @@ export function ticketRowOf(item: TicketItem, snippet: string): InboxRowView {
     decided: item.decided,
     kind: 'ticket',
     category: item.ticket.category,
-    cameraOwner: item.ticket.camera != null,
+    lakeCam: lakeCamOf(item.ticket),
     person: item.person?.person ?? null,
     snippet,
     // An emailed ticket's row, as the server's `rowLabel` serves it: the subject, then who sent it.

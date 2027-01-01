@@ -82,9 +82,11 @@ describe('the head', () => {
   it('names the lane and the category, and links People only for someone here', () => {
     expect(headTitle(ROB_APPEAL)).toBe('Support · account');
     // A camera's owner is that and what they wrote about, unless it was only *other*.
-    const owner = { cameraId: 'cam' as never, wants: null };
-    const about = (ticket: TicketItem['ticket']) =>
-      headTitle({ ticket: { ...ticket, camera: owner } });
+    const about = (ticket: TicketItem['ticket'], wants: 'link_only' | null = 'link_only') =>
+      headTitle({ ticket: { ...ticket, camera: { cameraId: 'cam' as never, wants } } });
+    // Staff picking the camera says what it's about, not who wrote.
+    expect(about(ROB_APPEAL.ticket, null)).toBe('Support · account · lake cam');
+    expect(about({ ...ROB_APPEAL.ticket, category: 'other' }, null)).toBe('Support · lake cam');
     expect(about(ROB_APPEAL.ticket)).toBe('Support · account · camera owner');
     expect(about({ ...ROB_APPEAL.ticket, category: 'other' })).toBe('Support · camera owner');
     expect(peopleTarget(ROB_APPEAL)).toBe(ROB_APPEAL.person?.person.userId);

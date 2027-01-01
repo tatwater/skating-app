@@ -52,6 +52,7 @@ import { CAM_NOW, LAKE_ID, staffCam } from '../../../cams/camFixtures';
 import type { StaffCam } from '../../../cams/camTypes';
 import { resetConsoleReads } from '../../../reads/consoleReads';
 import { FAILED_READ } from '../../../reads/readFailureFixtures';
+import { dayMonthYear } from '../../../shell/timeWords';
 import { stubJsdomAnimations } from '../jsdomStubs';
 import { CAMS_TAB, CamsTab } from './CamsTab';
 import { BEACH, DOWN, HIDDEN, LINK, LIVE, MASCOMA_CAMS } from './camsFixtures';
@@ -419,7 +420,9 @@ describe('down, hidden, off and gone', () => {
   it('says who took one down and why, and brings it back only on the owner’s yes', async () => {
     open(DOWN);
     expect(screen.getByText('The owner asked')).toBeInTheDocument();
-    expect(screen.getByText('31 Dec 2026, by Jo Marsh')).toBeInTheDocument();
+    expect(
+      screen.getByText(`${dayMonthYear(DOWN.camera.ownerNo?.at ?? 0)}, by Jo Marsh`),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
     fireEvent.click(button(/Bring it back/));
     const ask = within(await screen.findByRole('alertdialog'));
@@ -451,7 +454,7 @@ describe('down, hidden, off and gone', () => {
     await waitFor(() => expect(sent('sayOff')).toEqual([{ cameraId: LINK._id }]));
     cams = [{ ...LINK, camera: { ...LINK.camera, saidOff: { at: CAM_NOW } } }];
     draw();
-    expect(screen.getByText('1 Jan 2027, by staff')).toBeInTheDocument();
+    expect(screen.getByText(`${dayMonthYear(CAM_NOW)}, by staff`)).toBeInTheDocument();
     await waitFor(() => expect(button(/It’s on again/)).toBeEnabled());
     fireEvent.click(button(/It’s on again/));
     await waitFor(() => expect(sent('sayOn')).toHaveLength(1));
@@ -535,10 +538,10 @@ describe('the card', () => {
     ];
     open(cams[0]);
     expect(screen.getByText('https://new.example.com/cam.jpg').closest('a')).toBeNull();
-    expect(screen.getByText('Ran out on 1 Jan 2027')).toBeInTheDocument();
+    expect(screen.getByText(`Ran out on ${dayMonthYear(CAM_NOW)}`)).toBeInTheDocument();
     expect(
       troubleDetail({ ...BEACH, certificateEndsAt: CAM_NOW }, 'certificate', CAM_NOW - 1),
-    ).toBe('Good until 1 Jan 2027');
+    ).toBe(`Good until ${dayMonthYear(CAM_NOW)}`);
   });
 
   it('waits for its camera, and says when it couldn’t be read', () => {

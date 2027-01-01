@@ -228,7 +228,7 @@ export const Emailed: Story = {
   args: ticketPage(OWNER_EMAILED),
   play: async ({ canvasElement }) => {
     const pick = await slot(canvasElement, 'pick-camera');
-    await userEvent.click(within(pick).getByRole('button', { name: 'Pick their lake cam' }));
+    await userEvent.click(within(pick).getByRole('button', { name: 'Pick the lake cam' }));
     await userEvent.type(await screen.findByRole('combobox'), 'morey');
     await userEvent.click(await screen.findByRole('option', { name: /Lake Morey Resort/ }));
     await waitFor(() => expect(onPick).toHaveBeenCalledWith(MOREY_CAM._id));

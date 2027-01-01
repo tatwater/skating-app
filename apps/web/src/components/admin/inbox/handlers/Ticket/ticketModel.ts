@@ -91,9 +91,13 @@ export function attachmentSlotsOf(
 
 // ── The head ─────────────────────────────────────────────────────────────────────────────────
 
-/** "Support · account", or "Support · camera owner" for one about a lake cam. */
+/** Whether the ticket is a lake cam owner's own ask, or one staff found to be about a camera. */
+export const lakeCamOf = ({ camera }: TicketItem['ticket']): 'owner' | 'about' | null =>
+  camera == null ? null : camera.wants === null ? 'about' : 'owner';
+
+/** "Support · account", or "Support · camera owner" for one from a lake cam's. */
 export const headTitle = (item: Pick<TicketItem, 'ticket'>): string =>
-  W.title(ticketChips(item.ticket.category, item.ticket.camera != null).join(' · '));
+  W.title(ticketChips(item.ticket.category, lakeCamOf(item.ticket)).join(' · '));
 
 /** The head's age, written out ("4 days ago"). */
 export const headAge = (item: Pick<TicketItem, 'ticket'>, now: number): string =>

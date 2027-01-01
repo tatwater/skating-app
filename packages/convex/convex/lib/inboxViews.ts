@@ -1488,7 +1488,8 @@ export async function rowLabel(
         repliedAt: t ? repliedAt(t) : null,
         bouncedAt: t ? bouncedAt(t) : null,
         legalHold: t?.legalHold !== undefined,
-        cameraOwner: t?.lakeCamId !== undefined,
+        lakeCam:
+          t?.lakeCamId === undefined ? null : t.lakeCamWants === undefined ? 'about' : 'owner',
         // An emailed ticket's subject and who it is from, as the email said (B06): never a person.
         email:
           t && ticketOrigin(t) === 'email'

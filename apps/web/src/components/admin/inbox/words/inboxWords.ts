@@ -219,14 +219,14 @@ export const TICKET_CHIP: Readonly<Record<Doc<'supportTickets'>['category'], str
   other: 'other',
   feedback: 'feedback',
 };
-export const CAMERA_OWNER_CHIP = 'camera owner';
-/** What a ticket is about: its category, and a lake cam's owner. *Other* says nothing beside that. */
+const LAKE_CAM_CHIP = { owner: 'camera owner', about: 'lake cam' } as const;
+/** What a ticket is about: its category, and a lake cam. *Other* says nothing beside that. */
 export const ticketChips = (
   category: Doc<'supportTickets'>['category'],
-  cameraOwner: boolean,
+  lakeCam: keyof typeof LAKE_CAM_CHIP | null,
 ): string[] => [
-  ...(cameraOwner && category === 'other' ? [] : [TICKET_CHIP[category]]),
-  ...(cameraOwner ? [CAMERA_OWNER_CHIP] : []),
+  ...(lakeCam && category === 'other' ? [] : [TICKET_CHIP[category]]),
+  ...(lakeCam ? [LAKE_CAM_CHIP[lakeCam]] : []),
 ];
 
 /**

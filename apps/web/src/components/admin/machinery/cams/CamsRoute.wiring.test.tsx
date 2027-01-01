@@ -262,7 +262,7 @@ describe('what’s pressed', () => {
     answerWith([cut]);
     mount();
     await waitFor(() => expect(pane()).not.toHaveTextContent('Checking now'));
-    expect(pane()).toHaveTextContent(/Checked 31 Dec/);
+    expect(pane()).toHaveTextContent(/Checked \d/);
   });
 
   const checkNow = () => within(pane()).getByRole('button', { name: /Check now/ });

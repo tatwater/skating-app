@@ -588,7 +588,7 @@ describe('a ticket’s camera, as staff work it', () => {
     const { rows } = await who.as.query(api.inbox.listPage, { lane: 'support', pageSize: 10 });
     return {
       camera: (item as { ticket: { camera: unknown } }).ticket.camera,
-      owner: (rows[0] as { cameraOwner: boolean }).cameraOwner,
+      chip: (rows[0] as { lakeCam: string | null }).lakeCam,
     };
   };
 
@@ -597,7 +597,7 @@ describe('a ticket’s camera, as staff work it', () => {
     const ticketId = await mine({ wants: 'nothing' });
     expect(await read(admin, ticketId)).toEqual({
       camera: { cameraId, wants: 'nothing' },
-      owner: true,
+      chip: 'owner',
     });
     // They said which one, so staff don't say otherwise.
     await expect(
@@ -620,18 +620,22 @@ describe('a ticket’s camera, as staff work it', () => {
     const { t, ana, cameraId, waterBodyId } = await world();
     const mod = await person(t, 'mod', { role: 'moderator' });
     const ticketId = await byEmail(t);
-    expect(await read(mod, ticketId)).toEqual({ camera: null, owner: false });
+    expect(await read(mod, ticketId)).toEqual({ camera: null, chip: null });
     const pick = (to: Id<'lakeCams'> | null, who = mod) =>
       who.as.mutation(api.support.setCamera, { ticketId, cameraId: to });
     await expect(pick(cameraId, ana)).rejects.toThrow('Requires moderator role');
     await pick(cameraId);
     await pick(cameraId);
-    expect(await read(mod, ticketId)).toEqual({ camera: { cameraId, wants: null }, owner: true });
+    // What it's about, and no claim that whoever wrote owns it.
+    expect(await read(mod, ticketId)).toEqual({
+      camera: { cameraId, wants: null },
+      chip: 'about',
+    });
     const gone = await addCamera(t, waterBodyId, { name: 'The other one' });
     await t.run((ctx) => ctx.db.delete(gone));
     await expect(pick(gone)).rejects.toThrow('That camera has been deleted.');
     await pick(null);
-    expect(await read(mod, ticketId)).toEqual({ camera: null, owner: false });
+    expect(await read(mod, ticketId)).toEqual({ camera: null, chip: null });
     // One line of the record for each change, saying nothing of who wrote in.
     const audit = await t.run((ctx) => ctx.db.query('moderationActions').collect());
     expect(audit.map((a) => [a.action, a.metadata])).toEqual([
