@@ -5,6 +5,7 @@ import {
   CAMERA_PERMISSIONS,
   CAMERA_TROUBLES,
   GUESS_CONFIDENCES,
+  LOOK_FAILURES,
   OWNER_NO_SOURCES,
 } from '@skating/core';
 import { v } from 'convex/values';
@@ -149,4 +150,8 @@ export const cameraCheck = v.object({
   /** How long it took to answer. */
   ms: v.optional(v.number()),
   trouble: v.optional(literals(CAMERA_TROUBLES)),
+  /** Why it got no picture. */
+  why: v.optional(literals(LOOK_FAILURES)),
 });
+
+export const lookFailure = literals(LOOK_FAILURES);

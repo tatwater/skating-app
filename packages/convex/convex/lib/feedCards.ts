@@ -51,7 +51,7 @@ import {
   silhouetteRings,
   standingOf,
   surfaceTagKeys,
-  thicknessFoundOf,
+  thicknessForCard,
   thicknessSummaryOf,
   thinnestReading,
   viewerDriveTime,
@@ -67,7 +67,7 @@ import { getCurrentProfile } from './auth';
 import { publicAuthor } from './authorView';
 import { photoVisible } from './photoAccess';
 import { type MarksCache, marksCache, rowMarks } from './reportMarks';
-import { canSeePutIn, loadBlockedAuthorIds, profileAccess } from './reportVisibility';
+import { type BlockSets, canSeePutIn, loadBlockSets, profileAccess } from './reportVisibility';
 import { bodyWeatherCell, subAreaWeatherCell } from './sampling';
 
 /** A resolved survivor body's feed-relevant fields: display name + on-water centroid (for band calc). */
@@ -257,13 +257,13 @@ export async function toFeedCard(
   ctx: QueryCtx,
   r: Doc<'reports'>,
   caches: FeedCardCaches,
-  sets: { blocked: Set<string>; favorites: ViewerFavorites },
+  sets: BlockSets & { favorites: ViewerFavorites },
   now: number,
 ): Promise<FeedCardData> {
   const body = await bodyInfoFor(ctx, r.waterBodyId, caches.bodyInfo);
   const marks = marksFor(caches, r, body);
   const thickness = thicknessSummaryOf(r.iceThickness);
-  const thicknessFound = thicknessFoundOf(r.iceThickness);
+  const thicknessFound = thicknessForCard(r.iceThickness);
   const excerpt = notesExcerpt(r.notes);
   const audience = shownAudience(r);
   const quality = shownQuality(r);
@@ -294,7 +294,8 @@ export async function toFeedCard(
     ...(r.conflicting === true ? { conflicting: true as const } : {}),
     photoThumbUrls: await thumbUrlsFor(ctx, r.photoIds),
     author: await authorFor(ctx, r.authorId, caches.authors, now),
-    blocked: sets.blocked.has(r.authorId),
+    // Their own blocks alone: nobody is told that somebody blocked them (D719).
+    blocked: sets.byViewer.has(r.authorId),
     // A lake favorite takes the whole lake; a bay favorite takes only the reports in the bay (A09).
     isFavorite: isFavoriteReport(sets.favorites, r),
     ...(body.accessKind !== undefined ? { accessKind: body.accessKind } : {}),
@@ -463,8 +464,7 @@ async function thumbUrlsFor(
  * drive-time bands and home, the sanitized filters, the clock, and the per-page caches. Loaded once
  * per query and threaded through the narrowing and the card builder.
  */
-export interface FeedViewer {
-  blocked: Set<string>;
+export interface FeedViewer extends BlockSets {
   favorites: ViewerFavorites;
   bands: DriveTimeBands;
   /** Where drive time is measured from: the travel base while it's in force, else home. */
@@ -484,8 +484,8 @@ export interface FeedViewer {
 export async function loadFeedViewer(ctx: QueryCtx, rawFilters: unknown): Promise<FeedViewer> {
   const viewer = await getCurrentProfile(ctx);
   const viewerId = viewer?._id ?? '';
-  const [blocked, favorites] = await Promise.all([
-    loadBlockedAuthorIds(ctx, viewerId),
+  const [blocks, favorites] = await Promise.all([
+    loadBlockSets(ctx, viewerId),
     loadFavorites(ctx, viewerId),
   ]);
   const now = Date.now();
@@ -493,7 +493,7 @@ export async function loadFeedViewer(ctx: QueryCtx, rawFilters: unknown): Promis
   // the one place that rule lives.
   const { bands, origin } = viewerDriveTime(viewer, now);
   return {
-    blocked,
+    ...blocks,
     favorites,
     bands,
     home: origin,
@@ -706,13 +706,7 @@ export async function toPostCard(
       omittedCount++;
       continue;
     }
-    const card = await toFeedCard(
-      ctx,
-      r,
-      viewer.caches,
-      { blocked: viewer.blocked, favorites: viewer.favorites },
-      viewer.now,
-    );
+    const card = await toFeedCard(ctx, r, viewer.caches, viewer, viewer.now);
     reports.push({ ...card, ...(await filterFitFor(ctx, r, body, viewer)) });
   }
   const first = reports[0];
@@ -729,4 +723,44 @@ export async function toPostCard(
     reports,
     omittedCount,
   };
+}
+
+/**
+ * One Post by its name and its link alone (D705), for a page that couldn't be read even one Post long: its
+ * words, its author, the first Report a reader may open, and whether there is another. No more is read, so nothing is
+ * said of what they hold, warnings included; the card says it didn't load. The viewer's filters aren't
+ * asked for the same reason. `null` where the Post would show nothing, as `toPostCard`.
+ */
+export async function toPlainPostCard(
+  ctx: QueryCtx,
+  post: Doc<'posts'>,
+  viewer: FeedViewer,
+): Promise<PostCardData | null> {
+  let first: NonNullable<PostCardData['notLoaded']> | undefined;
+  for (const id of post.reportIds) {
+    const r = await ctx.db.get(id);
+    if (!r || visiblePostReports(post, [r]).length === 0) continue;
+    const body = await bodyInfoFor(ctx, r.waterBodyId, viewer.caches.bodyInfo);
+    if (body.standing === 'removed') continue;
+    if (first === undefined) first = { reportId: r._id, bodyName: body.name, others: false };
+    else {
+      first.others = true;
+      break;
+    }
+  }
+  return first === undefined
+    ? null
+    : {
+        postId: post._id,
+        ...(post.title !== undefined ? { title: post.title } : {}),
+        ...(post.body !== undefined ? { body: post.body } : {}),
+        ...(post.editedAt !== undefined ? { edited: true as const } : {}),
+        latestSkateEndTime: post.latestSkateEndTime,
+        author: await authorFor(ctx, post.authorId, viewer.caches.authors, viewer.now),
+        blocked: viewer.byViewer.has(post.authorId),
+        isFavorite: false,
+        reports: [],
+        omittedCount: 0,
+        notLoaded: first,
+      };
 }

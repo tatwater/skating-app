@@ -90,12 +90,13 @@ describe('reportHazardsView', () => {
 
 describe('markedByFor', () => {
   const pat = { displayName: 'Pat' };
-  const who = { own: false, blocked: false, ready: true };
+  const who = { own: false, blocked: false, staff: false, ready: true };
   it('names the author only once it’s known they may be', () => {
     expect(markedByFor(pat, { ...who, ready: false })).toBeNull();
     expect(markedByFor(pat, { ...who, own: true })).toEqual({ own: true });
     expect(markedByFor(pat, who)).toEqual({ name: 'Pat' });
     expect(markedByFor(pat, { ...who, blocked: true })).toEqual({ name: null });
+    expect(markedByFor(pat, { ...who, blocked: true, staff: true })).toEqual({ name: 'Pat' });
     expect(markedByFor({ ...pat, deleted: true }, who)).toEqual({ name: null });
     expect(markedByFor(null, who)).toEqual({ name: null });
   });

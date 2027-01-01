@@ -437,10 +437,11 @@ the one where you live or work (in the UK, the Information Commissioner's Office
   numbers taken out; for a safety message sent from the app, it also gives your name. Those copies sit in their
   mailboxes, so the July clear-out and deleting your account don't reach them.
 - Your past reports, comments, hazard reports and published skate paths are **kept, detached
-  from your identity**, so the community's historical ice record is preserved. They show as
-  "Deleted skater". The one exception is a track Garmin sent: it is **erased** when the deletion is
-  final, even on a report that stays. The report stays without it, and its photos stay where they
-  were placed. This is **pseudonymization, not full anonymization**: each of those
+  from your identity**, so the community's historical ice record is preserved. Your reports and
+  comments show as "Deleted skater", your hazard reports say "a skater", and the skate paths on a
+  lake's map name nobody. The one exception is a track Garmin sent: it is **erased** when the
+  deletion is final, even on a report that stays. The report stays without it, and its photos stay
+  where they were placed. This is **pseudonymization, not full anonymization**: each of those
   contributions stays linked to a single anonymous placeholder for your former account rather
   than being scattered, so they can still be recognized as the work of one departed person, and
   a distinctive pattern of places and dates could in principle be recognizable to someone who

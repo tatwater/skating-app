@@ -102,17 +102,20 @@ export function markedByFor(
   {
     own,
     blocked,
+    staff,
     ready,
   }: {
     own: boolean;
     blocked: boolean;
+    /** Reads content for a living: told whoever they've blocked, as the hazard's own page tells them (D37). */
+    staff: boolean;
     /** The author, the reader and the reader's blocks have all been read. */
     ready: boolean;
   },
 ): MarkedBy | null {
   if (!ready) return null;
   if (own) return { own: true };
-  return { name: !author || author.deleted || blocked ? null : author.displayName };
+  return { name: !author || author.deleted || (blocked && !staff) ? null : author.displayName };
 }
 
 /** The report's warning: its own reading, else its author's mark, which has no figure. */

@@ -456,6 +456,22 @@ describe('analytics.contributorTrend', () => {
     expect(month).toMatchObject({ good: 0, bad: 1, total: 1 });
   });
 
+  test('a thumbs-down across a block takes nothing from a report’s (D730)', async () => {
+    const t = harness();
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const subject = await seedUser(t, 'subject');
+    const body = await seedBody(t);
+    const reportId = await seedReport(t, subject.id, body, Date.now() - DAY);
+    const raterId = (await seedUser(t, 'rater')).id;
+    const thumb = { targetType: 'report' as const, targetId: reportId, raterId, createdAt: 1 };
+    await t.run(async (ctx) => {
+      await ctx.db.insert('reportRatings', { ...thumb, verdict: 'helpful' });
+      await ctx.db.insert('reportRatings', { ...thumb, verdict: 'unhelpful', uncounted: true });
+    });
+    const trend = await mod.as.query(api.analytics.contributorTrend, { userId: subject.id });
+    expect(trend?.months[0]).toMatchObject({ good: 1, total: 1 });
+  });
+
   test('a single over-budget report is dropped whole, not half-counted, and truncates', async () => {
     const t = harness();
     const mod = await seedUser(t, 'mod', 'moderator');

@@ -1,4 +1,14 @@
-import type { PostCardData } from '@skating/core';
+import {
+  type FeedCardData,
+  type FilterableReport,
+  filterFitOf,
+  latestFeedGroups,
+  type PostCardData,
+  type ThicknessReading,
+  thicknessForCard,
+  thinIceOf,
+  type Where,
+} from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
@@ -421,6 +431,183 @@ const onPhone = (width: number, height: number): Story => ({
 });
 export const Phone390: Story = onPhone(390, 664);
 export const Phone320: Story = onPhone(320, 568);
+
+const IN = 2.54;
+type SeenReading = NonNullable<FilterableReport['iceThickness']>['readings'][number] & {
+  method: ThicknessReading['method'];
+};
+const seen = (
+  reportId: string,
+  bodyName: string,
+  readings: SeenReading[],
+  over: Partial<FeedCardData> = {},
+  floorIn?: number,
+): FeedCardData => {
+  const { subAreaName: _bay, ...rest } = CARD_PAT;
+  const thinIce = thinIceOf({ readings });
+  const report = { ...CARD_PAT, iceThickness: { readings } };
+  return {
+    ...rest,
+    reportId,
+    bodyName,
+    thicknessFound: thicknessForCard({ readings }),
+    ...(thinIce ? { thinIce } : {}),
+    ...(floorIn !== undefined
+      ? { filterFit: filterFitOf(report, { thicknessFloorCm: floorIn * IN }) }
+      : {}),
+    ...over,
+  };
+};
+const measured = (inches: number, where?: Where): SeenReading => ({
+  method: 'measured',
+  valueCm: inches * IN,
+  ...(where ? { where } : {}),
+});
+
+/** The badges that broke in half while the lake's shape stood beside them, and the hazards by name. */
+const longBadges = (floorIn?: number): PostCardData[] => [
+  {
+    ...PAT,
+    postId: 'post-long-badges',
+    title: 'Three ponds before lunch',
+    reports: [
+      seen(
+        'lb1',
+        'Canaan Street Lake',
+        [measured(3), measured(3.5), measured(4)],
+        { hazardTypes: ['pressure_ridge', 'spring_current'] },
+        floorIn,
+      ),
+      seen(
+        'lb2',
+        'Halfmoon Pond',
+        [measured(1.5, { words: 'by the old boathouse inlet' }), measured(4), measured(2.5)],
+        { hazardTypes: ['open_water', 'wet_crack', 'ice_heave', 'pressure_ridge'] },
+        floorIn,
+      ),
+      seen(
+        'lb3',
+        'Grafton Pond',
+        [{ method: 'estimated', valueCm: 3 * IN }],
+        {
+          observedFrom: 'shore',
+          suitability: 'dont_go',
+          skateQuality: undefined,
+          skateStartTime: undefined,
+          sightings: [
+            { type: 'open', where: { sector: 'NW' } },
+            { type: 'snow_covered', where: { sector: 'near_shore' } },
+          ],
+        } as Partial<FeedCardData>,
+        floorIn,
+      ),
+    ],
+  } as PostCardData,
+  {
+    ...PAT,
+    postId: 'post-one-lake',
+    title: 'Post Pond at last',
+    body: 'Went around twice and then it started to snow.',
+    reports: [
+      seen(
+        'lb4',
+        'Post Pond',
+        [measured(4), { method: 'estimated', minCm: 5 * IN, maxCm: 6 * IN }],
+        {},
+        floorIn,
+      ),
+    ],
+  } as PostCardData,
+];
+
+/**
+ * A card on a phone runs near to the screen's edges and never to them, and its badges and chips have its
+ * whole width, under the row with the name and the lake's shape: one breaks only where it's wider than the card.
+ */
+const cardsOnPhone = (width: number, floorIn?: number): Story => ({
+  args: {} as never,
+  tags: ['!dev'],
+  render: () => (
+    <div className="h-dvh">
+      <Page
+        {...(floorIn !== undefined ? { initial: { thicknessFloorCm: floorIn * IN } } : {})}
+        feed={
+          floorIn === undefined
+            ? {
+                sections: latestSections(longBadges(), new Set(), [], true, NOW, { lift: false }),
+              }
+            : {
+                sections: [],
+                groups: latestFeedGroups({
+                  posts: longBadges(floorIn),
+                  bodies: [],
+                  exhausted: true,
+                  recommendedIds: new Set(),
+                  filters: { thicknessFloorCm: floorIn * IN },
+                  units: 'us',
+                  stops: {},
+                }),
+              }
+        }
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(width, 740);
+    const feed = must(canvasElement.querySelector<HTMLElement>('[data-slot="latest-feed"]'));
+    await waitFor(() => expect(feed.getBoundingClientRect().width).toBeLessThan(width));
+    await expectFeedFits(canvasElement);
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+    const page = within(canvasElement).getByRole('main');
+    const cards = [...feed.querySelectorAll<HTMLElement>('[data-slot="report-card"]')];
+    await expect(cards).toHaveLength(4);
+    for (const card of cards) {
+      const box = card.getBoundingClientRect();
+      await expect(box.left).toBeGreaterThanOrEqual(8);
+      // From the scroll bar, where the browser draws one beside the page and not over it.
+      await expect(page.getBoundingClientRect().left + page.clientWidth - box.right).toBeCloseTo(
+        8,
+        0,
+      );
+      const style = getComputedStyle(card);
+      const inner = card.clientWidth - Number.parseFloat(style.paddingLeft) * 2;
+      const claims = must(card.querySelector<HTMLElement>('[data-slot="report-claims"]'));
+      await expect(claims.getBoundingClientRect().width).toBeCloseTo(inner, 0);
+      for (const above of [
+        must(card.querySelector('svg[role="img"]')),
+        must(card.querySelector('b')),
+      ])
+        await expect(claims.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+          above.getBoundingClientRect().bottom,
+        );
+      const badges = [...claims.querySelectorAll<HTMLElement>('[data-slot="badge"]')];
+      await expect(badges.length).toBeGreaterThan(2);
+      const spread = card.querySelector<HTMLElement>('[data-slot="report-thickness-spread"]');
+      await expect(spread !== null).toBe(
+        floorIn !== undefined && card.textContent?.includes('Halfmoon'),
+      );
+      if (spread !== null) await expect(claims).toContainElement(spread);
+      for (const badge of badges) {
+        await expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth);
+        const words = document.createRange();
+        words.selectNodeContents(badge);
+        if (new Set([...words.getClientRects()].map((r) => Math.round(r.top))).size === 1) continue;
+        badge.style.whiteSpace = 'nowrap';
+        badge.style.maxWidth = 'none';
+        const whole = badge.getBoundingClientRect().width;
+        badge.style.whiteSpace = '';
+        badge.style.maxWidth = '';
+        await expect(whole).toBeGreaterThan(inner);
+      }
+    }
+  },
+});
+export const PhoneCards390: Story = cardsOnPhone(390);
+export const PhoneCards360: Story = cardsOnPhone(360);
+export const PhoneCards320: Story = cardsOnPhone(320);
+export const PhoneCardsFiltered390: Story = cardsOnPhone(390, 3);
+export const PhoneCardsFiltered360: Story = cardsOnPhone(360, 3);
+export const PhoneCardsFiltered320: Story = cardsOnPhone(320, 3);
 
 /** Between the phone and the three columns, both strips lead the feed, Wanted at a line a place. */
 export const MidWidth: Story = {

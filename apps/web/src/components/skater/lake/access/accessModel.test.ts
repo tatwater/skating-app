@@ -8,6 +8,7 @@ import {
   directionsFor,
   lotDirections,
   lotLine,
+  lotRowLine,
   otherParking,
   putInCards,
   reasonLabel,
@@ -186,6 +187,15 @@ describe('the lot words', () => {
     expect(lotLine({ ...churchLot, amenities: ['playground'] })).toBe('playground');
     // The lot kept plowed is said as the lot's, never as plowed ice.
     expect(lotLine({ ...beachLot, amenities: ['plowed_in_winter'] })).toBe('Lot plowed in winter');
+  });
+
+  it('says nothing under a lot with no name of its own and nothing to say of it', () => {
+    const [launchLot, beachLot] = MASCOMA_ACCESS.parking;
+    if (!launchLot || !beachLot) throw new Error('fixture');
+    const { name: _name, ...unnamed } = beachLot;
+    expect(lotRowLine(unnamed)).toBeNull();
+    expect(lotRowLine({ ...unnamed, fee: true })).toBe('Fee');
+    expect(lotRowLine(beachLot)).toBe('Parking lot');
   });
 
   it('finds the lots no launch names, with directions to the lot', () => {

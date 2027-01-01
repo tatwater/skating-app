@@ -35,7 +35,8 @@ export function flatMap({ bbox }: SilhouetteData, W: number, H: number): Overlay
       zoom = camera.zoom;
       for (const l of listeners) l();
     },
-    on: (_type, l) => listeners.add(l),
+    // Its size never changes, and a move isn't a change of size.
+    on: (type, l) => type !== 'resize' && listeners.add(l),
     off: (_type, l) => listeners.delete(l),
   };
 }

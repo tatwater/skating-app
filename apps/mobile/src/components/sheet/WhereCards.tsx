@@ -1,5 +1,6 @@
 import {
   asksForPlace,
+  bayRingOf,
   HAZARD_OFF_WATER_WORDS,
   type HazardType,
   type LetGo,
@@ -7,8 +8,10 @@ import {
   landmarkLetGo,
   partsToOffer,
   patchPart,
+  placeBefore,
   pressSpot,
   type SheetReport,
+  samePlaceAs,
   type Where,
 } from '@skating/core';
 import { useMemo, useState } from 'react';
@@ -28,9 +31,10 @@ export interface WhereCard {
   label: string;
   /** The card's question when "Where is the {label}?" does not read — a sighting is a state (D210). */
   question?: string;
-  /** Which of the sheet's chips it's about. */
+  /** Which of the sheet's chips it's about, and what was seen there. */
   field: LocatedFieldKey;
   key: string;
+  type: string;
   where: Where | undefined;
   /** Still to answer, where that's more than having no `where` (core `whereCardsFor`). */
   unanswered?: boolean;
@@ -39,8 +43,10 @@ export interface WhereCard {
   /** Is *The whole lake* one of the answers (core `whereCardsFor`)? */
   offersWholeLake?: boolean;
   onChange: (where: Where | undefined) => void;
-  /** Say it of one more place — returns the new card's id (core `whereCardsFor`). */
-  onAnotherPlace?: () => string;
+  /** *Skip*, on the card as it stood when its question opened (core `whereCardsFor`). */
+  putBack: () => void;
+  /** Say it of one more place, or of the one the last press took too: the new card's id (core `whereCardsFor`). */
+  onAnotherPlace?: (took?: Where) => string;
 }
 
 /** Is this card's place still to say? */
@@ -49,7 +55,7 @@ export const toAnswer = (card: WhereCard): boolean => card.unanswered ?? card.wh
 /**
  * The where cards on the phone (A10-6, founder call 2026-09-23): one card per selected ice or
  * surface chip, as a carousel with its peers visible — a row of card tabs, a dot on any card with
- * no answer yet, *Skip* and *Done* — and the lake with its compass ring **inside the block**, since
+ * no answer yet, *Skip* and *Done* (*Skip* leaves the card as its question found it, D721) — and the lake with its compass ring **inside the block**, since
  * a phone has no second column for the ring to live in. A tap on an arc lights the sector; a tap
  * on the water, when *a point* is armed, places one. A lake too long for its ends and sides to be a place
  * has no ring, and its points are put on the real map (`whereDraw`). Any order; D187 is not a wizard.
@@ -80,6 +86,16 @@ export function WhereCards({
     () => cards.find((c) => c.id === activeId) ?? cards[0] ?? null,
     [cards, activeId],
   );
+  /** The card as it stood when its question opened, for *Skip* to go back to. */
+  const [opened, setOpened] = useState<WhereCard | null>(null);
+  /** The place this card had before the last press, for as long as the one that took it stands. */
+  const [took, setTook] = useState<Where | null>(null);
+  const asked = open ? active : null;
+  if (opened?.id !== asked?.id) {
+    setOpened(asked);
+    setTook(null);
+    setPlacing(false);
+  }
   const index = active ? cards.findIndex((c) => c.id === active.id) : -1;
   if (!open || !active) return null;
   const next = () => {
@@ -95,8 +111,19 @@ export function WhereCards({
   const change = (to: Where | undefined) => {
     const gone = landmarkLetGo(where, to, letGo);
     setLost(gone && { card: active.id, letGo: gone });
+    setTook(placeBefore(where, to, took));
     active.onChange(to);
   };
+  const skip = () => {
+    opened?.putBack();
+    next();
+  };
+  const { onAnotherPlace } = active;
+  const another = (kept?: Where) => {
+    const id = onAnotherPlace?.(kept);
+    if (id) onActivate(id);
+  };
+  const bay = bayRingOf(body, where);
   const openMap = () =>
     toMap({
       field: active.field,
@@ -126,7 +153,7 @@ export function WhereCards({
             letterSpacing={0.8}
             textTransform="uppercase"
             paddingHorizontal={6}
-            onPress={next}
+            onPress={skip}
             accessibilityRole="button"
           >
             Skip
@@ -174,7 +201,7 @@ export function WhereCards({
       ) : null}
       {body?.silhouette ? (
         <LakeMap
-          data={body.silhouette}
+          data={{ ...body.silhouette, ...(bay ? { bayRing: bay } : {}) }}
           sector={where?.sector}
           point={
             where?.point
@@ -212,6 +239,9 @@ export function WhereCards({
           marksWater={marksWater}
           offersWholeLake={active.offersWholeLake === true}
           letGo={letGo?.name ?? null}
+          same={samePlaceAs(cards, active.id, body)}
+          {...(onAnotherPlace ? { onAnotherPlace: () => another() } : {})}
+          took={onAnotherPlace && took ? { where: took, onKeepBoth: () => another(took) } : null}
           instrument
           placing={placing}
           onPlacing={setPlacing}
@@ -224,22 +254,6 @@ export function WhereCards({
             ? 'Tap the water where you mean.'
             : 'Tap a part on the ring, a bay, or a point on the water.'}
       </SheetHint>
-      {active.onAnotherPlace && where !== undefined ? (
-        <Text
-          color="foregroundMuted"
-          fontSize={11}
-          fontWeight="700"
-          letterSpacing={0.8}
-          textTransform="uppercase"
-          accessibilityRole="button"
-          onPress={() => {
-            const id = active.onAnotherPlace?.();
-            if (id) onActivate(id);
-          }}
-        >
-          + Another place
-        </Text>
-      ) : null}
     </QuestionBlock>
   );
 }

@@ -180,7 +180,7 @@ export const CAPABILITIES = {
   'body.water': write('moderator', 'Depth, weather sample points and the satellite link.'),
   'body.cameras': write(
     'moderator',
-    'Add, edit, place, take down, bring back, hide and remove lake cams (D730, D731).',
+    'Add, edit, place, check, take down, bring back, hide and remove lake cams (D730, D731).',
   ),
   'body.standing': write('moderator', 'Set a body dormant or bring it back (A07b).'),
   'body.remove': write('admin', 'Take a body off the map or put it back (D48).'),

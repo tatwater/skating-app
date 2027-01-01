@@ -1,7 +1,13 @@
-import { buildPostCardView, type PostCardData } from '@skating/core';
+import {
+  buildPostCardView,
+  POST_NOT_LOADED_WORDS,
+  POST_TRY_AGAIN,
+  type PostCardData,
+  waterBodyDisplayName,
+} from '@skating/core';
 import { useState } from 'react';
 import { Pressable } from 'react-native';
-import { Text, View, XStack, YStack } from 'tamagui';
+import { Button, Text, View, XStack, YStack } from 'tamagui';
 import { useUnits } from '../lib/unitsStore';
 import { legCredit, postCredit, withCredit } from '../lib/watchSkates';
 import { FeedCard } from './FeedCard';
@@ -23,10 +29,15 @@ export function PostCard({
   data,
   now,
   onOpenReport,
+  onTryAgain,
+  retrying = false,
 }: {
   data: PostCardData;
   now: number;
   onOpenReport: (reportId: string) => void;
+  /** Ask again for a post that came without its reports (D705), and whether that's under way. */
+  onTryAgain?: (postId: string) => void;
+  retrying?: boolean;
 }) {
   const view = buildPostCardView(data, now, useUnits());
   const [expanded, setExpanded] = useState(false);
@@ -94,6 +105,14 @@ export function PostCard({
         ) : null}
       </YStack>
 
+      {data.notLoaded ? (
+        <NotLoaded
+          notLoaded={data.notLoaded}
+          onOpen={onOpenReport}
+          onTryAgain={onTryAgain && (() => onTryAgain(data.postId))}
+          retrying={retrying}
+        />
+      ) : null}
       <XStack>
         {sequence ? (
           <View width={20} alignItems="center" paddingTop="4" paddingBottom="4">
@@ -143,6 +162,45 @@ export function PostCard({
       ) : (
         <View height={4} />
       )}
+    </YStack>
+  );
+}
+
+/** In place of a post's lakes, where they couldn't be loaded even on their own: which, and the ways to read it. */
+function NotLoaded({
+  notLoaded: { reportId, bodyName, others },
+  onOpen,
+  onTryAgain,
+  retrying,
+}: {
+  notLoaded: NonNullable<PostCardData['notLoaded']>;
+  onOpen: (reportId: string) => void;
+  onTryAgain: (() => void) | undefined;
+  retrying: boolean;
+}) {
+  return (
+    <YStack gap="2" padding="3" alignItems="flex-start">
+      <Pressable onPress={() => onOpen(reportId)} accessibilityRole="button">
+        <Text color="foreground" fontSize={15} fontWeight="600">
+          {waterBodyDisplayName(bodyName)}
+          {others ? ' and others' : ''}
+        </Text>
+        <Text color="foreground" fontSize={13} lineHeight="19px">
+          {POST_NOT_LOADED_WORDS}
+        </Text>
+      </Pressable>
+      {onTryAgain ? (
+        <Button
+          size="sm"
+          variant="outlined"
+          disabled={retrying}
+          opacity={retrying ? 0.6 : 1}
+          accessibilityState={{ busy: retrying, disabled: retrying }}
+          onPress={onTryAgain}
+        >
+          {POST_TRY_AGAIN}
+        </Button>
+      ) : null}
     </YStack>
   );
 }

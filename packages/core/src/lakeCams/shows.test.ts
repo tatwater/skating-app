@@ -48,6 +48,7 @@ const anyCamera: fc.Arbitrary<CameraRights & CameraFound> = fc.record({
   ownerNo: maybe(fc.constant({})),
   hidden: maybe(fc.record({ reason: fc.constantFrom(...CAMERA_HIDDEN_REASONS) })),
   saidOff: maybe(fc.constant({})),
+  mayNotFetch: maybe(fc.boolean()),
   videoId: maybe(fc.constantFrom('jB4Iwn2GJS4', 'nonsense')),
   confirmedAt: time,
   pictureUrl: maybe(fc.constant('https://files.example.com/1')),
@@ -174,6 +175,18 @@ describe('cameraMark', () => {
         }
       }),
     );
+  });
+});
+
+describe('a picture its site won’t let a machine fetch', () => {
+  it('is a link like any other, and off when staff say so', () => {
+    const ruledOut = { ...still, pictureUrl: undefined, mayNotFetch: true };
+    expect(cameraShows(ruledOut, NOW)).toEqual({ as: 'link', url: PAGE });
+    expect(cameraMark(ruledOut)).toBe('link');
+    expect(cameraShows({ ...ruledOut, saidOff: {}, lastSeenAt: NOW - HOUR }, NOW)).toEqual({
+      as: 'off',
+      lastSeenAt: NOW - HOUR,
+    });
   });
 });
 
