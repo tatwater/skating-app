@@ -21,6 +21,8 @@ import {
   healingNote,
   isLeaving,
   isPassageMarker,
+  lastSeenClause,
+  nobodyElseClause,
   seasonOf,
   stalenessCaveat,
   verdictHelp,
@@ -107,6 +109,13 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
   const confirmerNames = (confirmations ?? [])
     .filter((c) => c.verdict === 'still_there' && !c.isAuthor && c.displayName !== undefined)
     .map((c) => c.displayName as string);
+  const evidence = hazard
+    ? evidenceClause(
+        confirmerNames,
+        hazard,
+        clusterMembers?.map((member) => member.reporterName),
+      )
+    : null;
   const { setHighlightWaterBodyId, setFocus } = useMapSelection();
   const { scrollToY } = useDrawerScroll();
 
@@ -275,13 +284,18 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
       <Paragraph color="foregroundMuted" fontSize={13}>
         {/* Attribution (name + TrustAvatar) is the row above — Phase 06's richer treatment supersedes
             Phase 09b's plain `hazard.reporterName` here, so this line only carries when + confirms. */}
-        Reported {formatWhen(hazard.firstReportedAt)}
-        {' · '}
-        {evidenceClause(
-          confirmerNames,
-          hazard,
-          clusterMembers?.map((member) => member.reporterName),
-        ) ?? 'nobody else has confirmed it yet'}
+        {[
+          `Reported ${formatWhen(hazard.firstReportedAt)}`,
+          evidence === null && hazard.seenByAnother === 'last'
+            ? lastSeenClause(
+                formatWhen(hazard.clusterLastConfirmedAt ?? hazard.lastConfirmedAt),
+                hazard,
+              )
+            : null,
+          evidence ?? nobodyElseClause(hazard),
+        ]
+          .filter((part) => part !== null)
+          .join(' · ')}
         .
       </Paragraph>
 

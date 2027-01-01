@@ -470,6 +470,33 @@ export function evidenceClause(
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
+/** Whether somebody besides its reporter has seen it, and if theirs is the newest sighting of it. */
+export type SeenByAnother = 'last' | 'before';
+
+/** Whose the sightings of a hazard are, where nobody stands behind it (`evidenceClause` is `null`). */
+export interface HazardSightings {
+  /** Every later one is its own reporter's. */
+  seenAgainByReporter?: boolean | undefined;
+  seenByAnother?: SeenByAnother | undefined;
+}
+
+/**
+ * *Last seen yesterday by another skater*: whose the newest sighting is, or it would read as somebody else
+ * having looked when they hadn't. Never what anyone has said of it since, which isn't shown (D518).
+ */
+export function lastSeenClause(
+  day: string,
+  { seenAgainByReporter, seenByAnother }: HazardSightings,
+): string {
+  const seen = `last seen ${day}`;
+  if (seenByAnother === 'last') return `${seen} by another skater`;
+  return seenAgainByReporter || seenByAnother === 'before' ? `${seen} by the same skater` : seen;
+}
+
+/** What's said where nobody stands behind it, and `null` once somebody else has seen it: it wouldn't be true. */
+export const nobodyElseClause = ({ seenByAnother }: HazardSightings): string | null =>
+  seenByAnother === undefined ? 'nobody else has confirmed it yet' : null;
+
 /**
  * The note on a **suggested crossing that has aged out** (D64) — past its 72-hour window, so it has
  * already left the map and only a permalink can still reach it.

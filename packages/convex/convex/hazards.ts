@@ -54,9 +54,9 @@ import {
   rankPromotionCandidates,
   resolveSeason,
   type Season,
+  type SeenByAnother,
   STALE_HAZARD_MESSAGE,
   STALE_SIGHTING_MESSAGE,
-  saysStillPresent,
   seasonEndMs,
   seasonOf,
   seasonStartMs,
@@ -97,6 +97,7 @@ import {
   unmergeHazard,
 } from './lib/hazardMerge';
 import { HAZARD_GEOMETRY_KINDS, HAZARD_TYPES_VALIDATOR } from './lib/hazardValidators';
+import { lastSawIt } from './lib/hazardVotes';
 import { assertKeyLength } from './lib/idempotencyKeys';
 import { liveLandmarksForBody } from './lib/landmarkRows';
 import { isListed } from './lib/listing';
@@ -583,30 +584,42 @@ export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport' | 'resh
    * today* can say whose it was wherever it's said, and never reads as somebody else's word.
    */
   seenAgainByReporter?: true;
+  /**
+   * Somebody else has seen it too, though nobody stands behind it now: what they say of it has changed since,
+   * or was never a confirmation. Theirs is the newest sighting, or was before the reporter's own. Which answer
+   * they gave after isn't in this, and no reader is told of it.
+   */
+  seenByAnother?: SeenByAnother;
 }
 
-/** `seenAgainByReporter`, off the answers themselves: only a hazard seen again and unconfirmed is read for. */
-async function sightingsAreReporters(
+/** Whose its later sightings are, off the answers themselves: only an unconfirmed hazard with any is read for. */
+async function laterSightings(
   ctx: QueryCtx,
   hazard: Doc<'hazards'>,
   consensus: HazardConsensus | undefined,
-): Promise<{ seenAgainByReporter?: true }> {
+): Promise<Pick<HazardView, 'seenAgainByReporter' | 'seenByAnother'>> {
   // Somebody else's pin folded into it counts as a confirmation, so past here every one is its reporter's.
   if ((consensus?.confirmCount ?? hazard.confirmCount) > 0) return {};
-  if ((consensus?.lastConfirmedAt ?? hazard.lastConfirmedAt) <= hazard.firstReportedAt) return {};
+  const clock = consensus?.lastConfirmedAt ?? hazard.lastConfirmedAt;
+  // A sighting the clock doesn't show, from before the day its report gives it, has an answer over it.
+  const answered = hazard.goneCount > 0 || hazard.healingState !== 'none';
+  if (clock <= hazard.firstReportedAt && !answered) return {};
   const pins = (consensus?.memberIds ?? [hazard._id]) as Id<'hazards'>[];
   let again = pins.length > 1;
+  let others: number | undefined;
   for (const pin of pins) {
     const votes = await ctx.db
       .query('hazardConfirmations')
       .withIndex('by_hazard', (q) => q.eq('hazardId', pin))
       .collect();
     for (const vote of votes) {
-      if (!saysStillPresent(vote.verdict) && vote.stillThereAt === undefined) continue;
-      if (vote.userId !== hazard.createdByUserId) return {};
-      again = true;
+      const at = lastSawIt(vote);
+      if (at === undefined) continue;
+      if (vote.userId === hazard.createdByUserId) again = true;
+      else others = Math.max(others ?? at, at);
     }
   }
+  if (others !== undefined) return { seenByAnother: others >= clock ? 'last' : 'before' };
   return again ? { seenAgainByReporter: true } : {};
 }
 
@@ -908,10 +921,10 @@ async function renderInScope(
     return pins.length === 0 ? {} : { foldedDrawings: pins.map(drawnShapeOf) };
   };
   const shown = new Map<string, Id<'photos'>[]>();
-  const again = new Map<string, { seenAgainByReporter?: true }>();
+  const sightings = new Map<string, Awaited<ReturnType<typeof laterSightings>>>();
   for (const h of rendered) {
     shown.set(h._id, await shownPhotoIds(ctx, h.photoIds));
-    again.set(h._id, await sightingsAreReporters(ctx, h, pooled.get(h._id)));
+    sightings.set(h._id, await laterSightings(ctx, h, pooled.get(h._id)));
   }
   return (
     rendered
@@ -923,7 +936,7 @@ async function renderInScope(
           visibleIds,
           marks.get(h._id),
         ),
-        ...again.get(h._id),
+        ...sightings.get(h._id),
         ...foldedDrawings(h),
       }))
       // **The one place a pin leaves the map on time alone** (D64). A hazard fades to a floor and
@@ -1150,7 +1163,7 @@ export const get = query({
         undefined,
         marks.get(hazard._id),
       ),
-      ...(await sightingsAreReporters(ctx, hazard, pooled.get(hazard._id))),
+      ...(await laterSightings(ctx, hazard, pooled.get(hazard._id))),
     };
 
     if (await ridgeGone(ctx, hazard)) {

@@ -486,7 +486,7 @@ describe('an answer that it’s gone leaves the clock alone', () => {
     },
   );
 
-  test('says whose the later sightings are, on the list as on the page, while they’re all one person’s', async () => {
+  test('says whose the later sightings are, on the list as on the page', async () => {
     const { t, author, hazardId, waterBodyId } = await setup();
     const now = Date.now();
     await t.run((ctx) =>
@@ -496,25 +496,45 @@ describe('an answer that it’s gone leaves the clock alone', () => {
       }),
     );
     const other = await seedUser(t, 'other');
-    const say = (who: { as: typeof author.as }, verdict: Said) =>
-      who.as.mutation(api.hazardConfirmations.confirm, { hazardId, verdict, ...VIA });
+    const say = (who: { as: typeof author.as }, verdict: Said, observedAt = now) =>
+      who.as.mutation(api.hazardConfirmations.confirm, { hazardId, verdict, observedAt, ...VIA });
     // Both read it off the one rule, so neither can say what the other doesn't.
     const same = async () => {
       const [row] = await author.as.query(api.hazards.listForBody, { waterBodyId });
       const page = await author.as.query(api.hazards.get, { hazardId });
-      expect(row?.seenAgainByReporter).toBe(page?.seenAgainByReporter);
-      return page?.seenAgainByReporter;
+      const whose = (h: typeof row | typeof page) => [h?.seenAgainByReporter, h?.seenByAnother];
+      expect(whose(row)).toEqual(whose(page));
+      return whose(page);
     };
-    expect(await same()).toBeUndefined();
-    await say(author, 'still_there');
-    expect(await same()).toBe(true);
+    expect(await same()).toEqual([undefined, undefined]);
+    await say(author, 'still_there', now - 2 * HOUR);
+    expect(await same()).toEqual([true, undefined]);
     // “It's healing” counts for nobody, and it is still somebody else having looked.
-    await say(other, 'healing_unsafe');
-    expect(await same()).toBeUndefined();
+    await say(other, 'healing_unsafe', now - HOUR);
+    expect(await same()).toEqual([undefined, 'last']);
+    // Gone, they say now. They saw it an hour ago all the same.
     await say(other, 'fully_healed');
-    expect(await same()).toBeUndefined();
+    expect(await same()).toEqual([undefined, 'last']);
+    await say(author, 'still_there');
+    expect(await same()).toEqual([undefined, 'before']);
+    // Somebody stands behind it: the count says so.
     await say(other, 'still_there');
-    expect(await same()).toBeUndefined();
+    expect(await same()).toEqual([undefined, undefined]);
+  });
+
+  test('counts a sighting from earlier the day it’s dated, with nothing newer on the clock', async () => {
+    const { t, author, hazardId } = await setup();
+    const other = await seedUser(t, 'other');
+    const first = (await t.run((ctx) => ctx.db.get(hazardId)))?.firstReportedAt ?? 0;
+    const say = (verdict: Said, observedAt: number) =>
+      other.as.mutation(api.hazardConfirmations.confirm, { hazardId, verdict, observedAt, ...VIA });
+    const shown = () => author.as.query(api.hazards.get, { hazardId });
+    // Only ever said to be gone: nobody else has seen it, and nothing here says what they said.
+    await say('fully_healed', first - 2 * HOUR);
+    expect(await shown()).not.toHaveProperty('seenByAnother');
+    await say('still_there', first - HOUR);
+    await say('fully_healed', first);
+    expect(await shown()).toMatchObject({ lastConfirmedAt: first, seenByAnother: 'before' });
   });
 
   test('and once a pin is folded into it, by whose pin that was', async () => {

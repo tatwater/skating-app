@@ -28,8 +28,10 @@ import {
   healingTag,
   holdingAnswers,
   indefiniteArticle,
+  lastSeenClause,
   NO_ALERT_IS_NOT_ALL_CLEAR,
   NO_KNOWN_HAZARDS,
+  nobodyElseClause,
   ownAnswerLine,
   passedVerdictLabel,
   relativeWhen,
@@ -637,6 +639,28 @@ describe('the nudge’s articles', () => {
     expect(indefiniteArticle('open water')).toBe('an');
     expect(indefiniteArticle('  Ice heave')).toBe('an');
     expect(indefiniteArticle('pressure ridge')).toBe('a');
+  });
+});
+
+describe('whose the last sighting is, where nobody stands behind it', () => {
+  it('says it, and never that nobody else has confirmed one somebody else saw', () => {
+    expect([lastSeenClause('today', {}), nobodyElseClause({})]).toEqual([
+      'last seen today',
+      'nobody else has confirmed it yet',
+    ]);
+    const own = { seenAgainByReporter: true };
+    expect([lastSeenClause('today', own), nobodyElseClause(own)]).toEqual([
+      'last seen today by the same skater',
+      'nobody else has confirmed it yet',
+    ]);
+    const words = (['last', 'before'] as const).map((seenByAnother) => [
+      lastSeenClause('yesterday', { seenByAnother }),
+      nobodyElseClause({ seenByAnother }),
+    ]);
+    expect(words).toEqual([
+      ['last seen yesterday by another skater', null],
+      ['last seen yesterday by the same skater', null],
+    ]);
   });
 });
 
