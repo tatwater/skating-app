@@ -26,15 +26,6 @@ import {
 } from '@skating/core';
 import { useConvex, useQuery } from 'convex/react';
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import {
-  AlertDialog,
-  AlertDialogBody,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/kit/alert-dialog';
 import { Button } from '@/components/kit/button';
 import { Kbd } from '@/components/kit/kbd';
 import { toast } from '@/components/kit/toast';
@@ -87,12 +78,13 @@ import { goTo as goToAnswer, goToFirstGap } from './firstGap';
 import { InstrumentPane } from './InstrumentPane';
 import { LakeNameSearch } from './LakeNameSearch';
 import { AllLakes, LAKES_LISTED_FROM, LakeTabs, LimitNote, topWords } from './LakeTabs';
-import { LeaveQuestion, portalInto, SENT_LEAVE_WORDS } from './LeaveQuestion';
+import { LeaveQuestion, SENT_LEAVE_WORDS } from './LeaveQuestion';
 import { changeHasWords } from './offItsLake';
 import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
 import { PlacingFrame } from './PlacingFrame';
 import { dayKey, fromAnotherDay } from './photoSort';
 import { limitNote, overLimitWords, roomInPost } from './postLimit';
+import { RemoveLakeDialog } from './RemoveLakeDialog';
 import { pinsStayWords } from './RemoveTrack';
 import { ReportPanels } from './ReportPanels';
 import { SectionMeter } from './SectionMeter';
@@ -827,49 +819,34 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
         </div>
       )}
 
-      <AlertDialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
-        <AlertDialogContent
-          {...portalInto(container)}
-          // The tab that asked is gone, and its focus with it: on to the lake that's open now, or to
-          // the search for the next one.
-          finalFocus={() =>
-            (removed.current &&
-              root.current?.querySelector<HTMLElement>(
-                changing ? '[data-attr="which-lake-search"]' : '[role="tab"][aria-selected="true"]',
-              )) ||
-            true
-          }
-        >
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {changing ? 'Change the lake?' : `Remove ${removing?.bodyName ?? 'this lake'}?`}
-            </AlertDialogTitle>
-          </AlertDialogHeader>
-          <AlertDialogBody>
-            <p className="m-0 text-row text-fg1">{removalSays}</p>
-            {removing !== null && reportPinsOut(removing, attempt) ? (
-              <p className="m-0 mt-2 text-row text-fg1">
-                {pinsStayWords(removing.bodyName ?? 'this lake')}
-              </p>
-            ) : null}
-          </AlertDialogBody>
-          <AlertDialogFooter>
-            <Button
-              data-attr="remove-lake-confirm"
-              onClick={() => {
-                const id = removing?.id;
-                removed.current = true;
-                setRemoving(null);
-                if (id !== undefined)
-                  updateSheet((p) => removeLake(p, id, () => crypto.randomUUID()));
-              }}
-            >
-              {changing ? 'Change lake' : 'Remove'}
-            </Button>
-            <AlertDialogCancel className={INK_PRIMARY}>Keep it</AlertDialogCancel>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <RemoveLakeDialog
+        open={removing !== null}
+        lake={removing?.bodyName ?? 'this lake'}
+        changing={changing}
+        says={removalSays}
+        pinsStay={
+          removing !== null && reportPinsOut(removing, attempt)
+            ? pinsStayWords(removing.bodyName ?? 'this lake')
+            : null
+        }
+        container={container}
+        // The tab that asked is gone, and its focus with it: on to the lake that's open now, or to the
+        // search for the next one.
+        finalFocus={() =>
+          (removed.current &&
+            root.current?.querySelector<HTMLElement>(
+              changing ? '[data-attr="which-lake-search"]' : '[role="tab"][aria-selected="true"]',
+            )) ||
+          true
+        }
+        onKeep={() => setRemoving(null)}
+        onRemove={() => {
+          const id = removing?.id;
+          removed.current = true;
+          setRemoving(null);
+          if (id !== undefined) updateSheet((p) => removeLake(p, id, () => crypto.randomUUID()));
+        }}
+      />
 
       <UnfinishedHazardDialog
         hazard={unfinished}

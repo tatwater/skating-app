@@ -1718,6 +1718,20 @@ describe('taking one of several lakes off by its key', () => {
     await waitFor(() => expect(open()).toHaveFocus());
   });
 
+  it('starts on the button that keeps it, so Delete and then Enter takes nothing away', async () => {
+    setSheet(three());
+    render(<Connected />);
+    act(() => open().focus());
+    await userEvent.keyboard('{Delete}');
+    const asked = await screen.findByRole('alertdialog', { name: 'Remove Mascoma Lake?' });
+    await waitFor(() =>
+      expect(within(asked).getByRole('button', { name: 'Keep it' })).toHaveFocus(),
+    );
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(getSheet()?.reports.map((r) => r.id)).toEqual(['a', 'b', 'c']);
+  });
+
   it('kept, is back on its own tab', async () => {
     setSheet(three());
     render(<Connected />);

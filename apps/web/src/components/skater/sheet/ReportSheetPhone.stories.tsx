@@ -26,6 +26,7 @@ import { HazardSheetChrome, PHONE_MODE_BAR } from './HazardSheetFrame';
 import { KeepDraftDialog } from './KeepDraftDialog';
 import { PlacingFrameView } from './PlacingFrame';
 import { limitNote } from './postLimit';
+import { RemoveLakeDialog } from './RemoveLakeDialog';
 import { LeaveDialog, SheetFoot, SheetTop } from './ReportSheet';
 import { SectionMeter } from './SectionMeter';
 import { SheetPanel } from './SheetPanel';
@@ -136,13 +137,15 @@ function Frame({
   refused?: boolean;
 }) {
   const [active, setActive] = useState(open);
+  const [asked, setAsked] = useState<PostSheet['reports'][number] | null>(null);
+  const [gone, setGone] = useState<string[]>([]);
   const standing = postRefusals(post(lakes), NOW);
   return (
     <SheetSlotsProvider value={{ anotherReport: (p) => <AnotherReport {...p} /> }}>
       <div data-phone={phone ? '' : undefined} className="flex h-svh flex-col bg-bg">
         <SheetTop
           phone={phone}
-          ordered={post(lakes).reports}
+          ordered={post(lakes).reports.filter((r) => !gone.includes(r.id))}
           activeId={active}
           refusals={refused ? standing : []}
           standing={standing}
@@ -150,8 +153,21 @@ function Frame({
           inert={false}
           saved={{ tone: 'solid', text: 'Saved on this device · just now', short: 'Saved' }}
           onSelect={setActive}
-          onRemove={fn()}
+          onRemove={setAsked}
           onClose={fn()}
+        />
+        <RemoveLakeDialog
+          open={asked !== null}
+          lake={asked?.bodyName ?? ''}
+          changing={lakes === 1}
+          says="You haven’t said anything about it yet. The rest of your post stays."
+          pinsStay={null}
+          container={undefined}
+          onKeep={() => setAsked(null)}
+          onRemove={() => {
+            if (asked !== null) setGone([...gone, asked.id]);
+            setAsked(null);
+          }}
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="min-h-svh shrink-0" />
@@ -434,6 +450,50 @@ export const TheRowByKeyboard: Story = {
     await expect(attr('sheet-all-lakes')).toHaveFocus();
     await userEvent.tab({ shift: true });
     await open(0);
+  },
+};
+
+/** Delete on a lake and then Enter, with nothing read, takes no report away: the question starts on *Keep it*. */
+export const DeleteThenEnterKeepsTheLake: Story = {
+  render: () => <Frame lakes={3} phone={false} open="r1" />,
+  play: async () => {
+    await phoneScreen(1440, 900);
+    const tabs = () => document.querySelectorAll('[role="tab"]').length;
+    openTab().focus();
+    await userEvent.keyboard('{Delete}');
+    const question = await waitFor(() => slot('alert-dialog-content'));
+    await expect(question).toHaveTextContent(`Remove ${LAKES[1]}?`);
+    await waitFor(() =>
+      expect(within(question).getByRole('button', { name: 'Keep it' })).toHaveFocus(),
+    );
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
+    await expect(tabs()).toBe(3);
+    // Remove is still a Tab away for somebody who means it.
+    openTab().focus();
+    await userEvent.keyboard('{Delete}');
+    await waitFor(() =>
+      expect(
+        within(slot('alert-dialog-content')).getByRole('button', { name: 'Keep it' }),
+      ).toHaveFocus(),
+    );
+    await userEvent.tab({ shift: true });
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(tabs()).toBe(2));
+  },
+};
+
+/** The post's only lake is changed, not removed: asked the same way, and Enter changes nothing. */
+export const ChangeTheLakeStartsOnKeepIt: Story = {
+  render: () => <Frame phone={false} />,
+  play: async () => {
+    await phoneScreen(1440, 900);
+    await userEvent.click(attr('sheet-tab-remove'));
+    const question = await waitFor(() => slot('alert-dialog-content'));
+    await expect(question).toHaveTextContent('Change the lake?');
+    await waitFor(() =>
+      expect(within(question).getByRole('button', { name: 'Keep it' })).toHaveFocus(),
+    );
   },
 };
 
