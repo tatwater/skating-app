@@ -200,6 +200,7 @@ const RULES: Readonly<Record<string, Rule>> = {
   'inboxWrites.ts#dismissFlags': staff,
   'inboxWrites.ts#mergeDrawn': staff,
   'inboxWrites.ts#ruleAccess': staff,
+  'lakeCamsStaff.ts#remove': staff,
   'lakeCamsStaff.ts#undoTakeDown': staff,
   'landmarks.ts#create': staff,
   'moderation.ts#resolveFlag': staff,

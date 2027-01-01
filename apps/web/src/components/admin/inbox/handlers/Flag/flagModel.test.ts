@@ -125,6 +125,7 @@ describe('can is the law', () => {
       }) as unknown as FlagItem;
     const on = camera(ROB_REPORT.body);
     expect(verbGroups(on).flatMap((g) => g.verbs)).toEqual(['dismiss']);
+    expect(safetyTitle(on)).toBe('Flagged: somebody’s home');
     expect(subjectOf(on)).toBe('The resort');
     expect(historyLinkOf(on.target, null)).toEqual({
       kind: 'body',

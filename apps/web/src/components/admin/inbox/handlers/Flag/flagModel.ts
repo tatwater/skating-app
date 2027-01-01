@@ -186,6 +186,8 @@ export function safetyTitle(item: Pick<FlagItem, 'target' | 'flags'>): string {
         ? W.flaggedAs.hazardNeverThere
         : W.flaggedAs.hazard;
     }
+    case 'lakeCam':
+      return W.flaggedAs.home;
     default:
       return W.flaggedAs.other;
   }

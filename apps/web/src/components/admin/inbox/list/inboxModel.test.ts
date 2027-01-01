@@ -53,6 +53,9 @@ describe('a row, as the boards draw it', () => {
       { label: 'report', tone: 'default' },
     ]);
     expect(v.title).toBe('“Black ice, 3½" at the beach, held fine”');
+    // A camera on somebody's home is as red.
+    const home = rowView({ ...SAFETY_ROW, reasons: ['shows_a_home'] } as InboxRowView, NOW);
+    expect(home.chips[0]?.tone).toBe('bad');
     expect(v.sub).toBe('Mascoma Lake · by Rob Tremblay · flagged by Sarah Berman');
     expect(v.age).toBe('4 d');
     expect(v.done).toBe(false);

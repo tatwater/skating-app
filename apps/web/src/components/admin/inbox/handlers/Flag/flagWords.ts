@@ -55,6 +55,8 @@ export const FLAG_WORDS = {
     hazard: 'Flagged: false hazard',
     /** A comment, an alert, a photo, a body: a false safety claim. */
     other: 'Flagged: false safety claim',
+    /** A camera, which is here for one reason only. */
+    home: 'Flagged: somebody’s home',
   },
   flagOnWhat: {
     report: 'a report',

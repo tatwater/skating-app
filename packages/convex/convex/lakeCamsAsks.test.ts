@@ -172,11 +172,15 @@ describe('a flag on a camera', () => {
     // Filed under its lake, as a flag on anything else there is.
     const items = await t.run((ctx) => ctx.db.query('inboxItems').collect());
     expect(items).toMatchObject([{ waterBodyId }]);
-    const { rows } = await admin.as.query(api.inbox.listPage, {
-      lane: 'contentFlags',
-      pageSize: 10,
-    });
-    expect(rows).toMatchObject([{ kind: 'flag', memberCount: 1 }]);
+    // Somebody's home goes ahead of everything else staff are asked; any other reason waits its turn.
+    await ana.as.mutation(api.lakeCamsAsks.flag, { cameraId, reason: 'wrong_place' });
+    for (const [lane, reason] of [
+      ['safety', 'shows_a_home'],
+      ['contentFlags', 'wrong_place'],
+    ] as const) {
+      const { rows } = await admin.as.query(api.inbox.listPage, { lane, pageSize: 10 });
+      expect(rows).toMatchObject([{ kind: 'flag', reasons: [reason], memberCount: 1 }]);
+    }
     const { item } = await admin.as.query(api.inbox.item, { ref: `flag:${flagId}` });
     expect(item).toMatchObject({
       target: {
@@ -193,6 +197,19 @@ describe('a flag on a camera', () => {
     await t.run((ctx) => deleteCamera(ctx, cameraId, admin.id, NOW));
     const after = await admin.as.query(api.inbox.item, { ref: `flag:${flagId}` });
     expect(after.item).toMatchObject({ target: { targetType: 'lakeCam', exists: false } });
+  });
+
+  test('a home counts as safety wherever flags are counted', async () => {
+    const { ana, admin, cameraId } = await world();
+    const say = (reason: 'wrong_place' | 'shows_a_home') =>
+      ana.as.mutation(api.lakeCamsAsks.flag, { cameraId, reason });
+    await say('wrong_place');
+    await say('shows_a_home');
+    const queue = await admin.as.query(api.moderation.listFlags, {});
+    expect(queue.priority.map((f) => f.reason)).toEqual(['shows_a_home']);
+    expect(queue.standard.map((f) => f.reason)).toEqual(['wrong_place']);
+    const { keepingUp } = await admin.as.query(api.metrics.keepingUp, {});
+    expect(keepingUp.openFlags).toEqual({ total: 2, safety: 1 });
   });
 
   test('a camera staff remove closes every flag on it as handled, for good; an owner’s ask stays open', async () => {
