@@ -1,4 +1,10 @@
-import { COMPASS_WORDS, type LatLng, nearestLandmark, sectorAt, whichOfAlike } from '@skating/core';
+import {
+  COMPASS_WORDS,
+  type LatLng,
+  nearestLandmark,
+  wayFromMiddle,
+  whichOfAlike,
+} from '@skating/core';
 import type { SheetBody } from './useSheetBody';
 
 /** What says where on a lake something is: its named places, and which way is which. */
@@ -17,7 +23,7 @@ export function spotWords(coord: LatLng, body: LakePlaces | null): string | null
   const near = nearestLandmark(coord, body.landmarks);
   if (near !== null) return `near ${near.name}`;
   if (body.frame === null) return null;
-  const sector = sectorAt(body.frame, coord);
+  const sector = wayFromMiddle(body.frame, coord);
   // Which way it lies, not a place at its end: a ridge a little north of center is *toward the north*,
   // and calling it the north end would send someone to the wrong place.
   return sector === 'middle' ? 'near the middle' : `toward the ${COMPASS_WORDS[sector]}`;

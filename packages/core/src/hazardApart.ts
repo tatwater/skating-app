@@ -5,8 +5,9 @@ import { type BBox, haversineMeters, type LatLng } from './geometry';
 import { hazardTypeLabel } from './hazardCopy';
 import type { HazardShape } from './hazardGeometry';
 import { positionsOf } from './hazardReshape';
+import { hasMiddle } from './lakeParts';
 import { HAZARD_LANDMARK_RADIUS_M, hazardPlaceLine, inBay } from './landmarks';
-import { type SectorFrame, sectorAt } from './sectorGeometry';
+import { type SectorFrame, wayFromMiddle } from './sectorGeometry';
 import { type HazardType, isPassageMarker } from './types';
 import { aboutLength, type Units } from './units';
 import { COMPASS_WORDS } from './where';
@@ -67,7 +68,8 @@ export interface HazardToTell extends HazardPlace {
 /** What the lake has to say where something is by. */
 export interface PlaceNamesNear {
   landmarks?: readonly NamedPlace[] | undefined;
-  frame?: SectorFrame | null | undefined;
+  /** Its middle and its sides, or how to work them out: on a big lake that's worth doing only if they're needed. */
+  frame?: SectorFrame | null | undefined | (() => SectorFrame | null);
 }
 
 export interface HazardTold {
@@ -250,10 +252,14 @@ export function whichOfAlike<T extends { coord: LatLng }>(one: T, alike: readonl
   return `${order.indexOf(one) + 1} of ${alike.length}`;
 }
 
+/** Of the middle's radius, how big a hazard can be and still be in one part of its lake: half the lake's length. */
+const IN_ONE_PART = 3;
+
 /** Where it is, before the others on the list are looked at. */
 function placeOf(
   hazard: HazardToTell,
   coord: LatLng | undefined,
+  extentMeters: number | undefined,
   { landmarks = [], frame }: PlaceNamesNear,
   units: Units,
 ): string | undefined {
@@ -261,9 +267,15 @@ function placeOf(
   if (said !== undefined) return said;
   if (coord === undefined) return hazard.subAreaName;
   const place = placeWords(hazardPlace({ ...hazard, coord }, landmarks), units);
-  if (place !== undefined || frame == null) return place;
-  const sector = sectorAt(frame, coord);
-  return sector === 'middle' ? 'Near the middle' : `Toward the ${COMPASS_WORDS[sector]}`;
+  if (place !== undefined) return place;
+  const sides = typeof frame === 'function' ? frame() : frame;
+  // Ice along the whole shore has its middle out in the lake, and isn't "near the middle".
+  if (sides == null || (extentMeters ?? 0) > sides.parts.middle.radiusM * IN_ONE_PART)
+    return undefined;
+  const sector = wayFromMiddle(sides, coord);
+  if (sector !== 'middle') return `Toward the ${COMPASS_WORDS[sector]}`;
+  // A horseshoe's is on the land between its arms, and the report sheet doesn't offer it either.
+  return hasMiddle(sides.parts) ? 'Near the middle' : undefined;
 }
 
 /**
@@ -308,11 +320,17 @@ export function tellHazardsApart(
 ): Map<string, HazardTold> {
   const rows = hazards.map((hazard) => {
     const coord = hazard.coord ?? (hazard.bbox && bboxMiddle(hazard.bbox));
-    return { hazard, coord, base: placeOf(hazard, coord, place, units) };
+    const extentMeters = hazard.extentMeters ?? (hazard.shape && drawnExtent(hazard.shape));
+    return {
+      hazard,
+      coord,
+      extentMeters,
+      base: placeOf(hazard, coord, extentMeters, place, units),
+    };
   });
   const told = new Map<string, HazardTold>();
   for (const row of rows) {
-    const { hazard, coord, base } = row;
+    const { hazard, coord, extentMeters, base } = row;
     const alike = rows.filter(
       (r): r is typeof row & { coord: LatLng } =>
         r.coord !== undefined && r.hazard.type === hazard.type && r.base === base,
@@ -327,9 +345,7 @@ export function tellHazardsApart(
         : [base, which].filter((part) => part !== undefined).join(', ') || undefined;
     const geometryKind = hazard.geometryKind ?? hazard.shape?.geometryKind;
     // A crossing's size would read as how wide the way over is, which nobody measured.
-    const extent = isPassageMarker(hazard.type)
-      ? undefined
-      : (hazard.extentMeters ?? (hazard.shape && drawnExtent(hazard.shape)));
+    const extent = isPassageMarker(hazard.type) ? undefined : extentMeters;
     const shore = isPassageMarker(hazard.type)
       ? undefined
       : (hazard.shore ??

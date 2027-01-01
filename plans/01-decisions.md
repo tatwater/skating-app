@@ -17390,6 +17390,9 @@ middle of what was drawn. Somebody standing at the brook would have looked in th
   to the next named place, or to the part of the lake: "Toward the east". Two rows of one name count as one river. **A
   brook with one mouth is still a place to go from**: it's at one spot, as a bridge is. Ruling out every river would have
   cost most such lines on lakes with no other name on them: 3,800 of the 10,600 lakes that have any.
+- **With no named place to go by, the part of the lake**, on every page that lists the hazard (added 2027-01-01): "Toward the
+  east" is which way it lies from the lake's middle. Nothing is said of a hazard half as long as the lake or longer, since
+  it's in no one part, nor of the middle of a horseshoe.
 - **Past that, how far and which way**, on every page that names the place: "About 1,650 ft north of Glen Falls Brook".
   Beyond 5 miles it isn't said.
 - **A bay's name with more after it starts with "In"**: "In the Narrows, about 985 ft north of Shaker Bridge", and "In the

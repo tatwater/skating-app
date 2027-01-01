@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { haversineMeters, type LatLng } from './geometry';
 import {
   drawnWords,
@@ -401,6 +401,72 @@ describe('tellHazardsApart', () => {
         { id: 'a', type: 'thin_ice', shape, clippedFootprint: { type: 'Point' } },
       ]).get('a')?.drawn,
     ).toMatch(/^An area about/);
+  });
+
+  describe('with no named place to go by, the part of the lake', () => {
+    const lakeOf = (...points: [number, number][]) =>
+      sectorFrame({
+        type: 'Polygon',
+        coordinates: [
+          [...points, points[0] as [number, number]].map(([e, n]) => {
+            const { lng, lat } = at(e, n);
+            return [lng, lat];
+          }),
+        ],
+      });
+    const LONG = lakeOf([-500, -3_000], [500, -3_000], [500, 3_000], [-500, 3_000]);
+
+    it('on a long thin lake is its ends, its sides and its middle', () => {
+      const where = (east: number, north: number) =>
+        whereOf([ridge('a', at(east, north))], { frame: LONG })[0];
+      expect(where(0, 2_500)).toBe('Toward the north');
+      expect(where(0, -2_500)).toBe('Toward the south');
+      expect(where(480, 990)).toBe('Toward the northeast');
+      expect(where(0, 200)).toBe('Near the middle');
+    });
+
+    it('is the bay instead, in one', () => {
+      expect(
+        whereOf([ridge('a', at(0, 2_500), { subAreaName: 'The Narrows' })], { frame: LONG }),
+      ).toEqual(['The Narrows']);
+    });
+
+    it('isn’t said of one half as long as the lake, or the ice along its shore is “near the middle”', () => {
+      const where = (over: Partial<HazardToTell>) =>
+        whereOf([ridge('a', at(0, 0), over)], { frame: LONG })[0];
+      expect(where({ extentMeters: 2_900 })).toBe('Near the middle');
+      expect(where({ extentMeters: 3_100 })).toBeUndefined();
+      expect(where({ shape: lineShape([at(0, -2_800), at(0, 2_800)], 10) })).toBeUndefined();
+      // Nor a crossing's, whose size isn't said.
+      expect(where({ type: 'ridge_crossing', extentMeters: 3_100 })).toBeUndefined();
+    });
+
+    it('is no middle on a horseshoe, which has it on the land', () => {
+      const shoe = lakeOf(
+        [0, 0],
+        [3_000, 0],
+        [3_000, 4_000],
+        [2_600, 4_000],
+        [2_600, 400],
+        [400, 400],
+        [400, 4_000],
+        [0, 4_000],
+      );
+      const { center } = shoe?.parts.middle ?? { center: at(0, 0) };
+      expect(whereOf([ridge('a', center)], { frame: shoe })).toEqual([undefined]);
+      expect(whereOf([ridge('a', at(200, 3_900))], { frame: shoe })[0]).toMatch(/^Toward the /);
+    });
+
+    it('is worked out only for one that needs it', () => {
+      const frame = vi.fn(() => LONG);
+      whereOf([ridge('a', at(0, 100)), ridge('b', at(0, 900), { subAreaName: 'The Narrows' })], {
+        landmarks: [BRIDGE],
+        frame,
+      });
+      expect(frame).not.toHaveBeenCalled();
+      expect(whereOf([ridge('a', at(0, 2_500))], { frame })).toEqual(['Toward the north']);
+      expect(whereOf([ridge('a', at(0, 2_500))], { frame: () => null })).toEqual([undefined]);
+    });
   });
 
   it('no two of a kind are ever called the same (property)', () => {

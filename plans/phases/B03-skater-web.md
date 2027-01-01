@@ -2923,7 +2923,7 @@ Two sentences on a hazard that weren't true. Web, with the words in core and two
 | **A hazard 1,640 ft from a brook** | "By Glen Falls Brook" | "About 1,650 ft north of Glen Falls Brook" |
 | **A long crack that starts at a bridge** | placed by its middle | "By Shaker Bridge" |
 | **One on the outlet of a creek that runs through the lake** | "About 0.8 miles southeast of Fish Creek" | "By Fish Creek" |
-| **One that no named place will do for** | nothing | "Toward the east" |
+| **One with no named place to go by** | nothing, but on the report sheet | "Toward the east", or "Near the middle" |
 | **One off the shore of a big island** | so far from the island's middle | "About 0.6 miles north of the middle of Long Island" |
 | **One in a bay, far from anything named** | the bay | "In Mascoma North, about 2,500 ft east of Mascoma Lake Campground" |
 | **One somebody else saw and later answered otherwise** | "last seen yesterday · nobody else has confirmed it yet" | "last seen yesterday by another skater" |
@@ -2940,9 +2940,25 @@ landmark load keeps one row for a river's two ends up to a kilometer or so apart
 the rivers and brooks on file (4,988 of 9,553 on the 2026-11-29 load) have an end their label isn't at. Where it is was
 already stored, in the row's ids, and the lake's page is now sent it (`otherMouths`).
 
+**A lake with no named places** (more than half of them) now says which part of it a hazard is in: on its list, the map's
+*which one?*, the hazard's page and a report's page, where only the report sheet did. A hazard in a named bay still says
+the bay. Three things the review found first, in words the sheet already had:
+- **The way is from the lake's middle.** The parts the sheet shades follow a lake's bends, so one at the top of an
+  arch-shaped pond was "toward the south". Where the part is more than 45° off, it's the bearing.
+- **One half as long as the lake is in no part of it.** Ice along the whole shore read "Near the middle".
+- **A horseshoe has no middle**, as the sheet's own picker has it.
+
+It's worked out only for a hazard that needs it: 33 ms for Champlain, and well under 1 for most lakes.
+
+**Two crossings on dev that aren't on their lake's list.** Their ridges were taken back by the author after somebody else
+had called the crossings dicey. That's refused since D613, but those taken back before it stay off the map, and each
+crossing's page says so. Production may have a few, and nobody has looked.
+
 **What it left.** An island that no source gives a size is measured from its label. A place's size is taken as round, so "by"
 can be said from farther off a bent or narrow one. Somebody's "It's healing" from before the time a hazard is dated isn't
-looked for once its reporter has answered that it's gone, and the page still says nobody else has confirmed it.
+looked for once its reporter has answered that it's gone, and the page still says nobody else has confirmed it. A river
+whose other end isn't on file is still taken as being at its one. An accident's place line, and the phone app, don't say
+the part of the lake.
 
 **Not tried:** either in a signed-in app or on a phone.
 

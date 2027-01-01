@@ -108,6 +108,23 @@ export function sectorAt(frame: SectorFrame, point: LatLng): PartitionSector {
   return holding.reduce((best, s) => (off(s) < off(best) ? s : best));
 }
 
+/** Farther than this off the way a part is named for, a spot in it isn't that way from the middle. */
+const WAY_MAX_OFF_DEG = 45;
+
+/**
+ * Which way a spot lies from the middle of its lake, for "toward the east". The part it's in says so almost
+ * always. The parts follow a lake's bends, though (D532): the south side of a horseshoe's north arm is as far
+ * north as the lake goes, and there it's the bearing that's true.
+ */
+export function wayFromMiddle(frame: SectorFrame, point: LatLng): PartitionSector {
+  const sector = sectorAt(frame, point);
+  if (sector === 'middle') return sector;
+  const bearing = bearingDegrees(frame.parts.middle.center, point);
+  const off = bearing - COMPASS_SECTORS.indexOf(sector) * SECTOR_WEDGE_DEG;
+  const turned = Math.abs((((off % 360) + 540) % 360) - 180);
+  return turned > WAY_MAX_OFF_DEG ? compassSectorFor(bearing) : sector;
+}
+
 /** Is this point within the near-shore band of the outline? Overlaps `sectorAt`'s answer by design. */
 export function isNearShore(
   frame: SectorFrame,

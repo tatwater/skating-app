@@ -51,7 +51,7 @@ import { ModeratorActions } from '../../ModeratorActions';
 import { RevisionHistory } from '../../RevisionHistory';
 import { accessFound, gotOnLine, hiddenAccessLine, parkedLine } from '../accessFound';
 import { accidentStory } from '../accident/accidentStoryModel';
-import { unplaced, useLakeSides } from '../lake/useLakeSides';
+import { useLakeSides } from '../lake/useLakeSides';
 import { HIDDEN_MAP_SPEC, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
 import { useMapInstance, useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
 import { lotSpot } from '../sheet/spotWords';
@@ -156,10 +156,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   );
 
   // Which way a lot with no name lies, or a hazard near nothing with one.
-  const frame = useLakeSides(
-    body?.available ? body.body : null,
-    lotUnnamed || [...(hazards ?? []), ...(answers ?? []), ...(around?.also ?? [])].some(unplaced),
-  );
+  const frame = useLakeSides(body?.available ? body.body : null);
 
   // The map follows the lake by its *survivor* id (what the map's features carry, D36).
   const bodyId = body?.available ? body.body._id : report?.waterBodyId;
@@ -469,7 +466,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
                 ? null
                 : parkedLine(
                     access,
-                    lotSpot(access.parkedAt.id, lots.parking, { landmarks, frame }),
+                    lotSpot(access.parkedAt.id, lots.parking, { landmarks, frame: frame() }),
                   ),
           hidden: hiddenAccessLine(access, isOwn),
         }

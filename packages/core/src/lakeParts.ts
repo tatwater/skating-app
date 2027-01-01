@@ -488,6 +488,10 @@ export function biggestPieceShare(rings: readonly Ring[], part: Polygon): number
   return total > 0 ? biggest / total : 0;
 }
 
+/** Has this lake a middle anyone means? A horseshoe balances in its hollow, on the land. */
+export const hasMiddle = ({ middle }: Pick<LakeParts, 'middle'>): boolean =>
+  middle.offWaterM <= middle.radiusM * MIDDLE_MAX_OFF_WATER;
+
 /**
  * The words worth offering for a lake: those whose water is mostly in one place. The rest still draw
  * and still store for a report that already says them.
@@ -495,10 +499,9 @@ export function biggestPieceShare(rings: readonly Ring[], part: Polygon): number
 export function offeredParts(rings: readonly Ring[]): PartitionSector[] {
   const parts = lakePartsOfRings(rings);
   if (!parts) return [];
-  const { radiusM, offWaterM } = parts.middle;
   return PARTITION_SECTORS.filter(
     (sector) =>
-      (sector !== 'middle' || offWaterM <= radiusM * MIDDLE_MAX_OFF_WATER) &&
+      (sector !== 'middle' || hasMiddle(parts)) &&
       biggestPieceShare(rings, parts.shapes[sector]) >= OFFERED_MIN_SHARE,
   );
 }

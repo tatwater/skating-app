@@ -199,8 +199,11 @@ export function HazardList({
   const landmarks = useQuery(api.landmarks.listForBody, { waterBodyId: scope.waterBodyId });
   const body = useQuery(api.waterBodies.get, { waterBodyId: scope.waterBodyId });
   // Not before its names are in: one by a bridge would say a side of the lake, and then change.
-  const frame = useLakeSides(body?.available ? body.body : null, landmarks !== undefined);
-  const place = useMemo(() => ({ landmarks, frame }), [landmarks, frame]);
+  const frame = useLakeSides(body?.available ? body.body : null);
+  const place = useMemo(
+    () => (landmarks === undefined ? {} : { landmarks, frame }),
+    [landmarks, frame],
+  );
   if (hazards === undefined) return <HazardListSkeleton />;
   return (
     <HazardListView
