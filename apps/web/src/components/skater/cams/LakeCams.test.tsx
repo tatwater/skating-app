@@ -6,7 +6,8 @@ import { useSkaterMapStore } from '@/stores/skaterMapStore';
 import { BOARD_NOON } from '@/test/boardNow';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 
-vi.mock('convex/react', () => convexReact);
+const check = vi.hoisted(() => vi.fn());
+vi.mock('convex/react', () => ({ ...convexReact, useAction: () => check }));
 vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({
     state: {},
@@ -28,6 +29,7 @@ vi.mock('@clerk/tanstack-react-start', () => ({
 import { LakePage } from '../lake/LakePage';
 import { lakeSearchSchema } from '../lake/lakeSearch';
 import { MapFloatContext } from '../map/MapFloat';
+import { activeMapHandlers } from '../map/useMapSpec';
 import {
   camera,
   changed,
@@ -923,6 +925,58 @@ describe('the page around them', () => {
       expect(pane()).toHaveTextContent('We don’t show this camera any more.');
     });
 
+    const settled = () => act(async () => void (await vi.advanceTimersByTimeAsync(1_000)));
+    const found = (over: object) => {
+      check.mockResolvedValue({
+        did: 'have_it',
+        cameraId: 'cam2',
+        waterBodyId: 'mascoma',
+        otherLake: null,
+        off: false,
+        ...over,
+      });
+      fireEvent.change(screen.getByLabelText('Link to it'), {
+        target: { value: 'youtube.com/watch?v=jB4Iwn2GJS4' },
+      });
+    };
+
+    it('one we have is shown, with the focus moved into it', async () => {
+      open([STILL, LIVE], 'act=cams&cam=cam1');
+      press('Know another one?');
+      found({});
+      await settled();
+      fireEvent.click(screen.getByRole('button', { name: 'Show me' }));
+      expect(fakes.push).toHaveBeenLastCalledWith('/water/mascoma?act=cams&cam=cam2');
+      settle();
+      expect(pane()).toHaveTextContent(LIVE.name);
+      expect(pane()).toHaveFocus();
+    });
+
+    it('one we have on another lake is shown there', async () => {
+      open([STILL], 'act=cams&cam=cam1');
+      press('Know another one?');
+      found({ cameraId: 'cam9', waterBodyId: 'placid', otherLake: 'Lake Placid' });
+      await settled();
+      fireEvent.click(screen.getByRole('button', { name: 'Show me' }));
+      expect(fakes.push).toHaveBeenLastCalledWith('/water/placid?act=cams&cam=cam9');
+    });
+
+    it('the mark of the camera it was opened from still opens it', () => {
+      open([STILL, LIVE], 'act=cams&cam=cam2');
+      press('Know another one?');
+      act(() => activeMapHandlers().onOpenCams?.(['cam2']));
+      expect(form()).toBeNull();
+      expect(pane()).toHaveTextContent(LIVE.name);
+    });
+
+    it('counts no camera nobody has seen yet', () => {
+      open([STILL], 'act=cams&ask=suggest');
+      expect(form()).not.toBeNull();
+      expect(answerCount()).toBe(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(answerCount()).toBe(1);
+    });
+
     it('from About on a lake with none, and closing it goes back there', () => {
       open([], 'tab=about');
       expect(screen.getByText('We don’t know of a camera on this lake.')).toBeInTheDocument();
@@ -945,6 +999,16 @@ describe('the page around them', () => {
         deletionRequestedAt: 1,
       });
       const { go } = open([], 'tab=about');
+      expect(screen.queryByRole('button', { name: /^Know a/ })).toBeNull();
+      go('/water/mascoma?act=cams');
+      expect(screen.queryByRole('button', { name: /^Know a/ })).toBeNull();
+    });
+
+    it('isn’t offered on a lake taken off the map, where it would be refused', () => {
+      const { again, go } = open([], 'tab=about');
+      const lake = fakes.queries.get('waterBodies:get') as { body: object };
+      fakes.queries.set('waterBodies:get', { ...lake, body: { ...lake.body, removedAt: 1 } });
+      again();
       expect(screen.queryByRole('button', { name: /^Know a/ })).toBeNull();
       go('/water/mascoma?act=cams');
       expect(screen.queryByRole('button', { name: /^Know a/ })).toBeNull();

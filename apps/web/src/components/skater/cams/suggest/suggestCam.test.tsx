@@ -181,6 +181,19 @@ describe('the link', () => {
     expect(m.check).toHaveBeenCalledOnce();
   });
 
+  it('answered between two ways of typing it, it isn’t asked about again', async () => {
+    let answer: (told: LinkCheck) => void = () => {};
+    m.check.mockReturnValueOnce(new Promise((done) => (answer = done)));
+    show();
+    await type(`${LINK}&si=abc`);
+    expect(await screen.findByText(W.looking)).toBeInTheDocument();
+    await type(LINK);
+    await act(async () => answer(NEW('plays')));
+    await act(() => new Promise((done) => setTimeout(done, SETTLED_MS + 50)));
+    expect(screen.getByText(linkWords(NEW('plays')))).toBeInTheDocument();
+    expect(m.check).toHaveBeenCalledOnce();
+  });
+
   it('a look that fails says nothing, and it can still be sent', async () => {
     m.check.mockRejectedValue(new Error('down'));
     show();

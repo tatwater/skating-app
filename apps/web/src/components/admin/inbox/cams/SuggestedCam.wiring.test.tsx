@@ -196,10 +196,32 @@ describe('a suggested camera', () => {
     expect(sent(ADD)[0]?.placement).toEqual({ point: LIVE.placed?.point });
   });
 
+  it('another person’s pin is one the map opens on, never one off its edge', async () => {
+    const { rerender } = open(LIVE);
+    const at = () =>
+      must(pane().querySelector('[data-slot="cam-wedge"]'), 'the wedge').getAttribute('points');
+    const before = at();
+    const theirs = 'rq_theirs' as typeof REQUEST_ID;
+    const placed = must(LIVE.placed, 'the pin');
+    h.answers['lakeCamsAsks:suggestion'] = () => ({
+      ...LIVE,
+      placed: { ...placed, requestId: theirs, point: { lat: 43.66, lng: -72.19 } },
+    });
+    rerender(page());
+    // The map has gone to it, so it's drawn just where the first one was.
+    expect(at()).toBe(before);
+    press(/^Approve/);
+    await waitFor(() => expect(sent(ADD)).toHaveLength(1));
+    expect(sent(ADD)[0]?.placement).toMatchObject({ point: { lat: 43.66, lng: -72.19 } });
+  });
+
   it('a pin that’s wrong can be left out, and nothing is sent of it', async () => {
     open(LIVE);
     press('Leave out the spot');
     expect(within(pane()).queryByRole('button', { name: 'Leave out the spot' })).toBeNull();
+    press('Put it back');
+    expect(within(pane()).queryByRole('button', { name: 'Put it back' })).toBeNull();
+    press('Leave out the spot');
     press(/^Approve/);
     await waitFor(() => expect(sent(ADD)).toHaveLength(1));
     expect(sent(ADD)[0]).not.toHaveProperty('placement');

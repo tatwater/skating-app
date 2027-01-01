@@ -286,8 +286,11 @@ export function AboutTab({
   bay?: { fetchProfileM?: number[] } | null;
   /** A pending account deletion closes what the skater can send from here (D62). */
   leaving: boolean;
-  /** Opens the form for a camera, offered here on a lake with none: with some, they have it. */
-  onSuggestCam: () => void;
+  /**
+   * Opens the form for a camera, offered here on a lake with none: with some, they have it. `null` for
+   * somebody, or a lake, it can't be sent for.
+   */
+  onSuggestCam: (() => void) | null;
 }) {
   const waterBodyId = body._id as Id<'waterBodies'>;
   const pending = useQuery(api.waterBodies.pendingAccessReportCount, { waterBodyId });
@@ -329,7 +332,7 @@ export function AboutTab({
           />
         }
       />
-      {!leaving && cams?.cams.length === 0 && <NoCamsYet onOpen={onSuggestCam} />}
+      {onSuggestCam !== null && cams?.cams.length === 0 && <NoCamsYet onOpen={onSuggestCam} />}
       {hasRose && (
         <Section title="Wind exposure" level={2}>
           {/* The shipped rose (Review 2: reuse it, don't redraw it); its own heading stands down

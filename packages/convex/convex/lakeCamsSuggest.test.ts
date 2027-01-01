@@ -52,6 +52,8 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  counting.fails = false;
 });
 
 /** YouTube's answer about a video; anything else asked for fails the test. */
@@ -564,8 +566,6 @@ describe('what YouTube said of it', () => {
     counting.fails = true;
     expect(await check(WATCH)).toEqual({ did: 'new', looks: 'plays' });
     expect(warn).toHaveBeenCalled();
-    counting.fails = false;
-    warn.mockRestore();
   });
 
   test('isn’t in the copy of their data a skater takes away', async () => {
@@ -666,7 +666,7 @@ describe('staff’s answer', () => {
   });
 
   test('a pin one of them placed is read, whoever asked last', async () => {
-    const { mod, send, ana, ben, requests } = await world();
+    const { t, mod, send, ana, ben, requests, mirror } = await world();
     const point = { lat: 44.51, lng: -73.02 };
     await send(PAGE, { point, bearingDeg: 90 });
     await send(PAGE, {}, ben);
@@ -676,10 +676,27 @@ describe('staff’s answer', () => {
         requestId: last?._id as Id<'waterBodyRequests'>,
       });
     expect((await read())?.placed).toEqual({ requestId: first?._id, point, bearingDeg: 90 });
-    await ana.as.mutation(api.corpusRequests.retract, {
-      requestId: first?._id as Id<'waterBodyRequests'>,
+    // Answered, it still says whose pin it went up with; asked for again, it's a new question.
+    await t.run(async (ctx) => {
+      for (const r of await ctx.db.query('waterBodyRequests').collect())
+        await ctx.db.patch(r._id, { status: 'approved', decidedAt: NOW });
     });
+    expect((await read())?.placed?.requestId).toBe(first?._id);
+    await t.run((ctx) =>
+      ctx.db.patch(last?._id as Id<'waterBodyRequests'>, { decidedAt: NOW + 1 }),
+    );
     expect((await read())?.placed).toBeNull();
+    // One taken back says nothing.
+    const other = 'https://two.example/cam';
+    const args = { waterBodyId: mirror, address: other };
+    await ana.as.mutation(api.lakeCamsAsks.suggest, { ...args, point });
+    await ben.as.mutation(api.lakeCamsAsks.suggest, args);
+    const [anas, bens] = (await requests()).filter((r) => r.camera?.address === other);
+    await ana.as.mutation(api.corpusRequests.retract, {
+      requestId: anas?._id as Id<'waterBodyRequests'>,
+    });
+    const requestId = bens?._id as Id<'waterBodyRequests'>;
+    expect((await mod.as.query(api.lakeCamsAsks.suggestion, { requestId }))?.placed).toBeNull();
   });
 
   test('it goes up on the lake it was asked for, whatever else is sent', async () => {

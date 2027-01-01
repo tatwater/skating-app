@@ -471,7 +471,7 @@ export interface SuggestionView {
   onFile: OnFile[];
 }
 
-/** The ask that says where it is: this one, or another still open for the same camera. */
+/** The ask that says where it is: this one, or another for the same camera, open or answered with it. */
 async function placedAsk(ctx: QueryCtx, request: Doc<'waterBodyRequests'>) {
   if (request.camera?.point !== undefined) return request;
   const others = await ctx.db
@@ -480,12 +480,13 @@ async function placedAsk(ctx: QueryCtx, request: Doc<'waterBodyRequests'>) {
       q
         .eq('waterBodyId', request.waterBodyId)
         .eq('kind', 'suggest_camera')
-        .eq('status', 'open')
+        .eq('status', request.status)
         .eq('nameKey', request.nameKey),
     )
     .order('desc')
     .take(QUEUE_CAP);
-  return others.find((r) => r.camera?.point !== undefined) ?? null;
+  const withIt = others.filter((r) => r.decidedAt === request.decidedAt);
+  return withIt.find((r) => r.camera?.point !== undefined) ?? null;
 }
 
 export const suggestion = query({

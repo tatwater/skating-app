@@ -9,7 +9,7 @@ import { useRole } from '@/lib/useRole';
 import { CamForm } from '../../body/tabs/cams/CamForm';
 import { type CamDraft, fieldsOf } from '../../body/tabs/cams/camDraft';
 import { CamPlaceMap } from '../../cams/placing/CamPlaceMap';
-import type { Placement } from '../../cams/placing/placing';
+import { type Placement, samePlacement } from '../../cams/placing/placing';
 import { embedOutline } from '../../corpus/map/headMapScene';
 import { InspectorFrame } from '../../inspector/InspectorFrame';
 import { useInspectorContext } from '../../inspector/inspectorContext';
@@ -145,14 +145,15 @@ export function SuggestedCam({
             onSave={async (chosen) => {
               setAdding(true);
               // Added, so an undo comes back to the request and not to this.
-              if (await add(chosen)) setEditing(null);
+              if (await add(chosen)) setEditing((was) => (was === itemId ? null : was));
               setAdding(false);
             }}
           />
         </div>
       ) : (
         <SuggestedCamView
-          key={itemId}
+          // Another person's pin is another place to open the map on.
+          key={`${itemId} ${held.placed?.requestId ?? ''}`}
           item={item}
           suggestion={held}
           lake={shore}
@@ -165,6 +166,7 @@ export function SuggestedCam({
           {...(open && {
             onPlace: (to: Placement) => setMoved({ of: itemId, to }),
             onEdit: () => setEditing(itemId),
+            ...(!samePlacement(shown, placementAsked(held)) && { onPutBack: () => setMoved(null) }),
           })}
           {...(open &&
             held.youTubeLink === 'video' && {

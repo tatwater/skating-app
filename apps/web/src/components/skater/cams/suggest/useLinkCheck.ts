@@ -28,6 +28,9 @@ export function useLinkCheck(waterBodyId: Id<'waterBodies'>, typed: string) {
     if (held !== undefined) return setState({ of: key, told: held });
     let current = true;
     const wait = window.setTimeout(() => {
+      // In since this link was typed: the same one, another way.
+      const known = answers.current.get(key);
+      if (known !== undefined) return setState({ of: key, told: known });
       if (addressKey(link) === null) {
         return setState({ of: key, told: { did: 'not_a_link' } });
       }

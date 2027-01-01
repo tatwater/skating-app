@@ -96,9 +96,9 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
     [tab, body, subAreas, liveSub],
   );
   const camsOn = act === 'cams';
-  const cams = useOpenCams(body?._id ?? null, camsOn, search);
   const [camLarge, setCamLarge] = useState(false);
   const suggesting = camsOn && search.ask === 'suggest';
+  const cams = useOpenCams(body?._id ?? null, camsOn, search, suggesting);
   // Asked of the camera that's open, so it goes when that one does. Sending in another needs none.
   const ask = suggesting || (camsOn && cams.cam !== undefined) ? search.ask : undefined;
   // A form takes the full screen's place, and closing it gives back the card.
@@ -108,7 +108,7 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
   if (ask !== undefined || !camsOn) lastAsked.current = ask;
   const onOpenCams = (ids?: readonly string[]) => {
     // Its own mark, pressed again, isn't another page to go back through.
-    if (ids?.length === 1 && ids[0] === cams.cam?._id) return;
+    if (!suggesting && ids?.length === 1 && ids[0] === cams.cam?._id) return;
     nav.push(nav.with(camsEdit(ids)));
   };
   useMapSpec(
@@ -179,7 +179,9 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
       large={camLarge}
       onLarge={setCamLarge}
       asked={lastAsked.current}
-      onSuggest={leaving ? undefined : () => nav.push(nav.with({ ask: 'suggest' }))}
+      onSuggest={
+        leaving || offTheMap(lake) ? undefined : () => nav.push(nav.with({ ask: 'suggest' }))
+      }
       onClose={closeAct}
     />
   ) : act !== undefined ? (
@@ -215,13 +217,15 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
     <SuggestCam
       waterBodyId={lake._id}
       another={hasCams}
-      onShow={({ waterBodyId, cameraId, otherLake }) =>
+      onShow={({ waterBodyId, cameraId, otherLake }) => {
+        // A camera opened, not a question closed: the focus goes into it.
+        lastAsked.current = undefined;
         nav.push(
           otherLake === null
             ? nav.with(camsEdit([cameraId]))
             : camsHref(`/water/${waterBodyId}`, '', [cameraId]),
-        )
-      }
+        );
+      }}
       onClose={closeAsk}
     />
   ) : ask !== undefined && ask !== 'suggest' && cams.cam !== undefined ? (
@@ -323,6 +327,9 @@ export function LakeSidebarView({
 /** A bay row, as `subAreas.listForBody` returns it. */
 export type Bay = FunctionReturnType<typeof api.subAreas.listForBody>[number];
 
+/** Taken off the map: its page still opens, and its cameras aren't shown or taken. */
+const offTheMap = (lake: Doc<'waterBodies'>) => standingOf(lake).standing === 'removed';
+
 /** What the sidebar's doors tell the card they open: closing it is a step back to this page. */
 function fromLake(lake: Doc<'waterBodies'>, bay: Bay | null) {
   return panelLinkState('water_body', {
@@ -380,7 +387,11 @@ function TabBody({
           body={lake}
           bay={bay ? { ...(bay.fetchProfileM ? { fetchProfileM: bay.fetchProfileM } : {}) } : null}
           leaving={leaving}
-          onSuggestCam={() => nav.push(nav.with({ ...camsEdit(), ask: 'suggest' }))}
+          onSuggestCam={
+            leaving || offTheMap(lake)
+              ? null
+              : () => nav.push(nav.with({ ...camsEdit(), ask: 'suggest' }))
+          }
         />
       );
   }

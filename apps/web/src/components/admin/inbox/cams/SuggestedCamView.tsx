@@ -42,6 +42,8 @@ export interface SuggestedCamViewProps {
   /** Absent: somebody has answered, or this person may not. */
   onPlace?: ((next: Placement) => void) | undefined;
   onEdit?: (() => void) | undefined;
+  /** Back to where the skater had it. Absent while it's there. */
+  onPutBack?: (() => void) | undefined;
   /** Ask YouTube again. Absent where there's no video to ask about. */
   onLookAgain?: (() => Promise<void>) | undefined;
   renderMap: (props: CamPlaceMapProps) => ReactNode;
@@ -62,6 +64,7 @@ export function SuggestedCamView({
   shown,
   onPlace,
   onEdit,
+  onPutBack,
   onLookAgain,
   renderMap,
   player = (videoId) => <CamPlayer videoId={videoId} name="The camera" />,
@@ -141,12 +144,21 @@ export function SuggestedCamView({
             </Button>
           )}
         </div>
-        {onPlace !== undefined && shown.point !== null && (
+        {onPlace !== undefined && (shown.point !== null || onPutBack !== undefined) && (
           <div className="flex min-w-0 flex-wrap items-end gap-x-(--space-5) gap-y-(--space-3)">
-            <Turning shown={shown} onChange={onPlace} disabled={false} />
-            <Button size="sm" onClick={() => onPlace(NO_PLACE)}>
-              Leave out the spot
-            </Button>
+            {shown.point !== null && (
+              <>
+                <Turning shown={shown} onChange={onPlace} disabled={false} />
+                <Button size="sm" onClick={() => onPlace(NO_PLACE)}>
+                  Leave out the spot
+                </Button>
+              </>
+            )}
+            {onPutBack !== undefined && (
+              <Button size="sm" onClick={onPutBack}>
+                Put it back
+              </Button>
+            )}
           </div>
         )}
       </div>
