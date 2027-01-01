@@ -273,7 +273,7 @@ III.E.4. We sign nobody in to YouTube, so everything we get from it is what they
 - **The channel can be asked about while its stream is off.** One `channels.list` call covers 50 channels for
   one unit, so a daily one keeps every channel's name fresh. If YouTube no longer knows the channel, what came
   from it is deleted, and staff are told.
-- **The public feed isn't called with our key,** but treat what comes from it the same way.
+- **What a search returns is YouTube's data too,** under the same 30 days. The public feed isn't used (§2.1).
 - **No new metrics made from its data** (§14.1), and each embedded video is looked up for *Made for Kids*.
 - **No extra projects for more quota.** One for dev and one for production is allowed.
 
@@ -588,7 +588,10 @@ been looked at.
   lake, never a new lake; only a skater's own recorded skate makes one. Asking for it as missing water
   doesn't work either: the national map has the pond only as part of the Fulton Chain, whose id our First
   Lake row already carries, so approving the request would return that row. What's left is loading one row. Both
-  cameras are in the list, and the loader names them and skips them until then.
+  cameras are in the list, and the loader names them and skips them until then. The row is prepared and not
+  loaded: OpenStreetMap's outline cut straight across where the channel is narrowest, 11.8 ha. It's loaded
+  unnamed, marked as kept by request so a campaign's prune leaves it, and named in the console. Without a saved
+  put-in, a favorite, a boost or any activity, July's rollover would still make it inactive.
 - **The Monson camera looks at Lake Hebron.** It's at Lakeshore House, at the lake's east end.
 - **YouTube's `robots.txt` disallows `/feeds/videos.xml`,** the public feed, so nothing of ours fetches it.
   Its 15 videos also couldn't cover Boston and Maine Live, which had at least 23 streams live at once. §2.1
@@ -671,7 +674,8 @@ About 10,000 lines, estimated from pull requests of similar shape, before D738 d
 
 ### §14.2 — Not checked
 
-- Whether the channel feed catches every restart. It worked for four channels on one day.
+- Whether `search.list` lists every live stream, and how soon after a restart. To be tested on dev once the
+  checker is there.
 - How many listed lakes Windy covers. Needs a free key, which is a founder sign-up.
 - New York's and Massachusetts's road cameras.
 - What the good cameras show at night.
