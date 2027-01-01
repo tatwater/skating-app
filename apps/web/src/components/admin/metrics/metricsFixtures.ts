@@ -181,6 +181,11 @@ export const BOARD_SHOWING_UP: ShowingUpData = {
       lastReportAt: morningOf(5),
     },
   ],
+  // Of the board's 38 accounts. Two people hold both Google and a passkey, so these add to 40.
+  signInMethods: {
+    counts: { people: 38, emailOnly: 19, google: 14, apple: 3, passkey: 4, phone: 0 },
+    readAt: Date.parse(`${BOARD_DAYS[13]}T10:25:00.000Z`),
+  },
 };
 
 export const BOARD_COVERAGE: CoverageData = {
@@ -282,4 +287,8 @@ export const QUIET_SHOWING_UP: ShowingUpData = {
   bounties: { posted: zeros(14), fulfilled: zeros(14), totals: { posted: 0, fulfilled: 0 } },
   vantage: { on_ice: 0, shore: 0, secondhand: 0, unstated: 0 },
   mostReported: [],
+  signInMethods: {
+    counts: { people: 3, emailOnly: 3, google: 0, apple: 0, passkey: 0, phone: 0 },
+    readAt: Date.parse(`${BOARD_DAYS[13]}T10:25:00.000Z`),
+  },
 };

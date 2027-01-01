@@ -400,6 +400,17 @@ function grantRow(
 }
 
 /**
+ * "Email · Google · Phone": email first, since every account has one. Passkeys are a count, on the row's
+ * second line: with everything connected, one line was cut off.
+ */
+export function signInWords(m: PersonRead['signInMethods']): string {
+  if (m === null) return F.signInUnread;
+  return [F.email, m.google && F.google, m.apple && F.apple, m.phone && F.phone]
+    .filter((part) => part !== false)
+    .join(' · ');
+}
+
+/**
  * "Account": the role, ledger editing, expensive runs, the suspension, the ban, and what is on the
  * record.
  */
@@ -437,6 +448,19 @@ export function accountRows(
   // The expensive-runs row (D426), the ledger's twin: a holder's to see and to change.
   if (p.expensive !== null && can.expensive !== null) {
     rows.push(grantRow(GRANT_ROWS.expensive, p.expensive, can.expensive, p, opts));
+  }
+
+  // An account on its way out has nothing kept to show (the deletion request cleared it).
+  if (p.status !== 'deleted' && p.leavingUntil === null) {
+    const passkeys = p.signInMethods?.passkeys ?? 0;
+    rows.push({
+      key: 'sign-in',
+      label: F.signsInWith,
+      status: signInWords(p.signInMethods),
+      tone: p.signInMethods === null ? 'quiet' : 'ok',
+      ...(passkeys > 0 && { second: F.passkeys(passkeys) }),
+      buttons: [],
+    });
   }
 
   const note = p.statusNote;

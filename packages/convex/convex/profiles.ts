@@ -62,6 +62,7 @@ import { trustClassFor } from './lib/reputation';
 import { takeCappedResult } from './lib/scan';
 import { signedOut } from './lib/signedIn';
 import { recordSignInDay } from './lib/signInDays';
+import { signInMethodsReadValidator, writeSignInMethods } from './lib/signInMethods';
 import { latLng, literals, partialBoolFlags } from './lib/validators';
 import schema from './schema';
 
@@ -349,11 +350,28 @@ export const applyClerkMirrors = internalMutation({
     clerkUserId: v.string(),
     email: v.optional(v.union(v.string(), v.null())),
     profileImageUrl: v.optional(v.union(v.string(), v.null())),
+    /** The ways in the event spoke of (D648): only the webhook carries them, never a session token. */
+    signInMethods: v.optional(signInMethodsReadValidator),
     updatedAt: v.optional(v.number()),
   },
-  handler: async (ctx, { clerkUserId, email, profileImageUrl, updatedAt }) =>
-    applyClerkMirrorsFor(ctx, clerkUserId, { email, profileImageUrl, updatedAt }),
+  handler: async (ctx, { clerkUserId, email, profileImageUrl, signInMethods, updatedAt }) => {
+    const profile = await profileForClerkUser(ctx, clerkUserId);
+    if (profile === null) return null;
+    // First, and by its own gate: it compares with the stamp the mirrors below are about to move.
+    if (signInMethods !== undefined) {
+      await writeSignInMethods(ctx, profile, signInMethods, updatedAt);
+    }
+    return applyClerkMirrorsTo(ctx, profile, { email, profileImageUrl, updatedAt });
+  },
 });
+
+/** The profile for a Clerk subject, if one exists. */
+function profileForClerkUser(ctx: MutationCtx, clerkUserId: string) {
+  return ctx.db
+    .query('profiles')
+    .withIndex('by_clerk_user_id', (q) => q.eq('clerkUserId', clerkUserId))
+    .unique();
+}
 
 /**
  * A claim to mirror: a value, `null` to clear, `undefined` to leave as is. `updatedAt` is when
@@ -366,8 +384,8 @@ type MirrorClaims = {
 };
 
 /**
- * Patch the Clerk mirrors on the profile for `clerkUserId`, if it may hold them — see
- * `syncFromClerk` for the gate. Returns the profile id, or `null` for no profile / not eligible.
+ * Patch the Clerk mirrors on a profile, if it may hold them — see
+ * `syncFromClerk` for the gate. Returns the profile id, or `null` when it isn't eligible.
  *
  * **Older news is refused.** Two sources write here and neither is ordered: Svix retries a
  * `user.updated` after a later one has landed, and a launch-time sync can run on a session token
@@ -377,24 +395,6 @@ type MirrorClaims = {
  * applies — the same change from the other source is idempotent, not stale. A write with no stamp
  * (an older template, a fixture) is applied as before and leaves the stamp alone.
  */
-async function applyClerkMirrorsFor(
-  ctx: MutationCtx,
-  clerkUserId: string,
-  claims: MirrorClaims,
-): Promise<Id<'profiles'> | null> {
-  const profile = await profileForClerkUser(ctx, clerkUserId);
-  return profile ? applyClerkMirrorsTo(ctx, profile, claims) : null;
-}
-
-/** The profile for a Clerk subject, if one exists. */
-function profileForClerkUser(ctx: MutationCtx, clerkUserId: string) {
-  return ctx.db
-    .query('profiles')
-    .withIndex('by_clerk_user_id', (q) => q.eq('clerkUserId', clerkUserId))
-    .unique();
-}
-
-/** `applyClerkMirrorsFor` once the profile is in hand. */
 async function applyClerkMirrorsTo(
   ctx: MutationCtx,
   profile: Doc<'profiles'>,

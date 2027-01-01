@@ -23,7 +23,7 @@ import { errorClassLine } from '../words/machineryWords';
 import * as P from './peopleWords';
 
 /**
- * **Machinery › People's model** (B01-8i, board 6.13): what the page says about its four crons beyond
+ * **Machinery › People's model** (B01-8i, board 6.13): what the page says about its five crons beyond
  * the scaffold's own — a row's sub-line, the detail's stats, the head's five numbers, the people a
  * reset named, the parked resets, the Clerk check's tally and its trouble (the retry ladder), and what
  * the rows drift found. Pure: no clock of its own, no read.
@@ -47,6 +47,7 @@ export const RESET_JOB = 'reset lapsed suspensions' satisfies PeopleJob;
 export const RETRY_JOB = 'retry parked suspension resets' satisfies PeopleJob;
 export const DRIFT_JOB = 'repair people rows drift' satisfies PeopleJob;
 export const CLERK_JOB = 'reconcile clerk ban locks' satisfies PeopleJob;
+export const METHODS_JOB = 'refresh sign-in methods' satisfies PeopleJob;
 
 /**
  * One of the family's own crons from the console's Health summary: when it runs, what it holds (its
@@ -98,6 +99,7 @@ export const BAR_COUNT: Readonly<Record<PeopleJob, string>> = {
   [RETRY_JOB]: 'reset',
   [DRIFT_JOB]: 'drifted',
   [CLERK_JOB]: 'repaired',
+  [METHODS_JOB]: 'updated',
 };
 
 /** Each cron's runs table: the counts worth a column, in the board's order. */
@@ -106,6 +108,7 @@ export const RUN_COLUMNS: Readonly<Record<PeopleJob, readonly string[]>> = {
   [RETRY_JOB]: ['tried', 'reset', 'failed', 'skipped'],
   [DRIFT_JOB]: ['checked', 'drifted', 'failed'],
   [CLERK_JOB]: ['steps', 'repaired', 'clerkReads'],
+  [METHODS_JOB]: ['checked', 'updated', 'clerkReads'],
 };
 
 /** A cron's run columns, each a key its report has, in this page's words. */
@@ -132,7 +135,7 @@ function weekOf(
 /**
  * **A row's sub-line** (after its schedule and any trouble): the sweep its week's resets, the daily
  * retry what is parked, the drift repair its week's drifted rows, the Clerk check its week's repairs
- * or *in step*. `null` when nothing is known.
+ * or *in step*, the sign-in methods its week's updates. `null` when nothing is known.
  */
 export function subLineOf(
   job: PeopleJob,
@@ -149,6 +152,8 @@ export function subLineOf(
     }
     case DRIFT_JOB:
       return weekOf(at, 'drifted', P.driftedThisWeek, P.NONE_DRIFTED_THIS_WEEK);
+    case METHODS_JOB:
+      return weekOf(at, 'updated', P.updatedThisWeek, P.NONE_UPDATED_THIS_WEEK);
     default:
       return weekOf(at, 'repaired', P.repairedThisWeek, P.IN_STEP_SUB);
   }
@@ -180,8 +185,8 @@ export function actionOf(
       what: P.retryWhat(retryClock),
     };
   }
-  const clerkClock = job === CLERK_JOB ? clockOf(at?.schedule) : null;
-  return { kind: 'scheduleOnly', reason: P.scheduleOnlyReason(clerkClock, retryClock)[job] };
+  const ownClock = job === CLERK_JOB || job === METHODS_JOB ? clockOf(at?.schedule) : null;
+  return { kind: 'scheduleOnly', reason: P.scheduleOnlyReason(ownClock, retryClock)[job] };
 }
 
 // ── The detail's stats ──────────────────────────────────────────────────────────────────────────
@@ -274,6 +279,8 @@ export function statsOf(
       }
       return out;
     }
+    case METHODS_JOB:
+      return [];
     default: {
       const run = facts?.clerk.lastRun;
       if (run === undefined || run === null || facts?.clerk.unfinished?.scope === 'retrying') {

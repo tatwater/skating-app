@@ -267,7 +267,7 @@ export function rollupUnreportedLine(n: number): string {
 
 /**
  * Who writes a metric: one of the rollup's metric-writing links, the weekly coverage sweep, the
- * event site (`counter`), or the laptop's 3DHP pass (`catalog`).
+ * daily read of Clerk's accounts (`clerk`), the event site (`counter`), or the laptop's 3DHP pass (`catalog`).
  */
 export const METRIC_WRITERS = [
   'dayActivity',
@@ -288,9 +288,10 @@ export const METRIC_WRITERS = [
   'photoOrphans',
   'seasonReach',
   'coverage',
+  'clerk',
   'counter',
   'catalog',
-] as const satisfies readonly (RollupLinkKind | 'coverage' | 'counter' | 'catalog')[];
+] as const satisfies readonly (RollupLinkKind | 'coverage' | 'clerk' | 'counter' | 'catalog')[];
 export type MetricWriter = (typeof METRIC_WRITERS)[number];
 
 /** The board's groups for *Every metric*, in its order. */
@@ -338,6 +339,7 @@ export const METRIC_HOME: Readonly<Record<MetricKey, MetricHome>> = {
   daily_contributors: { writer: 'pulsePeople', group: 'activity', drawnOn: ['overview'] },
   text_lengths: { writer: 'textLengths', group: 'activity', drawnOn: ['overview'] },
   accounts_total: { writer: 'distributions', group: 'activity', drawnOn: ['overview'] },
+  sign_in_methods: { writer: 'clerk', group: 'activity', drawnOn: ['overview'] },
   season_reach: { writer: 'seasonReach', group: 'activity', drawnOn: ['overview'] },
   most_reported: { writer: 'seasonReach', group: 'activity', drawnOn: ['overview'] },
   // Bounties
@@ -414,7 +416,8 @@ const HOUR_MS = 3_600_000;
 /**
  * **How soon a writer's metric should be written again**, or `null` for one with no schedule (a
  * counter is bumped when its event happens; the 3DHP catalog when USGS releases). Six-hourly links:
- * 13 hours, two missed rollups and an hour; the season walk the same; the weekly sweep 8 days.
+ * 13 hours, two missed rollups and an hour; the season walk the same; the weekly sweep 8 days; the daily
+ * read of Clerk 49, two missed days and an hour.
  */
 export const METRIC_EXPECTED_WITHIN_MS: Readonly<Record<MetricWriter, number | null>> = {
   dayActivity: 13 * HOUR_MS,
@@ -435,6 +438,7 @@ export const METRIC_EXPECTED_WITHIN_MS: Readonly<Record<MetricWriter, number | n
   photoOrphans: 13 * HOUR_MS,
   seasonReach: 13 * HOUR_MS,
   coverage: 8 * 24 * HOUR_MS,
+  clerk: 49 * HOUR_MS,
   counter: null,
   catalog: null,
 };
@@ -468,13 +472,14 @@ const DIGEST_MARKERS: ReadonlySet<string> = new Set(['capped', 'notReady', 'seas
 
 /**
  * **The records whose parts are different kinds of count**, so no one total is honest: coverage by
- * state lists each state's bodies beside its reports, and the season's reach counts reports, people
- * and bodies side by side. Their digest keeps how many parts it holds and says no total; the page
+ * state lists each state's bodies beside its reports, the season's reach counts reports, people and
+ * bodies side by side, and the ways to sign in count one person in each they hold. Their digest keeps how many parts it holds and says no total; the page
  * says it has no one-line figure, never bodies and reports added into one number.
  */
 export const METRIC_DIGEST_NO_TOTAL: ReadonlySet<MetricKey> = new Set<MetricKey>([
   'state_coverage',
   'season_reach',
+  'sign_in_methods',
 ]);
 
 /** A stored row's {@link MetricDigest} (pure); `metric`, when given, says whether it has a total. */

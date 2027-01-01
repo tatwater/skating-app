@@ -184,6 +184,7 @@ import {
   seasonRecordFields,
   seasonWatchSettings as seasonWatchSettingsValidator,
 } from './lib/seasonWatchValidators';
+import { signInMethodsValidator } from './lib/signInMethods';
 import {
   accident,
   bbox,
@@ -394,6 +395,14 @@ export default defineSchema({
     // webhook retry, a still-cached pre-change token on a remount — and this is what keeps the
     // later change from being overwritten by the earlier one. Absent ⇒ no ordering, apply.
     clerkUpdatedAt: v.optional(v.number()),
+    /**
+     * Which ways to sign in the account has, mirrored from Clerk for the console (D648): Google and
+     * Apple connected or not, how many passkeys, a confirmed phone number or not. Never an address, a
+     * passkey's name or the number (D475). Written only by `lib/signInMethods.writeSignInMethods`;
+     * cleared at the deletion request and the tombstone. Absent until Clerk has been read whole for
+     * them, which is "not known", never "none". Staff only, and in the person's own export.
+     */
+    signInMethods: v.optional(signInMethodsValidator),
     /**
      * The two transports over the inbox (D174): a phone push, and an email for the types in
      * `NOTIFICATION_EMAIL_ELIGIBLE`. Not a per-type matrix — the per-type toggles decide *what*, these

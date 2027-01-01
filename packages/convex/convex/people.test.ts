@@ -436,6 +436,13 @@ describe('people.person', () => {
     expect(
       (await as(t, 'mod').query(api.people.person, { userId: never }))?.strip.contradictions,
     ).toBeNull();
+    // The ways in the account has, once Clerk has been read for them; never a guess before.
+    expect(p?.signInMethods).toBeNull();
+    const signInMethods = { google: true, apple: false, passkeys: 1, phone: false };
+    await t.run((ctx) => ctx.db.patch(rob, { signInMethods }));
+    expect((await as(t, 'mod').query(api.people.person, { userId: rob }))?.signInMethods).toEqual(
+      signInMethods,
+    );
     // Not a profile id: no such person, not a validator error.
     expect(await as(t, 'mod').query(api.people.person, { userId: 'x' })).toBeNull();
   });

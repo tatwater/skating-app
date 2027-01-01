@@ -1,5 +1,11 @@
 import type { Doc } from '@skating/convex/dataModel';
-import { HOUR_BUCKETS, OBSERVED_FROM, type ObservedFrom } from '@skating/core';
+import {
+  HOUR_BUCKETS,
+  OBSERVED_FROM,
+  type ObservedFrom,
+  type SignInCounts,
+  type SignInGroup,
+} from '@skating/core';
 
 import { calendarDayMonth, calendarWeekdayDayMonth, dayMonth } from '../shell/timeWords';
 import { contributorsSplitSub } from './eachDayWords';
@@ -380,7 +386,26 @@ export type ShowingUpData = {
   vantage: VantageCounts | null;
   /** `null` until a read ranks the season's bodies. */
   mostReported: MostReportedRow[] | null;
+  /** As of the last daily read of Clerk, whichever season is shown; `null` before the first. */
+  signInMethods: { counts: SignInCounts; readAt: number } | null;
 };
+
+/** Each group's name on *Ways to sign in*. */
+export const SIGN_IN_LABELS: Record<SignInGroup, string> = {
+  emailOnly: 'Email only',
+  google: 'Google',
+  apple: 'Apple',
+  passkey: 'Passkey',
+  phone: 'Phone',
+};
+
+/** A group's share of everyone, as a whole percent ("under 1%" and "over 99%" rather than a false 0 or 100). */
+export function shareOf(n: number, people: number): string {
+  if (people === 0 || n === 0) return '0%';
+  if (n === people) return '100%';
+  const pct = Math.round((n / people) * 100);
+  return pct === 0 ? 'under 1%' : pct === 100 ? 'over 99%' : `${pct}%`;
+}
 
 /** One state's row. A `null` count is a column no write path records yet. */
 export type StateCoverageRow = {
@@ -461,6 +486,7 @@ export function metricsNotRecorded(
       bounties: null,
       vantage: null,
       mostReported: null,
+      signInMethods: null,
     },
     coverage: { listedBodies: null, states: [] },
   };

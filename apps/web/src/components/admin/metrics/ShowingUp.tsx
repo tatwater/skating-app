@@ -1,3 +1,4 @@
+import { SIGN_IN_GROUPS, type SignInCounts } from '@skating/core';
 import { createColumnHelper, metaHelper, tableFeatures, useTable } from '@tanstack/react-table';
 import { type ReactNode, useMemo } from 'react';
 
@@ -33,6 +34,8 @@ import {
   pulseSub,
   pulseTicks,
   type ShowingUpData,
+  SIGN_IN_LABELS,
+  shareOf,
   VANTAGE_LABELS,
   type VantageCounts,
   vantageSegments,
@@ -558,6 +561,55 @@ export function MostReported({
   );
 }
 
+// ── Ways to sign in ──────────────────────────────────────────────────────────────────────────
+
+/**
+ * How many people have each way in connected (D648), each against everyone. Bars apart, never one
+ * split bar: somebody with two ways in is counted in both, so the groups don't add up. Not the
+ * season's: it is how accounts stand now, whichever season is shown.
+ */
+export function WaysToSignIn({ counts }: { counts: SignInCounts | null }) {
+  if (counts === null) {
+    return (
+      <span data-slot="ways-in" data-unrecorded="" className="text-assist leading-none text-fg3">
+        {NOT_RECORDED}
+      </span>
+    );
+  }
+  const { people } = counts;
+  return (
+    <div data-slot="ways-in" className="flex flex-col gap-(--space-2_5)">
+      <dl className="m-0 flex flex-col gap-(--space-2)">
+        {SIGN_IN_GROUPS.map((group) => (
+          <div
+            key={group}
+            data-key={group}
+            className="grid grid-cols-[5.5rem_minmax(0,1fr)_2.5rem_4.5rem] items-center gap-x-(--space-2_5)"
+          >
+            <dt className={cn(KICK, 'font-semibold tracking-kick')}>{SIGN_IN_LABELS[group]}</dt>
+            <i aria-hidden="true" className="block h-[0.5625rem] bg-line">
+              <i
+                data-slot="ways-in-bar"
+                className="block h-full bg-fg2"
+                style={{ width: people === 0 ? 0 : `${(counts[group] / people) * 100}%` }}
+              />
+            </i>
+            <dd className="m-0 text-right font-(family-name:--family-mono) text-[0.9375rem] leading-none font-medium text-fg tabular-nums">
+              {counts[group].toLocaleString('en-US')}
+            </dd>
+            <dd className="m-0 text-right text-assist leading-none text-fg3">
+              {shareOf(counts[group], people)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="m-0 text-assist leading-list text-fg3">
+        {`What ${people.toLocaleString('en-US')} ${people === 1 ? 'account has' : 'accounts have'} connected, not what was used. Someone with two counts in both.`}
+      </p>
+    </div>
+  );
+}
+
 // ── The column ───────────────────────────────────────────────────────────────────────────────
 
 export function ShowingUp({
@@ -598,6 +650,16 @@ export function ShowingUp({
       </Section>
       <Section title="Most-reported" end={<SpanTag>This season</SpanTag>}>
         <MostReported rows={data.mostReported} timeZone={timeZone} onOpenBody={onOpenBody} />
+      </Section>
+      <Section
+        title="Ways to sign in"
+        end={
+          data.signInMethods !== null && (
+            <SpanTag>As of {instantLabel(data.signInMethods.readAt, timeZone)}</SpanTag>
+          )
+        }
+      >
+        <WaysToSignIn counts={data.signInMethods?.counts ?? null} />
       </Section>
     </div>
   );

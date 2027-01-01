@@ -28,6 +28,7 @@
  * buy is that an event posted before the secret is set is not lost once it lands.
  */
 
+import { type SignInMethodsRead, signInMethodsOf } from '@skating/core';
 import { Webhook } from 'standardwebhooks';
 import { type ClerkNoticeSlug, OUR_EMAIL_SLUGS, type OurEmailSlug } from './authEmail';
 import { type ClerkUserEmails, primaryEmailOf } from './clerkEmail';
@@ -40,6 +41,8 @@ export type ClerkWebhookEvent =
       /** `null` when the account has no address at all; `undefined` never — absent is `null`. */
       email: string | null;
       profileImageUrl: string | null;
+      /** The ways in the event spoke of (D648): yes, no and a count, never an address or a number. */
+      signInMethods: SignInMethodsRead;
       /** Clerk's `updated_at` (ms) — the recency stamp `applyClerkMirrors` orders writes by. */
       updatedAt: number | null;
     }
@@ -226,6 +229,7 @@ export function reduceEvent(payload: unknown): ClerkWebhookEvent {
       clerkUserId: id,
       email: primaryEmailOf(data as ClerkUserEmails),
       profileImageUrl: typeof data.image_url === 'string' ? data.image_url : null,
+      signInMethods: signInMethodsOf(data),
       updatedAt: typeof data.updated_at === 'number' ? data.updated_at : null,
     };
   }

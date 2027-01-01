@@ -109,7 +109,7 @@ const isLink = (w: MetricWriter): w is MetricWriter & RollupLinkKind => LINKS.ha
 /** The writer's longer line in the open row: the rollup's part by name, else the writer. */
 export function writerDetail(writer: MetricWriter): string {
   if (isLink(writer)) return T.writtenByPart(T.partName(A.LINK_WORDS[writer]));
-  return T.WRITER_DETAIL[writer as 'coverage' | 'counter' | 'catalog'];
+  return T.WRITER_DETAIL[writer as 'coverage' | 'clerk' | 'counter' | 'catalog'];
 }
 
 /** Where else a metric is drawn, or *Only here*. */
@@ -226,7 +226,7 @@ export function trackingHeadOf(catalog: AnalyticsCatalogRead, now: number): Tone
     ...(c.failed > 0 ? [{ text: A.failedCount(c.failed), tone: 'warn' as const }] : []),
   ];
   const never = c.never > 0 ? [{ text: T.neverCount(c.never), tone: null }] : [];
-  // *Everything written on time* only when something was written: never over 43 never written.
+  // *Everything written on time* only when something was written: never over 44 never written.
   const calm = c.fresh > 0 ? [{ text: T.ALL_ON_TIME, tone: null }] : [];
   return [...(amber.length > 0 ? amber : calm), ...never];
 }

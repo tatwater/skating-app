@@ -106,7 +106,7 @@ describe('What we track', () => {
   it('asks nothing while no metric is open', () => {
     mount();
     expect(h.asked).toEqual([]);
-    expect(all('metric-row')).toHaveLength(43);
+    expect(all('metric-row')).toHaveLength(44);
   });
 
   it('reads the open metric’s 14 days for the read clock’s UTC day, and draws them', () => {

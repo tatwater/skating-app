@@ -16800,3 +16800,27 @@ a possible grudge. The button was there all the same, and a press did nothing an
   should see is an open question.
 
 **Related:** D32, D50.
+
+## D648 — Staff see which ways to sign in an account has, and how many people have each (B01; extends D475)
+
+**Decided (2027-01-01, the founder's ask: "a sense of how many people are using Google or Apple oauth, how many have set
+passkeys, how many just use email").** Clerk holds the ways in (D475). The console had no view of them.
+
+- **What is kept** on the profile, mirrored from Clerk: Google or not, Apple or not, how many passkeys, and whether a
+  phone number is confirmed. Nothing else: no Google or Apple address, no passkey's name, no phone number. Those
+  stay with Clerk.
+- **Connected, not used.** Clerk says what an account holds, not which way somebody last came in, and every line
+  drawn from this says so.
+- **A person's page** has *Signs in with* in its Account block (*Email · Google*, and *2 passkeys* under it), for admins and
+  moderators alike. **The Overview's Metrics** has *Ways to sign in*: each way against everyone. Somebody with two is
+  counted in both, so the numbers don't add up to everyone; *Email only* is the people with none of the others.
+- **Two writers.** Clerk's webhook, as an account changes, and a daily read of Clerk's whole list (the cron *refresh
+  sign-in methods*). The daily read fills accounts from before this, new accounts whose first event came before their
+  profile, lost deliveries, and passkeys, which Clerk's type for the webhook's user doesn't name. A list Clerk
+  left out is never read as empty.
+- **The totals are saved only by a read that reached the end of Clerk's list.** A read that stops short is a failed run on
+  Health, and the last whole day's numbers stay, with their date.
+- **Gone at the deletion request**, and a late webhook can't bring it back. In the person's data export. Suspended and
+  banned people's stay current.
+
+**Related:** D174, D277, D475.

@@ -73,7 +73,7 @@ export const OnThePage: Story = {
   render: () => <AnalyticsBoard catalog={QUIET_TRACKING} />,
   play: async ({ canvasElement }) => {
     const pane = slot(canvasElement, 'tracking-pane');
-    await expect(all(pane, 'metric-row')).toHaveLength(43);
+    await expect(all(pane, 'metric-row')).toHaveLength(44);
     await expect(all(pane, 'metric-group').map((g) => g.textContent)).toEqual([
       'Activity12',
       'Bounties7',
@@ -203,7 +203,7 @@ export const Quiet: Story = {
   args: { catalog: QUIET_TRACKING },
   play: async ({ canvasElement }) => {
     const states = all(canvasElement, 'metric-state');
-    await expect(states).toHaveLength(43);
+    await expect(states).toHaveLength(44);
     await expect(states.every((s) => s.dataset.tone === 'ok')).toBe(true);
     await expect(slot(canvasElement, 'tracking-head')).toHaveTextContent(
       /^Everything written on time$/,
