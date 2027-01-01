@@ -5,6 +5,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { useState } from 'react';
 import { Button, Text, XStack, YStack } from 'tamagui';
+import { thumbWords } from '../lib/thumbWords';
 
 /**
  * The helpful / unhelpful thumbs control (D50 decision 4), the mobile mirror of web's `ThumbControl` —
@@ -12,8 +13,9 @@ import { Button, Text, XStack, YStack } from 'tamagui';
  * Helpful boosts the target author's trust; a thumbs-down never publicly penalizes (boost-only) — it
  * just accumulates toward the mod queue server-side.
  *
- * Counts are always shown (a public signal). Buttons are enabled only when `canRate` (signed in and
- * not your own content — the server also rejects self-rating, and doesn't count a thumbs-down across a block, D730).
+ * *Helpful* shows its count; *Not helpful* has no number, as on the web (D730). Buttons are enabled
+ * only when `canRate` (signed in and not your own content — the server also rejects self-rating, and
+ * doesn't count a thumbs-down across a block, D730).
  * When the viewer is the bounty requester, `bountyId` is threaded so a **helpful** thumb on a
  * fulfilling report also fulfills the bounty (decisions 10–11).
  */
@@ -55,7 +57,6 @@ export function ThumbControl({
   };
 
   const helpful = summary?.helpful ?? 0;
-  const unhelpful = summary?.unhelpful ?? 0;
   const mine = summary?.mine ?? null;
   const disabled = !canRate || pending || summary === undefined;
 
@@ -63,17 +64,13 @@ export function ThumbControl({
     <YStack gap="1">
       <XStack gap="2" alignItems="center">
         <ThumbButton
-          label="Helpful"
-          emoji="👍"
-          count={helpful}
+          {...thumbWords('helpful', helpful)}
           active={mine === 'helpful'}
           disabled={disabled}
           onPress={() => cast('helpful')}
         />
         <ThumbButton
-          label="Not helpful"
-          emoji="👎"
-          count={unhelpful}
+          {...thumbWords('unhelpful', helpful)}
           active={mine === 'unhelpful'}
           disabled={disabled}
           onPress={() => cast('unhelpful')}
@@ -90,15 +87,15 @@ export function ThumbControl({
 
 function ThumbButton({
   label,
-  emoji,
-  count,
+  face,
   active,
   disabled,
   onPress,
 }: {
+  /** What a screen reader says. */
   label: string;
-  emoji: string;
-  count: number;
+  /** What's drawn. */
+  face: string;
   active: boolean;
   disabled: boolean;
   onPress: () => void;
@@ -113,10 +110,12 @@ function ThumbButton({
       opacity={disabled ? 0.5 : 1}
       disabled={disabled}
       onPress={onPress}
-      accessibilityLabel={`${label} (${count})`}
+      accessibilityLabel={label}
+      // Which one is theirs is only a color on the screen, so it's said too.
+      accessibilityState={{ selected: active, disabled }}
     >
       <Text color={active ? 'primary' : 'foregroundMuted'} fontSize={14}>
-        {emoji} {count}
+        {face}
       </Text>
     </Button>
   );
