@@ -139,7 +139,7 @@ describe('a report that names a landmark', () => {
   test('keeps the id and the name, and counts each report once', async () => {
     const t = convexTest(schema, modules);
     const lake = await seedBody(t, 'osm/1');
-    const apple = await seedLandmark(t, lake, 'Apple Island');
+    const apple = await seedLandmark(t, lake, 'Apple Island', { point: at });
     const { as } = await seedUser(t, 'skater');
     const post = () =>
       as.mutation(api.reports.create, {
@@ -240,7 +240,7 @@ describe('a report that names a landmark', () => {
   test('a landmark’s id carries its own name, whatever the client sent', async () => {
     const t = convexTest(schema, modules);
     const lake = await seedBody(t, 'osm/1');
-    const apple = await seedLandmark(t, lake, 'Apple Island');
+    const apple = await seedLandmark(t, lake, 'Apple Island', { point: at });
     const { as } = await seedUser(t, 'skater');
     const reportId = await as.mutation(api.reports.create, {
       ...OBSERVED,
@@ -259,10 +259,53 @@ describe('a report that names a landmark', () => {
     expect(await requests(t)).toHaveLength(0);
   });
 
+  test('water marked off a landmark keeps its name as far as the sheet lets it, and no farther', async () => {
+    const t = convexTest(schema, modules);
+    // 157 km across, so it's the most any lake allows: 2 km.
+    const lake = await seedBody(t, 'osm/1');
+    const apple = await seedLandmark(t, lake, 'Apple Island', { point: at });
+    const { as } = await seedUser(t, 'skater');
+    const marked = (meters: number) => ({
+      coord: { lat: at.lat + meters / 111_195, lng: at.lng },
+      radiusMeters: 200,
+      name: 'Apple Island',
+      landmarkId: apple,
+    });
+    const say = (point: ReturnType<typeof marked>) => ({
+      ...OBSERVED,
+      skateEndTime: SKATE_TIME,
+      observedFrom: 'on_ice' as const,
+      sightings: [{ type: 'open' as const, where: { point } }],
+    });
+    const pointOf = async (reportId: Id<'reports'>) =>
+      (await t.run((ctx) => ctx.db.get(reportId)))?.sightings?.[0]?.where?.point;
+    const near = await as.mutation(api.reports.create, {
+      waterBodyId: lake,
+      ...say(marked(1_900)),
+    });
+    expect(await pointOf(near)).toEqual(marked(1_900));
+    const beyond = await as.mutation(api.reports.create, {
+      waterBodyId: lake,
+      ...say(marked(2_100)),
+    });
+    const { coord, radiusMeters } = marked(2_100);
+    expect(await pointOf(beyond)).toEqual({ coord, radiusMeters });
+    // Only the one it's near is counted as named, and neither asks for a place to be added.
+    expect((await t.run((ctx) => ctx.db.get(apple)))?.reportCount).toBe(1);
+    expect(await requests(t)).toHaveLength(0);
+
+    // The landmark moved since: what the report said already stands, and a spot it adds doesn't.
+    await t.run((ctx) => ctx.db.patch(apple, { point: { lat: at.lat - 0.1, lng: at.lng } }));
+    await as.mutation(api.reports.update, { reportId: near, ...say(marked(1_900)) });
+    expect((await pointOf(near))?.name).toBe('Apple Island');
+    await as.mutation(api.reports.update, { reportId: near, ...say(marked(1_800)) });
+    expect(await pointOf(near)).not.toHaveProperty('name');
+  });
+
   test('an edit never counts toward a landmark’s prominence, however often it re-adds one', async () => {
     const t = convexTest(schema, modules);
     const lake = await seedBody(t, 'osm/1');
-    const apple = await seedLandmark(t, lake, 'Apple Island');
+    const apple = await seedLandmark(t, lake, 'Apple Island', { point: at });
     const { as } = await seedUser(t, 'skater');
     const reportId = await as.mutation(api.reports.create, {
       ...OBSERVED,

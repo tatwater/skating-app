@@ -6,13 +6,14 @@ import {
   ICE_TYPES,
   type IceType,
   lakeAxis,
-  landmarkPointsOf,
   OBSERVED_FROM,
   OBSERVED_FROM_LABELS,
   type ObservedFrom,
   type PeerSuggestions,
   peerLine,
   peerSuggestions,
+  pinGroundOf,
+  type ReportSheetState,
   reportPinState,
   type SheetAction,
   type SheetFieldKey,
@@ -20,7 +21,6 @@ import {
   SIGHTING_FROM_ICE_MESSAGE,
   SIGHTING_LABELS,
   SIGHTING_NEEDS_VANTAGE_WORDS,
-  SIGHTING_PIN_HINT,
   SIGHTING_WHERE_QUESTIONS,
   SIGHTINGS,
   type Sighting,
@@ -46,13 +46,13 @@ import {
   selectedValues,
   sheetReducer,
   sightingAllowedFrom,
-  sightingsMakePins,
+  sightingPinHints,
   updateReport,
   whereCardsFor,
   whereMarkText,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Text, XStack, YStack } from 'tamagui';
 import { updateSheet } from '../../lib/sheetStore';
 import { audienceOptions, audienceReason } from '../../lib/thinIceSheet';
@@ -61,6 +61,7 @@ import { useMinuteTick } from '../../lib/useMinuteTick';
 import { TextArea } from '../ThemedInputs';
 import { AccessSection } from './AccessSection';
 import { AccidentSection } from './AccidentSection';
+import { useCanPin } from './AccidentSpot';
 import { EndTimeSection } from './EndTimeSection';
 import { HazardsSection } from './HazardsSection';
 import { NoteNudges } from './NoteNudges';
@@ -70,7 +71,7 @@ import { SheetHint, SheetSection, SubLabel } from './SheetSection';
 import type { DispatchOpts, SectionProps } from './sectionProps';
 import { ThicknessSection } from './ThicknessSection';
 import { type SheetBody, useSheetBody } from './useSheetBody';
-import { type WhereCard, WhereCards } from './WhereCards';
+import { toAnswer, type WhereCard, WhereCards } from './WhereCards';
 
 /**
  * One Report's sections, in the order that never changes (D187): *How was it?* first, then how it
@@ -185,14 +186,20 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
   const [asking, setAsking] = useState(false);
   const [activeCard, setActiveCard] = useState<string | null>(null);
   const seen = selectedChips(sheet, 'sightings');
-  const cards: WhereCard[] = whereCardsFor(sheet, 'sightings', dispatch, {
-    label: (t) => SIGHTING_LABELS[t as Sighting],
-    question: (t) => SIGHTING_WHERE_QUESTIONS[t as Sighting],
-  });
+  const cards: WhereCard[] = whereCardsFor(
+    sheet,
+    'sightings',
+    dispatch,
+    {
+      label: (t) => SIGHTING_LABELS[t as Sighting],
+      question: (t) => SIGHTING_WHERE_QUESTIONS[t as Sighting],
+    },
+    body,
+  );
   const refused = seen.some((c) => !sightingAllowedFrom(from, c.value.where));
   // Something seen, and how taken back or never said: still shown, or nothing says why *Post* won't.
   const unsaid = from === undefined && seen.length > 0;
-  const unanswered = cards.filter((c) => c.where === undefined).length;
+  const unanswered = cards.filter(toAnswer).length;
   return (
     <SheetSection
       label="How did you see it?"
@@ -237,7 +244,7 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
             field="sightings"
             options={SIGHTINGS}
             label={(v) => SIGHTING_LABELS[v]}
-            trailing={(key) => <WhereMark text={whereMarkText(sheet, 'sightings', key)} />}
+            trailing={(key) => <WhereMark text={whereMarkText(sheet, 'sightings', key, body)} />}
             onSelect={(v) => {
               dispatch({ type: 'select', field: 'sightings', key: v, value: { type: v } });
               if (from === 'on_ice') {
@@ -256,12 +263,7 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
           {refused && !unsaid ? (
             <SheetHint>{`Say where — ${SIGHTING_FROM_ICE_MESSAGE}.`}</SheetHint>
           ) : null}
-          {sightingsMakePins(
-            seen.map((c) => c.value),
-            landmarkPointsOf(body),
-          ) ? (
-            <SheetHint>{SIGHTING_PIN_HINT}</SheetHint>
-          ) : null}
+          <PinHints sheet={sheet} body={body} />
           {reportPinState(report).stranded > 0 ? <SheetHint>{STRANDED_PIN_WORDS}</SheetHint> : null}
           {cards.length > 0 && !asking ? (
             <XStack gap="2" alignItems="center" flexWrap="wrap">
@@ -274,15 +276,14 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
                     : `${unanswered} of ${cards.length} to answer`
                 }
                 onPress={() => {
-                  setActiveCard(
-                    cards.find((c) => c.where === undefined)?.id ?? (cards[0] as WhereCard).id,
-                  );
+                  setActiveCard(cards.find(toAnswer)?.id ?? (cards[0] as WhereCard).id);
                   setAsking(true);
                 }}
               />
             </XStack>
           ) : null}
           <WhereCards
+            report={report}
             cards={cards}
             body={body}
             open={asking && cards.length > 0}
@@ -294,6 +295,25 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
       ) : null}
     </SheetSection>
   );
+}
+
+/**
+ * Which of what they saw goes on the map as a hazard, and which doesn't. A beat behind what's pressed: cutting
+ * a side out of a big lake's shore takes longer than a press should.
+ */
+function PinHints({ sheet, body }: { sheet: ReportSheetState; body: SheetBody | null }) {
+  const canPin = useCanPin();
+  const settled = useDeferredValue(sheet);
+  const ground = useMemo(() => pinGroundOf(body), [body]);
+  const hints = useMemo(() => {
+    const [from] = selectedValues(settled, 'observedFrom');
+    // One the report can't be posted without a place for has been told so.
+    const said = selectedValues(settled, 'sightings').filter(
+      (s) => from !== 'on_ice' || sightingAllowedFrom(from, s.where),
+    );
+    return sightingPinHints(said, ground, canPin);
+  }, [settled, ground, canPin]);
+  return hints.map((hint) => <SheetHint key={hint}>{hint}</SheetHint>);
 }
 
 /** The mark a located chip wears: ◇ unanswered, ◆ answered, with the sector when it names one. */
@@ -332,13 +352,13 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
   const iceLine = peers ? peerLine(peers, 'iceTypes', clock) : null;
   const surfaceLine = peers ? peerLine(peers, 'surfaceTags', clock) : null;
   const cards: WhereCard[] = [
-    ...whereCardsFor(sheet, 'iceTypes', dispatch, { label: humanizeEnum }),
-    ...whereCardsFor(sheet, 'surfaceTags', dispatch, { label: humanizeEnum }),
+    ...whereCardsFor(sheet, 'iceTypes', dispatch, { label: humanizeEnum }, body),
+    ...whereCardsFor(sheet, 'surfaceTags', dispatch, { label: humanizeEnum }, body),
   ];
   const whereMark = (field: 'iceTypes' | 'surfaceTags') => (key: string) => (
-    <WhereMark text={whereMarkText(sheet, field, key)} />
+    <WhereMark text={whereMarkText(sheet, field, key, body)} />
   );
-  const unanswered = cards.filter((c) => c.where === undefined).length;
+  const unanswered = cards.filter(toAnswer).length;
 
   return (
     <SheetSection
@@ -402,15 +422,14 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
                 : `${unanswered} of ${cards.length} to answer`
             }
             onPress={() => {
-              setActiveCard(
-                cards.find((c) => c.where === undefined)?.id ?? (cards[0] as WhereCard).id,
-              );
+              setActiveCard(cards.find(toAnswer)?.id ?? (cards[0] as WhereCard).id);
               setAsking(true);
             }}
           />
         </XStack>
       ) : null}
       <WhereCards
+        report={report}
         cards={cards}
         body={body}
         open={asking && cards.length > 0}

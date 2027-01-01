@@ -16696,3 +16696,36 @@ was "part of the lake", to its author too.
 **Cost:** one moved and taken off before this shipped still says only "part of the lake".
 
 **Related:** D3, D529, D615, [`phase-B03`](./phases/B03-skater-web.md) §8.36.
+
+---
+
+## D625 — On a lake too long for "the east side", the sheet asks for a place, or takes it in words (B03; amends D193, D202, D210)
+
+**Decided (the founder, 2026-12-31):** "nobody would say 'east side of Champlain' and intend for it to mean the entire
+eastern border of that massive lake! I think a person would be more likely to name a point, bay, town, or even mountain."
+
+- **The line is 20 km (about 12 miles)**, the farthest the water reaches in any direction: `PARTS_MAX_LENGTH_M`, in core,
+  for both apps. 30 lakes are over it.
+- **Over it, the sheet offers no ends, sides or middle.** It leads with finding a place: a search over the lake's bays and
+  landmarks, or the map. *Near shore* and how much of the lake stay.
+- **A bay keeps its own**, unless it's over the same line itself (the Inland Sea).
+- **For open water and skim ice, on a lake of any size, picking a landmark isn't the whole answer.** Its name often stands
+  on land. The map goes there, and the skater marks the water they mean and how far it reaches: 75 m to start, up to 2 km.
+- **A spot keeps its landmark's name** within a tenth of the lake's length, never under 150 m nor over 2 km. Past that the
+  name goes, and the skater is told so.
+- **The place said last is the place.** Picking a landmark or a spot outside the bay chosen before lets go of the bay, and
+  the other way round. The two together would be a hazard over a bay they had moved on from.
+- **What they can't place, they say in words** (`where.words`), on any of the where questions. It's in the report and
+  never on the map. If a place is picked too, the place decides the hazard and the words stay beside it. Words alone never
+  mean the whole lake.
+- **The sheet says which answers go on the map as a hazard and which don't**, by the same check the server makes. Where
+  the lake's outline isn't there to check by, it promises nothing.
+- **Nothing already said changes.** A report or a draft that says "east side" keeps it, and the server still takes one.
+  The reading of a skater's writing leaves it as words, with the question still to answer.
+
+**No mountains:** we have none to find, and one is miles from the water it would be said of.
+
+**Not chosen:** a hazard drawn up to 320 m off the real shore, so that Champlain's whole east side would fit. It would have
+warned of a whole shore that nobody meant.
+
+**Related:** D3, D193, D202, D210, D508, [`phase-B03`](./phases/B03-skater-web.md) §8.37.

@@ -70,8 +70,8 @@ export async function syncPostPhotos(
 
 /**
  * What a search of Latest can find in one Post: its title and prose, and the words typed on its
- * **visible** members — the report's notes, each thickness reading's note, each ice, surface and
- * sighting chip's note, an accident's two (all places `reportRedaction` clears, so a purge takes every
+ * **visible** members — the report's notes, each thickness reading's note and each ice, surface and
+ * sighting chip's, the words any of those was placed by, an accident's two (all places `reportRedaction` clears, so a purge takes every
  * word this reads). A hidden member is out because a match on its words would hand back a Post whose card
  * doesn't show them, which says what the hidden Report said. Lake and bay names are out on purpose:
  * the top bar's search finds places, and a rename would have to re-stamp every Post on the lake.
@@ -81,13 +81,15 @@ export function postSearchText(
   members: readonly Doc<'reports'>[],
 ): string | undefined {
   const words: (string | undefined)[] = [post.title, post.body];
+  const typed = (part: { note?: string; where?: { words?: string } }) =>
+    words.push(part.note, part.where?.words);
   for (const member of members) {
     if (member.moderationStatus !== 'visible') continue;
     words.push(member.notes);
-    for (const reading of member.iceThickness?.readings ?? []) words.push(reading.note);
-    for (const chip of member.iceTypes) words.push(chip.note);
-    for (const chip of member.surfaceTags) words.push(chip.note);
-    for (const chip of member.sightings ?? []) words.push(chip.note);
+    for (const reading of member.iceThickness?.readings ?? []) typed(reading);
+    for (const chip of member.iceTypes) typed(chip);
+    for (const chip of member.surfaceTags) typed(chip);
+    for (const chip of member.sightings ?? []) typed(chip);
     // An accident's story, and never who helped (D503): nobody's name is a search result.
     words.push(member.accident?.whyNote, member.accident?.gotOutNote);
   }

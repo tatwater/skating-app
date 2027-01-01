@@ -10,6 +10,7 @@ import {
   type LocatedSighting,
   lakeAxis,
   landmarkPointsOf,
+  pickedPlace,
   type ReportSheetState,
   type SheetAction,
   type SheetReport,
@@ -95,14 +96,15 @@ export function SameHazard({
   );
 }
 
-/** As the map needs them and no more, so naming the spot isn't a new question to ask the server. */
+/** As the map needs them and no more, so naming the spot, or words typed beside it, isn't a new question to ask the server. */
 function placesOf(sheet: ReportSheetState, body: SheetBody | null): LocatedSighting[] {
   const points = landmarkPointsOf(
     body ? { landmarks: body.landmarks.map((l) => ({ _id: l._id, point: l.point })) } : null,
   );
   return selectedValues(sheet, 'sightings')
     .filter((s) => sightingsMakePins([s], points))
-    .map(({ type, where }) => {
+    .map(({ type, where: said }) => {
+      const where = pickedPlace(said);
       if (where?.point === undefined) return { type, ...(where ? { where } : {}) };
       const { name: _name, ...point } = where.point;
       return { type, where: { ...where, point } };

@@ -137,7 +137,9 @@ describe('useSheetBody', () => {
     expect(body.polygon).toEqual(POLY);
     expect(body.frame).not.toBeNull();
     expect(body.silhouette?.origin).toEqual(body.frame?.origin);
-    expect(body.bays).toEqual([{ id: 'north', name: 'Mascoma North', bbox: BAY_BOX }]);
+    expect(body.bays).toEqual([
+      { id: 'north', name: 'Mascoma North', bbox: BAY_BOX, polygon: POLY },
+    ]);
     // Named on the map too, as points: the removed one isn't, and no outline comes with them.
     expect(body.places?.bays.features.map((f) => [f.geometry.type, f.properties?.name])).toEqual([
       ['Point', 'Mascoma North'],

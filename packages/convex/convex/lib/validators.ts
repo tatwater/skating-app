@@ -179,7 +179,7 @@ export const subAreaMouth = v.object({ a: latLng, b: latLng, side: latLng, sagit
 // shape cannot drift. `reportShapes.test.ts` carries the compile-time `Infer` drift checks.
 
 /**
- * The `where` of a located chip or reading (D193): an extent, a bay, a sector, a tap — composed.
+ * The `where` of a located chip or reading (D193): an extent, a bay, a sector, a tap, a few words — composed.
  * Shape only; that at least one part is present, that `head` / `mouth` ride a bay, and that the
  * bay belongs to the body are `validateWhere` (core) and the mutation's checks.
  */
@@ -198,6 +198,9 @@ export const where = v.object({
       byName: v.optional(v.boolean()),
     }),
   ),
+  // The place in the author's own words, where they can't put it on the map. A skater's writing, so a purge
+  // clears it to `''`: what's left still says the chip was about part of the lake, never the whole.
+  words: v.optional(v.string()),
 });
 
 /** A located chip: the key, an optional `where`, an optional few words. */

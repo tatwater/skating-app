@@ -76,6 +76,13 @@ export const OFFERED_MIN_SHARE = 0.6;
 /** Past this much of its own radius from any water, a lake's balance point isn't a middle anyone means. */
 export const MIDDLE_MAX_OFF_WATER = 0.5;
 
+/**
+ * Farther across than this, a lake or a bay isn't offered its ends, sides and middle: nobody means six
+ * miles of shore by "the east side", and open water there would be a hazard over all of it. They name a
+ * bay, an island or a town instead. About twelve miles.
+ */
+export const PARTS_MAX_LENGTH_M = 20_000;
+
 const METERS_PER_DEG_LAT = 111_320;
 /** Scan lines for the balance, the midline and the pieces. */
 const ROWS = 64;
@@ -161,6 +168,52 @@ const unit = (bearingDeg: number): XY => {
   return [Math.sin(rad), Math.cos(rad)];
 };
 
+/** Bearings tried for the farthest reach: a degree apart, it's under by less than a part in 20,000. */
+const REACH_BEARINGS = 180;
+
+/**
+ * How far a lake reaches from one shore to its farthest other, whichever way that lies. Not the length its
+ * parts are cut by, which keeps to a compass line: a lake lying between two of those measures a tenth
+ * short of itself by that one.
+ */
+export function reachOfRings(rings: readonly Ring[]): number {
+  let south = Number.POSITIVE_INFINITY;
+  let north = Number.NEGATIVE_INFINITY;
+  for (const ring of rings) {
+    for (const p of ring) {
+      south = Math.min(south, p[1] as number);
+      north = Math.max(north, p[1] as number);
+    }
+  }
+  const mPerLng = METERS_PER_DEG_LAT * Math.cos((((south + north) / 2) * Math.PI) / 180);
+  // An edge's far end is the next edge's near one, so its near ends are every corner.
+  const corners = edgesOf(rings, (p) => [
+    (p[0] as number) * mPerLng,
+    (p[1] as number) * METERS_PER_DEG_LAT,
+  ]);
+  if (corners.length === 0) return 0;
+  let farthest = 0;
+  for (let i = 0; i < REACH_BEARINGS; i++) {
+    farthest = Math.max(farthest, span(reach(corners, unit((i * 180) / REACH_BEARINGS))));
+  }
+  return farthest;
+}
+
+const reaches = new WeakMap<Polygon | MultiPolygon, number>();
+
+/** {@link reachOfRings} of an outline, measured once for each. */
+export function outlineReachMeters(outline: Polygon | MultiPolygon): number {
+  const had = reaches.get(outline);
+  if (had !== undefined) return had;
+  const far = reachOfRings(ringsOf(outline));
+  reaches.set(outline, far);
+  return far;
+}
+
+/** Is this lake or bay too long for its parts to be a place? */
+export const tooLongForParts = (outline: Polygon | MultiPolygon): boolean =>
+  outlineReachMeters(outline) > PARTS_MAX_LENGTH_M;
+
 /** The lake's balance point and how its water spreads about it. */
 function balanceOf(edges: readonly Edge[]) {
   const [yMin, yMax] = reach(edges, [0, 1]);
@@ -231,11 +284,11 @@ export function lakePartsOfRings(rings: readonly Ring[]): LakeParts | null {
   if (!balance) return null;
   const axisDeg = longAxis(balance);
 
-  const reaches = COMPASS_SECTORS.map((_, i) => reach(edges, unit(i * 45)));
+  const compass = COMPASS_SECTORS.map((_, i) => reach(edges, unit(i * 45)));
   const lengthM =
     axisDeg === null
-      ? Math.max(...reaches.map(([min, max]) => max - min))
-      : span(reaches[axisDeg / 45] as [number, number]);
+      ? Math.max(...compass.map(([min, max]) => max - min))
+      : span(compass[axisDeg / 45] as [number, number]);
   const pad = lengthM * OVERREACH;
 
   /** A quad or a longer ring given along (u) and out (w) from a part's own bearing. */

@@ -22,6 +22,9 @@ export const MAX_URL_CHARS = 2_048;
 /** A landmark's name and each of its other spellings — a place name, not a sentence. */
 export const MAX_LANDMARK_NAME_LENGTH = 80;
 
+/** A place on the lake in a skater's own words, where they can't put it on the map: a phrase. */
+export const MAX_WHERE_WORDS_CHARS = 120;
+
 /** A body's reference link's label. Long enough for an association's real name. */
 export const MAX_REFERENCE_LINK_LABEL = 80;
 

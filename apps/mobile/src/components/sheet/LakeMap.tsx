@@ -51,6 +51,8 @@ export function LakeMap({
   path,
   height = 200,
   ring = false,
+  offered,
+  label = 'The lake. Tap a launch, or anywhere on the water.',
   litPins = false,
   onTap,
   onTapPin,
@@ -68,6 +70,10 @@ export function LakeMap({
   height?: number;
   /** Draw the compass ring (the where question). */
   ring?: boolean;
+  /** The parts this lake's shape has (core `partsToOffer`): the ring is only those. Absent, all eight. */
+  offered?: readonly Sector[];
+  /** What a press on it does, for a screen reader. */
+  label?: string;
   /** Light every launch (the put-in question), not only the chosen one. */
   litPins?: boolean;
   onTap?: (coord: { lat: number; lng: number }) => void;
@@ -85,6 +91,7 @@ export function LakeMap({
 
   const p = width > 0 ? silhouetteProjection(data.bbox, width, height, ring ? 30 : 12) : null;
   const compass = p && ring ? compassRing(p, data.origin) : null;
+  const arcs = (compass?.segments ?? []).filter((s) => offered?.includes(s.sector) ?? true);
   const outline = p ? ringsToPath(data.rings, p) : '';
   const highlight = p && sector ? sectorHighlightPath(data, sector, p) : null;
   const skate = p && path ? lineToPath(path, p) : '';
@@ -114,7 +121,8 @@ export function LakeMap({
     if (compass && onTapSector) {
       const d = Math.hypot(locationX - compass.cx, locationY - compass.cy);
       if (onRing(compass, [locationX, locationY], 16) || d > compass.r) {
-        onTapSector(ringSectorAtXY(compass, [locationX, locationY]));
+        const pressed = ringSectorAtXY(compass, [locationX, locationY]);
+        if (offered?.includes(pressed) ?? true) onTapSector(pressed);
         return;
       }
     }
@@ -131,7 +139,7 @@ export function LakeMap({
       onPress={onTap || onTapPin || onTapSector ? onPress : undefined}
       disabled={!onTap && !onTapPin && !onTapSector}
       accessibilityRole={onTap || onTapPin || onTapSector ? 'button' : undefined}
-      accessibilityLabel="The lake. Tap a launch, or anywhere on the water."
+      accessibilityLabel={label}
     >
       {p ? (
         <Svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
@@ -141,7 +149,7 @@ export function LakeMap({
             </ClipPath>
           </Defs>
           {compass
-            ? compass.segments.map((seg) => {
+            ? arcs.map((seg) => {
                 const lit = seg.sector === sector;
                 return (
                   <G key={seg.sector}>

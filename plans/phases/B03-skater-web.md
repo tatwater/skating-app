@@ -2611,6 +2611,46 @@ answer on the report, so there was nothing to prove on a backend at its limits.
 
 **Not tried:** any of it in a signed-in app, on a phone, or in Safari.
 
+### 8.37 A lake too long for "the east side" (2026-12-31)
+
+§8.34 left seven sides of two big lakes that never reach the map. Asked how to draw them, the founder said nobody means
+the whole of one. D625 is what changed, and why.
+
+| Said of a lake over 20 km | Before | Now |
+| --- | --- | --- |
+| **Open water, and where** | the lake's ends and sides first, then its bays and landmarks | a search over bays and landmarks first, then the map, then words |
+| **Open water, off a landmark** | its name was taken, no hazard was made, and the sheet didn't say so | "Mark the water you mean by Thompsons Point", with the map there, and how much water. On a lake of any size |
+| **A spot marked a long way from its landmark** | only the closest landmark's name was ever used | keeps the one picked up to a tenth of the lake away. Past that the name goes and the sheet says so |
+| **Somewhere they can't find** | nothing to do but leave it unsaid, or say the whole lake | "Can’t place it? Say it in words" |
+| **Will it be on the map?** | "goes on the map as a hazard", wherever a place was picked | what the server will do with it: on the map, not on the map, or that it depends on the lake's shape where that isn't known here |
+
+**How it's built.** `lakeParts.ts` measures how far an outline reaches, `wherePick.ts` is what each press makes of the
+answer and what's offered, and `sightingPin` is the server's own check, moved to core so the sheet's words can't say
+something else. Both apps draw from those. `whereCardsFor` says which cards still need an answer: a landmark with no water
+marked is one of them.
+
+- **The full outline decides, never the simplified one the sheet draws.** The two can differ by enough to land on either
+  side of the line. Until an outline comes, no end or side is shown to be taken back. Where none will come (no signal), all
+  of them are.
+- **30 lakes are over the line.** The nearest under it reach 18.2, 18.0 (Sebec) and 17.7 km (Owasco).
+- **The check is a beat behind the press.** Cutting a side out of a shore as long as Winnipesaukee's takes up to half a
+  second, once; a spot takes about a millisecond.
+- **On the website** picking a landmark moves the map there by itself. **On the phone** the sheet's own lake has no zoom, so
+  *Mark the water* opens the real map (`whereDraw`), as an accident's spot does. The report changes only when *Done* hands
+  the spot back.
+- **The server takes what it always took**, a whole side of Champlain among it, and files it where it fits.
+
+**The words** (`where.words`, up to 120 characters) are a skater's writing. A search of Latest finds them, a purge clears
+them, and the hazard a place makes never repeats them. A purge leaves `''` where they were all that said it was only part
+of the lake. A phone app from before this shows the answer without them: "Still open", with nothing about where.
+
+**The schema** has one new optional field, and nothing stored is rewritten. The server ships before the web.
+
+**What it left**, on [the running list](./B04-skater-contributions.md#the-running-list):
+- **An old report that says "east side" of Champlain** still makes no hazard. *Edit* now says so.
+- On the phone, Android's Back leaves the map with the question still up there.
+- **Not tried:** a signed-in app, a real phone, or the website's map with its own tiles.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

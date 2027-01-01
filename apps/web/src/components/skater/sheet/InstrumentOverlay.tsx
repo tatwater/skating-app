@@ -1,12 +1,16 @@
 import {
+  asksForPlace,
   lakeAxis,
   NEAR_SHORE_STROKE_PX,
   type Projection,
+  partsToOffer,
+  patchPart,
   ringsToPath,
   type SilhouetteData,
   sectorHighlightPath,
   sectorLabel,
   type Where,
+  type WhereLake,
   type WherePoint,
 } from '@skating/core';
 import type { Feature, FeatureCollection, Geometry, Position } from 'geojson';
@@ -29,7 +33,7 @@ import {
 } from './instrumentFeatures';
 import { instrumentRing, lakeReachPx, RING_CLEAR_PX, RING_LABEL_OFFSET_PX } from './instrumentPick';
 import { mapProjection, type ProjectingMap } from './instrumentProjection';
-import { partsToOffer, patchPart } from './WherePicker';
+import { usePlaceFraming } from './placeFraming';
 
 /** What the overlay listens to on the map: the camera and the frame. */
 export interface OverlayMap extends ProjectingMap {
@@ -41,7 +45,7 @@ export interface OverlayMap extends ProjectingMap {
   getMinZoom?(): number;
   setMinZoom?(zoom: number): unknown;
   /** Slides there; at once for anyone who asks for less motion. */
-  easeTo?(camera: { center: { lng: number; lat: number } }): unknown;
+  easeTo?(camera: { center: { lng: number; lat: number }; zoom?: number }): unknown;
 }
 
 /** Room between the frame's edge and the lake in the where mode: the ring, its letters, a gap. */
@@ -190,7 +194,8 @@ export function useMapProjection(map: OverlayMap | null): Projection | null {
  * - **where**: the compass ring outside the lake, the chip's sector lit (several chips may light
  *   several); the part it names washed on the water; the point the author placed, with its radius.
  *   The arcs take a click (the chips beside are the keyboard's way); the water passes through to
- *   the map, where a click is a point.
+ *   the map, where a click is a point. A lake too long for its parts has no ring: the map goes to the
+ *   place they name instead (`usePlaceFraming`).
  * - **put-in**, **lot**: every launch and lot at full strength, the chosen one bracketed and named.
  * - **look**: the hazard being asked about, bracketed, the rest stepped back.
  * - **draft**: the hazard being drawn — its footprint and its corners.
@@ -205,6 +210,7 @@ export function InstrumentOverlay({
   map,
   mode,
   silhouette,
+  lake = null,
   nearShoreM,
   marks,
   draft,
@@ -214,6 +220,8 @@ export function InstrumentOverlay({
   map: OverlayMap | null;
   mode: ConsoleMode | null;
   silhouette: SilhouetteData | null;
+  /** The lake itself, for a question of where on it; without one, it's as short as any. */
+  lake?: WhereLake | null;
   /** How far out *near shore* goes on this lake (`SectorFrame`). */
   nearShoreM?: number;
   /** The launches and lots (and the chosen one), the hazards, the placed photos, the hand-set point. */
@@ -226,7 +234,8 @@ export function InstrumentOverlay({
 }) {
   const projection = useMapProjection(map);
   const clipId = useId();
-  useRingFraming(map, silhouette, mode?.kind === 'where', headRoom);
+  useRingFraming(map, silhouette, mode?.kind === 'where' && !asksForPlace(lake), headRoom);
+  usePlaceFraming(map, lake, mode, headRoom);
   if (projection === null) return null;
   const where = mode?.kind === 'where' ? mode : null;
   const putIn = mode?.kind === 'putIn' || mode?.kind === 'lot';
@@ -272,6 +281,7 @@ export function InstrumentOverlay({
             <WhereLayer
               projection={projection}
               silhouette={silhouette}
+              lake={lake}
               nearShoreM={nearShoreM}
               where={where.where}
               clipId={clipId}
@@ -435,6 +445,7 @@ function InstrumentMarkGlyph({
 function WhereLayer({
   projection,
   silhouette,
+  lake,
   nearShoreM = 0,
   where,
   clipId,
@@ -443,6 +454,7 @@ function WhereLayer({
 }: {
   projection: Projection;
   silhouette: SilhouetteData;
+  lake: WhereLake | null;
   nearShoreM: number | undefined;
   where: Where | undefined;
   clipId: string;
@@ -450,8 +462,8 @@ function WhereLayer({
   keyed: boolean;
   onSector: (sector: NonNullable<Where['sector']>) => void;
 }) {
-  const ring = instrumentRing(projection, silhouette);
-  const offered = partsToOffer({ silhouette });
+  const ring = asksForPlace(lake) ? null : instrumentRing(projection, silhouette);
+  const offered = partsToOffer(lake ?? { ...NO_PLACES, silhouette });
   const outline = ringsToPath(silhouette.rings, projection);
   const sector = where?.sector;
   // In a bay the words are the bay's own north or shore, which the lake's isn't.
@@ -540,6 +552,8 @@ function WhereLayer({
     </g>
   );
 }
+
+const NO_PLACES = { polygon: null, bays: [], landmarks: [] };
 
 /** The ring's band, px: a band the pointer can find, as the board draws it. */
 const RING_BAND_PX = 12;

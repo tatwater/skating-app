@@ -31,9 +31,12 @@ import {
   startForEnd,
   toReportInput,
 } from './reportSheet';
+import { MAX_WHERE_WORDS_CHARS } from './textCaps';
 import { formatThickness } from './thicknessShown';
 import { thinIceOf } from './thinIce';
 import { inchesToCm, type Units } from './units';
+import type { Where } from './where';
+import type { PlacesTooLong } from './wherePick';
 
 const OPENED = Date.UTC(2026, 0, 10, 21, 12);
 const TZ = 'America/New_York';
@@ -1491,5 +1494,99 @@ describe('for somebody who reads and types in centimeters (D558)', () => {
     // 8 inches to 4 runs backward; 8 cm to 4 inches doesn't.
     expect(hasUnreadThickness(sheet())).toBe(true);
     expect(hasUnreadThickness(sheet('metric'))).toBe(false);
+  });
+});
+
+describe('a part of a lake too long for one, read from the writing', () => {
+  const said = { start: 0, end: 30, text: ' open along the whole east side ' };
+  const read = (
+    where: Where,
+    tooLong?: PlacesTooLong,
+    field: 'sightings' | 'iceTypes' = 'sightings',
+  ): SheetAction => ({
+    type: 'applyExtraction',
+    seq: 1,
+    floors: { sightings: 0.5, iceTypes: 0.5 },
+    fields: {
+      [field]: [
+        {
+          key: field === 'sightings' ? 'open' : 'black_ice',
+          value: { type: field === 'sightings' ? 'open' : 'black_ice', where },
+          confidence: 0.9,
+          evidence: said,
+        },
+      ],
+    },
+    ...(tooLong ? { tooLong } : {}),
+  });
+  const LONG: PlacesTooLong = { lake: true, bayIds: ['inland-sea'] };
+  const chip = (s: ReturnType<typeof run>) => s.fields.sightings.chips[0];
+
+  it('keeps what they wrote, and leaves where to answer', () => {
+    const s = run([read({ sector: 'E', extent: 'mostly' }, LONG)]);
+    expect(chip(s)).toMatchObject({
+      tier: 'extracted',
+      askWhere: true,
+      evidence: said,
+      value: { type: 'open', where: { extent: 'mostly', words: 'open along the whole east side' } },
+    });
+    // It's posted as their words, if they never answer.
+    expect(toReportInput(s).sightings).toEqual([
+      { type: 'open', where: { extent: 'mostly', words: 'open along the whole east side' } },
+    ]);
+  });
+
+  it('holds for ice as for what was seen, and for a bay as long as a lake', () => {
+    const ice = run([read({ sector: 'N' }, LONG, 'iceTypes')]);
+    expect(ice.fields.iceTypes.chips[0]?.value.where).toEqual({
+      words: 'open along the whole east side',
+    });
+    const bay = chip(run([read({ sector: 'N', subAreaId: 'inland-sea' }, LONG)]));
+    expect(bay?.value.where).toEqual({
+      subAreaId: 'inland-sea',
+      words: 'open along the whole east side',
+    });
+    // The bay is the answer, whatever part of it they meant.
+    expect(bay?.askWhere).toBeUndefined();
+  });
+
+  it('a part of a shorter bay or lake, and the shore, are places as they were', () => {
+    for (const [where, tooLong] of [
+      [{ sector: 'E' }, { lake: false, bayIds: [] }],
+      [{ sector: 'E' }, undefined],
+      [{ sector: 'E', subAreaId: 'malletts' }, LONG],
+      [{ sector: 'near_shore' }, LONG],
+      [{ subAreaId: 'malletts' }, LONG],
+    ] as const) {
+      const got = chip(run([read(where, tooLong)]));
+      expect(got?.value.where).toEqual(where);
+      expect(got?.askWhere).toBeUndefined();
+    }
+  });
+
+  it('with nothing quoted there’s no place left; a long quote is cut to what a place may be', () => {
+    const bare = read({ sector: 'E' }, LONG) as Extract<SheetAction, { type: 'applyExtraction' }>;
+    const value = bare.fields.sightings?.[0];
+    if (!value) throw new Error('read');
+    const withText = (text: string) =>
+      chip(run([{ ...bare, fields: { sightings: [{ ...value, evidence: { ...said, text } }] } }]));
+    expect(withText(' ')).toMatchObject({ askWhere: true, value: { type: 'open' } });
+    expect(withText(' ')?.value.where).toBeUndefined();
+    expect(withText('x'.repeat(500))?.value.where?.words).toHaveLength(MAX_WHERE_WORDS_CHARS);
+  });
+
+  it('any answer settles it; a later reading that names a place does too', () => {
+    const asked = run([read({ sector: 'E' }, LONG)]);
+    const answered = sheetReducer(asked, {
+      type: 'setWhere',
+      field: 'sightings',
+      key: 'open',
+      where: { words: 'off the red barn' },
+    });
+    expect(chip(answered)?.askWhere).toBeUndefined();
+    const again = read({ subAreaId: 'malletts' }, LONG);
+    const later = sheetReducer(asked, { ...again, seq: 2 } as SheetAction);
+    expect(chip(later)).toMatchObject({ value: { where: { subAreaId: 'malletts' } } });
+    expect(chip(later)?.askWhere).toBeUndefined();
   });
 });

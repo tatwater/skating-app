@@ -12,7 +12,7 @@ import {
   type LatLng,
   pointDraftForType,
 } from '@skating/core';
-import { useSyncExternalStore } from 'react';
+import { handOff } from './handOff';
 
 export interface AccidentAsk {
   /** The Report the spot is for. */
@@ -24,37 +24,10 @@ export interface AccidentAsk {
   shape?: HazardShape;
 }
 
-let pending: AccidentAsk | null = null;
-const listeners = new Set<() => void>();
-
-function set(next: AccidentAsk | null): void {
-  pending = next;
-  for (const l of listeners) l();
-}
-
-export function askForSpot(ask: AccidentAsk): void {
-  set(ask);
-}
-
-/** Take the pending ask, leaving none: one ask, one draw. */
-export function takeAccidentAsk(): AccidentAsk | null {
-  const taken = pending;
-  if (taken !== null) set(null);
-  return taken;
-}
-
-const read = () => pending;
-
-export function useAccidentAsk(): AccidentAsk | null {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    read,
-    read,
-  );
-}
+const asks = handOff<AccidentAsk>();
+export const askForSpot = asks.leave;
+export const takeAccidentAsk = asks.take;
+export const useAccidentAsk = asks.usePending;
 
 /** What the draw opens with: the spot as it was, or an empty circle waiting for a tap. */
 export function draftForAsk(ask: AccidentAsk): HazardDraft {

@@ -1,25 +1,30 @@
 import {
   emptySheet,
   MOVED_SIGHTING_HINT,
+  markSpot,
   openPostSheet,
   type SheetAction,
   type SheetReport,
   SIGHTING_FROM_ICE_MESSAGE,
   SIGHTING_NEEDS_VANTAGE_WORDS,
   SIGHTING_PIN_HINT,
+  SIGHTING_PIN_REFUSED_HINT,
+  SIGHTING_PIN_UNSURE_HINT,
   selectedValues,
   sheetReducer,
   sheetSightingKey,
   TAKEN_BACK_SIGHTING_HINT,
   toReportInput,
   validateReportInput,
+  type Where,
 } from '@skating/core';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setSheet } from '@/lib/sheetStore';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 import type { ConsoleMode } from './ConsoleMode';
+import { LONG_LAKE, landmarkNamed } from './longLakeStoryData';
 import type { SheetBody } from './useSheetBody';
 
 vi.mock('convex/react', () => convexReact);
@@ -29,6 +34,34 @@ const { ObservedFromPanel } = await import('./ReportPanels');
 const { SAME_HAZARD_WORDS } = await import('./SameHazard');
 
 const NOW = Date.UTC(2026, 0, 10, 20);
+
+/** A pond 3 km long or so, all of whose parts go on the map. */
+const POND = {
+  waterBodyId: 'wb1',
+  name: 'Example Pond',
+  polygon: {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [-72.17, 43.88],
+        [-72.13, 43.88],
+        [-72.13, 43.91],
+        [-72.17, 43.91],
+        [-72.17, 43.88],
+      ],
+    ],
+  },
+  silhouette: null,
+  frame: null,
+  bays: [],
+  landmarks: [],
+  putIns: [],
+  parking: [],
+  hazards: [],
+  recentCards: [],
+  sunAt: () => null,
+  timeZone: 'America/New_York',
+} as unknown as SheetBody;
 
 let mode: ConsoleMode | null = null;
 
@@ -40,7 +73,11 @@ beforeEach(() => {
 /** Drive the real reducer, so the panel is asserted against the rules and not against a spy. */
 function renderPanel(
   pre: SheetAction[] = [],
-  { body = null, editing = false }: { body?: SheetBody | null; editing?: boolean } = {},
+  {
+    body = null,
+    editing = false,
+    canPin,
+  }: { body?: SheetBody | null; editing?: boolean; canPin?: boolean } = {},
 ) {
   let latest: SheetReport | undefined;
   function Wrapper() {
@@ -62,6 +99,7 @@ function renderPanel(
         setReport={(update) => setReport(update)}
         gaps={new Set()}
         editing={editing}
+        {...(canPin !== undefined ? { canPin } : {})}
         timeZone="America/New_York"
       />
     );
@@ -195,7 +233,7 @@ describe('What did you see? — located sightings (D210)', () => {
   });
 
   it('a second place for the same sighting, and the pin it makes said aloud (Greptile P1/P2 on #82)', () => {
-    const get = renderPanel([onTheIce]);
+    const get = renderPanel([onTheIce], { body: POND });
     fireEvent.click(screen.getByRole('button', { name: /Still open/ }));
     fireEvent.click(screen.getByRole('button', { name: 'South end' }));
     // Under the question, so its coming up doesn't move the *Done* they're about to press.
@@ -225,6 +263,104 @@ describe('What did you see? — located sightings (D210)', () => {
   });
 });
 
+/** Whatever was said, they're told before they post whether anyone will see it on the map (D3). */
+describe('will it be on the map?', () => {
+  const open = (where?: Where): SheetAction => ({
+    type: 'select',
+    field: 'sightings',
+    key: 'open',
+    value: { type: 'open', ...(where !== undefined ? { where } : {}) },
+  });
+  const NOT_YET = '“Still open” won’t be on the map yet. Mark the water to put it there.';
+  const landmark = landmarkNamed('Burlington');
+  const burlington: Where = {
+    point: {
+      coord: landmark.point,
+      radiusMeters: 75,
+      name: landmark.name,
+      landmarkId: landmark._id,
+      byName: true,
+    },
+  };
+
+  it('a landmark by name is somewhere to look: still to answer, and not on the map till the water’s marked', () => {
+    renderPanel([onTheIce, open(burlington)], { body: LONG_LAKE });
+    expect(screen.getByText(NOT_YET)).toBeInTheDocument();
+    expect(screen.queryByText(SIGHTING_PIN_HINT)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '1 of 1 to answer' }));
+    expect(screen.getByText(/Now click the water you mean by Burlington/)).toBeInTheDocument();
+    // The instrument takes the press, off the town and on the lake.
+    act(() => {
+      if (mode?.kind !== 'where') throw new Error('no question');
+      expect(mode.marksWater).toBe(true);
+      mode.onChange(markSpot(mode.where, { lat: 44.4759, lng: -73.235 }, LONG_LAKE));
+    });
+    expect(screen.getByText(SIGHTING_PIN_HINT)).toBeInTheDocument();
+    expect(screen.queryByText(NOT_YET)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('button', { name: 'All placed. Change one' })).toBeInTheDocument();
+  });
+
+  it('a click too far off is told so, and the next one nearer in is by the landmark again', () => {
+    renderPanel([onTheIce, open(burlington)], { body: LONG_LAKE });
+    fireEvent.click(screen.getByRole('button', { name: '1 of 1 to answer' }));
+    const click = (lat: number, lng: number) =>
+      act(() => {
+        if (mode?.kind !== 'where') throw new Error('no question');
+        mode.onChange(markSpot(mode.where, { lat, lng }, LONG_LAKE, mode.letGo));
+      });
+    click(44.3, -73.33);
+    expect(screen.getByText(/too far from Burlington/)).toBeInTheDocument();
+    click(44.4759, -73.235);
+    expect(screen.queryByText(/too far from Burlington/)).toBeNull();
+    // Called something else on purpose, it was never too far.
+    fireEvent.click(screen.getByRole('button', { name: /^Not Burlington/ }));
+    expect(screen.queryByText(/too far from Burlington/)).toBeNull();
+  });
+
+  it('only in words is an answer, and one that isn’t on the map', () => {
+    const get = renderPanel([onTheIce, open({ words: 'off the red barn' })], { body: LONG_LAKE });
+    expect(screen.getByText(NOT_YET)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'All placed. Change one' })).toBeInTheDocument();
+    expect(post(get()).ok).toBe(true);
+  });
+
+  it('a side of a long lake said before it stopped being offered stays, is sent as it was, and is told', () => {
+    const get = renderPanel([onTheIce, open({ sector: 'E' })], { body: LONG_LAKE, editing: true });
+    // Cut from ten thousand points its east side fits no hazard; these few hundred do.
+    expect(screen.getByText(SIGHTING_PIN_HINT)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'All placed. Change one' }));
+    expect(screen.getByRole('button', { name: 'East side' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.queryByRole('button', { name: 'West side' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    const sent = post(get());
+    expect(sent.ok && sent.normalized.sightings).toEqual([
+      { type: 'open', where: { sector: 'E' } },
+    ]);
+  });
+
+  it('says it can’t tell while the lake’s shape is missing, and never that it will', () => {
+    renderPanel([onTheIce, open({ sector: 'N' })], { body: { ...POND, polygon: null } });
+    expect(screen.getByText(SIGHTING_PIN_UNSURE_HINT)).toBeInTheDocument();
+    expect(screen.queryByText(SIGHTING_PIN_HINT)).toBeNull();
+  });
+
+  it('tells someone who can’t post hazards that theirs is only in the report', () => {
+    renderPanel([onTheIce, open({ sector: 'N' })], { body: POND, canPin: false });
+    expect(screen.getByText(SIGHTING_PIN_REFUSED_HINT)).toBeInTheDocument();
+    expect(screen.queryByText(SIGHTING_PIN_HINT)).toBeNull();
+  });
+
+  it('from the ice with no place yet, only the place is asked for', () => {
+    renderPanel([onTheIce, open()], { body: POND });
+    expect(screen.getByText(`Say where — ${SIGHTING_FROM_ICE_MESSAGE}.`)).toBeInTheDocument();
+    expect(screen.queryByText(NOT_YET)).toBeNull();
+  });
+});
+
 /**
  * A sighting in a report is never taken as word of somebody else's hazard unless they say so: this is
  * where they're asked.
@@ -237,19 +373,8 @@ describe('is that the one you mean?', () => {
   const seen = (value: unknown = cove, key = 'open'): SheetAction =>
     ({ type: 'select', field: 'sightings', key, value }) as SheetAction;
   const body = {
-    waterBodyId: 'wb1',
-    name: 'Example Pond',
-    polygon: null,
-    silhouette: null,
-    frame: null,
-    bays: [],
-    landmarks: [],
-    putIns: [],
-    parking: [],
+    ...POND,
     hazards: [{ id: 'h1', type: 'open_water', seen: { firstReportedAt: Date.now() - DAY } }],
-    recentCards: [],
-    sunAt: () => null,
-    timeZone: 'America/New_York',
   } as unknown as SheetBody;
   const asks = (...rows: { sighting: string; hazardId: string }[]) =>
     fakes.queries.set('sightingMatches:toAskAbout', rows);
@@ -434,10 +559,18 @@ describe('is that the one you mean?', () => {
     renderPanel([seen({ type: 'open' })], { body });
     renderPanel([seen({ type: 'frozen', where: { point } }, 'frozen')], { body });
     expect(fakes.calls.filter((c) => c.name === 'sightingMatches:toAskAbout')).toEqual([]);
-    renderPanel([seen({ type: 'open', where: { point: { ...point, name: 'Mill Cove' } } })], {
-      body,
-      editing: true,
-    });
+    renderPanel(
+      [
+        seen({
+          type: 'open',
+          where: { point: { ...point, name: 'Mill Cove' }, words: 'by the culvert' },
+        }),
+      ],
+      {
+        body,
+        editing: true,
+      },
+    );
     expect(fakes.calls.filter((c) => c.name === 'sightingMatches:toAskAbout').at(-1)?.args).toEqual(
       {
         waterBodyId: 'wb1',

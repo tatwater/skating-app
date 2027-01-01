@@ -295,10 +295,10 @@ hazard additions of 2026-07-21.
   a depth and `plowedPath`. The corpus talks about snow as coverage and whether it mattered far
   more than as a depth.
 - **`where`** (D193): an extent `whole` · `mostly` · `large_areas` · `patches` (most to least;
-  `large_areas` is D209), a bay, a sector, a tap — composed.
+  `large_areas` is D209), a bay, a sector, a tap, and the author's own words (D625) — composed.
   Sectors: `N` · `NE` · `E` · `SE` · `S` · `SW` · `W` · `NW` · `middle` (the nine that partition
   the outline) · `near_shore` (a ring, overlapping them) · `head` · `mouth` (bay-relative, legal
-  only with a bay). Kinds for display: `whole` · `subArea` · `sector` · `point`.
+  only with a bay). Kinds for display: `whole` · `subArea` · `sector` · `point` · `words`.
 - **Access conditions** (D197, `ACCESS_CONDITION_REASONS`): `icy_lot` · `mud_at_launch` ·
   `plank_needed` · `walk_in` · `plowed_trail` · `snowed_in` · `other_condition` (a written line with
   nothing tapped, D620) — a **separate set** from the blocker
