@@ -113,16 +113,26 @@ globalThis.__kitRealTouch = touch;
 /** The size a story's window has unless it asks for another: put back after one that did. */
 let before: { width: number; height: number } | null = null;
 
+/**
+ * Until the page is laid out for its new size. It hears of one only as it next draws, so a story that
+ * measured at once could press where a card had been.
+ */
+const drawnAnew = async () => {
+  for (let frames = 0; frames < 2; frames++) await new Promise(requestAnimationFrame);
+};
+
 /** A window of a size, for the stories about one (`phoneScreen()`, `laptopScreen()`). */
 const screen: RealScreen = {
   phone: async (width, height) => {
     before ??= { width: window.innerWidth, height: window.innerHeight };
     await commands.touchScreen(true);
     await page.viewport(width, height);
+    await drawnAnew();
   },
   laptop: async (width, height) => {
     before ??= { width: window.innerWidth, height: window.innerHeight };
     await page.viewport(width, height);
+    await drawnAnew();
   },
 };
 globalThis.__kitRealScreen = screen;
