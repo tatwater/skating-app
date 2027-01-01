@@ -409,6 +409,25 @@ export const TABLE_RULINGS = {
   corpusPlaceNames: carry('corpus names and staff placements (D311)', {
     profileFields: ['decidedByUserId', 'lakeSetByUserId'],
   }),
+  lakeCams: carry('the cameras staff placed and ruled on, and the launch list (B10)', {
+    profileFields: [
+      'addedByUserId',
+      'ownerNo.recordedByUserId',
+      'hidden.byUserId',
+      'saidOff.byUserId',
+      'pin.placed.byUserId',
+      'direction.placed.byUserId',
+      'width.placed.byUserId',
+    ],
+  }),
+  lakeCamsGone: carry('cameras staff deleted, so a load can’t bring one back (B10)', {
+    profileFields: ['byUserId'],
+  }),
+  lakeCamStates: leave('this deployment’s own pictures; a refresh brings no files'),
+  lakeCamChecks: leave('this deployment’s own visits to each camera'),
+  lakeCamTroubles: leave('what this deployment’s own checks found'),
+  lakeCamChannels: leave('this deployment’s own YouTube searches, on its own key'),
+  lakeCamOpens: leave('this deployment’s own counts of opens'),
   mentionCounts: carry(
     'counts from the community email corpus, loadable only from the founder’s file',
   ),
