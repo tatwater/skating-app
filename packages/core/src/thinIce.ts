@@ -47,7 +47,7 @@ import {
 import { type ObservedFrom, SUITABILITIES, type Suitability, type ThicknessMethod } from './types';
 import { inchesToCm, type Units } from './units';
 import { seenOffIce } from './whenSeen';
-import { describeWhere, type Where, whereCoversBody } from './where';
+import { describeWhere, unnamedSpot, type Where, whereCoversBody } from './where';
 
 /** The most pokes that still read as thin. */
 export const THIN_ICE_POKES = 2;
@@ -479,7 +479,12 @@ export function thicknessTestedLine(
   const readings = iceThickness?.readings ?? [];
   if (readings.length === 0) return null;
   const count = `${readings.length} ${readings.length === 1 ? 'reading' : 'readings'}`;
-  const places = readings.map((r) => (r.where ? describeWhere(r.where, bayNames) : ''));
+  // Where, and never "at one spot": this is one line for all of them, and two spots in a bay are two.
+  const places = readings.map(({ where }) =>
+    where
+      ? describeWhere(unnamedSpot(where) ? { ...where, point: undefined } : where, bayNames)
+      : '',
+  );
   if (places.every((p) => p !== '')) {
     const distinct = [...new Set(places)];
     return distinct.length <= PLACES_NAMED

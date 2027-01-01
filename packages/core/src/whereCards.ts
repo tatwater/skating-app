@@ -19,7 +19,14 @@ import {
 import { SIGHTING_HAZARD_TYPE } from './sightingHazards';
 import type { HazardType, Sighting } from './types';
 import { isCompassSector, isWholeLakeOpen, saysExtent, sectorLabel, type Where } from './where';
-import { type WhereLake, waterUnmarked } from './wherePick';
+import {
+  patchWhere,
+  placeOnly,
+  pressSpot,
+  samePlaceSaid,
+  type WhereLake,
+  waterUnmarked,
+} from './wherePick';
 
 export interface WhereCardModel {
   /** `field:key`, stable across renders. */
@@ -27,6 +34,8 @@ export interface WhereCardModel {
   /** Which of the sheet's chips it's about. */
   field: LocatedFieldKey;
   key: string;
+  /** What was seen there: its cards share it, one for each place. */
+  type: string;
   label: string;
   /** The card's question when "Where is the {label}?" does not read (a sighting is a state). */
   question?: string;
@@ -47,10 +56,17 @@ export interface WhereCardModel {
   offersWholeLake: boolean;
   onChange: (where: Where | undefined) => void;
   /**
-   * Add one more place of this card's type; returns the new card's id, for the caller to open. Absent once the
-   * whole lake is said, which leaves no other.
+   * *Skip*: the card as it stands here, and as it stood when its question opened if that's the one kept. Nothing
+   * pressed since is left behind: for open water that would be a hazard on the map nobody meant. One more place
+   * that never got one isn't a place, so its card goes.
    */
-  onAnotherPlace?: () => string;
+  putBack: () => void;
+  /**
+   * Add one more place of this card's type; returns the new card's id, for the caller to open. With a place the
+   * last press took (`placeBefore`), that one is this card's again and the new one is the new card's. Absent once
+   * the whole lake is said, which leaves no other.
+   */
+  onAnotherPlace?: (took?: Where) => string;
 }
 
 export function whereCardsFor(
@@ -78,6 +94,7 @@ export function whereCardsFor(
       id: `${field}:${chip.key}`,
       field,
       key: chip.key,
+      type,
       label: n === 1 ? words.label(type) : `${words.label(type)} (${n})`,
       ...(question !== undefined ? { question } : {}),
       where,
@@ -92,18 +109,87 @@ export function whereCardsFor(
           key: chip.key,
           ...(where !== undefined ? { where } : {}),
         }),
+      putBack: () =>
+        dispatch(
+          n > 1 && (chip.value as { where?: Where }).where === undefined
+            ? { type: 'deselect', field, key: chip.key }
+            : { type: 'putPlaceBack', field, was: chip },
+        ),
       ...(wholeLakeOpen && type === 'open'
         ? {}
         : {
-            onAnotherPlace: () => {
+            onAnotherPlace: (took) => {
               const key = nextPlaceKey(state, field, type);
-              dispatch({ type: 'select', field, key, value: { type } });
+              if (took !== undefined)
+                dispatch({ type: 'setWhere', field, key: chip.key, where: took });
+              const both = took !== undefined && where !== undefined;
+              const moved = both ? secondPlace(took, where) : undefined;
+              dispatch({
+                type: 'select',
+                field,
+                key,
+                value: { type, ...(moved !== undefined ? { where: moved } : {}) },
+              });
               return `${field}:${key}`;
             },
           }),
     };
   });
 }
+
+/** The place that took another's, as a second one. The words typed for the first were about the first. */
+const secondPlace = (first: Where, now: Where): Where | undefined =>
+  now.words !== undefined && now.words === first.words
+    ? patchWhere(now, { words: undefined })
+    : now;
+
+/** What {@link samePlaceAs} reads of a card: a screen's own may say no more than its name and its place. */
+type CardWithPlace = Pick<WhereCardModel, 'id' | 'label' | 'where'> &
+  Partial<Pick<WhereCardModel, 'field' | 'type' | 'unanswered' | 'marksWater'>>;
+
+/** What a card's place is called for the next one to have it too. A state or an adjective is quoted. */
+const placeLike = ({ field, type, label }: CardWithPlace) =>
+  `Same place as ${
+    field === 'iceTypes' || type === 'open' || type === 'skim'
+      ? `the ${label.toLowerCase()}`
+      : `“${label}”`
+  }`;
+
+/**
+ * The place the answer before this card has, for a card with none to take in one press; `null` with nothing to
+ * take. Only its place: how much of it is this one's to say. Never filled in by itself. For open water and skim
+ * ice a landmark's name still has its water to mark (`waterMeant`), and a spot that's on land isn't offered.
+ */
+export function samePlaceAs(
+  cards: readonly CardWithPlace[],
+  id: string,
+  lake: WhereLake | null,
+): { label: string; where: Where } | null {
+  const at = cards.findIndex((c) => c.id === id);
+  const card = cards[at];
+  if (card === undefined || card.where !== undefined) return null;
+  const mine = cards.filter(
+    (c) => c === card || (c.type !== undefined && c.type === card.type && c.field === card.field),
+  );
+  for (const before of cards.slice(0, at).reverse()) {
+    const where = before.unanswered && !before.marksWater ? undefined : placeOnly(before.where);
+    if (where === undefined || mine.includes(before)) continue;
+    if (card.marksWater && offTheWater(where, lake)) continue;
+    // Said of this one already, on another of its cards.
+    if (mine.some((c) => samePlaceSaid(placeOnly(c.where), where))) continue;
+    return { label: placeLike(before), where };
+  }
+  return null;
+}
+
+/** Is this a marked spot that open water couldn't be at: on an island, or a beach? */
+const offTheWater = ({ point }: Where, lake: WhereLake | null): boolean =>
+  point !== undefined &&
+  point.byName !== true &&
+  pressSpot(undefined, point.coord, lake, {
+    marksWater: true,
+    radiusMeters: point.radiusMeters,
+  }) === null;
 
 const marksWaterIn = (field: LocatedFieldKey, type: string): boolean =>
   field === 'sightings' && SIGHTING_HAZARD_TYPE[type as Sighting] !== undefined;

@@ -211,6 +211,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
             label: newSpot ? 'New spot' : readingLabel(reading, units),
             question,
             where: reading.where,
+            measures: true,
             onChange,
           },
         ]}

@@ -93,6 +93,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
     return {
       where,
       body,
+      measures: true,
       onChange,
       onOpenMap: () =>
         toMap({

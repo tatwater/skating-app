@@ -457,6 +457,17 @@ describe('the author’s answers, as readers see them', () => {
 
 describe('thicknessTestedLine', () => {
   const at = (sector: 'N' | 'S' | 'near_shore') => ({ where: { sector } });
+  it('never calls two spots in one bay one, or one spot', () => {
+    const spot = (lat: number) => ({
+      where: { subAreaId: 'b1', point: { coord: { lat, lng: -73 }, radiusMeters: 75 } },
+    });
+    const names = { b1: 'Mill Cove' };
+    expect(thicknessTestedLine({ readings: [spot(44), spot(44.1)] }, names)).toBe(
+      '2 readings, Mill Cove',
+    );
+    expect(thicknessTestedLine({ readings: [spot(44), spot(44.1)] })).toBe('2 readings');
+  });
+
   it('counts, and names up to two places', () => {
     expect(thicknessTestedLine({ readings: [at('near_shore')] })).toBe('1 reading, near shore');
     expect(thicknessTestedLine({ readings: [at('N'), at('N'), at('S')] })).toBe(
