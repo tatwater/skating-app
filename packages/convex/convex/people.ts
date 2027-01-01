@@ -71,7 +71,12 @@ import {
   withoutHiddenGrantRows,
 } from './lib/grantHolders';
 import { flagBodyId, OPEN_FLAG_STATUSES } from './lib/openFlags';
-import { withoutOwnFlagRows } from './lib/ownFlags';
+import {
+  countedWithoutOwnFlags,
+  OWN_FLAG_IDS,
+  sentMetadata,
+  withoutOwnFlagRows,
+} from './lib/ownFlags';
 import {
   no,
   type PersonWrite,
@@ -382,6 +387,20 @@ const PRESENCE_ROWS = 500;
 const STAFF_WEEK_ROWS = 2_000;
 const STAFF_WEEK_BYTES = DOC_MAX;
 
+/** `rows` a figure may count for `viewer`: no colleague's decision on a flag about them (`lib/ownFlags`). */
+const countable = (
+  ctx: QueryCtx,
+  budget: ReadBudget,
+  viewer: Doc<'profiles'>,
+  rows: Doc<'moderationActions'>[],
+) =>
+  countedWithoutOwnFlags(
+    ctx,
+    viewer._id,
+    rows,
+    async (read) => (await takeCapped(budget, 'contentFlag', OWN_FLAG_IDS, read)).rows,
+  );
+
 /**
  * The Staff lane's own columns for a page of staff rows: two reads for the whole page (presence, and
  * the week's audit rows), never one a row.
@@ -429,7 +448,7 @@ async function withStaffColumns(
         )
       : { page: [] as Doc<'moderationActions'>[], isDone: false };
   const decided = new Map<string, number>();
-  for (const r of page.page) {
+  for (const r of await countable(ctx, budget, viewer, page.page)) {
     if (!isDecision(r, hiddenActions)) continue;
     decided.set(r.actorId as string, (decided.get(r.actorId as string) ?? 0) + 1);
   }
@@ -1546,7 +1565,7 @@ export async function shapeRows(
       reason: row.reason,
       reasonGiven:
         (row.metadata as { reasonDefaulted?: boolean } | undefined)?.reasonDefaulted !== true,
-      ...(row.metadata !== undefined ? { metadata: row.metadata } : {}),
+      ...sentMetadata(row.metadata),
       createdAt: row.createdAt,
       actor: named[i] ?? null,
       ...(row.undoesActionId !== undefined ? { undoesActionId: row.undoesActionId } : {}),
@@ -2084,7 +2103,9 @@ export async function staffStatsPage(
         maximumBytesRead: DECISION_BYTES,
       }),
   );
-  const decisions = page.page.filter((r) => isDecision(r, hiddenActions));
+  const decisions = (await countable(ctx, budget, viewer, page.page)).filter((r) =>
+    isDecision(r, hiddenActions),
+  );
   const oldestRead =
     page.page.length > 0 ? (page.page[page.page.length - 1] as Audit).createdAt : end;
   const readAllAfter = (t: number) => page.isDone || oldestRead < t;
@@ -2263,7 +2284,7 @@ export async function staffSeasonPage(
         maximumBytesRead: DECISION_BYTES,
       }),
   );
-  const inSeason = page.page.filter(
+  const inSeason = (await countable(ctx, budget, viewer, page.page)).filter(
     (r) => r.createdAt >= span.from && r.createdAt < span.to && isDecision(r, hiddenActions),
   );
   const checked = inSeason.slice(0, SEASON_CHECKED);

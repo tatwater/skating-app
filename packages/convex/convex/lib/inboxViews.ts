@@ -2228,8 +2228,8 @@ const OWN_FLAG_ITEMS = 200;
 
 /**
  * The Inbox items that are flags about the viewer or something they wrote (`lib/ownFlags`): what a
- * list leaves out and a figure takes away. From the person's own index, so nobody flagged reads
- * nothing.
+ * list leaves out and a figure takes away. By kind in the index: a person's own asks and tickets name
+ * them as the subject too, and somebody years on staff has filed thousands.
  */
 export async function ownFlagItems(
   ctx: QueryCtx,
@@ -2240,8 +2240,9 @@ export async function ownFlagItems(
   const { rows } = await itemsUpTo(budget, OWN_FLAG_ITEMS, (n) =>
     ctx.db
       .query('inboxItems')
-      .withIndex('by_subject_status', (q) => q.eq('subjectUserId', viewerId).eq('status', status))
-      .filter((q) => q.eq(q.field('kind'), 'flag'))
+      .withIndex('by_subject_kind_status', (q) =>
+        q.eq('subjectUserId', viewerId).eq('kind', 'flag').eq('status', status),
+      )
       .take(n),
   );
   return rows;

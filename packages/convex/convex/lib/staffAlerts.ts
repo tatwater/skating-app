@@ -93,17 +93,18 @@ export function safetyFlagAlert(input: {
  * address, and nothing here can tell whose: when the flag is about somebody on staff, or something they
  * wrote, that may be theirs. So then the email says that one waits and nothing more (not who sent it,
  * why, or what it's on) and opens the Inbox rather than the flag, which everybody it isn't about can
- * read there.
+ * read there. The record keeps the reference either way: it's what leaves the record out of what that
+ * person is shown (`machineryNotifications`).
  */
 export function flagAlertFor(
   subject: { role: UserRole } | null,
   flagId: string,
   alert: StaffContent,
-): { hud: StaffContent; ref?: string } {
-  if (subject === null || !roleMeets(subject.role, 'moderator')) {
-    return { hud: alert, ref: `flag:${flagId}` };
-  }
+): { hud: StaffContent; ref: string } {
+  const ref = `flag:${flagId}`;
+  if (subject === null || !roleMeets(subject.role, 'moderator')) return { hud: alert, ref };
   return {
+    ref,
     hud: {
       subject: 'A flag about somebody on staff is waiting',
       channel: 'FLAG',

@@ -66,7 +66,7 @@ import { assertInboxVerb } from './lib/inboxRules';
 import { enqueueModeratorDecision } from './lib/notificationQueue';
 import { readOpenFlags } from './lib/openFlags';
 import { ownContentRefusal } from './lib/ownContent';
-import { withoutOwnFlagRows } from './lib/ownFlags';
+import { sentMetadata, withoutOwnFlagRows } from './lib/ownFlags';
 import {
   assertWrite,
   bountyLimitAlreadyIs,
@@ -720,7 +720,7 @@ export const reportsUpInPost = query({
 });
 
 /** The newest decisions read for whose a takedown was. */
-const TAKEDOWN_ROWS_READ = 5;
+const TAKEDOWN_ROWS_READ = 10;
 
 export type ReportTakedown = {
   status: 'hidden' | 'removed';
@@ -752,7 +752,11 @@ export const reportTakedown = query({
       .withIndex('by_target', (q) => q.eq('targetType', 'report').eq('targetId', report._id))
       .order('desc')
       .take(TAKEDOWN_ROWS_READ);
-    const row = rows.find((r) => r.action === ACTION_FOR_STATUS[status]);
+    // Never the row of an undo: undoing a removal puts a hidden report back to hidden, and whoever
+    // pressed it isn't who hid it.
+    const row = rows.find(
+      (r) => r.action === ACTION_FOR_STATUS[status] && r.undoesActionId === undefined,
+    );
     const actor = row?.actorId === undefined ? null : await ctx.db.get(row.actorId);
     return {
       status,
@@ -2085,7 +2089,7 @@ async function toActionView(
     targetType: a.targetType,
     targetId: a.targetId,
     reason: a.reason,
-    ...(a.metadata !== undefined ? { metadata: a.metadata } : {}),
+    ...sentMetadata(a.metadata),
     createdAt: a.createdAt,
     actor: who,
   };

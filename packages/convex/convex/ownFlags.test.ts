@@ -7,9 +7,10 @@
  * name, those words or those ids in it can be there for another reason.
  */
 import { convexTest } from 'convex-test';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { markReady, refreshPersonRow } from './lib/peopleRows';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -361,6 +362,136 @@ describe('their own support ticket', () => {
   });
 });
 
+describe('the ways round the one line', () => {
+  test('the record of an alert about them is in no Machinery read, and is in an admin colleague’s', async () => {
+    const s = await scene(t, 'admin');
+    const boss = await person(t, 'Ada', 'admin');
+    // One open flag each on a post: the scene's own would stand in the way.
+    await t.run(async (ctx) => {
+      for (const id of s.own) await ctx.db.delete(id);
+    });
+    const ids: Id<'contentFlags'>[] = [];
+    for (const targetId of [s.ownReport, s.theirs]) {
+      ids.push(
+        await s.tattler.as.mutation(api.contentFlags.flag, {
+          targetType: 'report',
+          targetId,
+          reason: 'unsafe_false_report',
+          note: NOTE,
+        }),
+      );
+    }
+    // The sender writes each record itself, address or none.
+    const rows = await vi.waitFor(async () => {
+      const all = await t.run((ctx) => ctx.db.query('staffEmails').collect());
+      expect(all).toHaveLength(2);
+      return all;
+    });
+    const ownRow = rows.find((r) => r.ref === `flag:${ids[0]}`);
+    const otherRow = rows.find((r) => r.ref === `flag:${ids[1]}`);
+    const list = async (who: Person) =>
+      (await who.as.query(api.machineryNotifications.staffMail, { day: Date.now() })).mail;
+    const byId = (who: Person) =>
+      who.as.query(api.machineryNotifications.staffMailRecord, { id: ownRow?._id as string });
+    const byRef = async (who: Person) =>
+      (
+        await who.as.query(api.machineryNotifications.lookupEmailRef, {
+          code: ownRow?.refCode as string,
+        })
+      ).matches;
+    expect((await list(s.flagged)).map((r) => r.id)).toEqual([otherRow?._id]);
+    expect(await byId(s.flagged)).toBeNull();
+    expect(await byRef(s.flagged)).toEqual([]);
+    expect(await list(boss)).toHaveLength(2);
+    expect(await byId(boss)).toMatchObject({ kind: 'safetyFlag' });
+    expect(await byRef(boss)).toHaveLength(1);
+  });
+
+  test('a colleague’s totals count no decision their list leaves out', async () => {
+    const s = await scene(t);
+    await t.run(async (ctx) => {
+      for (const who of [s.flagged, s.other]) await refreshPersonRow(ctx, who.id);
+      for (const job of ['rows', 'flagSubjects', 'undoChains'] as const) await markReady(ctx, job);
+    });
+    await decideAll(t, s);
+    const neighbors = (await itemsOf(t)).find((i) => i.kind === 'flag' && i.status === 'open');
+    await s.other.as.mutation(api.inboxWrites.dismissFlags, {
+      itemId: neighbors?._id as Id<'inboxItems'>,
+    });
+    const figures = async (who: Person) => {
+      const stats = await who.as.query(api.people.staffStats, { userId: s.other.id });
+      const lane = await who.as.query(api.people.listPage, { lane: 'staff' });
+      const row = lane?.rows.find((r) => r?.userId === s.other.id);
+      return {
+        list: (await who.as.query(api.people.decisions, { userId: s.other.id }))?.rows.length,
+        week: stats?.weeks.at(-1)?.count,
+        lane: row?.staff?.decisionsThisWeek.count,
+      };
+    };
+    expect(await figures(s.flagged)).toEqual({ list: 1, week: 1, lane: 1 });
+    expect(await figures(s.other)).toEqual({ list: 4, week: 4, lane: 4 });
+  });
+
+  test('a flag never stamped with its person is still found in a history', async () => {
+    const s = await scene(t);
+    await decideAll(t, s);
+    await t.run(async (ctx) => {
+      for (const id of s.own) await ctx.db.patch(id, { subjectUserId: undefined });
+    });
+    for (const name of ['feed', 'history', 'decisions', 'flagHistory']) {
+      const answer = JSON.stringify(await reads(s)[name]?.(s.flagged.as as unknown as T));
+      for (const id of s.own) expect(answer, name).not.toContain(id);
+    }
+  });
+
+  test('undoing a hide says nowhere which flags on the post it left closed', async () => {
+    const s = await scene(t);
+    const row = await t.run((ctx) =>
+      ctx.db.insert('moderationActions', {
+        actorId: s.other.id,
+        action: 'restore' as const,
+        targetType: 'report',
+        targetId: s.ownReport,
+        reason: 'Undo',
+        metadata: { priorStatus: 'hidden', flagsLeftClosed: [{ flagId: s.own[0], why: 'x' }] },
+        createdAt: Date.now(),
+      }),
+    );
+    const { feed, decisions } = reads(s);
+    for (const read of [feed, decisions]) {
+      const answer = JSON.stringify(await read?.(s.flagged.as as unknown as T));
+      expect(answer).toContain(row);
+      expect(answer).toContain('"priorStatus":"hidden"');
+      expect(answer).not.toContain(s.own[0]);
+      expect(answer).not.toContain('flagsLeftClosed');
+    }
+  });
+
+  test('a page keeps its place when the first flag about them comes in behind it', async () => {
+    const s = await scene(t);
+    const stranger = await person(t, 'Newcomer', 'moderator');
+    const first = await stranger.as.query(api.inbox.listPage, { lane: 'all', pageSize: 1 });
+    await s.neighbor.as.mutation(api.contentFlags.flag, {
+      targetType: 'user',
+      targetId: stranger.id,
+      reason: 'spam',
+    });
+    const seen = first.rows.map((r) => r.itemId);
+    let cursor = first.continueCursor;
+    for (let i = 0; i < 6; i++) {
+      const page = await stranger.as.query(api.inbox.listPage, {
+        lane: 'all',
+        pageSize: 1,
+        cursor,
+      });
+      seen.push(...page.rows.map((r) => r.itemId));
+      if (page.isDone) break;
+      cursor = page.continueCursor;
+    }
+    expect(new Set(seen).size).toBe(4);
+  });
+});
+
 describe('the safety alert’s email', () => {
   /** What a dangerously-false flag on `targetId` sends, as it's queued. */
   const sent = async (s: Awaited<ReturnType<typeof scene>>, targetId: Id<'reports'>) => {
@@ -373,7 +504,8 @@ describe('the safety alert’s email', () => {
     const jobs = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
     const mail = jobs.filter((j) => j.name.includes('operatorAlerts'));
     expect(mail).toHaveLength(1);
-    return JSON.stringify(mail[0]?.args);
+    // The words that leave; the record's own reference is what keeps the record from that person.
+    return JSON.stringify(mail[0]?.args[0]?.hud);
   };
 
   test('about somebody on staff it says only that one is waiting: it may reach them', async () => {

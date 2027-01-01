@@ -838,6 +838,27 @@ describe('what a skater page tells staff about a takedown', () => {
     expect(await told(mod)).toBeNull();
   });
 
+  test('whoever undid a removal is not named as the one who hid it', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const other = await seedUser(t, 'other', 'moderator');
+    const reportId = await seedReport(t, (await seedUser(t, 'author')).id);
+    const move = (who: typeof mod, status: 'hidden' | 'removed') =>
+      who.as.mutation(api.moderation.setModerationStatus, {
+        targetType: 'report',
+        targetId: reportId,
+        status,
+        reason: 'Spam',
+      });
+    await move(mod, 'hidden');
+    const { actionId } = await move(other, 'removed');
+    await other.as.mutation(api.undo.run, { actionId });
+    expect(await other.as.query(api.moderation.reportTakedown, { reportId })).toMatchObject({
+      status: 'hidden',
+      by: { me: false, displayName: 'mod' },
+    });
+  });
+
   test('not the staffer who wrote it, nor one its author deleted, nor an id that is none', async () => {
     const t = convexTest(schema, modules);
     const mod = await seedUser(t, 'mod', 'moderator');

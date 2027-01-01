@@ -1444,20 +1444,19 @@ export const listPage = query({
     const ageFloor =
       filter && 'minAgeDays' in filter ? now - Math.max(0, filter.minAgeDays) * DAY_MS : null;
     const scoped = filter !== undefined && !('minAgeDays' in filter);
-    // A flag about the viewer is left out of every list they ask for, whatever filters it.
+    // A flag about the viewer is left out of every list they ask for, whatever filters it. Asked
+    // whether or not there is one: a cursor belongs to one query, filter and all, so a list that
+    // changed its filter when the first flag came in would refuse the page after it.
     const own = await ownFlagItems(ctx, budget, viewer._id, status);
-    if (ageFloor !== null || scoped || !support || own.length > 0) {
-      filtered = filtered || ageFloor !== null || scoped;
-      query = query.filter((q) => {
-        const parts = [];
-        if (ageFloor !== null) parts.push(q.lte(q.field('filedAt'), ageFloor));
-        if (scoped && order !== null) parts.push(q.eq(q.field('laneOrder'), order));
-        if (scoped && facet !== null) parts.push(q.eq(q.field('facet'), facet));
-        if (!support) parts.push(q.neq(q.field('laneOrder'), INBOX_LANE_ORDER.support));
-        if (own.length > 0) parts.push(notAbout(q, viewer._id));
-        return parts.length === 0 ? true : q.and(...parts);
-      });
-    }
+    filtered = filtered || ageFloor !== null || scoped;
+    query = query.filter((q) => {
+      const parts = [notAbout(q, viewer._id)];
+      if (ageFloor !== null) parts.push(q.lte(q.field('filedAt'), ageFloor));
+      if (scoped && order !== null) parts.push(q.eq(q.field('laneOrder'), order));
+      if (scoped && facet !== null) parts.push(q.eq(q.field('facet'), facet));
+      if (!support) parts.push(q.neq(q.field('laneOrder'), INBOX_LANE_ORDER.support));
+      return q.and(...parts);
+    });
     const cursor = args.cursor ?? null;
     const endCursor = args.endCursor ?? null;
     budget.reserve('small', filtered ? SCAN_ROWS : pageSize + own.length);
