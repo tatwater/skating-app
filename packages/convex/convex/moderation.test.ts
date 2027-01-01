@@ -838,6 +838,56 @@ describe('what a skater page tells staff about a takedown', () => {
     expect(await told(mod)).toBeNull();
   });
 
+  test('a hidden hazard says the same to staff alone, and never to whoever marked it', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const author = await seedUser(t, 'author', 'moderator');
+    const reportId = await seedReport(t, author.id);
+    const waterBodyId = (await t.run((ctx) => ctx.db.get(reportId)))
+      ?.waterBodyId as Id<'waterBodies'>;
+    const hazardId = await t.run((ctx) =>
+      ctx.db.insert('hazards', {
+        waterBodyId,
+        type: 'open_water',
+        geometryKind: 'point_radius',
+        geometry: { type: 'Point', coordinates: [0.2, 0.3] },
+        bbox: { minLat: 0.3, minLng: 0.2, maxLat: 0.3, maxLng: 0.2 },
+        createdByUserId: author.id,
+        photoIds: [],
+        status: 'active',
+        moderationStatus: 'visible',
+        firstReportedAt: Date.now(),
+        lastConfirmedAt: Date.now(),
+        confirmCount: 0,
+        goneCount: 0,
+        createdAt: Date.now(),
+      }),
+    );
+    const told = (who: { as: typeof mod.as }, id: string = hazardId) =>
+      who.as.query(api.moderation.hazardTakedown, { hazardId: id });
+    expect(await told(mod)).toBeNull();
+    const { actionId } = await mod.as.mutation(api.moderation.setModerationStatus, {
+      targetType: 'hazard',
+      targetId: hazardId,
+      status: 'hidden',
+      reason: 'Not there',
+    });
+    expect(await told(mod)).toEqual({
+      status: 'hidden',
+      by: { me: true, displayName: 'mod' },
+      authorId: author.id,
+    });
+    expect(await told(author)).toBeNull();
+    expect(await told(await seedUser(t, 'skater'))).toBeNull();
+    expect(await t.query(api.moderation.hazardTakedown, { hazardId })).toBeNull();
+    expect(await told(mod, 'nonsense')).toBeNull();
+    await t.run((ctx) => ctx.db.patch(hazardId, { authorDeletedAt: Date.now() }));
+    expect(await told(mod)).toBeNull();
+    await t.run((ctx) => ctx.db.patch(hazardId, { authorDeletedAt: undefined }));
+    await mod.as.mutation(api.undo.run, { actionId });
+    expect(await told(mod)).toBeNull();
+  });
+
   test('whoever undid a removal is not named as the one who hid it', async () => {
     const t = convexTest(schema, modules);
     const mod = await seedUser(t, 'mod', 'moderator');

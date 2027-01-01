@@ -773,13 +773,42 @@ export const reportsUpInPost = query({
 /** The newest decisions read for whose a takedown was. */
 const TAKEDOWN_ROWS_READ = 10;
 
-export type ReportTakedown = {
+export type Takedown = {
   status: 'hidden' | 'removed';
   /** Who did it, as their own account is named; `null` when the record doesn't say. */
   by: { me: boolean; displayName: string } | null;
-  /** Whose report it is: their page in the console is where it can be restored. */
+  /** Whose it is: their page in the console is where it can be restored. */
   authorId: Id<'profiles'>;
 };
+
+/** What staff are told of a report or a hazard that is down; `null` where its page has nothing to say. */
+async function takedownOf(
+  ctx: QueryCtx,
+  viewer: Doc<'profiles'>,
+  targetType: 'report' | 'hazard',
+  target: Doc<'reports'> | Doc<'hazards'> | null,
+): Promise<Takedown | null> {
+  if (target === null || target.moderationStatus === 'visible') return null;
+  const authorId = 'authorId' in target ? target.authorId : target.createdByUserId;
+  if (target.authorDeletedAt !== undefined || authorId === viewer._id) return null;
+  const status = target.moderationStatus;
+  const rows = await ctx.db
+    .query('moderationActions')
+    .withIndex('by_target', (q) => q.eq('targetType', targetType).eq('targetId', target._id))
+    .order('desc')
+    .take(TAKEDOWN_ROWS_READ);
+  // Never the row of an undo: undoing a removal puts a hidden report back to hidden, and whoever
+  // pressed it isn't who hid it.
+  const row = rows.find(
+    (r) => r.action === ACTION_FOR_STATUS[status] && r.undoesActionId === undefined,
+  );
+  const actor = row?.actorId === undefined ? null : await ctx.db.get(row.actorId);
+  return {
+    status,
+    by: actor === null ? null : { me: actor._id === viewer._id, displayName: actor.displayName },
+    authorId,
+  };
+}
 
 /**
  * **What the report's own page tells staff of a report a moderator took down** (D685). `reports.get`
@@ -790,30 +819,25 @@ export type ReportTakedown = {
  */
 export const reportTakedown = query({
   args: { reportId: v.string() },
-  handler: async (ctx, args): Promise<ReportTakedown | null> => {
+  handler: async (ctx, args): Promise<Takedown | null> => {
     const viewer = await orNobody(requireCapability(ctx, 'content.read'));
-    if (viewer === null) return null;
     const reportId = ctx.db.normalizeId('reports', args.reportId);
-    const report = reportId === null ? null : await ctx.db.get(reportId);
-    if (report === null || report.moderationStatus === 'visible') return null;
-    if (report.authorDeletedAt !== undefined || report.authorId === viewer._id) return null;
-    const status = report.moderationStatus;
-    const rows = await ctx.db
-      .query('moderationActions')
-      .withIndex('by_target', (q) => q.eq('targetType', 'report').eq('targetId', report._id))
-      .order('desc')
-      .take(TAKEDOWN_ROWS_READ);
-    // Never the row of an undo: undoing a removal puts a hidden report back to hidden, and whoever
-    // pressed it isn't who hid it.
-    const row = rows.find(
-      (r) => r.action === ACTION_FOR_STATUS[status] && r.undoesActionId === undefined,
-    );
-    const actor = row?.actorId === undefined ? null : await ctx.db.get(row.actorId);
-    return {
-      status,
-      by: actor === null ? null : { me: actor._id === viewer._id, displayName: actor.displayName },
-      authorId: report.authorId,
-    };
+    if (viewer === null || reportId === null) return null;
+    return takedownOf(ctx, viewer, 'report', await ctx.db.get(reportId));
+  },
+});
+
+/**
+ * The same of a hazard, whose page `hazards.get` answers with nothing too. The staffer who marked it reads
+ * what everybody does: a hazard's author isn't told of a takedown at all (D689).
+ */
+export const hazardTakedown = query({
+  args: { hazardId: v.string() },
+  handler: async (ctx, args): Promise<Takedown | null> => {
+    const viewer = await orNobody(requireCapability(ctx, 'content.read'));
+    const hazardId = ctx.db.normalizeId('hazards', args.hazardId);
+    if (viewer === null || hazardId === null) return null;
+    return takedownOf(ctx, viewer, 'hazard', await ctx.db.get(hazardId));
   },
 });
 

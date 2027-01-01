@@ -275,6 +275,7 @@ describe('HazardPanel', () => {
     expect(await screen.findByRole('dialog', { name: 'Hazard' })).toBeInTheDocument();
     unmount();
     fakes.queries.set('hazards:get', null);
+    fakes.queries.set('profiles:current', null);
     renderPanel();
     expect(await screen.findByRole('dialog', { name: 'Hazard not found' })).toBeInTheDocument();
     expect(screen.getByText(/may have been removed from the map/)).toBeInTheDocument();

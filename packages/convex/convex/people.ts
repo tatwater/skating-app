@@ -73,6 +73,7 @@ import {
 import { flagBodyId, OPEN_FLAG_STATUSES } from './lib/openFlags';
 import {
   countedWithoutOwnFlags,
+  flagAbout,
   OWN_FLAG_IDS,
   sentMetadata,
   withoutOwnFlagRows,
@@ -1234,15 +1235,18 @@ export const person = query({
     // ── Flags they filed (the Flagging lever's "N filed") ──
     // An automatic flag names the rater whose thumb crossed the line as its flagger, though they
     // filed nothing (`lib/autoFlag`): only a person's own (`origin: 'user'`) counts, and a read that
-    // stopped short makes the count a floor.
+    // stopped short makes the count a floor. None about the viewer counts (`lib/ownFlags`): a figure past
+    // what they can read would say this person had flagged them.
     const flaggedBy = await takeCapped(budget, 'contentFlag', PERSON_FILED, (n) =>
       ctx.db
         .query('contentFlags')
         .withIndex('by_flagger', (q) => q.eq('flaggerId', userId))
         .take(n),
     );
+    const filed = flaggedBy.rows.filter((f) => f.origin === 'user');
+    const aboutViewer = await Promise.all(filed.map((f) => flagAbout(ctx, f, viewer._id)));
     const flagsFiled: Count = {
-      count: flaggedBy.rows.filter((f) => f.origin === 'user').length,
+      count: aboutViewer.filter((own) => !own).length,
       capped: flaggedBy.capped,
     };
 
