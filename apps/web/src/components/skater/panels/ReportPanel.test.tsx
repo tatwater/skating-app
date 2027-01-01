@@ -1792,6 +1792,24 @@ describe('its map as a picture, over Latest', () => {
     await waitFor(async () => expect(await picture()).toHaveAccessibleName(/1 thickness reading/));
   });
 
+  it('says a reading the same on its plate as on its line, under a filter that asked for more', async () => {
+    withLake({
+      iceThickness: {
+        readings: [{ valueCm: 7.5, method: 'measured', coord: { lat: 43.6095, lng: -72.1262 } }],
+      },
+    });
+    render(
+      <PanelDrawerHost drawer={<ReportPanel reportId="r1" host={{ ...host, askedCm: 3 * 2.54 }} />}>
+        <p>Latest</p>
+      </PanelDrawerHost>,
+    );
+    expect(await screen.findByText('just under 3″ (measured)')).toBeInTheDocument();
+    const link = await picture();
+    await waitFor(() =>
+      expect(link.querySelector('[data-slot="reading-row"]')).toHaveTextContent('Ajust under 3″'),
+    );
+  });
+
   it('numbers and letters nothing once it’s the link alone, with no map left to have them', async () => {
     withLake({
       iceThickness: {

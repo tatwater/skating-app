@@ -3196,6 +3196,18 @@ a made-up lake with a 12,000-point outline, 70 islands and 120 hazards. It opens
 - **A hazard opened from the full map goes back to the report by Back, and to its lake by Esc.** That's how every card opened from
   a pin works, so it's left.
 
+**What the review of the whole found** (2027-01-01), past the wording in D690 and D691:
+
+- **The lowest of five readings at one spot could be one of *+2 more*.** Only the thin ones were sorted.
+- ***No known hazards* could stand under a report that says *Open water, the whole lake*.** The picture asks the report too now
+  (`tellsOfHazards`): a hazard it lists, open water, skim ice, overflow, an accident, or thin ice with no spot.
+- **A photo from the road could frame a picture with no lake in it.**
+- **A report deleted from its full map was one Back away again.** Opened from the list, it goes two steps back, to the list. Loaded
+  at its own address over Latest, there's no list behind it, and Back from Latest still comes to *Report not available*.
+- **The lake's hazards (`hazards.listForBody`) are read with no limit**, and now by every report opened over Latest. The most on
+  dev is 42 on a lake: 43 kB, and 10 answers. `aroundReport` reads the same rows already, up to 300 and only this season's.
+  Nothing was changed on the server.
+
 **Not tried:** a real phone.
 
 ### 8.49 Open water on the whole lake (2027-01-01)

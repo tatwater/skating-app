@@ -199,9 +199,10 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // Convex hands back the same object until the data changes, so these hold still between renders.
   const track$ = useMemo(() => trackOverlay(reportId, track), [reportId, track]);
   const photos$ = useMemo(() => photosOverlay(reportId, photos), [reportId, photos]);
+  const askedCm = host?.askedCm;
   const readings = useMemo(
-    () => placedReadings(report?.iceThickness?.readings, units),
-    [report, units],
+    () => placedReadings(report?.iceThickness?.readings, units, askedCm),
+    [report, units, askedCm],
   );
   const readings$ = useMemo(() => readingsOverlay(reportId, readings), [reportId, readings]);
   // Over Latest there's no map, and the report has a picture of it instead.
@@ -595,14 +596,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       ? []
       : (report.iceThickness?.readings ?? [])
     ).flatMap((reading, i) => {
-      const words = thicknessReadingLine(
-        reading,
-        report.bayNames,
-        units,
-        undefined,
-        held,
-        host?.askedCm,
-      );
+      const words = thicknessReadingLine(reading, report.bayNames, units, undefined, held, askedCm);
       return words ? [{ words, ...(mapUp ? { mark: readings[i] ?? null } : {}) }] : [];
     }),
     thicknessTested: thicknessCountLine(report.iceThickness, report.bayNames),

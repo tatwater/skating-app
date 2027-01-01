@@ -1,7 +1,7 @@
 import type { LatLng } from './geometry';
 import { formatThicknessReading, type ThicknessReading } from './reportView';
 import { formatThickness } from './thicknessShown';
-import { fewPokes, lowestInches, thinIceOf } from './thinIce';
+import { atMostWords, fewPokes, lowestInches, thinIceOf } from './thinIce';
 import type { Units } from './units';
 import type { Where } from './where';
 
@@ -22,9 +22,12 @@ export function readingSpot({ where, coord }: { where?: Where; coord?: LatLng })
 }
 
 export interface ReadingMark {
-  /** `4″`, `2–4″`, `3″+` for at least, `~3″` or `just over 2″, guessed` for a guess, `3″ told` for somebody else's. */
+  /**
+   * `4″`, `2–4″`, `3″+` for at least, `up to ½″` for at most, `~3″` or `just over 2″, guessed` for a guess, `3″ told`
+   * for somebody else's.
+   */
   text: string;
-  /** The same in full, for somebody who hears it: `3″ (estimated)`. */
+  /** The same in full, for somebody who hears it: `about 3″ (estimated)`. */
   said: string;
   /** The report carries the thin-ice warning for this one. */
   thin: boolean;
@@ -32,20 +35,24 @@ export interface ReadingMark {
   inches: number | null;
 }
 
-/** A guess. One converted can start with words of its own (`just over 2″`, `under 1 cm`), which no `~` goes before. */
+/** A guess. One can start with words of its own (`just over 2″`, `up to ½″`), which no `~` goes before. */
 const guessed = (figure: string) => (/^\d/.test(figure) ? `~${figure}` : `${figure}, guessed`);
 
 /**
  * What a reading's mark says, in the reader's units; `null` for one that carries nothing. A poke test says its
  * pokes, which are what was found, and a spot that gave way says so beside any figure. That one held is never
  * said: it was one person on one day, which the line has and a mark has no room for, and "held" on a map reads
- * as ice that holds (D3, D659).
+ * as ice that holds (D3, D659). `askedCm` is the filter's figure its line has beside it, and the two must agree.
  */
-export function readingMark(reading: ThicknessReading, units: Units = 'us'): ReadingMark | null {
+export function readingMark(
+  reading: ThicknessReading,
+  units: Units = 'us',
+  askedCm?: number,
+): ReadingMark | null {
   const { method, pokeCount, supportable } = reading;
   const told = method === 'told';
   const pokes = method === 'poke' ? pokeCount : undefined;
-  const figure = formatThickness(reading, units);
+  const figure = atMostWords(reading, units, askedCm) ?? formatThickness(reading, units, askedCm);
   const found =
     pokes !== undefined
       ? `${pokes} ${pokes === 1 ? 'poke' : 'pokes'}`
@@ -60,7 +67,8 @@ export function readingMark(reading: ThicknessReading, units: Units = 'us'): Rea
   const inches = (fewPokes(reading) ? undefined : lowestInches(reading)) ?? null;
   if (found !== null) {
     const { supportable: held, ...rest } = reading;
-    const said = formatThicknessReading(held === false ? reading : rest, units) ?? found;
+    const said =
+      formatThicknessReading(held === false ? reading : rest, units, undefined, askedCm) ?? found;
     return { text: supportable === false ? `${found}, didn’t hold` : found, said, thin, inches };
   }
   if (supportable === undefined) return null;

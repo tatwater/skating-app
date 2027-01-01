@@ -95,11 +95,13 @@ function letterOf(i: number): string {
 export function placedReadings(
   readings: readonly (ThicknessReading & { where?: Where; coord?: LatLng })[] | undefined,
   units: Units,
+  /** The filter's figure its lines are said beside (`ReportPanelHost`). */
+  askedCm?: number,
 ): (ReadingModel | null)[] {
   let n = 0;
   return (readings ?? []).map((reading) => {
     const spot = readingSpot(reading);
-    const mark = readingMark(reading, units);
+    const mark = readingMark(reading, units, askedCm);
     return spot && mark && { letter: letterOf(n++), ...mark, lng: spot.lng, lat: spot.lat };
   });
 }

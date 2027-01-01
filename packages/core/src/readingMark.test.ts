@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { readingMark, readingSpot } from './readingMark';
 import type { ThicknessReading } from './reportView';
+import { type ThinIce, thicknessReadingLine, thinFound, thinIceOf } from './thinIce';
 import { inchesToCm } from './units';
 
 const SPOT = { lat: 43.6, lng: -72.1 };
@@ -75,6 +76,28 @@ describe('what its mark says', () => {
     expect(said({ valueCm: 5.2, method: 'measured', ...typed('5.2') })).toBe('just over 2″');
   });
 
+  it('says at most as the warning over the report does', () => {
+    const half = { minCm: 0, maxCm: inchesToCm(0.5), method: 'measured' as const };
+    const typed = { ...half, asTyped: { unit: 'in' as const, low: '0', high: '1/2' } };
+    for (const reading of [half, typed]) {
+      const warned = thinFound(thinIceOf({ readings: [reading] }) as ThinIce);
+      expect(said(reading)).toBe(warned);
+    }
+    expect(said(typed)).toBe('up to 1/2″');
+    expect(said(half)).toBe('under 0.5″');
+    expect(said({ ...typed, method: 'estimated' })).toBe('up to 1/2″, guessed');
+  });
+
+  it('agrees with its line beside the figure a filter asked for', () => {
+    const reading = { valueCm: 7.5, method: 'measured' as const };
+    const mark = readingMark(reading, 'us', inchesToCm(3));
+    expect(mark?.text).toBe('just under 3″');
+    expect(
+      thicknessReadingLine(reading, undefined, 'us', undefined, undefined, inchesToCm(3)),
+    ).toBe(mark?.said);
+    expect(said(reading)).toBe('3″');
+  });
+
   it('is a poke test’s pokes, never the inches guessed beside them', () => {
     expect(said(inches(4, { method: 'poke', pokeCount: 5 }))).toBe('5 pokes');
     expect(said({ method: 'poke', pokeCount: 1 })).toBe('1 poke');
@@ -92,7 +115,7 @@ describe('what its mark says', () => {
   });
 
   it('says it in full to whoever hears it, and still not that it held', () => {
-    expect(readingMark(inches(3, { method: 'estimated' }))?.said).toBe('3″ (estimated)');
+    expect(readingMark(inches(3, { method: 'estimated' }))?.said).toBe('about 3″ (estimated)');
     expect(readingMark(inches(4, { supportable: true }))?.said).toBe('4″ (measured)');
     expect(readingMark(inches(4, { supportable: false }))?.said).toBe('4″ (measured), didn’t hold');
     expect(readingMark({ method: 'measured', supportable: true })?.said).toBe('No figure');

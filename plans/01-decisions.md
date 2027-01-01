@@ -17678,12 +17678,16 @@ report's track with its credit, and its photos by number.
 - **Hazards are the lake's own map's, by its rules**: the same read, fading, marks for a crowd, and the one someone went
   through picked out. One outside the picture is counted on it.
 - **It frames what the report drew, or the lake** when it drew nothing, or when the lake would still be at least a third as big.
+  It always has some of the lake in it: where a photo was taken too far off for that, it's the whole lake.
 - **The thin-ice warning comes before it**, a little apart, so the two don't read as one thing.
 - **It says *Hazards known now***, since they aren't the report's day's.
 - **With none known, it says what the lake's page does**: *No known hazards. That does not mean the ice is safe.* An empty map
   under *Good* could look clear (D3). Where some are outside the picture, or there may be more, it says that instead, never both.
+- **It never says so under a report that tells of one itself.** Open water on the whole lake makes no mark (D695), and a hazard it
+  lists may have gone. Then it's *This report has hazards that aren't on the map.* A plate in the warning's color says it by itself.
 - **It says *Part of the lake* where it is**, or its edge could pass for the lake's.
 - **Its room is kept from the start, and it's drawn once all of it is known**: a lake drawn before its hazards would look clear.
+  Until then it says *Loading the map and its hazards…* there and in its name.
   What can't be drawn, or isn't read in ten seconds, is the link alone, and then no photo or reading is said to be on a map.
 - **With no signal, one that's drawn stays, and one that isn't says so in its room**: *No connection. The map will be here when
   you're back online.* It's drawn there once the signal is back, and nothing being read under it moves. Until then nothing of the
@@ -17711,15 +17715,16 @@ that hasn't. It's on the report's map over its lake, and on the picture over Lat
   letter, and the reading's line in the report has the same one. The lines without a spot end *not placed on the map*, where
   there's a map.
 - **What it says**: *4″*, *2–4″*, *3″+* for at least, *~3″* for a guess, *3″ told* for somebody else's, and a poke test's pokes
-  without the inches guessed beside them. A spot that gave way says *didn't hold* beside any figure.
+  without the inches guessed beside them. A spot that gave way says *didn't hold* beside any figure. *At most* is the warning's
+  *up to ½″*, and a guess that converts to words of its own is *just over 2″, guessed*. Beside a filter's figure it agrees with its line.
 - **That it held is never on a plate**: that was one person on one day (D659), and *held* alone, on a map, would read as ice
   that holds (D3). The line says whom and when. With nothing else to say, the plate has *No figure*.
 - **The warning's color is the thin-ice warning's own rule** (D502), so the two never disagree: 2″ or less, one or two pokes,
   or a spot that gave way.
 - **A landmark picked by name is a place in words**, and isn't drawn: nobody drilled at its label. Nor is a bay, a side, or the
   author's own words.
-- **Several at one spot share a plate**, a row each, the thinnest first, and so do any there's no room to part. Past four rows
-  the rest are counted.
+- **Several at one spot share a plate**, a row each, from the lowest figure up, and so do any there's no room to part. Past four rows
+  the rest are counted, and it says how many of those are thin.
 - **It takes no press.** A hazard has every press on it. Anywhere else a press on a plate does nothing, like one beside a
   photo's pin, so that the report isn't put away by it.
 - **No plate goes under a hazard, and no hazard under a plate.** Each is as near its spot as there's a clear place for it, on a

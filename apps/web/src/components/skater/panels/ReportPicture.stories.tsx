@@ -1,8 +1,8 @@
 import { NO_KNOWN_HAZARDS_SHORT } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ReactNode, useEffect, useState } from 'react';
-import { expect, waitFor, within } from 'storybook/test';
-
+import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { FIVE } from '../../kit/photoFixtures';
 import {
   laptopScreen,
   must,
@@ -654,6 +654,38 @@ export const FirstLook: Story = {
     const credits = within(page).getAllByText('Garmin fēnix 8');
     await expect(credits).toHaveLength(1);
     await expect(must(credits[0]).getBoundingClientRect().top).toBeGreaterThanOrEqual(top);
+  },
+};
+
+/** A photo opened from the report covers its map, marks and all, and the report is there again after it. */
+export const UnderAPhoto: Story = {
+  ...inApp({
+    ...REPORT_PAT,
+    photos: FIVE.slice(0, 1).map(({ id, src, thumb }) => ({
+      photoId: id,
+      url: src ?? thumb,
+      thumbUrl: thumb,
+    })),
+  }),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const page = canvasElement.ownerDocument.body;
+    const picture = await pictureIn(page);
+    await settled(must(page.querySelector<HTMLElement>('[data-slot="panel-drawer"]')));
+    const { left, top, width, height } = picture.getBoundingClientRect();
+    const onTop = () =>
+      must(page.ownerDocument.elementFromPoint(left + width / 2, top + height / 2));
+    await expect(picture).toContainElement(onTop() as HTMLElement);
+    within(page)
+      .getByRole('button', { name: /^Open photo/ })
+      .click();
+    await waitFor(() => expect(page.querySelector('[data-slot="photo-viewer"]')).not.toBeNull());
+    await expect(must(page.querySelector('[data-slot="panel-drawer"]'))).not.toContainElement(
+      onTop() as HTMLElement,
+    );
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(page.querySelector('[data-slot="photo-viewer"]')).toBeNull());
+    await waitFor(() => expect(picture).toContainElement(onTop() as HTMLElement));
   },
 };
 
