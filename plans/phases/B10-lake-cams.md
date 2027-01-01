@@ -493,7 +493,7 @@ Proven on a throwaway local backend, with the real Vermont feed saved and every 
   what's due now go 100 cameras at a time, and a load of 50 counts the table once.
 - **A road feed's picture can stay the same between fetches.** Ours is stored again only when it changes.
 
-**What stands between a hostile address and our server.** Convex's pages on actions, runtimes and limits (read
+**What stands between a hostile address and our server.** Convex's pages on actions, runtimes, limits and networking (read
 2027-01-01) promise nothing about where an action may connect, so we count on none of it. These are ours, in
 `request.ts`, and each has a test:
 
