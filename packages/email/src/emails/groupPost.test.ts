@@ -395,7 +395,7 @@ describe('thin ice', () => {
     );
   });
 
-  it('says “up to” in the warning and the preview of a thickness given as “at most” (D712)', () => {
+  it('says “up to” in the warning and the preview of a thickness given as “at most” (D715)', () => {
     const asTyped = { unit: 'in', low: '0', high: '1/2' } as const;
     const warned = (typed: boolean) => {
       const thinIce = thinIceOf({

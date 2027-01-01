@@ -213,7 +213,7 @@ describe('LatestPage', () => {
     expect(feed).not.toHaveAttribute('inert');
   });
 
-  it('opens a report with the thickness its card was read against (D712)', () => {
+  it('opens a report with the thickness its card was read against (D715)', () => {
     m.filters = { thicknessFloorCm: 8 };
     page({ report: 'rep1' });
     expect(m.hosts.at(-1)?.host.askedCm).toBe(8);

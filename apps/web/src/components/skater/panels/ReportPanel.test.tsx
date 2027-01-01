@@ -797,7 +797,7 @@ describe('ReportPanel', () => {
     expect(screen.getByText('about 8 cm (estimated)')).toBeInTheDocument();
   });
 
-  it('says a figure as the card it was opened from does, and plainly on its own page (D712)', async () => {
+  it('says a figure as the card it was opened from does, and plainly on its own page (D715)', async () => {
     // 3″, for somebody who reads in centimeters and asked for at least 8 of them.
     seed({
       iceThickness: {

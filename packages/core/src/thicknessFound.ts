@@ -162,7 +162,7 @@ export const thicknessLabels = (
 ): string[] => (found ?? []).flatMap((one) => label(one, units, askedCm) ?? []);
 
 /**
- * **What stands under a report's readings** (D712), in the card's own words: how few there were, always, a way
+ * **What stands under a report's readings** (D715), in the card's own words: how few there were, always, a way
  * at a time. `Measured once`, `3 measurements`, `Estimated`, `1 measurement, 1 estimate`. A spot that only held,
  * or didn't, was no measurement of anything, and is counted as a spot.
  *
