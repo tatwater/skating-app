@@ -7877,6 +7877,10 @@ be sampled at whatever hour CI happens to run.
 
 ## D245 — A saved put-in keeps a body active through the standing rollover (B01 review)
 
+> **Amended by [D740](#d740--a-lake-cam-keeps-its-lake-active-too-b10-amends-d245-d734) (2027-01-01, founder, B10).** A lake
+> cam keeps its lake active too. It's tallied after a put-in, so `retainedBy.put_in` is now the bodies a put-in
+> kept and nothing before it did; some of them may have a camera as well.
+
 *Minted on the `fix/standing-putins-summary-sweep` branch as D228; renumbered on porting into B01,
 because D228–D231 belong to Phase B02.*
 
@@ -17952,7 +17956,8 @@ Somebody could drive to a lake because of an old picture of good ice.
 - **It's wording, not a refusal.** We can't tell when somebody looked at a camera instead. Email already read
   into reports under the old rule stays as it is.
 - **The app never reads a picture for ice.** No label, no score. An idea that does needs its own ruling (L6).
-- **A camera moves no hazard's age, no lake's rank and no report.**
+- **A camera moves no hazard's age, no lake's rank and no report.** The one thing it does change: it keeps its
+  lake active through the July rollover ([D740](#d740--a-lake-cam-keeps-its-lake-active-too-b10-amends-d245-d734), the same day).
 
 **Related:** D3, D191, D555, L6, [`phase-B10`](./phases/B10-lake-cams.md) §1.3.
 
@@ -18028,3 +18033,32 @@ make a first guess at every camera's pin and direction, and the founder checks e
 they aren't.
 
 **Related:** D3, D730, D737, [`phase-B10`](./phases/B10-lake-cams.md) §3.2, §4.
+
+---
+
+## D740 — A lake cam keeps its lake active too (B10; amends D245, D734)
+
+**Decided (2027-01-01, founder):** *"Can we change our rule so a known (and not deactivated) webcam holds a lake
+open between seasons too? … having a cam should keep the lake the cam is attached to."* The July rollover now
+keeps an active lake with a lake cam, as it keeps one with a saved put-in.
+
+- **Any camera skaters can find there counts,** links included, and even one that's dark when July comes. Many
+  are switched off for the summer.
+- **These don't:** one its owner had taken down, one staff hid, one deleted, and one that hasn't worked for a
+  year or was never seen working. We can't check a link's camera ourselves, so a link counts until staff say
+  it's off, and then for a year from when it last worked.
+- **One that's only a link because its owner's terms forbid showing it counts.** Nobody had it taken down, and
+  skaters can still open it.
+- **It only keeps an active lake active.** Adding a camera doesn't wake an inactive lake, or bring back one
+  staff removed. That's less than a put-in does: placing one wakes an inactive lake (D177).
+- **A lake is judged by the cameras it has now,** so one that's moved or merged counts for its new lake only.
+
+**Where it is:** core's `cameraHoldsLake`, one function, with the year in `lakeCams/settings.ts` (366 days, so a
+camera working on one 1 July still counts on the next). The July pass, its dry run and the console all ask it.
+Ahead of July they ask as of 1 July, so a camera whose year runs out in spring isn't shown as keeping its lake.
+The tally's new reason, `lake_cam`, comes last: its count is the lakes only a camera kept.
+
+**This is the one exception to D734,** where a camera changes nothing else in the app.
+
+**Related:** D177, D245, D732, D734, [`phase-B10`](./phases/B10-lake-cams.md) §1.3,
+[`docs/corpus-lifecycle.md`](../docs/corpus-lifecycle.md).

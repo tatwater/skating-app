@@ -78,7 +78,7 @@ export const DRY_RUN_56 = walkOf({
     documentsRead: 51_041,
     bytesRead: 204_500_000,
   },
-  retainedBy: { activity: 27, curated: 122, favorited: 9, put_in: 1198 },
+  retainedBy: { activity: 27, curated: 122, favorited: 9, put_in: 1194, lake_cam: 4 },
   dormantPages: 1,
 });
 

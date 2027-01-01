@@ -11,12 +11,14 @@ export const BODY_NOW = new Date(2026, 9, 14, 12, 0).getTime();
 export const ACTIVE: BodyStanding = { standing: 'active' };
 export const ACTIVE_SINCE = new Date(2026, 8, 17, 12, 0).getTime();
 
-/** What keeps Mascoma active: the boost, nine favorites, its launches and a report on 10 Oct. */
+/** What keeps Mascoma active: the boost, nine favorites, its launches, two lake cams and a report on 10 Oct. */
 export const MASCOMA_RETENTION: RetentionFacts = {
   curatedBoost: { value: 0.3, at: new Date(2026, 8, 19, 12, 0).getTime() },
   favorites: 9,
   savedPutIns: 3,
   putInKeeps: true,
+  lakeCams: 2,
+  lakeCamKeeps: true,
   lastActivity: { at: new Date(2026, 9, 10, 12, 0).getTime(), kind: 'report' },
 };
 

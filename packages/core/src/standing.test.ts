@@ -145,42 +145,71 @@ describe('the retention rule', () => {
   test('activity inside the window retains; at the cutoff retains; before it does not', () => {
     const cutoff = inactivityCutoffMs(season);
     expect(
-      retainsActive({ lastActivityAt: cutoff, favorited: false, hasPutIn: false }, season),
+      retainsActive(
+        { lastActivityAt: cutoff, favorited: false, hasPutIn: false, hasLakeCam: false },
+        season,
+      ),
     ).toBe(true);
     expect(
-      retainsActive({ lastActivityAt: cutoff + 1, favorited: false, hasPutIn: false }, season),
+      retainsActive(
+        { lastActivityAt: cutoff + 1, favorited: false, hasPutIn: false, hasLakeCam: false },
+        season,
+      ),
     ).toBe(true);
     expect(
-      retainsActive({ lastActivityAt: cutoff - 1, favorited: false, hasPutIn: false }, season),
+      retainsActive(
+        { lastActivityAt: cutoff - 1, favorited: false, hasPutIn: false, hasLakeCam: false },
+        season,
+      ),
     ).toBe(false);
   });
 
   test('never skated does not retain', () => {
-    expect(retainsActive({ favorited: false, hasPutIn: false }, season)).toBe(false);
+    expect(retainsActive({ favorited: false, hasPutIn: false, hasLakeCam: false }, season)).toBe(
+      false,
+    );
   });
 
   test('a positive curated boost or any favorite retains regardless of activity', () => {
-    expect(retainsActive({ curatedBoost: 0.3, favorited: false, hasPutIn: false }, season)).toBe(
+    expect(
+      retainsActive(
+        { curatedBoost: 0.3, favorited: false, hasPutIn: false, hasLakeCam: false },
+        season,
+      ),
+    ).toBe(true);
+    expect(retainsActive({ favorited: true, hasPutIn: false, hasLakeCam: false }, season)).toBe(
       true,
     );
-    expect(retainsActive({ favorited: true, hasPutIn: false }, season)).toBe(true);
   });
 
   test('a saved put-in retains regardless of activity (D245)', () => {
-    expect(retainsActive({ favorited: false, hasPutIn: true }, season)).toBe(true);
+    expect(retainsActive({ favorited: false, hasPutIn: true, hasLakeCam: false }, season)).toBe(
+      true,
+    );
     const cutoff = inactivityCutoffMs(season);
     expect(
-      retainsActive({ lastActivityAt: cutoff - 1, favorited: false, hasPutIn: true }, season),
+      retainsActive(
+        { lastActivityAt: cutoff - 1, favorited: false, hasPutIn: true, hasLakeCam: false },
+        season,
+      ),
     ).toBe(true);
   });
 
-  test('the reason is the first that holds: use, boost, favorite, put-in', () => {
+  test('a lake cam retains regardless of activity (D740)', () => {
+    const input = { favorited: false, hasPutIn: false, hasLakeCam: true };
+    expect(retainsActive(input, season)).toBe(true);
+    const before = inactivityCutoffMs(season) - 1;
+    expect(retainsActive({ ...input, lastActivityAt: before }, season)).toBe(true);
+  });
+
+  test('the reason is the first that holds: use, boost, favorite, put-in, lake cam', () => {
     const cutoff = inactivityCutoffMs(season);
     const everything = {
       lastActivityAt: cutoff,
       curatedBoost: 0.3,
       favorited: true,
       hasPutIn: true,
+      hasLakeCam: true,
     };
     expect(retentionReason(everything, season)).toBe('activity');
     expect(retentionReason({ ...everything, lastActivityAt: cutoff - 1 }, season)).toBe('curated');
@@ -188,12 +217,23 @@ describe('the retention rule', () => {
       retentionReason({ ...everything, lastActivityAt: undefined, curatedBoost: 0 }, season),
     ).toBe('favorited');
     expect(
-      retentionReason({ favorited: false, hasPutIn: true, lastActivityAt: cutoff - 1 }, season),
+      retentionReason(
+        { ...everything, lastActivityAt: cutoff - 1, curatedBoost: 0, favorited: false },
+        season,
+      ),
     ).toBe('put_in');
-    expect(retentionReason({ favorited: false, hasPutIn: false }, season)).toBeNull();
+    expect(
+      retentionReason(
+        { favorited: false, hasPutIn: false, hasLakeCam: true, lastActivityAt: cutoff - 1 },
+        season,
+      ),
+    ).toBe('lake_cam');
+    expect(
+      retentionReason({ favorited: false, hasPutIn: false, hasLakeCam: false }, season),
+    ).toBeNull();
   });
 
-  test('property: retains iff some reason holds, and a put-in or favorite always retains', () => {
+  test('property: retains iff some reason holds, and a favorite, put-in or lake cam always retains', () => {
     const cutoff = inactivityCutoffMs(season);
     fc.assert(
       fc.property(
@@ -206,20 +246,23 @@ describe('the retention rule', () => {
         fc.option(fc.double({ min: -1, max: 1, noNaN: true }), { nil: undefined }),
         fc.boolean(),
         fc.boolean(),
-        (lastActivityAt, curatedBoost, favorited, hasPutIn) => {
-          const input = { lastActivityAt, curatedBoost, favorited, hasPutIn };
+        fc.boolean(),
+        (lastActivityAt, curatedBoost, favorited, hasPutIn, hasLakeCam) => {
+          const input = { lastActivityAt, curatedBoost, favorited, hasPutIn, hasLakeCam };
           const reason = retentionReason(input, season);
           const expected =
             (lastActivityAt !== undefined && lastActivityAt >= cutoff) ||
             (curatedBoost ?? 0) > 0 ||
             favorited ||
-            hasPutIn;
+            hasPutIn ||
+            hasLakeCam;
           expect(retainsActive(input, season)).toBe(expected);
           expect(reason !== null).toBe(expected);
           if (reason !== null) expect(RETENTION_REASONS).toContain(reason);
-          if (hasPutIn || favorited) expect(reason).not.toBeNull();
-          // `put_in` is reported only when nothing ahead of it holds — the tally's promise.
-          if (reason === 'put_in') {
+          if (hasPutIn || hasLakeCam || favorited) expect(reason).not.toBeNull();
+          // A later reason is reported only when nothing ahead of it holds: the tally's promise.
+          if (reason === 'lake_cam') expect(hasPutIn).toBe(false);
+          if (reason === 'put_in' || reason === 'lake_cam') {
             expect(favorited).toBe(false);
             expect((curatedBoost ?? 0) > 0).toBe(false);
             expect(lastActivityAt !== undefined && lastActivityAt >= cutoff).toBe(false);
@@ -230,12 +273,18 @@ describe('the retention rule', () => {
   });
 
   test('a zero or negative boost is not a decision to keep', () => {
-    expect(retainsActive({ curatedBoost: 0, favorited: false, hasPutIn: false }, season)).toBe(
-      false,
-    );
-    expect(retainsActive({ curatedBoost: -0.2, favorited: false, hasPutIn: false }, season)).toBe(
-      false,
-    );
+    expect(
+      retainsActive(
+        { curatedBoost: 0, favorited: false, hasPutIn: false, hasLakeCam: false },
+        season,
+      ),
+    ).toBe(false);
+    expect(
+      retainsActive(
+        { curatedBoost: -0.2, favorited: false, hasPutIn: false, hasLakeCam: false },
+        season,
+      ),
+    ).toBe(false);
   });
 });
 

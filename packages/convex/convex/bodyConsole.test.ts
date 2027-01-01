@@ -1067,6 +1067,9 @@ describe('standing.retentionForBody', () => {
       savedPutIns: 1,
       savedPutInsCapped: false,
       putInKeeps: true,
+      lakeCams: 0,
+      lakeCamsCapped: false,
+      lakeCamKeeps: false,
     });
     // A boost set to zero is no boost: absent, as the rollover reads it.
     const bare = await seedBody(t, { name: 'Bare', curatedBoost: 0 });
@@ -1076,6 +1079,9 @@ describe('standing.retentionForBody', () => {
       savedPutIns: 0,
       savedPutInsCapped: false,
       putInKeeps: false,
+      lakeCams: 0,
+      lakeCamsCapped: false,
+      lakeCamKeeps: false,
     });
     await t.run((ctx) => ctx.db.delete(bare));
     expect(await as.query(api.standing.retentionForBody, { waterBodyId: bare })).toBeNull();
