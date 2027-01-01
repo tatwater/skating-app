@@ -1731,7 +1731,8 @@ describe('with no hazard on the lake’s map, under a report that lists one', ()
     );
     const words = () => document.querySelector('[data-slot="report-picture-none"]');
     await waitFor(() => expect(words()).not.toBeNull());
-    return words()?.textContent;
+    // As it's read: the spaces that keep a "not" with its "safe" are spaces.
+    return words()?.textContent.replaceAll('\u00A0', ' ');
   };
   beforeEach(() => {
     seed({ sightings: [] });

@@ -22,6 +22,7 @@ import {
   TAKEN_BACK_SIGHTING_HINT,
   theRestWords,
   toggleBundleOptOut,
+  unbroken,
   withBundleCandidates,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
@@ -360,7 +361,7 @@ export function HazardsPanel({
       ) : body && body.hazards.length === 0 && body.loading !== true ? (
         // An empty list is where silence would read as an all-clear (D3): the shared sentence says
         // what it means — nobody has reported one — and what it doesn't.
-        <SheetHint>{NO_KNOWN_HAZARDS}</SheetHint>
+        <SheetHint>{unbroken(NO_KNOWN_HAZARDS)}</SheetHint>
       ) : null}
       {/* Outside the list, so a second press on it lands on none of the rows it brings in. */}
       {offered.length > 0 && listed.more > 0 ? (

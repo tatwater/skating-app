@@ -437,3 +437,42 @@ export const PSEUDO_STATES = {
     active: ['[data-state="active"]'],
   },
 } as const;
+
+/** The lines a browser drew these words on, top to bottom: by where each word is, not by the text. */
+export function drawnLines(el: Element): string[] {
+  const lines = new Map<number, string[]>();
+  const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let node = texts.nextNode(); node !== null; node = texts.nextNode())
+    for (const { 0: word, index } of (node.textContent ?? '').matchAll(/\S+/g)) {
+      range.setStart(node, index);
+      range.setEnd(node, index + word.length);
+      for (const { bottom } of range.getClientRects()) {
+        const line = [...lines.keys()].find((at) => Math.abs(at - bottom) < 4) ?? bottom;
+        lines.set(line, [...(lines.get(line) ?? []), word]);
+      }
+    }
+  return [...lines].sort(([a], [b]) => a - b).map(([, words]) => words.join(' '));
+}
+
+/**
+ * No line these words are drawn on has a "safe" without its "not", at the usual size of text and at twice it (D3),
+ * and none of them runs off its side.
+ */
+export async function expectNotBySafe(el: HTMLElement): Promise<void> {
+  const root = document.documentElement;
+  try {
+    for (const size of ['', '200%']) {
+      root.style.fontSize = size;
+      const safe = drawnLines(el).filter((line) => /\bsafe\b/.test(line));
+      await expect(safe.length, `${size} ${el.textContent}`).toBe(1);
+      await expect(safe[0]).toMatch(/\b(not|never)\b.*\bsafe\b/);
+      const { left, right } = el.getBoundingClientRect();
+      for (const box of [...el.querySelectorAll('*')].map((part) => part.getBoundingClientRect()))
+        await expect(box.left >= left - 1 && box.right <= right + 1).toBe(true);
+      await expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth + 1);
+    }
+  } finally {
+    root.style.fontSize = '';
+  }
+}

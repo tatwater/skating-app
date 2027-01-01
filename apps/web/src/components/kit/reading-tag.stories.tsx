@@ -21,7 +21,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'A thickness reading on a map: a dot on the spot and a plate beside it, on a stem, with the letter its line in the report has, and the figure. The warning’s color is for one the thin-ice warning is for. Readings at one hole share a plate, a row each, and one with no room near it for a plate has its letter on its dot. It takes no pointer, so a hazard under it gets the press.',
+          'A thickness reading on a map: a dot on the spot and a plate beside it, on a stem, with the letter its line in the report has, and the figure. The warning’s color is for one the thin-ice warning is for. Readings at one hole share a plate, a row each, and one with no room near it for a plate has its letter alone, shared with any too near it to have its own. It takes no pointer, so a hazard under it gets the press.',
       },
     },
   },
@@ -31,17 +31,17 @@ export default meta;
 type Story = StoryObj;
 
 const row = (letter: string, text: string, thin = false): ReadingRow => ({ letter, text, thin });
-const TAGS: { rows: ReadingRow[]; more?: number; moreThin?: number; at?: ReadingAt }[] = [
+const TAGS: { rows: ReadingRow[]; more?: string[]; moreThin?: number; at?: ReadingAt }[] = [
   { rows: [row('A', '4″')] },
   { rows: [row('B', '1.5″', true)] },
   { rows: [row('C', '3″+')] },
   { rows: [row('D', '~3″')] },
   { rows: [row('E', '3″ told')] },
   { rows: [row('G', '1.5″', true), row('F', '5″')] },
-  { rows: [row('H', '2 pokes', true), row('I', '4″'), row('J', 'No figure')], more: 2 },
+  { rows: [row('H', '2 pokes', true), row('I', '4″'), row('J', 'No figure')], more: ['T', 'U'] },
   {
     rows: [row('N', '1″', true), row('O', '1.25″', true), row('P', '1.5″', true)],
-    more: 3,
+    more: ['V', 'W', 'X'],
     moreThin: 2,
   },
   { rows: [row('K', 'Didn’t hold', true)], at: { x: 0, y: 22 } },
@@ -65,12 +65,11 @@ export const Kinds: Story = {
           <ReadingTag rows={rows} {...tag} className="absolute" />
         </span>
       ))}
-      <ReadingLetterDot role="img" aria-label="Thickness reading Q" letters={['Q']} thin={false} />
+      <ReadingLetterDot role="img" aria-label="Thickness reading Q" rows={[row('Q', '')]} />
       <ReadingLetterDot
         role="img"
         aria-label="Thickness readings R and S"
-        letters={['R', 'S']}
-        thin
+        rows={[row('R', '', true), row('S', '')]}
       />
       <HazardMark />
       <PhotoPin n={3} />

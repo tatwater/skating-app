@@ -4,7 +4,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { OSM_ATTRIBUTION } from '@/lib/waterMap';
 import type { Mode } from '../../../../.storybook/theme';
-import { must, phoneScreen } from '../../kit/storyKit';
+import { expectNotBySafe, must, phoneScreen } from '../../kit/storyKit';
 import { MapDockControls } from '../map/MapDockControls';
 import { fitPaddingFor, useMapCover } from '../map/mapCover';
 import { MapStill } from '../map/mapStill';
@@ -239,19 +239,23 @@ const noneOnIt = (width: number, height: number, data: ReportPanelData, said: st
     await phoneScreen(width, height);
     const sheet = await sheetAtRest();
     await expectCredited(sheet, 'via Garmin Forerunner 965');
-    const plate = must(within(canvasElement).getByText(said).parentElement).getBoundingClientRect();
+    const words = must(canvasElement.querySelector<HTMLElement>('[data-slot="map-hazard-words"]'));
+    await expect(words).toHaveTextContent(said);
+    const plate = must(words.parentElement).getBoundingClientRect();
     const credits = must(
       canvasElement.querySelector('.maplibregl-ctrl-attrib'),
     ).getBoundingClientRect();
     await expect(plate.left).toBeGreaterThanOrEqual(0);
     await expect(plate.bottom).toBeLessThan(sheet.getBoundingClientRect().top);
     await expect(plate.right).toBeLessThan(credits.left);
+    if (/safe/.test(said)) await expectNotBySafe(words);
   },
 });
 
 /** With no hazard known on the lake, its map says what that means over the sheet too. */
 const NONE_TOLD: ReportPanelData = { ...WATCHED, hazards: [] };
 export const NoKnownHazards390: Story = noneOnIt(390, 664, NONE_TOLD, NO_KNOWN_HAZARDS_SHORT);
+export const NoKnownHazards360: Story = noneOnIt(360, 640, NONE_TOLD, NO_KNOWN_HAZARDS_SHORT);
 export const NoKnownHazards320: Story = noneOnIt(320, 568, NONE_TOLD, NO_KNOWN_HAZARDS_SHORT);
 
 /** Nor one that the report lists: it says that, and never that none is known. */

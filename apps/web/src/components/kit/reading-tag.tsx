@@ -17,8 +17,10 @@ const READING_STEM = 13;
 const READING_ROW = 15;
 /** The dot, with its halo, px across. */
 const DOT = 9;
-/** One with its letter in it, px: as small as that can be read. */
+/** A letter with no figure, px: as small as that can be read. */
 const READING_LETTER = 14;
+/** How much wider each more letter makes it, px. */
+const READING_LETTER_MORE = 10;
 
 interface ReadingRow {
   /** The letter the report's own line for it has: "A". */
@@ -33,8 +35,14 @@ interface ReadingAt {
   y: number;
 }
 
-/** The last line of a plate with no room for them all. Any the warning is for is told of: its figure isn't here. */
-const moreText = (more: number, thin: number) => `+${more} more${thin > 0 ? `, ${thin} thin` : ''}`;
+const ON_SPOT: ReadingAt = { x: 0, y: 0 };
+
+/**
+ * The last line of a plate with no room for them all: the letters of the rest, by which the report's list has their
+ * figures. Any the warning is for is told of.
+ */
+const moreText = (more: readonly string[], thin: number) =>
+  `+ ${more.join(' ')}${thin > 0 ? `, ${thin} thin` : ''}`;
 
 /** Straight over the spot, for a plate with `rows` lines. */
 const overSpot = (rows: number): ReadingAt => ({
@@ -72,23 +80,23 @@ function ReadingStem({
 
 /**
  * The plate, its spot at the element's own top left. Several readings too near one another to
- * tell apart share one, a row each; `more` counts those it has no row for, `moreThin` the thin ones of them.
+ * tell apart share one, a row each; `more` has the letters of those it has no row for, and `moreThin` counts the thin ones of them.
  */
 function ReadingTag({
   rows,
-  more = 0,
+  more = [],
   moreThin = 0,
   at,
   className,
   ...props
 }: Omit<ComponentProps<'span'>, 'children'> & {
   rows: readonly ReadingRow[];
-  more?: number;
+  more?: readonly string[];
   moreThin?: number;
   /** Straight over its spot unless it's told. */
   at?: ReadingAt;
 }) {
-  const { x, y } = at ?? overSpot(rows.length + (more > 0 ? 1 : 0));
+  const { x, y } = at ?? overSpot(rows.length + (more.length > 0 ? 1 : 0));
   return (
     <span data-slot="reading-tag" className={cn('block size-0', className)} {...props}>
       <span
@@ -108,7 +116,7 @@ function ReadingTag({
             {text}
           </span>
         ))}
-        {more > 0 && (
+        {more.length > 0 && (
           <span
             data-slot="reading-more"
             data-thin={moreThin > 0 ? '' : undefined}
@@ -141,26 +149,39 @@ function ReadingDot({ thin, className, ...props }: ComponentProps<'span'> & { th
 }
 
 /**
- * The spot of a reading with no room near it for a plate: its letter, which the report's own line for it has too.
- * Several at one hole have theirs together.
+ * A reading with no room near it for a plate: its letter, which the report's own line for it has too. It's on the
+ * spot, or `at` a little way off on a stem where the spot is under something. Several too near one another to have
+ * one each share it, each in its own color.
  */
 function ReadingLetterDot({
-  letters,
-  thin,
+  rows,
+  at = ON_SPOT,
   className,
   ...props
-}: Omit<ComponentProps<'span'>, 'children'> & { letters: readonly string[]; thin: boolean }) {
+}: Omit<ComponentProps<'span'>, 'children'> & {
+  rows: readonly Pick<ReadingRow, 'letter' | 'thin'>[];
+  at?: ReadingAt;
+}) {
   return (
     <span data-slot="reading-letter-dot" className={cn('block size-0', className)} {...props}>
       <b
         aria-hidden="true"
-        className={cn(
-          'absolute flex w-max -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full px-0.5 text-[9px] leading-none font-semibold text-bg ring-1 ring-(--map-ground)',
-          thin ? 'bg-warn' : 'bg-fg',
-        )}
-        style={{ height: READING_LETTER, minWidth: READING_LETTER }}
+        className="absolute flex -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-full text-[9px] leading-none font-semibold text-bg ring-1 ring-(--map-ground)"
+        style={{
+          left: at.x,
+          top: at.y,
+          height: READING_LETTER,
+          width: READING_LETTER + (rows.length - 1) * READING_LETTER_MORE,
+        }}
       >
-        {letters.join('')}
+        {rows.map(({ letter, thin }) => (
+          <span
+            key={letter}
+            className={cn('grid flex-1 place-items-center', thin ? 'bg-warn' : 'bg-fg')}
+          >
+            {letter}
+          </span>
+        ))}
       </b>
     </span>
   );
@@ -186,6 +207,7 @@ function ReadingLetter({ letter, thin }: Pick<ReadingRow, 'letter' | 'thin'>) {
 export {
   moreText,
   READING_LETTER,
+  READING_LETTER_MORE,
   READING_ROW,
   READING_STEM,
   type ReadingAt,

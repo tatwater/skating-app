@@ -51,31 +51,31 @@ describe('a report’s readings on its map', () => {
     );
   });
 
-  it('counts the ones a plate has no row for, and never a thin one before a thicker', () => {
+  it('has the letters of the ones a plate has no row for, and never a thin one among them before a thicker', () => {
     const many = 'ABCDEF'.split('').map((l) => reading(l, 50, 150, { thin: l === 'F' }));
     const [tag] = placeReadings(flat, many);
     expect(tag?.rows.map(({ letter }) => letter)).toEqual(['F', 'A', 'B']);
-    expect(tag?.more).toBe(3);
-    expect(tag && tagWords(tag)).toMatch(/3 more here$/);
+    expect(tag?.more).toEqual(['C', 'D', 'E']);
+    expect(tag && tagWords(tag)).toMatch(/3 more here, C, D, E$/);
   });
 
-  it('lists the lowest of several that are all over the line, and counts only higher ones', () => {
+  it('lists the lowest of several that are all over the line, and has the letters alone of only higher ones', () => {
     const [tag] = placeReadings(
       flat,
       [7, 6, 5, 4, 2.25].map((inches, i) => reading('ABCDE'[i] as string, 50, 150, { inches })),
     );
     expect(tag?.rows.map(({ inches }) => inches)).toEqual([2.25, 4, 5]);
-    expect(tag).toMatchObject({ more: 2, moreThin: 0 });
+    expect(tag).toMatchObject({ more: ['B', 'A'], moreThin: 0 });
   });
 
-  it('says when one it only counts is thin', () => {
+  it('says when one it has only the letter of is thin', () => {
     const at = [2, 1.5, 1, 1.75, 1.25, 5].map((inches, i) =>
       reading('ABCDEF'[i] as string, 50, 150, { inches, thin: inches <= 2 }),
     );
     const [tag] = placeReadings(flat, at);
     expect(tag?.rows.map(({ inches }) => inches)).toEqual([1, 1.25, 1.5]);
-    expect(tag).toMatchObject({ more: 3, moreThin: 2 });
-    expect(tag && tagWords(tag)).toMatch(/\. 3 more here, 2 of them thin$/);
+    expect(tag).toMatchObject({ more: ['D', 'A', 'F'], moreThin: 2 });
+    expect(tag && tagWords(tag)).toMatch(/\. 3 more here, D, A, F, 2 of them thin$/);
     // Its line has the room.
     const wide = (t: typeof tag) => (t ? t.box.right - t.box.left : 0);
     expect(wide(tag)).toBeGreaterThan(wide(placeReadings(flat, at.slice(0, 3))[0]));
@@ -138,7 +138,7 @@ describe('a report’s readings on its map', () => {
     return clearOf;
   };
 
-  it('has its letter on its dot before its plate is far off, and never another’s plate', () => {
+  it('has its letter on its spot before its plate is far off, and never another’s plate', () => {
     const [a, b, ...rest] = placeReadings(flat, [reading('A', 90, 100), reading('B', 200, 100)], {
       clearOf: walled(),
       size: SIZE,
@@ -152,7 +152,7 @@ describe('a report’s readings on its map', () => {
     expect(onReading(b ? [b] : [], { x: 203, y: 100 }, 0)).toBe(true);
   });
 
-  it('has its letter under a hazard too, where there’s no room for either', () => {
+  it('has its letter out from under a hazard on its spot, on a stem, where its plate has no room', () => {
     const on = [...walled(), boxAround({ x: 200, y: 100 }, 10)];
     const tags = placeReadings(flat, [reading('A', 90, 100), reading('B', 200, 100)], {
       clearOf: on,
@@ -161,6 +161,37 @@ describe('a report’s readings on its map', () => {
     expect(tags.map(({ id, lettered }) => [id, lettered])).toEqual([
       ['A', undefined],
       ['B', true],
+    ]);
+    const b = tags[1];
+    expect(b).toMatchObject({ x: 200, y: 100 });
+    expect(b?.at).not.toEqual({ x: 0, y: 0 });
+    for (const hazard of on) expect(b && meet(b.box, hazard)).toBe(false);
+  });
+
+  it('puts letters that would cover one another together, between their spots, and no others', () => {
+    const near = [
+      reading('T', 20, 20, { thin: true, inches: 1 }),
+      reading('A', 194, 100, { inches: 5 }),
+      reading('B', 206, 100, { inches: 4 }),
+    ];
+    const [, both, ...rest] = placeReadings(flat, near, { clearOf: walled(), size: SIZE });
+    expect(rest).toEqual([]);
+    expect(both).toMatchObject({ lettered: true, x: 200, y: 100, at: { x: 0, y: 0 } });
+    expect(both?.rows.map(({ letter }) => letter)).toEqual(['B', 'A']);
+    // Farther apart, and with a wall between each and room for a figure, each has its own.
+    const walls = walled().map(({ left, right, top, bottom }) => ({ left, right, top, bottom }));
+    const apart = placeReadings(
+      flat,
+      [
+        reading('T', 20, 20, { thin: true, inches: 1 }),
+        reading('A', 191, 92),
+        reading('B', 209, 108),
+      ],
+      { clearOf: walls, size: SIZE },
+    );
+    expect(apart.slice(1).map(({ rows, lettered }) => [rows.length, lettered])).toEqual([
+      [1, true],
+      [1, true],
     ]);
   });
 
@@ -171,7 +202,7 @@ describe('a report’s readings on its map', () => {
       reading('C', 201, 100),
     ];
     const [, both] = placeReadings(flat, two, { clearOf: walled(), size: SIZE });
-    expect(both).toMatchObject({ lettered: true, more: 0 });
+    expect(both).toMatchObject({ lettered: true, more: [] });
     expect(both?.rows.map(({ letter }) => letter)).toEqual(['B', 'C']);
   });
 
@@ -229,7 +260,7 @@ describe('a report’s readings on its map', () => {
     }
   });
 
-  it('puts no plate nearer another’s spot, over another or under a hazard, however they lie', () => {
+  it('puts no plate nearer another’s spot, and each figure and letter where it can be seen, however they lie', () => {
     const at = (width: number, height: number) =>
       fc.record({
         x: fc.integer({ min: 0, max: width }),
@@ -263,22 +294,33 @@ describe('a report’s readings on its map', () => {
           expect(box.right <= size.width && box.bottom <= size.height).toBe(true);
         }
 
+        // And so can every letter that's alone: it isn't only drawn.
+        for (const { lettered, box } of tags) {
+          if (!lettered) continue;
+          for (const other of [...tags.map((tag) => tag.box), ...clearOf])
+            if (other !== box) expect(meet(other, box)).toBe(false);
+          expect(box.left >= 0 && box.top >= 0).toBe(true);
+          expect(box.right <= size.width && box.bottom <= size.height).toBe(true);
+        }
+
         // The thinnest has its figure, on a plate, whatever else there's room for.
         const [first, ...rest] = tags;
         expect(first?.lettered).toBeUndefined();
         expect(first?.rows[0]?.inches).toBe(Math.min(...spots.map(({ inches }) => inches)));
 
-        const onOne = tags.flatMap(({ rows }) => rows.map(({ letter }) => letter));
-        expect(new Set(onOne).size).toBe(onOne.length);
-        // None is lost: what has no figure is counted on a plate at its own hole, or has its letter on its dot.
-        expect(tags.reduce((n, { rows, more }) => n + rows.length + more, 0)).toBe(spots.length);
+        // None is lost: each letter is once on the map, with its figure or without.
+        const letters = tags.flatMap(({ rows, more }) => [
+          ...rows.map(({ letter }) => letter),
+          ...more,
+        ]);
+        expect(letters.sort()).toEqual(readings.map(({ letter }) => letter));
         const hole = (tag: (typeof tags)[number]) =>
           readings.filter((r) => Math.hypot(r.lng - tag.x, r.lat - tag.y) < 6);
         const nearerThanOwn = (tag: (typeof tags)[number]) =>
           readings.filter(
             (r) =>
               !tag.rows.includes(r) &&
-              !(tag.more > 0 && hole(tag).includes(r)) &&
+              !(tag.more.length > 0 && hole(tag).includes(r)) &&
               from(tag.box, flat([r.lng, r.lat])) <= from(tag.box, tag),
           );
         for (const tag of rest) if (!tag.lettered) expect(nearerThanOwn(tag)).toEqual([]);

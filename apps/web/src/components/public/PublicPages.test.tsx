@@ -223,7 +223,9 @@ describe('AboutBody', () => {
     render(<AboutBody counts={undefined} onNavigate={onNavigate} />);
     expect(ABOUT.titleLines.join(' ')).toBe('About Gli');
     expect(screen.getByText(ABOUT.what)).toBeInTheDocument();
-    expect(screen.getByText(ABOUT.reports)).toBeInTheDocument();
+    expect(
+      screen.getByText(/^never a guarantee that ice is safe\.$/).closest('p'),
+    ).toHaveTextContent(ABOUT.reports);
     expect(screen.getByText(ABOUT.license)).toBeInTheDocument();
     const license = screen.getByRole('link', { name: new RegExp(ABOUT.licenseLink) });
     expect(license).toHaveAttribute('target', '_blank');

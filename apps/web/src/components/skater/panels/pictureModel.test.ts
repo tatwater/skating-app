@@ -190,7 +190,7 @@ describe('a report’s picture', () => {
       const marks = hazards.map((mark) => boxAround(mark, 10));
       expect(marks.length).toBeGreaterThanOrEqual(3);
       for (const { box, more } of readings.tags) {
-        expect(more).toBe(0);
+        expect(more).toEqual([]);
         for (const other of [...marks, ...readings.tags.map((tag) => tag.box)])
           if (other !== box) expect(meet(other, box)).toBe(false);
         for (const pin of photos) expect(meet(boxAround(pin, 10), box)).toBe(false);
@@ -220,6 +220,34 @@ describe('a report’s picture', () => {
       }
     },
   );
+
+  it.each([
+    [320, 168],
+    [358, 168],
+    [499, 208],
+  ])('has every letter to be seen where a figure has no room, %i px wide', (width, height) => {
+    const { hazards, readings } = drawPicture({
+      ...CROWDED_LAKES.full,
+      told: NOTHING_TOLD,
+      features: [],
+      width,
+      height,
+    });
+    const marks = hazards.map((mark) => boxAround(mark, 10));
+    expect(marks.length).toBeGreaterThan(5);
+    const alone = readings.tags.filter(({ lettered }) => lettered);
+    expect(alone.map(({ rows }) => rows.map(({ letter }) => letter))).toEqual([['G', 'E']]);
+    for (const { box } of readings.tags) {
+      for (const other of [...marks, ...readings.tags.map((tag) => tag.box)])
+        if (other !== box) expect(meet(other, box)).toBe(false);
+      expect(box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height).toBe(
+        true,
+      );
+    }
+    expect(readings.tags.flatMap(({ rows }) => rows.map(({ letter }) => letter)).sort()).toEqual(
+      readings.dots.map(({ letter }) => letter).sort(),
+    );
+  });
 
   it('keeps a reading in the frame', () => {
     const far = {

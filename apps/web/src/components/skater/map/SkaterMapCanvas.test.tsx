@@ -1318,7 +1318,10 @@ describe('data into the map', () => {
       const report = near('a', { countsHazards: true, hazardWords: WORDS });
       const { rerender } = render(<Harness spec={report} />);
       const says = () =>
-        document.querySelector('[data-slot="map-hazard-words"]')?.textContent ?? null;
+        document
+          .querySelector('[data-slot="map-hazard-words"]')
+          // As it's read: the spaces that keep a "not" with its "safe" are spaces.
+          ?.textContent.replaceAll('\u00A0', ' ') ?? null;
       expect(says()).toBe(LOADING_MAP);
       await act(async () => map().fire('load'));
       expect(says()).toBe(LOADING_MAP);

@@ -27,7 +27,7 @@ export function ReadingMarks({
   const plated = tags.filter(({ lettered }) => !lettered);
   return (
     <>
-      {plated.map(({ id, at, rows, x, y }) => (
+      {tags.map(({ id, at, rows, x, y }) => (
         <ReadingStem
           key={id}
           data-reading={id}
@@ -55,8 +55,8 @@ export function ReadingMarks({
             role="img"
             aria-label={tagWords(tag)}
             data-reading={tag.id}
-            letters={tag.rows.map(({ letter }) => letter)}
-            thin={tag.rows[0]?.thin === true}
+            rows={tag.rows}
+            at={tag.at}
             className="absolute top-0 left-0"
             style={{ transform: `translate(${tag.x}px, ${tag.y}px)` }}
           />
@@ -109,7 +109,7 @@ export function ReadingTags({
     });
     placedRef.current = tags;
     const nodes = [...(host.current?.querySelectorAll<HTMLElement>('[data-reading]') ?? [])];
-    // Each has two, its plate and its stem under all of them, or its lettered dot.
+    // Each has two: its plate, or its letter, and the stem under all of them.
     for (const node of nodes) {
       const tag = tags.find(({ id }) => id === node.dataset.reading);
       if (tag) put(node, tag);

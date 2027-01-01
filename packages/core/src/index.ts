@@ -283,6 +283,7 @@ export * from './trackPlacement';
 export * from './trackPrivacy';
 export * from './trackQueue';
 export * from './types';
+export * from './unbroken';
 export * from './units';
 export * from './visibility';
 export * from './watchMakers';

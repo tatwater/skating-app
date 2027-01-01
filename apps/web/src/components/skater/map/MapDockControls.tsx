@@ -16,6 +16,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@/components/kit/popover';
+import { Sentences } from '@/components/kit/sentences';
 import { SwitchRow } from '@/components/kit/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { type MapLayerName, useAnalytics } from '@/lib/analytics';
@@ -338,7 +339,7 @@ function MapDockControls({
                     legend && RULED,
                   )}
                 >
-                  {hazardWords}
+                  <Sentences>{hazardWords}</Sentences>
                 </p>
               )}
               {legend && <DepthLegend bands={depthBands} className="border-0 bg-transparent" />}

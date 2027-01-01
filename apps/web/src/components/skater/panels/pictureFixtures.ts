@@ -270,4 +270,29 @@ export const CROWDED_LAKES = {
       [40, 62],
     ],
   ),
+  // More in one part of it than there's room for the figures of: two measured beside each other have only letters.
+  full: crowded(
+    box(0, 0, 60, 104),
+    [
+      box(8, 34, 10, 36),
+      box(25, 51, 27, 53),
+      box(33, 62, 35, 64),
+      box(52, 56, 54, 58),
+      box(5, 59, 7, 61),
+      box(46, 64, 48, 66),
+      box(17, 68, 19, 70),
+      box(30, 48, 32, 50),
+      box(11, 48, 13, 50),
+    ],
+    [
+      [1.5, [8, 50]],
+      [4, [35, 59]],
+      [5, [47, 43]],
+      [3, [19, 61]],
+      [6, [41, 50]],
+      [4.5, [12, 45]],
+      [3.5, [38, 48]],
+    ],
+    [],
+  ),
 } as const;

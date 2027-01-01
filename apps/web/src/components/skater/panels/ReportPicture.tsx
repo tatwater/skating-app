@@ -14,6 +14,7 @@ import {
 
 import { HazardMark, type HazardTone, MARK_BOX, PhotoPin } from '@/components/kit/map-marks';
 import { ReadBoundary } from '@/components/kit/read-boundary';
+import { Sentences } from '@/components/kit/sentences';
 import { PROVISIONAL_DASH_ARRAY } from '@/lib/hazardMap';
 import { useConnection } from '@/lib/useConnection';
 
@@ -307,7 +308,7 @@ export function ReportPictureView({
         {picture !== null && <span className="ms-auto">{OUTLINE_CREDIT}</span>}
         {none && (
           <span data-slot="report-picture-none" className="basis-full text-assist text-fg1">
-            {none}
+            <Sentences>{none}</Sentences>
           </span>
         )}
       </span>

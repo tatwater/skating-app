@@ -17,6 +17,7 @@ import {
   sectionSummary,
   selectedValues,
   toggleBundleOptOut,
+  unbroken,
   withBundleCandidates,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
@@ -232,7 +233,7 @@ export function HazardsSection({
           <SheetHint>Only what you answer is sent. Not answering is not a vote.</SheetHint>
         </YStack>
       ) : body && body.hazards.length === 0 ? (
-        <SheetHint>{NO_KNOWN_HAZARDS}</SheetHint>
+        <SheetHint>{unbroken(NO_KNOWN_HAZARDS)}</SheetHint>
       ) : null}
     </SheetSection>
   );

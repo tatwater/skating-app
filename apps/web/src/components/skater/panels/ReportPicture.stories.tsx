@@ -4,6 +4,8 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { FIVE } from '../../kit/photoFixtures';
 import {
+  drawnLines,
+  expectNotBySafe,
   laptopScreen,
   must,
   phoneScreen,
@@ -293,7 +295,9 @@ function crowdedLake(kind: keyof typeof CROWDED_LAKES): Story {
             data={{
               ...READ,
               thinIce:
-                kind === 'narrow' ? { underTwo: true, throughout: false, found: '1″' } : null,
+                kind === 'narrow' || kind === 'full'
+                  ? { underTwo: true, throughout: false, found: kind === 'full' ? '1.5″' : '1″' }
+                  : null,
             }}
             water={water}
             hazards={hazards}
@@ -305,12 +309,15 @@ function crowdedLake(kind: keyof typeof CROWDED_LAKES): Story {
     play: async ({ canvasElement }) => {
       for (const quad of pairQuads(canvasElement)) {
         const picture = await pictureIn(quad);
-        if (kind !== 'tall') await expect(within(picture).getByText(PART_OF_LAKE)).toBeVisible();
+        if (kind === 'narrow' || kind === 'broad')
+          await expect(within(picture).getByText(PART_OF_LAKE)).toBeVisible();
         const boxes = (selector: string) =>
           [...picture.querySelectorAll(selector)].map((el) => el.getBoundingClientRect());
-        const plates = boxes('[data-slot="reading-tag"] > span');
+        const letters = boxes('[data-slot="reading-letter-dot"] > b');
+        const plates = [...boxes('[data-slot="reading-tag"] > span'), ...letters];
         const marks = boxes('[data-slot="hazard-mark"] > rect');
-        await expect(plates.length).toBeGreaterThan(3);
+        await expect(plates.length).toBeGreaterThan(kind === 'full' ? 1 : 3);
+        await expect(letters.length > 0).toBe(kind === 'full');
         await expect(marks.length).toBeGreaterThan(2);
         for (const plate of plates)
           for (const other of [...marks, ...plates])
@@ -329,6 +336,8 @@ export const MarksClose: Story = crowdedLake('narrow');
 export const MarksCloseOnABigLake: Story = crowdedLake('broad');
 /** Small in a short strip: each figure is nearest the spot it was measured at. */
 export const MarksCloseOnATallLake: Story = crowdedLake('tall');
+/** Two readings between hazards have no room for a figure: their letters share a mark, and can be read. */
+export const LettersAlone: Story = crowdedLake('full');
 
 /** No hazard known, and none in the report: an empty map under *Good* could look clear, so it says what that doesn't mean. */
 export const NoneKnown: Story = {
@@ -346,12 +355,35 @@ export const NoneKnown: Story = {
   play: async ({ canvasElement }) => {
     for (const quad of pairQuads(canvasElement)) {
       const picture = await pictureIn(quad);
-      const line = within(picture).getByText(NO_KNOWN_HAZARDS_SHORT);
+      const line = must(picture.querySelector<HTMLElement>('[data-slot="report-picture-none"]'));
+      await expect(line).toHaveTextContent(NO_KNOWN_HAZARDS_SHORT);
       await expect(line).toBeVisible();
       await expect(within(picture).queryByText(HAZARDS_NOW)).toBeNull();
       // In the room the row had from the start.
       const row = must(line.closest<HTMLElement>('[data-slot="report-picture-key"]'));
       await expect(row.offsetHeight).toBe(parseFloat(getComputedStyle(row).minHeight));
+    }
+  },
+};
+
+/** On a phone, and with the text at twice its size: no line of it says the ice is safe. */
+export const NoneKnownOnAPhone: Story = {
+  tags: ['!dev'],
+  render: () => <Open data={{ ...PAT, hazards: [] }} hazards={[]} />,
+  play: async ({ canvasElement }) => {
+    for (const [width, height] of [
+      [320, 568],
+      [360, 640],
+      [390, 664],
+    ] as const) {
+      await phoneScreen(width, height);
+      const picture = await pictureIn(canvasElement.ownerDocument.body);
+      const line = must(picture.querySelector<HTMLElement>('[data-slot="report-picture-none"]'));
+      await expect(drawnLines(line)).toEqual([
+        'No known hazards on this lake.',
+        'That does not mean the ice is safe.',
+      ]);
+      await expectNotBySafe(line);
     }
   },
 };

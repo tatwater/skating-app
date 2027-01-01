@@ -141,19 +141,22 @@ describe('MapDockControls', () => {
 
   describe('with no hazard on an open report’s map', () => {
     const WORDS = 'No known hazards on this lake. That does not mean the ice is safe.';
+    const words = () => document.querySelector('[data-slot="map-hazard-words"]');
     const card = () => document.querySelector<HTMLElement>('[data-slot="map-legend"]');
     const parts = () => [...(card()?.children ?? [])].map((el) => el.getAttribute('data-slot'));
 
     it('says so in the key, under whose track it is and over the depth', () => {
       dock({ trackKey: { title: 'Kate’s track' }, hazardWords: WORDS });
       expect(parts()).toEqual(['track-key', 'map-hazard-words', 'depth-legend']);
-      expect(screen.getByText(WORDS)).toHaveClass('border-b');
+      expect(words()).toHaveTextContent(WORDS);
+      expect(words()).toHaveClass('border-b');
     });
 
     it('says it alone where there’s nothing else to key, and on a phone, where the rest isn’t here', () => {
       dock({ hazardWords: WORDS, depthShown: false, onOpenImagery: undefined });
       expect(parts()).toEqual(['map-hazard-words']);
-      expect(screen.getByText(WORDS)).not.toHaveClass('border-b');
+      expect(words()).toHaveTextContent(WORDS);
+      expect(words()).not.toHaveClass('border-b');
       cleanup();
       phone.is = true;
       dock({ trackKey: { title: 'Kate’s track' }, hazardWords: WORDS });
