@@ -6,8 +6,7 @@ import {
   LABEL_DOT_RADIUS,
   LEADER_RUN,
   LOCKUP_INSET,
-  LOCKUP_TOP_NAME_ONLY,
-  LOCKUP_TOP_WITH_SLUG,
+  lockupTop,
   openBountiesLabel,
 } from '@/lib/lakeLabelLayout';
 import { cn } from '@/lib/utils';
@@ -21,7 +20,9 @@ import { cn } from '@/lib/utils';
  *
  * The root is a zero-size box on the anchor; the leader and the lockup hang off it at fixed offsets
  * (mock `chrome.js` `mapLabel`). `mirrored` flips both to the left of the anchor, the lockup
- * right-aligned to the leader's end — near the map's right edge (`placeLabel` decides).
+ * right-aligned to the leader's end — near the map's right edge (`placeLabel` decides). `below` bends
+ * the leader down, with the lockup under its end: both are where it goes when a hazard's mark is in
+ * its own place (`layoutLakeLabels`).
  *
  * The label takes no pointer: a click goes through it to the water it names. The pane sets
  * `--map-ground` and `--lab-sh` (`mapMarkVars`).
@@ -36,12 +37,13 @@ export interface LakeLabelProps extends Omit<ComponentProps<'div'>, 'children'> 
   /** Receded behind a choice made elsewhere (a filter it doesn't match). */
   dim?: boolean;
   mirrored?: boolean;
+  below?: boolean;
   /** The lockup, for measuring its width (`placeLabel` needs it). */
   lockupRef?: Ref<HTMLDivElement>;
 }
 
-/** The leader's box: 40 × 24 with the anchor at (20, 20), so mirroring is a flip about its middle. */
-const LEADER_BOX = { w: 40, h: 24, x: 20, y: 20 };
+/** The leader's box: 40 px square with the anchor in its middle, so each other place is a flip about that. */
+const LEADER_BOX = { w: 40, h: 40, x: 20, y: 20 };
 
 function LakeLabel({
   name,
@@ -51,6 +53,7 @@ function LakeLabel({
   inactive = false,
   dim = false,
   mirrored = false,
+  below = false,
   lockupRef,
   className,
   ...props
@@ -60,6 +63,7 @@ function LakeLabel({
     <div
       data-slot="lake-label"
       data-mirrored={mirrored ? '' : undefined}
+      data-below={below ? '' : undefined}
       data-inactive={inactive ? '' : undefined}
       data-dim={dim ? '' : undefined}
       className={cn('group/label pointer-events-none absolute top-0 left-0 size-0', className)}
@@ -71,7 +75,7 @@ function LakeLabel({
         width={LEADER_BOX.w}
         height={LEADER_BOX.h}
         viewBox={`${-LEADER_BOX.x} ${-LEADER_BOX.y} ${LEADER_BOX.w} ${LEADER_BOX.h}`}
-        className="absolute block overflow-visible group-data-mirrored/label:-scale-x-100"
+        className="absolute block overflow-visible group-data-below/label:-scale-y-100 group-data-mirrored/label:-scale-x-100"
         style={{ left: -LEADER_BOX.x, top: -LEADER_BOX.y }}
       >
         <line
@@ -90,7 +94,7 @@ function LakeLabel({
         data-slot="lake-label-lockup"
         className={cn('absolute flex w-max flex-col gap-1', mirrored ? 'items-end' : 'items-start')}
         style={{
-          top: slug ? LOCKUP_TOP_WITH_SLUG : LOCKUP_TOP_NAME_ONLY,
+          top: lockupTop(Boolean(slug), below),
           ...(mirrored ? { right: LOCKUP_INSET } : { left: LOCKUP_INSET }),
         }}
       >

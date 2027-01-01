@@ -591,13 +591,100 @@ export const ReturnToTheRegion: Story = {
   },
 };
 
-/** The label lockups on their own, every state, with the mirror. */
+/** The map as it opens on somebody in Enfield: zoom 11, the whole window. */
+const openedOn = (width: number, height: number): StillView => {
+  const across = (width * 360) / (512 * 2 ** 11);
+  const { lng, lat } = MASCOMA_INTERIOR;
+  // Shorter than it's wide, so the width sets the scale.
+  return { bounds: [lng - across / 2, lat - 0.01, lng + across / 2, lat + 0.01], width, height };
+};
+const crystalAt = centerOf(NEARBY_RINGS['Crystal Lake']?.[0] ?? []);
+/** Mascoma's own two, and one made up on Crystal's water: each where the lake's name would stand. */
+const ON_TWO_LAKES: HazardMarkModel[] = [
+  ...HAZARD_MARKS,
+  { ...NARROWS, id: 'crystal-ridge', lng: crystalAt.lng + 0.0042, lat: crystalAt.lat + 0.0062 },
+];
+
+/**
+ * Hazards' marks where the names would be (D714): a name goes to the other side of its dot, then
+ * below, the leader as long as ever, and is never over a mark.
+ */
+const namesBesideHazards = (
+  width: number,
+  height: number,
+  places: Record<string, string>,
+): Story => ({
+  globals: { surface: 'skater', mode: 'light' },
+  render: () => (
+    <MapStill mode="light" view={openedOn(width, height)} water={ALL_WATER}>
+      {(map) => (
+        <MapMarksLayer
+          map={map}
+          labels={AREA_LABELS}
+          putIns={[]}
+          hazards={ON_TWO_LAKES}
+          onOpenHazard={fn()}
+          onChooseHazard={fn()}
+        />
+      )}
+    </MapStill>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const mascoma = await canvas.findByText('Mascoma Lake');
+    const of = (name: string) =>
+      canvas.getByText(name).closest('[data-slot="lake-label"]') as HTMLElement;
+    const place = (name: string) => {
+      const { mirrored, below } = of(name).dataset;
+      return `${below === undefined ? 'above' : 'below'} ${mirrored === undefined ? 'right' : 'left'}`;
+    };
+    await waitFor(() => expect(mascoma).toBeVisible());
+    for (const [name, where] of Object.entries(places)) expect(place(name), name).toBe(where);
+    // The map's own marks, drawn: none under a name, and each leader on its dot.
+    const marks = canvas.getAllByRole('button', { name: /^Hazard/ });
+    for (const name of Object.keys(places)) {
+      await expect(canvas.getByText(name)).toBeVisible();
+      const words = (
+        of(name).querySelector('[data-slot="lake-label-lockup"]') as HTMLElement
+      ).getBoundingClientRect();
+      for (const mark of marks) {
+        const face = (mark.querySelector('svg') as SVGElement).getBoundingClientRect();
+        const apart =
+          words.right <= face.left ||
+          face.right <= words.left ||
+          words.bottom <= face.top ||
+          face.bottom <= words.top;
+        expect(apart, `${name} and ${mark.getAttribute('aria-label')}`).toBe(true);
+      }
+      const at = of(name).getBoundingClientRect();
+      const dot = (of(name).querySelector('circle') as SVGElement).getBoundingClientRect();
+      expect(dot.left + dot.width / 2).toBeCloseTo(at.left, 0);
+      expect(dot.top + dot.height / 2).toBeCloseTo(at.top, 0);
+      const line = (of(name).querySelector('line') as SVGElement).getBoundingClientRect();
+      const [side, height] = [words.left > at.left, words.top > at.top];
+      expect(side ? line.right : line.left).toBeCloseTo(at.left + (side ? 16 : -16), 0);
+      expect(height ? line.bottom : line.top).toBeCloseTo(at.top + (height ? 16 : -16), 0);
+    }
+  },
+});
+export const NamesBesideHazards = namesBesideHazards(1440, 900, {
+  'Mascoma Lake': 'below left',
+  'Crystal Lake': 'below right',
+  // Crystal's name is in the place Smith's had.
+  'Smith Pond': 'above left',
+});
+export const NamesBesideHazardsOnAPhone = namesBesideHazards(390, 844, {
+  'Mascoma Lake': 'below left',
+  'Crystal Lake': 'below left',
+});
+
+/** The label lockups on their own, every state, with each place it can take. */
 export const Labels: Story = {
   render: () => (
     <SkaterPair {...STILL_PAIR}>
       {() => (
         <div
-          className="relative h-[120px] w-[960px]"
+          className="relative h-[160px] w-[1380px]"
           style={{ ['--lab-sh' as string]: 'var(--bg)' }}
         >
           {[
@@ -606,6 +693,8 @@ export const Labels: Story = {
             { name: 'George Pond', slug: 'Inactive', inactive: true },
             { name: 'Smith Pond', slug: null, dim: true },
             { name: 'Halfmile Pond', slug: 'No recent reports', mirrored: true },
+            { name: 'Lake Morey', slug: '2 reports · today', below: true },
+            { name: 'Spofford Lake', slug: null, below: true, mirrored: true },
           ].map((props, i) => (
             <LakeLabel
               key={props.name}

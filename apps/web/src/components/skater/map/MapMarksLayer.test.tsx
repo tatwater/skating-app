@@ -109,6 +109,44 @@ describe('MapMarksLayer', () => {
     expect(lockup.style.left).toBe('18px');
   });
 
+  it('moves a label a hazard mark is in the way of, its leader with it, and back once it’s clear', () => {
+    const { map } = fakeMap();
+    const marks = (hazards: HazardMarkModel[]) => (
+      <MapMarksLayer
+        map={map}
+        labels={[
+          label({ id: 'Mascoma Lake', slug: '3 reports · today', anchor: { lng: 5, lat: 5 } }),
+        ]}
+        putIns={[]}
+        hazards={hazards}
+        onOpenHazard={vi.fn()}
+        onChooseHazard={vi.fn()}
+      />
+    );
+    // Up to the right of the dot, then up to the left of it too.
+    const right = hazard({ id: 'right', lng: 5.3, lat: 4.7 });
+    const left = hazard({ id: 'left', lng: 4.7, lat: 4.7, hazardType: 'thin_ice' });
+    const { rerender } = render(marks([]));
+    const el = node('Mascoma Lake');
+    const lockup = el.querySelector('[data-slot="lake-label-lockup"]') as HTMLElement;
+    const place = () => [
+      el.hasAttribute('data-mirrored'),
+      el.hasAttribute('data-below'),
+      lockup.style.left,
+      lockup.style.right,
+      lockup.style.top,
+    ];
+    expect(place()).toEqual([false, false, '18px', '', '-53px']);
+    rerender(marks([right]));
+    expect(el.style.visibility).toBe('');
+    expect(place()).toEqual([true, false, '', '18px', '-53px']);
+    rerender(marks([right, left]));
+    expect(el.style.visibility).toBe('');
+    expect(place()).toEqual([false, true, '18px', '', '16px']);
+    rerender(marks([]));
+    expect(place()).toEqual([false, false, '18px', '', '-53px']);
+  });
+
   it('hides a label that would cover a hazard mark, or that the camera has left behind', () => {
     const { map } = fakeMap();
     render(

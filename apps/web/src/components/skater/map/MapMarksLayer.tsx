@@ -11,7 +11,13 @@ import {
 } from 'react';
 import { MapHoverPlate } from '@/components/kit/map-controls';
 import { HazardMark, MARK_BOX, PhotoPin, PutInMark } from '@/components/kit/map-marks';
-import { type LabelPlacement, layoutLakeLabels, type Rect } from '@/lib/lakeLabelLayout';
+import {
+  type LabelPlacement,
+  LOCKUP_INSET,
+  layoutLakeLabels,
+  lockupTop,
+  type Rect,
+} from '@/lib/lakeLabelLayout';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import { hazardCalled, hazardName, hazardsAround, hazardsHere, LOOK_CLOSER } from './HazardChooser';
@@ -35,8 +41,8 @@ import { MARK_FACE, onceStill, showOnMap } from './showOnMap';
  * camera moves. React renders the bounded set once; each camera frame re-projects and writes
  * transforms straight to the nodes, so a pan is a few dozen style writes and no React render.
  *
- * Marks are placed first, and every hazard mark is an obstacle for the labels: a label that would
- * cover one gives way (D3). Labels then lay out in priority order (`layoutLakeLabels`).
+ * Marks are placed first, and no label may cover a hazard's: one that would moves to another side of its
+ * dot, or isn't drawn (D3, D714). Labels lay out in priority order (`layoutLakeLabels`).
  *
  * Over a satellite picture the hazard marks stay on and at full strength (founder, 2026-11-07), and
  * the one a mouse rests on fades so the ice under it shows — a peek the skater asked for by pointing
@@ -558,7 +564,7 @@ export function MapMarksLayer({
   const frame = useCallback(() => {
     const container = map.getContainer();
     const size = { width: container.clientWidth, height: container.clientHeight };
-    const obstacles: Rect[] = [...(reserved?.() ?? [])];
+    const marks: Rect[] = [];
     centers.current.clear();
     const place = (key: string, p: { x: number; y: number }) => {
       const node = markNodes.current.get(key);
@@ -581,7 +587,7 @@ export function MapMarksLayer({
     );
     for (const p of placedHazards) {
       place(hazardKey(p.id), p);
-      obstacles.push(markObstacle(p.x, p.y));
+      marks.push(markObstacle(p.x, p.y));
     }
 
     const candidates = labels.map((label) => ({
@@ -591,7 +597,7 @@ export function MapMarksLayer({
       hasSlug: label.slug !== null,
       priority: label.priority,
     }));
-    const placed = layoutLakeLabels(candidates, size, { obstacles });
+    const placed = layoutLakeLabels(candidates, size, { obstacles: reserved?.() ?? [], marks });
     if (placedLabels) placedLabels.current = placed;
     for (const label of labels) {
       const node = labelNodes.current.get(label.id);
@@ -603,15 +609,17 @@ export function MapMarksLayer({
       }
       node.style.visibility = '';
       node.style.transform = `translate(${placement.anchor.x}px, ${placement.anchor.y}px)`;
-      // Mirroring is the node's data attribute and the lockup's offset side, set here so a pan never
-      // re-renders React: the CSS follows `data-mirrored`.
+      // Which side it's on is the node's data attributes and the lockup's offsets, set here so a pan
+      // never re-renders React: the CSS follows `data-mirrored` and `data-below`.
+      const { mirrored, below } = placement;
       const lockup = lockupNodes.current.get(label.id);
-      if (placement.mirrored) node.setAttribute('data-mirrored', '');
-      else node.removeAttribute('data-mirrored');
+      node.toggleAttribute('data-mirrored', mirrored);
+      node.toggleAttribute('data-below', below);
       if (lockup) {
-        lockup.style.left = placement.mirrored ? '' : '18px';
-        lockup.style.right = placement.mirrored ? '18px' : '';
-        lockup.style.alignItems = placement.mirrored ? 'flex-end' : 'flex-start';
+        lockup.style.left = mirrored ? '' : `${LOCKUP_INSET}px`;
+        lockup.style.right = mirrored ? `${LOCKUP_INSET}px` : '';
+        lockup.style.top = `${lockupTop(label.slug !== null, below)}px`;
+        lockup.style.alignItems = mirrored ? 'flex-end' : 'flex-start';
       }
     }
   }, [map, labels, putIns, photos, hazards, selectedHazardId, reserved, placedLabels]);
