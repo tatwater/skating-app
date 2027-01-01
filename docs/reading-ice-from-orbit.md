@@ -61,26 +61,31 @@ you anything about ice. **There is no third option we are leaving on the table.*
 > 5.405 GHz, a wavelength of about 5.6 cm. What varies between passes is *polarisation*, which is the
 > orientation of the pulse, not a different band.
 >
-> Copernicus flies no other radar. Once Sentinel-1 is wired in, **the radar story is complete** — there
-> is no L-band or X-band mission waiting to be added later.
+> Copernicus flies no other radar. NASA and ISRO do: **NISAR**, a longer wavelength (about 24 cm) at a
+> similar 10 or 20 m, with validated data from October 2026. Nobody here has tried it on a lake yet
+> (`plans/research/imagery-and-weather-vendors.md` § 17).
 
 ---
 
-## Chapter 2: Thirteen bands, and the two we actually keep
+## Chapter 2: Thirteen bands, and the pictures we keep
 
 A Sentinel-2 scene is thirteen separate images — twelve in the processed product we use, since the
 cirrus band is consumed by atmospheric correction and not republished. They range from deep blue
 through visible color, into near-infrared, and out to **shortwave infrared (SWIR)** at 1.6 and
 2.2 microns, well past anything an eye can see.
 
-We fetch two of them.
+Every pass is kept as four pictures (D750):
 
 | Asset | What it is | What we do with it |
 | --- | --- | --- |
-| **`visual`** | Red, green and blue combined into an ordinary-looking color picture | **This is the only thing a skater ever sees.** Everything else is machinery. |
+| **`visual`** | Red, green and blue combined into an ordinary-looking color picture | The one a skater sees first. |
+| **`falsecolor`** | Near-infrared, red and green, stretched as the Copernicus Browser's "False color" layer is | A skater can switch to it. Plants are bright in the near-infrared and water is black, so the shoreline stands out. Snow and cloud are both white in it. |
+| **`shortwave`** | Shortwave infrared, near-infrared and red | A skater can switch to it. Snow and ice come out turquoise and most cloud white. Thin, high cloud is made of ice, and can come out turquoise too. |
 | **`scl`** | ESA's per-pixel classification — see Chapter 3 | Two uses. The per-lake statistics are the valuable half and always run. The image itself is also published, so a curious skater can switch to it and see what a claim was derived *from* — the honest reason to offer a band selector at all. It costs roughly a quarter again in processing. |
 
-**Everything else we read past and discard**, including the green and SWIR pair that makes NDSI
+⚠ **None of the three shows black ice.** Clear ice and open water are both near black in every band here.
+
+**Everything else we read past and discard**, including the shortwave band that makes NDSI
 (Chapter 4). That sounds wasteful and mostly isn't: the raw pixels live on Amazon's servers for free,
 forever, and we can re-read any granule any time. What is *not* cheap to redo is a statistic computed
 across 4,485 granules — that costs a full re-run of the season.
@@ -395,13 +400,13 @@ December. It is suggestive and it points the right way. It is not yet proof.
 
 The whole problem, in one table. **Nothing in the right-hand column is easy.**
 
-| | true color | SCL | NDSI | radar `VH` |
-| --- | --- | --- | --- | --- |
-| **Open water** | dark | water | low | dark if calm, bright if windy |
-| **Black ice** | dark — *looks like water* | **water** ⚠ | low ⚠ | dark |
-| **Snow-covered ice** | white | snow/ice | high | brighter |
-| **Cloud** | white — *looks like snow* | cloud | **low** ✅ | invisible — passes straight through ✅ |
-| **Shadow** | dark | cast/cloud shadow | — | unaffected ✅ |
+| | true color | false color | shortwave | SCL | NDSI | radar `VH` |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Open water** | dark | near black | near black | water | low | dark if calm, bright if windy |
+| **Black ice** | dark — *looks like water* | near black — *looks like water* | near black — *looks like water* | **water** ⚠ | low ⚠ | dark |
+| **Snow-covered ice** | white | white | turquoise ✅ | snow/ice | high | brighter |
+| **Cloud** | white — *looks like snow* | white — *looks like snow* | mostly white ✅, thin high cloud turquoise ⚠ | cloud | **low** ✅ | invisible — passes straight through ✅ |
+| **Shadow** | dark | dark | dark | cast/cloud shadow | — | unaffected ✅ |
 
 Read the columns and the division of labor falls out:
 
@@ -456,8 +461,8 @@ pipelines diverge completely**, because a radar pass is not a picture:
 
 | Kept | Discarded |
 | --- | --- |
-| The masked color picture, per optical pass | The raw scenes — re-readable free, forever |
-| The `VH` gray image, per radar pass | The nine optical bands `visual` doesn't use |
+| The masked true color, false color and shortwave pictures, per optical pass | The raw scenes — re-readable free, forever |
+| The `VH` gray image, per radar pass | The optical bands themselves, once the pictures and numbers are made |
 | Per-lake numbers, per pass — `clearPct`, `snowIcePct`, `waterPct`, `vvDb`, `vhDb`, `coveragePct` | The `VV` image (its number survives) |
 | The SCL classification image, per optical pass | Every working file in between — warps, masks, distance ramps |
 | Where the satellite actually had pixels | |

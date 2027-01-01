@@ -170,7 +170,7 @@ season-two decision with a written trigger (D158).
 
 | Source | Role | Terms |
 | --- | --- | --- |
-| **Sentinel-2 L2A** and **Sentinel-1 GRD** via **AWS Earth Search** (`earth-search.aws.element84.com`, anonymous STAC; S1 from the AWS open-data bucket) | a season of passes per body, cut to its outline on Fly, published as masked raster PMTiles on R2; the freeze-up scrubber | Copernicus: free, full, open, with attribution; AWS open data: no account |
+| **Sentinel-2 L2A** and **Sentinel-1 GRD** via **AWS Earth Search** (`earth-search.aws.element84.com`, anonymous STAC; S1 from the AWS open-data bucket) | a season of passes per body, cut to its outline on Fly, published as masked raster PMTiles on R2; the freeze-up scrubber. Each optical pass is published as true color, false color and shortwave infrared (D750) | Copernicus: free, full, open, with attribution; AWS open data: no account |
 | **USGS / The National Map — NAIP** (`imagery.nationalmap.gov`, `USGSNAIPPlus` `exportImage`, behind CloudFront) — *retired, B05-2* | was 0.3 m summer orthoimagery (D147), for reading *access*, never ice: the admin console drew it unmasked for staff, dated by the service's identify call (D312), and so did the old lake editor; the skater web's per-lake reveal went with the old map in B03-4, and mobile never had an aerial tier. **Retired by Phase B05** (D314): B05-2 moved the console to our own archive below and deleted this path's code (the live fetch, its grid, cache, canvas and identify call); the old lake editor lost its aerial (B05 §10.10, G-25) and a guard (`packages/guards`' `summerAerialSurfaces.test.ts`) keeps the host out of `apps/` and `packages/` | public domain, no key, no quota |
 | **Microsoft Planetary Computer — NAIP** (`planetarycomputer.microsoft.com/api/stac/v1`, collection `naip`; lossless 4-band COGs in Azure West Europe, read with a short-lived SAS token from the anonymous token endpoint) — *building, Phase B05* | the source of **our own region-wide summer aerial** (D314), console staff only (D316): every quarter-quad of NY, VT, NH, ME, MA, CT and RI, the frame picked by D315, cut on Fly (`ams`/`fra`, beside the blobs) into one raster PMTiles on R2 at a dated immutable key (`dev/naip/naip-summer-<YYYYMMDD>.pmtiles`, z18, D317), with a manifest and a per-cell date index (D318); a July Convex check re-reads the catalog and stores any rebuild it would offer | NAIP is public domain; Planetary Computer needs no account. The catalog has **no cloud property** (NAIP's ≤10% is an acceptance allowance), so clouds are struck by a reviewed list (D315), and so are September frames already in autumn color, scored from the catalog's thumbnails and confirmed by flight day (D319); its "Maine 2025" items are mislabeled Massachusetts quarter-quads, dropped by geometry |
 
@@ -187,7 +187,11 @@ demonstrably missed. Full entry: [`research/imagery-and-weather-vendors.md`](./r
 § 16. **Esri World Imagery**
 (off-platform use restricted), **Mapbox / Maxar** (metered per tile), **state orthoimagery** (five
 integrations for a marginal gain over 0.3 m), **tasked commercial imagery** (~$200–400 per body per
-capture). The physics is the real limit (D147): NAIP is never evidence about ice, and 10 m Sentinel can't show
+capture). Looked at 2027-01-01 (full entries: the same research doc, § 17): **NISAR** (NASA/ISRO radar, free,
+10 or 20 m) — *the one to watch*, a longer wavelength than Sentinel-1's and untried on lake ice; **NASA's HLS**
+(Landsat and Sentinel-2 blended) — 30 m against our 10 m, skipped; **NASA's commercial data program** (Planet,
+Vantor) — government-funded users only, no revenue use; **Vantor** — Maxar's new name; **TerraColor** — a
+2014–2020 mosaic. The physics is the real limit (D147): NAIP is never evidence about ice, and 10 m Sentinel can't show
 a 1–3 m ridge.
 
 ### Lake cameras (Phase B10, building)

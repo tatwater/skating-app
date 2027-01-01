@@ -72,8 +72,9 @@ export interface IndexedFrame {
    * Which band this frame renders — **and, by implication, which mission it came from.**
    *
    * ⚠ **One index holds both missions**, so `band` is the discriminator and a consumer must never
-   * assume. Today: `visual` is Sentinel-2's true-color composite; `vh` is Sentinel-1's calibrated
-   * radar brightness. A timeline built without filtering on this interleaves photographs and radar
+   * assume. Today: `visual` is Sentinel-2's true-color composite, `falsecolor` and `shortwave` its
+   * two infrared pictures, `scl` ESA's classification; `vh` is Sentinel-1's calibrated radar
+   * brightness. A timeline built without filtering on this interleaves photographs and radar
    * greyscale on one scrubber, which is not a rendering glitch but two different measurements
    * presented as one series.
    *
@@ -353,6 +354,8 @@ export interface FrameStats {
    * per-direction still looks noisier than it should.
    */
   relativeOrbit?: number | null;
+  /** The pictures this cut published. {@link snowIndexOf} reads the cutter's age from it. */
+  bands?: string[];
   bodies?: FrameBodyStats[];
 }
 
@@ -461,6 +464,55 @@ export function manifestKeyFor(season: string, granuleId: string): string {
  */
 export function snowIceFractionOf(stats: FrameBodyStats): number | null {
   return stats.snowIcePct ?? stats.icePct ?? null;
+}
+
+/** Where the snow index starts to mean snow: the usual cut-off in the literature. */
+export const SNOW_INDEX_THRESHOLD = 0.4;
+
+/** What one pass says of a lake's snow index (NDSI). */
+export type SnowIndexReading =
+  | {
+      kind: 'measured';
+      mean: number;
+      pixels: number;
+      /** ⚠ Of the part the pass saw, never of the lake: say {@link seenPct} beside it. */
+      snowPct: number | null;
+      /** How much of the lake the pass saw. */
+      seenPct: number;
+    }
+  /** Cut before the fix of D750: the number in the file is wrong, so it isn't handed over. */
+  | { kind: 'stale' }
+  /** Radar, a pond with no water clear of its shore, or a pass that saw none of it. */
+  | { kind: 'none' };
+
+/**
+ * A lake's snow index on one pass, or why there isn't one (D750).
+ *
+ * ⚠ **A cut made before 2027-01-01 took ESA's brightness offset off twice**, which pinned most lakes near
+ * ±1. The cutter that fixed it is the one that first published `falsecolor`, so a manifest without that
+ * band has a wrong number. A cut with the infrared pictures switched off is called stale too: a right
+ * number held back does no harm, and a wrong one shown does.
+ */
+export function snowIndexOf(
+  frame: Pick<FrameStats, 'bands' | 'bodies'>,
+  waterBodyId: string,
+): SnowIndexReading {
+  const stats = bodyStatsIn(frame, waterBodyId);
+  const mean = stats?.ndsiMean;
+  if (mean === undefined || mean === null) return { kind: 'none' };
+  if (!frame.bands?.includes('falsecolor')) return { kind: 'stale' };
+  const hist = stats?.ndsiHist ?? [];
+  const total = hist.reduce((sum, n) => sum + n, 0);
+  // Fixed bins over −1…1, so the threshold is always an edge between two of them.
+  const from = Math.round(((SNOW_INDEX_THRESHOLD + 1) / 2) * hist.length);
+  const snowy = hist.slice(from).reduce((sum, n) => sum + n, 0);
+  return {
+    kind: 'measured',
+    mean,
+    pixels: stats?.ndsiPixels ?? 0,
+    snowPct: total > 0 ? snowy / total : null,
+    seenPct: stats?.coveragePct ?? 0,
+  };
 }
 
 /**
