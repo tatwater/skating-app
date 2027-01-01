@@ -83,10 +83,10 @@ export function askFacts(cam: StaffCam, wants: CamWants): TakeDownFact[] {
 }
 
 /**
- * The answer we start once it's down: what we did, and a check that it was theirs to ask. Only ever
- * started; whoever sends it reads it first.
+ * The answer we start once it's down: what we did, and a check that it was theirs to ask. Where nobody
+ * reads an emailed answer (`answersByEmail`), it asks for none. Only ever started; whoever sends it reads it first.
  */
-export function replyOnceDown(cam: StaffCam): string {
+export function replyOnceDown(cam: StaffCam, answersByEmail: boolean): string {
   // Only where a look of ours ever brought one back.
   const copied = cam.camera.source.kind === 'still' && cam.recent.some((look) => look.ok);
   const copy = copied ? ', and we’ve deleted the copy we had' : '';
@@ -94,6 +94,7 @@ export function replyOnceDown(cam: StaffCam): string {
   const did = isHidden(cam)
     ? `It’s off Gli completely, the link too${copy}.`
     : `It’s down${copy}.${link ? ' Skaters now see a link to your site instead.' : ''}`;
+  if (!answersByEmail) return did;
   return [
     `${did} If you ever change your mind, just write back.`,
     'We took it down without checking who was asking, so one question: is the camera yours? If this wasn’t you, tell us and we’ll put it back.',

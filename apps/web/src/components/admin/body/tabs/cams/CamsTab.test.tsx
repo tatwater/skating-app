@@ -495,7 +495,7 @@ describe('the card', () => {
     expect(screen.getByText(/keeps sending the same picture/)).toBeInTheDocument();
     expect(screen.queryByText(/Nothing has come back/)).toBeNull();
     for (const words of [
-      '2 people have said something’s wrong',
+      '2 open flags from skaters',
       'Is it theirs?',
       'Ask Jo',
       'Nobody has looked yet',

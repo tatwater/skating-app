@@ -402,6 +402,9 @@ export async function dropPicture(ctx: MutationCtx, cameraId: Id<'lakeCams'>): P
   return owed.length === 0;
 }
 
+/** Why {@link deleteCamera} kept a camera, in words for whoever asked. */
+export class PictureInTheWay extends Error {}
+
 /**
  * **Delete a camera for good**, and remember that it was (`lakeCamsGone`), so a later load
  * can't bring it back. Its picture goes first: one that storage won't delete stops the whole thing.
@@ -422,10 +425,14 @@ export async function deleteCamera(
   const checks = await checksOf(ctx, cameraId);
   // Its row is what finds a file left behind by a run that was cut off.
   if ((checks?.storing ?? []).length > 0) {
-    throw new Error('Its picture is being fetched right now, so the camera was kept');
+    throw new PictureInTheWay(
+      'Its picture is being fetched right now, so the camera is still here. Try again in a minute.',
+    );
   }
   if (!(await dropPicture(ctx, cameraId))) {
-    throw new Error('Its picture could not be deleted, so the camera was kept');
+    throw new PictureInTheWay(
+      'Its picture couldn’t be deleted just now, so the camera is still here. Try again.',
+    );
   }
   const state = await stateOf(ctx, cameraId);
   // The day counts and old spells past these bounds are left: they name nobody, and no read finds them.

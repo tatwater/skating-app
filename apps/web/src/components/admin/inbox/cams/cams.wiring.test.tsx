@@ -128,14 +128,20 @@ describe('a ticket from a camera’s owner', () => {
   it('taken down, starts the answer that checks it’s theirs, and sends nothing', async () => {
     const view = mount(OWNER_IN_APP);
     await takeDown(/Take it down/, MOREY_DOWN, view);
-    await waitFor(() => expect(reply()).toHaveValue(replyOnceDown(MOREY_DOWN)));
+    await waitFor(() => expect(reply()).toHaveValue(replyOnceDown(MOREY_DOWN, true)));
     expect(writes.calls.map((c) => c.name).filter((n) => n.startsWith('support:'))).toEqual([]);
     // Cleared, it stays cleared: it's started once, and the button is there for another.
     fireEvent.change(reply(), { target: { value: '' } });
     view.rerender(ui());
     expect(reply()).toHaveValue('');
     press('Start the reply');
-    expect(reply()).toHaveValue(replyOnceDown(MOREY_DOWN));
+    expect(reply()).toHaveValue(replyOnceDown(MOREY_DOWN, true));
+  });
+
+  it('asks them nothing where their answer wouldn’t be read', async () => {
+    const view = mount({ ...OWNER_IN_APP, answersByEmail: false });
+    await takeDown(/Take it down/, MOREY_DOWN, view);
+    await waitFor(() => expect(reply()).toHaveValue(replyOnceDown(MOREY_DOWN, false)));
   });
 
   it('never over words already in the dock', async () => {
@@ -153,7 +159,7 @@ describe('a ticket from a camera’s owner', () => {
     await act(async () => {});
     expect(reply()).toHaveValue('');
     await takeDown(/Hide it completely/, MOREY_HIDDEN, view);
-    await waitFor(() => expect(reply()).toHaveValue(replyOnceDown(MOREY_HIDDEN)));
+    await waitFor(() => expect(reply()).toHaveValue(replyOnceDown(MOREY_HIDDEN, true)));
   });
 
   it('says so when it has been deleted, or can’t be read', () => {

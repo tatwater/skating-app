@@ -143,6 +143,7 @@ export function TicketCamera({
   now,
   lakeInHead,
   mayPick,
+  answersByEmail,
   onReply,
 }: {
   ticket: TicketItem['ticket'];
@@ -151,6 +152,8 @@ export function TicketCamera({
   /** The head has its lake's link already. */
   lakeInHead: boolean;
   mayPick: boolean;
+  /** An answer to our email comes back here. */
+  answersByEmail: boolean;
   /** Put a started answer in the dock. Absent where there's one already, or none may be sent. */
   onReply?: ((text: string) => void) | undefined;
 }) {
@@ -162,8 +165,8 @@ export function TicketCamera({
   useEffect(() => {
     if (!ready) return;
     setLanded(false);
-    onReply?.(replyOnceDown(shown));
-  }, [ready, shown, onReply]);
+    onReply?.(replyOnceDown(shown, answersByEmail));
+  }, [ready, shown, onReply, answersByEmail]);
   const pick = mayPick ? <PickCamera ticketId={ticket.ticketId} picked /> : undefined;
   // Deleted or unread, it can still be the wrong one.
   if (pick !== undefined && (cam === null || isFailed(cam))) {
@@ -187,7 +190,9 @@ export function TicketCamera({
           takeDown={
             <TakeDownCam cameraId={cameraId} cameraName={c.name} onDone={() => setLanded(true)} />
           }
-          onStartReply={onReply === undefined ? undefined : () => onReply(replyOnceDown(c))}
+          onStartReply={
+            onReply === undefined ? undefined : () => onReply(replyOnceDown(c, answersByEmail))
+          }
         />
       )}
     </CameraRead>

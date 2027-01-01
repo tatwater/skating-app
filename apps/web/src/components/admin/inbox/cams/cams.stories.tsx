@@ -88,11 +88,11 @@ function Panel({
           cam={cam}
           onDone={(next) => {
             setCam(next);
-            onReply(replyOnceDown(next));
+            onReply(replyOnceDown(next, item.answersByEmail));
           }}
         />
       }
-      onStartReply={() => onReply(replyOnceDown(cam))}
+      onStartReply={() => onReply(replyOnceDown(cam, item.answersByEmail))}
     />
   );
 }
@@ -211,7 +211,7 @@ export const TakenDown: Story = {
     await waitFor(() =>
       expect(
         within(detail(canvasElement)).getByRole('textbox', { name: 'Your reply' }),
-      ).toHaveValue(replyOnceDown(MOREY_DOWN)),
+      ).toHaveValue(replyOnceDown(MOREY_DOWN, true)),
     );
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   },

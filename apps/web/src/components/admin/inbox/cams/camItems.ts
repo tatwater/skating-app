@@ -49,6 +49,8 @@ const ASK =
 export const OWNER_IN_APP = {
   ...ROB_APPEAL,
   itemId: 'i_ticket_owner_app' as Id<'inboxItems'>,
+  // As dev and production are set.
+  answersByEmail: true,
   facet: 'other',
   ticket: {
     ...ROB_APPEAL.ticket,

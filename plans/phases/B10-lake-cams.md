@@ -209,6 +209,7 @@ to write. A name or shape that has to change, changes here in the same commit.
   so nothing we keep says which camera somebody opened.
 - An open page ages what it was given: `cameraShowsNow(cam.shows, cameraClock(Date.now(), servedAt, receivedAt))`,
   where `receivedAt` is the page's own clock when the answer came.
+- `onlyALink` says all it can ever show is its owner's page, whether or not it's off: what an owner is offered depends on it.
 - `pin` and `facing` are `null` while they're a guess (D739). A wedge needs the direction and the width both
   vouched for. A `privateHome` camera never has a mark, whoever placed it.
 

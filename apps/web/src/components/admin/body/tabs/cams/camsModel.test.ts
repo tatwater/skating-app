@@ -51,5 +51,5 @@ it('says each trouble in its own words, with the day it began', () => {
   const said = CAMERA_TROUBLES.map((trouble) => troubleWords({ trouble, startedAt: CAM_NOW }));
   expect(new Set(said).size).toBe(CAMERA_TROUBLES.length);
   for (const words of said) expect(words).toMatch(/, since 1 Jan 2027$/);
-  expect(flagWords(1)).toBe('1 person has said something’s wrong');
+  expect(flagWords(1)).toBe('1 open flag from skaters');
 });

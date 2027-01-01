@@ -64,7 +64,7 @@ export function troubleDetail(
 }
 
 export const flagWords = (open: number): string =>
-  `${plural(open, 'person has', 'people have')} said something’s wrong`;
+  `${plural(open, 'open flag', 'open flags')} from skaters`;
 
 /** Every camera where it stands, and the lit one's view. */
 export function camsMapScene(data: CamsData, lit: string | null): BodyMapScene {

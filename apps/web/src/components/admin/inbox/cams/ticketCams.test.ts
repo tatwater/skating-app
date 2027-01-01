@@ -83,16 +83,24 @@ describe('the answer we start', () => {
   it('says only what’s true of this camera, and always checks it’s theirs', () => {
     const copy = 'we’ve deleted the copy we had';
     const link = 'a link to your site instead';
-    expect(replyOnceDown(MOREY_DOWN)).toContain(copy);
-    expect(replyOnceDown(MOREY_DOWN)).toContain(link);
-    expect(replyOnceDown(noPage(MOREY_DOWN))).not.toContain(link);
-    expect(replyOnceDown(asVideo(MOREY_DOWN))).not.toContain(copy);
+    expect(replyOnceDown(MOREY_DOWN, true)).toContain(copy);
+    expect(replyOnceDown(MOREY_DOWN, true)).toContain(link);
+    expect(replyOnceDown(noPage(MOREY_DOWN), true)).not.toContain(link);
+    expect(replyOnceDown(asVideo(MOREY_DOWN), true)).not.toContain(copy);
     // One we never fetched: there was no copy.
-    expect(replyOnceDown({ ...MOREY_DOWN, recent: [] })).not.toContain(copy);
-    expect(replyOnceDown(MOREY_HIDDEN)).toContain('the link too');
-    expect(replyOnceDown(MOREY_HIDDEN)).not.toContain(link);
+    expect(replyOnceDown({ ...MOREY_DOWN, recent: [] }, true)).not.toContain(copy);
+    expect(replyOnceDown(MOREY_HIDDEN, true)).toContain('the link too');
+    expect(replyOnceDown(MOREY_HIDDEN, true)).not.toContain(link);
     for (const cam of [MOREY_DOWN, MOREY_HIDDEN, asVideo(MOREY_DOWN)])
-      expect(replyOnceDown(cam)).toContain(CHECK);
+      expect(replyOnceDown(cam, true)).toContain(CHECK);
+  });
+
+  it('asks nothing where nobody would read the answer', () => {
+    for (const cam of [MOREY_DOWN, MOREY_HIDDEN, noPage(MOREY_DOWN)]) {
+      const words = replyOnceDown(cam, false);
+      expect(words).not.toMatch(/\?|write back|tell us/);
+      expect(replyOnceDown(cam, true).startsWith(words)).toBe(true);
+    }
   });
 });
 

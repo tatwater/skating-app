@@ -107,6 +107,7 @@ export function TicketHandler({ item, locked, now }: InboxHandlerProps) {
                   now={now}
                   lakeInHead={peopleTarget(ticket) === null}
                   mayPick={mayPick}
+                  answersByEmail={ticket.answersByEmail === true}
                   onReply={mayStart ? startReply : undefined}
                 />
               ),
