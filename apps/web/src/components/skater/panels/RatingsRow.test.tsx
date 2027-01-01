@@ -145,10 +145,18 @@ describe('RatingsRow', () => {
       vi.fn(() => landed),
     );
     fakes.queries.set('ratings:summaryForTarget', { helpful: 0, unhelpful: 0, mine: null });
-    render(<RatingsRow targetType="report" targetId="r1" canRate />);
+    const { unmount } = render(<RatingsRow targetType="report" targetId="r1" canRate />);
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
     await userEvent.click(screen.getByRole('button', { name: 'Helpful, 0' }));
     expect(screen.getByRole('status')).toHaveTextContent(WAITING_FOR_SIGNAL);
+    // Closed and opened again, it's still on its way: the press isn't there to make twice.
+    unmount();
+    render(<RatingsRow targetType="report" targetId="r1" canRate />);
+    expect(screen.getByRole('status')).toHaveTextContent(WAITING_FOR_SIGNAL);
+    expect(screen.getByRole('button', { name: 'Helpful, 0' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     land();
     await waitFor(() => expect(screen.getByRole('status')).toBeEmptyDOMElement());
   });

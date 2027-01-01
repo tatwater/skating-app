@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useSyncExternalStore } from 'react';
 
+import { anythingSending } from '@/lib/sends';
 import { retryConnection, useBrowserOnline, useConnection } from '@/lib/useConnection';
 
 import { Splash } from '../Splash';
@@ -60,7 +61,8 @@ function ConnectedFirstLoad({ children }: { children: ReactNode }) {
  * The plate at the page's head when the connection drops mid-session (8.13/8.17), under the top bar.
  *
  * And the browser's own question before the page goes while something sent is still waiting: it's held
- * in memory (`StillWaiting`), and *Try again* reloads. Convex asks it only of what had already left.
+ * in memory (`lib/sends`), and *Try again* reloads. Convex asks it only of what had already left. Read as
+ * the page goes, not as this last drew: a page that leaves the moment its own write lands isn't asked.
  */
 export function OfflineOverPage() {
   return useMounted() ? <ConnectedOverPage /> : null;
@@ -69,13 +71,13 @@ export function OfflineOverPage() {
 function ConnectedOverPage() {
   const connection = useConnection();
   const browserOnline = useBrowserOnline();
-  const { unanswered } = connection;
   useEffect(() => {
-    if (!unanswered) return;
-    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    const ask = (event: BeforeUnloadEvent) => {
+      if (anythingSending()) event.preventDefault();
+    };
     window.addEventListener('beforeunload', ask);
     return () => window.removeEventListener('beforeunload', ask);
-  }, [unanswered]);
+  }, []);
   if (connection.status !== 'offline' || connection.firstLoad) return null;
   return (
     <OfflinePlate

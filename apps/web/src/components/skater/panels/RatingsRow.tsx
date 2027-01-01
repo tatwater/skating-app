@@ -10,8 +10,9 @@ import {
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 
+import { sending, useSending } from '@/lib/sends';
 import { cn } from '@/lib/utils';
 
 import { toastServerRefusal } from '../../../lib/limitToast';
@@ -55,40 +56,45 @@ export function RatingsRowView({
   // Held while a press is on its way, the button keeps focus, so what it became is read out.
   const held = { disabled: inert, focusableWhenDisabled: pending };
   return (
-    <div data-slot="ratings-row" className="flex items-center gap-(--space-2)">
-      <Button
-        size="sm"
-        data-attr="rate-helpful"
-        aria-pressed={mine === 'helpful'}
-        aria-label={`Helpful, ${helpful}`}
-        {...held}
-        className={cn(mine === 'helpful' && 'text-fg inset-ring-fg')}
-        onClick={() => onRate('helpful')}
-      >
-        <FontAwesomeIcon icon={faThumbsUp} aria-hidden="true" className="h-[0.8125rem]" />
-        {compact ? null : 'Helpful'}
-        <span className="ml-(--space-0_5) font-(family-name:--family-mono) font-medium tracking-normal">
-          {helpful}
-        </span>
-      </Button>
-      {withUnhelpful && (
+    <>
+      <div data-slot="ratings-row" className="flex items-center gap-(--space-2)">
         <Button
           size="sm"
-          data-attr="rate-unhelpful"
-          aria-pressed={mine === 'unhelpful'}
-          aria-label="Not helpful"
+          data-attr="rate-helpful"
+          aria-pressed={mine === 'helpful'}
+          aria-label={`Helpful, ${helpful}`}
           {...held}
-          className={cn(mine === 'unhelpful' && 'text-fg inset-ring-fg')}
-          onClick={() => onRate('unhelpful')}
+          className={cn(mine === 'helpful' && 'text-fg inset-ring-fg')}
+          onClick={() => onRate('helpful')}
         >
-          <FontAwesomeIcon icon={faThumbsDown} aria-hidden="true" className="h-[0.8125rem]" />
-          {compact ? null : (
-            // The narrowest card's foot (`CARD_FOOT`) keeps the thumb and drops its words.
-            <span className="@max-[20rem]/card-foot:sr-only">Not helpful</span>
-          )}
+          <FontAwesomeIcon icon={faThumbsUp} aria-hidden="true" className="h-[0.8125rem]" />
+          {compact ? null : 'Helpful'}
+          <span className="ml-(--space-0_5) font-(family-name:--family-mono) font-medium tracking-normal">
+            {helpful}
+          </span>
         </Button>
-      )}
-    </div>
+        {withUnhelpful && (
+          <Button
+            size="sm"
+            data-attr="rate-unhelpful"
+            aria-pressed={mine === 'unhelpful'}
+            aria-label="Not helpful"
+            {...held}
+            className={cn(mine === 'unhelpful' && 'text-fg inset-ring-fg')}
+            onClick={() => onRate('unhelpful')}
+          >
+            <FontAwesomeIcon icon={faThumbsDown} aria-hidden="true" className="h-[0.8125rem]" />
+            {compact ? null : (
+              // The narrowest card's foot (`CARD_FOOT`) keeps the thumb and drops its words.
+              <span className="@max-[20rem]/card-foot:sr-only">Not helpful</span>
+            )}
+          </Button>
+        )}
+      </div>
+      {/* A line of its own in the card's foot, over the thumbs so they stay where they were pressed;
+          under them in a row of a list. */}
+      <StillWaiting waiting={pending} className={cn('basis-full', !compact && '-order-1')} />
+    </>
   );
 }
 
@@ -131,7 +137,9 @@ export function RatingsRow({
   const rate = useMutation(api.ratings.rate);
   const takeBack = useMutation(api.ratings.takeBack);
   const pressed = useRef<{ verdict: string; at: number } | null>(null);
-  const [pending, setPending] = useState(false);
+  // Not this row's own: closed with the report and opened again, the press is still on its way.
+  const what = `rating:${targetType}:${targetId}`;
+  const pending = useSending(what);
   // The server doesn't take a thumbs-down on somebody you blocked, so it isn't offered (D647). One
   // from before the block still shows as yours.
   const offersUnhelpful =
@@ -142,17 +150,19 @@ export function RatingsRow({
     const last = pressed.current;
     pressed.current = { verdict, at };
     if (last?.verdict === verdict && at - last.at < DOUBLE_TAP_MS) return;
-    setPending(true);
     try {
       if (summary?.mine === verdict && !(verdict === 'helpful' && bountyId !== undefined)) {
-        await takeBack({ targetType, targetId, verdict });
+        await sending(what, takeBack({ targetType, targetId, verdict }));
       } else {
-        await rate({
-          targetType,
-          targetId,
-          verdict,
-          ...(bountyId !== undefined ? { bountyId: bountyId as Id<'bounties'> } : {}),
-        });
+        await sending(
+          what,
+          rate({
+            targetType,
+            targetId,
+            verdict,
+            ...(bountyId !== undefined ? { bountyId: bountyId as Id<'bounties'> } : {}),
+          }),
+        );
       }
       pressed.current = { verdict, at: performance.now() };
     } catch (err) {
@@ -162,26 +172,19 @@ export function RatingsRow({
       if (!toastServerRefusal(err)) {
         toast({ title: 'Not saved. Check your connection and try again.', tone: 'bad' });
       }
-    } finally {
-      setPending(false);
     }
   };
 
   return (
-    <>
-      <RatingsRowView
-        helpful={summary?.helpful ?? 0}
-        mine={summary?.mine ?? null}
-        canRate={canRate}
-        pending={pending}
-        loading={summary === undefined}
-        {...(compact !== undefined ? { compact } : {})}
-        withUnhelpful={offersUnhelpful}
-        onRate={(verdict) => void onRate(verdict)}
-      />
-      {/* A line of its own in the card's foot, over the thumbs so they stay where they were pressed;
-          under them in a row of a list. */}
-      <StillWaiting waiting={pending} className={cn('basis-full', !compact && '-order-1')} />
-    </>
+    <RatingsRowView
+      helpful={summary?.helpful ?? 0}
+      mine={summary?.mine ?? null}
+      canRate={canRate}
+      pending={pending}
+      loading={summary === undefined}
+      {...(compact !== undefined ? { compact } : {})}
+      withUnhelpful={offersUnhelpful}
+      onRate={(verdict) => void onRate(verdict)}
+    />
   );
 }

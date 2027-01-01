@@ -33,6 +33,7 @@ vi.mock('@/lib/analytics', async (load) => ({
 }));
 
 import { lakeMapSpec, PANEL_LOADING_SPEC } from '../map/mapSpec';
+import { WAITING_FOR_SIGNAL } from '../StillWaiting';
 import { HazardPanel, VERDICT_EVENT } from './HazardPanel';
 import { HazardPanelView, healedConfirmLabel, VERDICTS } from './HazardPanelView';
 import { InsetCard, PanelColumn } from './InsetCard';
@@ -915,6 +916,18 @@ describe('HazardPanelView', () => {
       </InsetCard>
     </PanelColumn>
   );
+
+  it('with no signal, says what the answer is waiting on', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const view = (confirming: boolean) =>
+      inCard(<HazardPanelView data={HAZARD_THIN} onVerdict={vi.fn()} confirming={confirming} />);
+    const { rerender } = render(view(false));
+    await screen.findByRole('group');
+    expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
+    rerender(view(true));
+    expect(screen.getByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
+    online.mockRestore();
+  });
 
   it('draws board 2.3’s notes and asks about a crossing differently', async () => {
     render(

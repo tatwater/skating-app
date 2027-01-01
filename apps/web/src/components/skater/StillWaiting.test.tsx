@@ -42,14 +42,17 @@ describe('StillWaiting', () => {
     expect(said()).toBe(WAITING_FOR_SIGNAL);
   });
 
-  it('says so if the signal goes while it waits, and says it once as the signal comes back', () => {
+  it('says so if the signal goes while it waits, and not for long once it’s back', () => {
     const { rerender } = render(<StillWaiting waiting />);
     pass(1000);
     setOnline(false);
     expect(said()).toBe(WAITING_FOR_SIGNAL);
+    pass(SLOW_ANSWER_MS * 3);
     setOnline(true);
-    pass(SLOW_ANSWER_MS * 2);
+    pass(SLOW_ANSWER_MS - 1);
     expect(said()).toBe(WAITING_FOR_SIGNAL);
+    pass(1);
+    expect(said()).toBe(STILL_TRYING);
     rerender(<StillWaiting waiting={false} />);
     expect(said()).toBe('');
   });

@@ -4,6 +4,7 @@ import { isLeaving, isMinor } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 
 import { useAnalytics } from '@/lib/analytics';
+import { sending } from '@/lib/sends';
 import { useMinuteNow } from '@/lib/useMinuteNow';
 import { useRole } from '@/lib/useRole';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
@@ -57,18 +58,21 @@ export function Comments({
       {...(note !== undefined ? { note } : {})}
       unsent={unsent}
       onCreate={async (body, parentId) => {
-        await create({
-          reportId: rid,
-          body,
-          ...(parentId !== undefined ? { parentCommentId: parentId as Id<'comments'> } : {}),
-        });
+        await sending(
+          'comment',
+          create({
+            reportId: rid,
+            body,
+            ...(parentId !== undefined ? { parentCommentId: parentId as Id<'comments'> } : {}),
+          }),
+        );
         analytics.capture('comment_created', { is_reply: parentId !== undefined });
       }}
       onEdit={async (commentId, body) => {
-        await edit({ commentId: commentId as Id<'comments'>, body });
+        await sending('comment', edit({ commentId: commentId as Id<'comments'>, body }));
       }}
       onRemove={async (commentId) => {
-        await remove({ commentId: commentId as Id<'comments'> });
+        await sending('comment', remove({ commentId: commentId as Id<'comments'> }));
       }}
       renderActions={(node) =>
         node.comment && !node.comment.isOwn ? (

@@ -383,6 +383,28 @@ describe('FlagDialog', () => {
       expect(screen.queryByText(/^Taken back/)).toBeNull();
     });
 
+    it('with no signal, says what taking one back is waiting on', async () => {
+      const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      serve(SPAM);
+      let land = () => {};
+      const landed = new Promise<void>((resolve) => {
+        land = resolve;
+      });
+      fakes.mutations.set(
+        'contentFlags:retract',
+        vi.fn(() => landed),
+      );
+      render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
+      await press('Take it back: Spam');
+      expect(screen.getByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
+      land();
+      await screen.findByText(/^Taken back: Spam/);
+      expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
+      online.mockRestore();
+    });
+
     it('offers no way back for one that can’t be, and says when nothing’s waiting any more', async () => {
       const server = serve({ ...SPAM, canTakeBack: false });
       const view = render(<FlagDialog target="report" targetId="r1" />);

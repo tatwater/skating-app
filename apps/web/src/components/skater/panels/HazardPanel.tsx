@@ -32,6 +32,7 @@ import { useMemo, useState } from 'react';
 
 import { useAnalytics, type HazardVerdict as VerdictEvent } from '@/lib/analytics';
 import { toastServerRefusal } from '../../../lib/limitToast';
+import { sending } from '../../../lib/sends';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { useUnits } from '../../../lib/units';
 import { useIsPhone } from '../../../lib/usePhoneLayout';
@@ -311,7 +312,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     setConfirming(true);
     setConfirmError(null);
     try {
-      await confirm({ hazardId: hid, verdict, via: 'app_open_nearby' });
+      await sending('hazard', confirm({ hazardId: hid, verdict, via: 'app_open_nearby' }));
       analytics.capture('hazard_verdict_submitted', { verdict: VERDICT_EVENT[verdict] });
     } catch (err) {
       // Web has no offline queue: a vote that didn't land must say so, or the skater walks away

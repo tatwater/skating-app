@@ -62,6 +62,7 @@ export function SkaterFrame({
           phoneChrome !== undefined && 'max-md:mb-16',
         )}
       >
+        {overlay}
         <main
           ref={scroller}
           data-slot="skater-page"
@@ -71,7 +72,6 @@ export function SkaterFrame({
           {children}
         </main>
         {dock}
-        {overlay}
       </div>
     </div>
   );

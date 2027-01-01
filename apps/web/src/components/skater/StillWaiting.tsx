@@ -10,8 +10,8 @@ import { cn } from '@/lib/utils';
  * and a closed or reloaded tab loses it. So the words ask for the one thing it takes.
  *
  * Said at once when the browser knows it has no network, and otherwise after `SLOW_ANSWER_MS`, in words
- * that don't blame the connection. Once it's said there's no signal that stays until the answer: the
- * moment between the signal and the answer isn't news, and would be read out again.
+ * that don't blame the connection. Once it's said there's no signal, that stays as the signal comes back:
+ * the moment before the answer isn't news, and would be read out. Past `SLOW_ANSWER_MS` of it, it isn't so.
  */
 export const WAITING_FOR_SIGNAL =
   'No connection. Keep Gli open and it’ll send when you’re back online.';
@@ -34,7 +34,13 @@ export function StillWaiting({ waiting, className }: { waiting: boolean; classNa
     };
   }, [waiting]);
   useEffect(() => {
-    if (waiting && !online) setLostSignal(true);
+    if (!waiting) return;
+    if (!online) {
+      setLostSignal(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setLostSignal(false), SLOW_ANSWER_MS);
+    return () => window.clearTimeout(timer);
   }, [waiting, online]);
 
   let words: string | null = null;

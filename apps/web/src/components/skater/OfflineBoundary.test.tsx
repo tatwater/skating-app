@@ -7,7 +7,6 @@ const conn = vi.hoisted(() => ({
     firstLoad: true,
     lastConnectedAt: null as number | null,
     lastTriedAt: null as number | null,
-    unanswered: false,
   },
   online: true,
   retry: vi.fn(),
@@ -19,6 +18,7 @@ vi.mock('@/lib/useConnection', () => ({
 }));
 vi.mock('./RegionBackdrop', () => ({ RegionBackdrop: () => <img alt="" data-testid="region" /> }));
 
+import { sending } from '@/lib/sends';
 import { FirstLoadHold, FirstLoadSplash, OfflineOverPage } from './OfflineBoundary';
 
 /** Offline, and never yet connected. */
@@ -27,12 +27,12 @@ const BEFORE = {
   firstLoad: true,
   lastConnectedAt: null,
   lastTriedAt: null,
-  unanswered: false,
 };
 
 beforeEach(() => {
   conn.retry.mockClear();
   conn.value = { ...BEFORE, status: 'connecting' };
+  conn.online = true;
 });
 
 describe('FirstLoadSplash', () => {
@@ -95,22 +95,25 @@ describe('OfflineOverPage', () => {
     expect(conn.retry).toHaveBeenCalledWith(false);
   });
 
-  it('the browser asks before the page goes while something sent is waiting, and not otherwise', () => {
+  it('the browser asks before the page goes while something sent is waiting, and not otherwise', async () => {
     const leaving = () => {
       const event = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(event);
       return event.defaultPrevented;
     };
-    const { rerender, unmount } = render(<OfflineOverPage />);
+    const { unmount } = render(<OfflineOverPage />);
     expect(leaving()).toBe(false);
-    conn.value = { ...conn.value, unanswered: true };
-    rerender(<OfflineOverPage />);
+    let land = () => {};
+    const answer = new Promise<void>((resolve) => {
+      land = resolve;
+    });
+    const sent = sending('comment', answer);
     expect(leaving()).toBe(true);
-    conn.value = { ...conn.value, unanswered: false };
-    rerender(<OfflineOverPage />);
+    // The page that goes as its own write lands (a watch being connected) isn't asked.
+    land();
+    await sent;
     expect(leaving()).toBe(false);
-    conn.value = { ...conn.value, unanswered: true };
-    rerender(<OfflineOverPage />);
+    void sending('flag', new Promise(() => {}));
     unmount();
     expect(leaving()).toBe(false);
   });

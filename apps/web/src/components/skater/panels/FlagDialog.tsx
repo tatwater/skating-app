@@ -3,6 +3,7 @@ import type { Id } from '@skating/convex/dataModel';
 import { useMutation } from 'convex/react';
 import { type ReactNode, useState } from 'react';
 
+import { sending } from '../../../lib/sends';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { useUnsentFlag } from '../unsentWords';
 import { FlagDialogView } from './FlagDialogView';
@@ -44,18 +45,21 @@ export function FlagDialog({
       unread={read instanceof Error}
       onShown={setShown}
       onTakeBack={async (flagId) => {
-        await retract({ flagId: flagId as Id<'contentFlags'> });
+        await sending('flag', retract({ flagId: flagId as Id<'contentFlags'> }));
       }}
       {...(label !== undefined ? { label } : {})}
       {...(size !== undefined ? { size } : {})}
       {...(inViewer !== undefined ? { inViewer } : {})}
       onSubmit={async (reason, note) => {
-        await flag({
-          targetType: target,
-          targetId,
-          reason,
-          ...(note !== undefined ? { note } : {}),
-        });
+        await sending(
+          'flag',
+          flag({
+            targetType: target,
+            targetId,
+            reason,
+            ...(note !== undefined ? { note } : {}),
+          }),
+        );
       }}
     />
   );

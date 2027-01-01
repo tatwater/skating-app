@@ -11,7 +11,7 @@ import { PanelDrawer } from './panels/PanelDrawer';
 import { RatingsRowView } from './panels/RatingsRow';
 import { StoryRouter } from './panels/storyRouter';
 import { SkaterFrame } from './SkaterFrame';
-import { StillWaiting, WAITING_FOR_SIGNAL } from './StillWaiting';
+import { WAITING_FOR_SIGNAL } from './StillWaiting';
 import { OfflinePlate } from './SystemScreens';
 
 /**
@@ -36,7 +36,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const AT = new Date(2027, 0, 16, 6, 10).getTime();
-const onRetry = fn();
+const onRetry = fn(() => false);
 const onClose = fn();
 const never = () => new Promise<void>(() => {});
 
@@ -52,7 +52,6 @@ function Thumbs() {
         pending={pending}
         onRate={() => setPending(true)}
       />
-      <StillWaiting waiting={pending} className="-order-1 basis-full" />
       <span className="ml-auto">
         <FlagDialogView target="report" onSubmit={never} />
       </span>
@@ -150,6 +149,7 @@ async function seen(sheet: HTMLElement) {
   await expect(plate.closest('[aria-hidden="true"]')).toBeNull();
   await userEvent.click(within(plate).getByRole('button', { name: 'Try again' }));
   await expect(onRetry).toHaveBeenCalledOnce();
+  await expect(within(plate).getByText('Still no signal')).toBeVisible();
   await expect(onClose).not.toHaveBeenCalled();
 }
 
@@ -215,3 +215,43 @@ export const ReportBesideALakeOnAPhone = story(
   'phone-lake-drawer',
   [390, 844],
 );
+
+function Comes() {
+  const [offline, setOffline] = useState(false);
+  return (
+    <StoryRouter>
+      <button type="button" onClick={() => setOffline(!offline)}>
+        Signal
+      </button>
+      <div className="h-96">
+        <SkaterFrame
+          page="/latest"
+          topBar={null}
+          overlay={offline ? <OfflinePlate since={AT} onRetry={onRetry} /> : null}
+        >
+          <div className="h-[200rem] pt-[60rem]">
+            <p>What was being read</p>
+          </div>
+        </SkaterFrame>
+      </div>
+    </StoryRouter>
+  );
+}
+
+/** What somebody was reading part-way down a page stays where it was, as the notice comes and goes. */
+export const PartWayDownAPage: Story = {
+  render: () => <Comes />,
+  tags: ['!dev'],
+  play: async ({ canvasElement }) => {
+    const q = within(canvasElement);
+    const page = must(canvasElement.querySelector('[data-slot="skater-page"]'));
+    page.scrollTop = 900;
+    const reading = q.getByText('What was being read');
+    const was = reading.getBoundingClientRect().top;
+    for (const there of [true, false]) {
+      await userEvent.click(q.getByRole('button', { name: 'Signal' }));
+      await expect(canvasElement.querySelector('[data-slot="offline-plate"]') !== null).toBe(there);
+      await expect(Math.abs(reading.getBoundingClientRect().top - was)).toBeLessThan(1);
+    }
+  },
+};

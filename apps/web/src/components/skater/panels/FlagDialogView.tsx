@@ -323,7 +323,7 @@ export function FlagDialogView({
         </DialogBody>
         {/* By the button it's about: on a small phone the body scrolls, and its foot is out of sight. */}
         <StillWaiting
-          waiting={flag.sending}
+          waiting={flag.sending || taking !== null}
           className="shrink-0 px-gutter pt-(--space-2) pb-(--space-3) max-md:px-(--space-5)"
         />
         <DialogFooter>

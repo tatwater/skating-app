@@ -1,8 +1,9 @@
 import { SIGN_IN_FAILED_COPY } from '@skating/core';
-import type { ReactNode } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
 import logoBlack from '@/assets/gli-black-duotone.svg';
 import logoWhite from '@/assets/gli-white-duotone.svg';
+import { useBrowserOnline } from '@/lib/useConnection';
 import { cn } from '@/lib/utils';
 
 import { Button } from '../kit/button';
@@ -247,29 +248,47 @@ export function OfflineView({ backdrop, lastTriedAt, onRetry }: OfflineViewProps
 export interface OfflinePlateProps {
   /** When the connection was last up: how old what's on screen is. */
   since: number | null;
-  onRetry: () => void;
+  /** `false` when there was no network to try. */
+  onRetry: () => boolean;
 }
 
 /**
  * The connection dropped mid-session: the page stays, and one plate says how old it is. An amber rule
  * on its leading edge (amber waits on something).
  *
- * It takes a strip of its own at the head of the page area (`SkaterFrame`'s overlay slot, whose column
- * it's first in) and the page starts under it. Floating, it was covered by the first report opened, and
- * lifted over that it would have covered the report's way back or a warning. Raised only past what Base
- * UI lays over the window under an open sheet, so that *Try again* can be pressed. `aria-live` is spelled
- * out because Base UI hides from a screen reader whatever is outside an open sheet and hasn't got it.
+ * It takes a strip of its own at the head of the page area (`SkaterFrame`'s overlay slot) and the page
+ * starts under it. Floating, it was covered by the first report opened, and lifted over that it would
+ * have covered the report's way back or a warning. Raised only past what Base UI lays over the window
+ * under an open sheet, so that *Try again* can be pressed. `aria-live` is spelled out because Base UI
+ * hides from a screen reader whatever is outside an open sheet and hasn't got it.
  */
 export function OfflinePlate({ since, onRetry }: OfflinePlateProps) {
+  const online = useBrowserOnline();
+  const [triedWithNone, setTriedWithNone] = useState(false);
+  const strip = useRef<HTMLDivElement>(null);
+  // Somebody part-way down the page keeps their place in it as the strip comes and goes.
+  useLayoutEffect(() => {
+    const shell = strip.current?.closest('[data-slot="skater-shell"]');
+    const page = shell?.querySelector('[data-slot="skater-page"]');
+    const height = strip.current?.offsetHeight ?? 0;
+    if (!page) return;
+    if (page.scrollTop > 0) page.scrollTop += height;
+    return () => {
+      page.scrollTop -= height;
+    };
+  }, []);
   return (
     <div
+      ref={strip}
       role="status"
       aria-live="polite"
       data-slot="offline-plate"
-      className="relative z-(--z-raised) order-first flex shrink-0 items-center gap-(--space-3_5) border-0 border-b border-l-2 border-solid border-line2 border-l-warn bg-panel px-(--space-4) py-(--space-2_5)"
+      className="relative z-(--z-raised) flex shrink-0 items-center gap-(--space-3_5) border-0 border-b border-l-2 border-solid border-line2 border-l-warn bg-panel px-(--space-4) py-(--space-2_5)"
     >
       <div className="flex min-w-0 flex-col gap-(--space-0_5)">
-        <span className="text-body leading-(--lead-snug) font-medium text-fg">You’re offline</span>
+        <span className="text-body leading-(--lead-snug) font-medium text-fg">
+          {triedWithNone && !online ? 'Still no signal' : 'You’re offline'}
+        </span>
         <span className="text-assist leading-body text-fg2">
           {since === null ? (
             'What’s on screen may be out of date.'
@@ -282,7 +301,7 @@ export function OfflinePlate({ since, onRetry }: OfflinePlateProps) {
           New reports and hazards can’t reach you until you’re back online.
         </span>
       </div>
-      <Button size="sm" className="ml-auto shrink-0" onClick={onRetry}>
+      <Button size="sm" className="ml-auto shrink-0" onClick={() => setTriedWithNone(!onRetry())}>
         Try again
       </Button>
     </div>

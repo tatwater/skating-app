@@ -60,6 +60,18 @@ describe('OfflinePlate', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalledOnce();
   });
+
+  it('says so when there was no network to try, until there is one', () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    render(<OfflinePlate since={null} onRetry={() => false} />);
+    expect(screen.getByRole('status')).toHaveTextContent('You’re offline');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Still no signal');
+    online.mockReturnValue(true);
+    fireEvent(window, new Event('online'));
+    expect(screen.getByRole('status')).toHaveTextContent('You’re offline');
+    online.mockRestore();
+  });
 });
 
 describe('SplashView', () => {
