@@ -23,7 +23,7 @@ import {
   type Units,
   WIND_UNIT,
 } from './units';
-import { precipTypeFrom, windDirToCompass } from './weatherConditions';
+import { precipTypeFrom, skyFromCode, windDirToCompass } from './weatherConditions';
 import { utcOffsetSecondsAt, utcOffsetSecondsInZone } from './weatherDay';
 import { precipitationKind, type TimelineHour } from './weatherTimeline';
 
@@ -225,6 +225,7 @@ export function conditionsFromWindowHour(
   const rainMm = hour.rainMm ?? 0;
   const snowfallCm = hour.snowfallCm ?? 0;
   const precip = precipTypeFrom(rainMm, snowfallCm);
+  const sky = skyFromCode(hour.weatherCode, precip !== 'none');
   return {
     airTempC: hour.temperatureC,
     ...(hour.windSpeedKph !== undefined ? { windSpeedKph: hour.windSpeedKph } : {}),
@@ -232,23 +233,7 @@ export function conditionsFromWindowHour(
       ? { windDir: windDirToCompass(hour.windDirectionDeg) }
       : {}),
     // The archive stores no cloud cover; a WMO code names the sky when the hour has one.
-    ...(skyFromCode(hour.weatherCode, precip !== 'none') !== undefined
-      ? { sky: skyFromCode(hour.weatherCode, precip !== 'none') }
-      : {}),
+    ...(sky !== undefined ? { sky } : {}),
     precip,
   };
-}
-
-/** WMO 0 clear · 1–2 partly cloudy · 3 overcast · ≥ 40 precipitating; anything else unknown. */
-function skyFromCode(
-  code: number | undefined,
-  precipitating: boolean,
-): ReportConditionsInput['sky'] | undefined {
-  if (precipitating) return 'precip';
-  if (code === undefined) return undefined;
-  if (code === 0) return 'clear';
-  if (code <= 2) return 'partly_cloudy';
-  if (code === 3) return 'overcast';
-  if (code >= 40) return 'precip';
-  return undefined;
 }

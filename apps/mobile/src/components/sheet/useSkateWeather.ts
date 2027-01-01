@@ -42,7 +42,7 @@ export function useSkateWeather(
   useEffect(() => {
     if (waterBodyId === undefined || days === 0) return;
     let cancelled = false;
-    getDays({ waterBodyId: waterBodyId as Id<'waterBodies'>, days })
+    getDays({ waterBodyId: waterBodyId as Id<'waterBodies'>, days, settled: true })
       .then((res) => {
         if (cancelled) return;
         setHours({ key, hours: res ? placeHours(res.hours, timeZone) : [], failed: false });

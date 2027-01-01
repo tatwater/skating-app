@@ -130,6 +130,7 @@ import {
 } from './lib/weatherReport';
 import { HOURLY_VARS, MAX_PAST_DAYS, OPEN_METEO_PROVIDER, personWeatherGate } from './weather';
 
+const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
 /**
@@ -705,6 +706,12 @@ export const listCellDayKeys = internalQuery({
  */
 export function dayEndMs(dayMs: number, utcOffsetSeconds: number | undefined, lng: number): number {
   return dayMs + DAY_MS - (utcOffsetSeconds ?? approximateUtcOffsetSeconds(lng)) * 1000;
+}
+
+/** Whether a stored day's hours that are over by `nowMs` were over when the row was fetched. */
+function hoursWereOver(row: { dayMs: number; fetchedAt: number }, nowMs: number, lng: number) {
+  const overBy = Math.floor(nowMs / HOUR_MS) * HOUR_MS;
+  return row.fetchedAt >= Math.min(overBy, dayEndMs(row.dayMs, undefined, lng));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -2008,10 +2015,18 @@ export const upsertWeatherHours = internalMutation({
  * which is every popular lake — would have satisfied that test for ever and never once written an
  * hourly row. The chart would have been empty exactly where the app is most used, with no error
  * anywhere. The panel's top-up now asks this too.
+ *
+ * With `settledAt`, a day also counts only if its hours that are over by then were over when they were
+ * fetched: a row written in the morning holds the afternoon as it was forecast, until something writes it again.
  */
 export const listCellHourDayKeys = internalQuery({
-  args: { cellKey: v.string(), fromMs: v.number(), toMs: v.number() },
-  handler: async (ctx, { cellKey, fromMs, toMs }) => {
+  args: {
+    cellKey: v.string(),
+    fromMs: v.number(),
+    toMs: v.number(),
+    settledAt: v.optional(v.object({ nowMs: v.number(), lng: v.number() })),
+  },
+  handler: async (ctx, { cellKey, fromMs, toMs, settledAt }) => {
     const rows = await ctx.db
       .query('weatherHours')
       .withIndex('by_cell_day', (q) =>
@@ -2023,6 +2038,7 @@ export const listCellHourDayKeys = internalQuery({
     // missing whatever field was added since. Both are the same failure at different depths.
     return rows
       .filter((r) => r.hours.length > 0 && (r.version ?? 1) >= HOURLY_ROW_VERSION)
+      .filter((r) => settledAt === undefined || hoursWereOver(r, settledAt.nowMs, settledAt.lng))
       .map((r) => r.dayMs);
   },
 });
@@ -3584,8 +3600,17 @@ export const getWeatherDaysForBody = action({
      * lake. Absent on the ~99% of bodies that have no bays.
      */
     subAreaId: v.optional(v.id('waterBodySubAreas')),
+    /**
+     * Hours that have passed as they turned out, not as they were forecast: what the report sheet asks for,
+     * since the report it posts looks its hour up afresh and would say something else. At most one fetch an
+     * hour a cell, held to the same limits; refused, it shows what's held.
+     */
+    settled: v.optional(v.boolean()),
   },
-  handler: async (ctx, { waterBodyId, days, subAreaId }): Promise<WeatherDaysResult | null> => {
+  handler: async (
+    ctx,
+    { waterBodyId, days, subAreaId, settled },
+  ): Promise<WeatherDaysResult | null> => {
     if (!(await ctx.auth.getUserIdentity())) return null;
     // One round-trip, not two: the cell and the coverage caveat both come off the same body document,
     // and loading it twice for one panel is the kind of small waste this repo pays for at corpus scale.
@@ -3623,6 +3648,7 @@ export const getWeatherDaysForBody = action({
       cellKey: cell.key,
       fromMs: readFromMs,
       toMs: utcToday,
+      ...(settled === true ? { settledAt: { nowMs: Date.now(), lng: cell.lng } } : {}),
     });
     const hoursShort = heldHourDays.filter((d) => d >= fromMs && d <= toMs).length < span;
 

@@ -27,6 +27,8 @@ describe('useSkateWeather', () => {
     const { result } = renderHook(() => useSkateWeather('b1', END, TZ));
     await waitFor(() => expect(result.current).toEqual([]));
     expect(getDays).toHaveBeenCalledTimes(1);
+    // Hours that have passed, as they turned out: what the posted report will say.
+    expect(getDays.mock.calls[0]?.[0]).toMatchObject({ waterBodyId: 'b1', settled: true });
 
     act(() => {
       window.dispatchEvent(new Event('online'));
