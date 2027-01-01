@@ -5,6 +5,7 @@ import {
   type FeedFilters,
   type FilterableReading,
   type FilterableReport,
+  filtersToAsk,
   leftOutByThickness,
   matchesFilters,
   withUsableRadius,
@@ -638,5 +639,19 @@ describe('withUsableRadius', () => {
     expect(withUsableRadius(filters, { lat: 44, lng: -72 })).toBe(filters);
     const none: FeedFilters = { qualityFloor: 'good' };
     expect(withUsableRadius(none, undefined)).toBe(none);
+  });
+
+  it('isn’t asked for with nowhere to start, and is until we know there’s nowhere', () => {
+    const coord = { lat: 44, lng: -72 };
+    const now = Date.UTC(2027, 0, 1);
+    const until = now + 1;
+    expect(filtersToAsk(filters, {}, now)).toEqual({
+      asked: { qualityFloor: 'good' },
+      homeUnset: true,
+    });
+    for (const profile of [undefined, null, { homeCoord: coord }, { travelBase: { coord, until } }])
+      expect(filtersToAsk(filters, profile, now)).toEqual({ asked: filters, homeUnset: false });
+    // A trip that's over is nowhere.
+    expect(filtersToAsk(filters, { travelBase: { coord, until } }, until + 1).homeUnset).toBe(true);
   });
 });

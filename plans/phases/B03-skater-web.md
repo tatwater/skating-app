@@ -3075,7 +3075,11 @@ the filters, which an older server reads past. An older page or phone app never 
 - **A 3 in reading is 8 cm on the report itself**, and "just under 8 cm" only beside the filter's figure.
 - **The phone app's line about a warning further down doesn't go to it.** It says so and no more.
 - **A home just set, whose zones aren't worked out yet,** leaves a 30 or 60 minute list with favorites alone, and no word why.
-- **With several filters on, a *Load more* that finds nothing says nothing**: the button comes back and the list is as it was.
+
+**Just after** (2027-01-01): a *Load more* whose page had nothing for its list says so in the button, "No more found. Look further
+back", so nothing under it moves. It had come back as it was, as if the press was lost. A thickness with only a top is "up to 3 1/2 in",
+where it had been "under 3.5 in". A guard holds both apps to asking without a drive time where there's no home. The phone app's one
+list, outside the groups, has no such button: it loads as it's scrolled.
 
 **Not tried:** a real phone.
 

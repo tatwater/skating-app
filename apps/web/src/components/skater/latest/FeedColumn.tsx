@@ -7,6 +7,8 @@ import {
   type FilterGroup,
   formatSeason,
   type LatestGroup,
+  LOAD_MORE,
+  LOAD_MORE_NONE,
   type PostCardData,
   reportsIn,
   seasonOf,
@@ -52,6 +54,8 @@ export interface FeedColumnProps {
   canLoadMore: boolean;
   loadingMore: boolean;
   onLoadMore: () => void;
+  /** The list or the group whose last page had nothing for it: its button says so. */
+  noneFor?: FilterGroup | 'list' | undefined;
   /** Every page is in. */
   exhausted: boolean;
   /** The matched lakes are a bounded list; when it was cut, how many it holds. */
@@ -81,6 +85,10 @@ export function FeedColumn(props: FeedColumnProps) {
       {leftOut && state !== 'loading' && !(state === 'feed' && props.groups) && (
         <TopBox leftOut={leftOut} />
       )}
+      {/* The button's own new words aren't read out to whoever is on it. */}
+      <p role="status" className="sr-only">
+        {props.noneFor !== undefined && 'No more found.'}
+      </p>
       {state === 'loading' ? (
         <FeedLoading />
       ) : state === 'feed' ? (
@@ -107,7 +115,7 @@ function FeedLoading() {
 
 function Feed(props: FeedColumnProps) {
   const { sections, groups, now, canLoadMore, loadingMore, onLoadMore, exhausted } = props;
-  const { bodiesShown, firstPostEnd, homeUnset = false } = props;
+  const { bodiesShown, firstPostEnd, homeUnset = false, noneFor } = props;
   const lastSection = sections.length - 1;
   return (
     <>
@@ -129,7 +137,7 @@ function Feed(props: FeedColumnProps) {
           <Skeleton className="h-28 w-full" />
         ) : canLoadMore ? (
           <Button className="min-w-[13.75rem]" data-attr="latest-load-more" onClick={onLoadMore}>
-            Load more
+            {noneFor === 'list' ? LOAD_MORE_NONE : LOAD_MORE}
           </Button>
         ) : null}
       </div>
@@ -185,7 +193,7 @@ function Groups({
   groups,
   ...props
 }: FeedColumnProps & { groups: readonly LatestGroup[] }): ReactNode {
-  const { canLoadMore, loadingMore, onMoreInGroup, loadingGroup, leftOut = null } = props;
+  const { canLoadMore, loadingMore, onMoreInGroup, loadingGroup, leftOut = null, noneFor } = props;
   const list = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLSpanElement>(null);
   const said = useFromTheTop(top, { warned: warningsInGroups(groups), leftOut });
@@ -244,7 +252,11 @@ function Groups({
                 disabled={loadingMore && !loading}
                 onClick={() => onMoreInGroup?.(key)}
               >
-                {held.length > 0 ? `Show ${held.length} more` : 'Load more'}
+                {held.length > 0
+                  ? `Show ${held.length} more`
+                  : noneFor === key
+                    ? LOAD_MORE_NONE
+                    : LOAD_MORE}
                 <span className="sr-only">: {label}</span>
               </Button>
             ) : (
@@ -354,6 +366,7 @@ function FeedEmpty({
   canLoadMore,
   loadingMore,
   onLoadMore,
+  noneFor,
   recentCold,
   now,
   onOpenLake,
@@ -367,7 +380,7 @@ function FeedEmpty({
   const loadMore =
     canLoadMore || loadingMore ? (
       <Button data-attr="latest-load-more" loading={loadingMore} onClick={onLoadMore}>
-        Load more
+        {noneFor === 'list' ? LOAD_MORE_NONE : LOAD_MORE}
       </Button>
     ) : null;
   const clearAll = (

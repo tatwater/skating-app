@@ -2,10 +2,11 @@ import * as Sentry from '@sentry/tanstackstart-react';
 import { api } from '@skating/convex/api';
 import {
   askLeftOut,
-  driveOrigin,
+  cameUpEmpty,
   type FeedFilters,
   type FilterGroup,
   filtersGroup,
+  filtersToAsk,
   type GroupStops,
   hasWeatherFilter,
   LATEST_HEADS_WAIT_MS,
@@ -14,10 +15,10 @@ import {
   noHomeLine,
   openGroup,
   type PostCardData,
+  type SoughtPage,
   saysGroups,
   splitLeftOut,
   withoutWeatherFilter,
-  withUsableRadius,
 } from '@skating/core';
 import { useCanGoBack, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { usePaginatedQuery, useQueries, useQuery } from 'convex/react';
@@ -101,8 +102,7 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   // A drive time with nowhere to start leaves nothing out, and the page says so (D677). It isn't asked for,
   // either: a server from before that would answer with no reports.
   const profile = useQuery(api.profiles.current, useSignedInArgs({}));
-  const homeless = profile != null && driveOrigin(profile, now) === undefined;
-  const value = homeless ? withUsableRadius(chosen, undefined) : chosen;
+  const { asked: value, homeUnset: homeless } = filtersToAsk(chosen, profile, now);
   const skaterArg = skater !== undefined ? { skater } : {};
 
   // ── The feed: the filtered list, or the search over it ───────────────────────────────────────
@@ -248,10 +248,20 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   const groups = grouped
     ? latestFeedGroups({ ...loaded, filters: value, units, stops })
     : undefined;
+  const [sought, setSought] = useState<SoughtPage>();
+  const rowsFor = (of: FilterGroup | 'list') => {
+    if (of === 'list') return rowCount;
+    const group = groups?.find((g) => g.key === of);
+    return group && group.rows.length + group.held.length;
+  };
+  const loadMoreFor = (of: FilterGroup | 'list') => {
+    setSought({ list: listKey, for: of, rows: rowsFor(of) ?? 0 });
+    page.loadMore(PAGE_SIZE);
+  };
   const moreInGroup = (key: FilterGroup) => {
     setAsked({ list: listKey, last: key, stops: openGroup(stops, key, loaded) });
     // What's already here is let in first; only a group with nothing waiting reads another page.
-    if (groups?.some((g) => g.key === key && g.held.length === 0)) page.loadMore(PAGE_SIZE);
+    if (groups?.some((g) => g.key === key && g.held.length === 0)) loadMoreFor(key);
   };
   const sections = grouped
     ? []
@@ -449,7 +459,12 @@ export function LatestPage({ search }: { search: LatestSearch }) {
             header={header}
             canLoadMore={status === 'CanLoadMore'}
             loadingMore={status === 'LoadingMore'}
-            onLoadMore={() => page.loadMore(PAGE_SIZE)}
+            onLoadMore={() => loadMoreFor('list')}
+            noneFor={cameUpEmpty(sought, {
+              list: listKey,
+              canLoadMore: status === 'CanLoadMore',
+              rowsFor,
+            })}
             exhausted={exhausted}
             bodiesShown={
               bodyResults !== undefined && !bodyResults.exhausted
