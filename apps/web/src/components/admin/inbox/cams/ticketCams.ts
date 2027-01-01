@@ -1,7 +1,9 @@
-import { cameraClock, cameraLink, cameraShowsNow, cameraStanding } from '@skating/core';
+import { cameraLink, cameraShowsNow, cameraStanding } from '@skating/core';
 
 import type { CommandGroup } from '@/components/kit/command-palette';
 import { shortAge } from '@/lib/ages';
+import { bodyConsoleHref } from '../../body/frame/bodySearch';
+import { camLit } from '../../body/tabs/cams/camsModel';
 import type { StaffCam, StaffCamRow } from '../../cams/camTypes';
 import { hideFacts, type TakeDownFact, takeDownFacts } from '../../cams/camWords';
 import { placingSearchFor } from '../../cams/placing/placingSearch';
@@ -96,9 +98,9 @@ export function replyOnceDown(cam: StaffCam): string {
   ].join('\n\n');
 }
 
-/** What skaters see of it now, in a word or two: "Picture, every 5 min". */
-export function showingWords(cam: StaffCam, now: number): string {
-  const shows = cameraShowsNow(cam.shows, cameraClock(now, cam.servedAt));
+/** What skaters see of it, in a word or two: "Picture, every 5 min". `at` is `useCameraClock`'s. */
+export function showingWords(cam: StaffCam, at: number): string {
+  const shows = cameraShowsNow(cam.shows, at);
   switch (shows.as) {
     case 'picture':
       return cam.usualIntervalMs === null
@@ -133,16 +135,16 @@ export function senderDomain(ticket: TicketItem['ticket']): string | null {
 
 // ── Where each fix is ───────────────────────────────────────────────────────────────────────────
 
-/** Its lake's page in the console, with the way back. */
-export const lakePath = (waterBodyId: string, here: string): string =>
-  `/admin/body/${encodeURIComponent(waterBodyId)}?${new URLSearchParams({ from: here })}`;
+/** The camera on its lake's page in the console, with the way back. */
+export const lakeCamPath = (cameraId: string, waterBodyId: string, here: string): string =>
+  `${bodyConsoleHref(waterBodyId, here, 'cams')}&${new URLSearchParams({ lit: camLit(cameraId) })}`;
 
 /** Where its pin and direction are set, and back to its lake. */
 export const placePath = (cam: { _id: string; waterBodyId: string | null }, here: string): string =>
   `/admin/corpus?${new URLSearchParams(
     placingSearchFor({
       item: cam._id,
-      from: cam.waterBodyId === null ? null : lakePath(cam.waterBodyId, here),
+      from: cam.waterBodyId === null ? null : lakeCamPath(cam._id, cam.waterBodyId, here),
     }),
   )}`;
 

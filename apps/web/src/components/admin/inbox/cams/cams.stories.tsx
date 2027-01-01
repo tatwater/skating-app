@@ -129,7 +129,7 @@ function FlagCam({ item, cam: start }: { item: FlagItem; cam: StaffCam }): React
       cam={cam}
       reasons={item.flags.map((f) => f.reason)}
       now={BOARD_NOW}
-      check={{ checking: false, checkNow: () => {} }}
+      check={{ checking: false, startsAt: null, checkNow: () => {} }}
       here="/admin/inbox"
       linkFor={storyLink}
       takeDown={<TakeDown cam={cam} onDone={setCam} />}

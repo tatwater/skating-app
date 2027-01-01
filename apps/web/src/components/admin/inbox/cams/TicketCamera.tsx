@@ -1,6 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { cameraClock, cameraLink, cameraShowsNow } from '@skating/core';
+import { cameraLink, cameraShowsNow } from '@skating/core';
 import { useRouterState } from '@tanstack/react-router';
 import { useMutation } from 'convex/react';
 import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
@@ -13,6 +13,7 @@ import { Section } from '@/components/kit/section-slug';
 import { CamPlayer } from '../../cams/CamPicture';
 import type { StaffCam, StaffCamRow } from '../../cams/camTypes';
 import { TakeDownCam } from '../../cams/TakeDownCam';
+import { useCameraClock } from '../../cams/useCameraClock';
 import { useInspectorContext } from '../../inspector/inspectorContext';
 import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../../reads/consoleReads';
 import { said } from '../../said';
@@ -25,7 +26,7 @@ import {
   askLine,
   type CamWants,
   camGroups,
-  lakePath,
+  lakeCamPath,
   replyOnceDown,
   senderDomain,
   showingWords,
@@ -62,7 +63,8 @@ export function TicketCameraView({
   onStartReply?: (() => void) | undefined;
   player?: (videoId: string) => ReactNode;
 }) {
-  const shows = cameraShowsNow(cam.shows, cameraClock(now, cam.servedAt));
+  const at = useCameraClock(now, cam.servedAt);
+  const shows = cameraShowsNow(cam.shows, at);
   const site = siteOf(cameraLink(cam.camera));
   const done = askDone(cam, wants);
   const facts = askFacts(cam, wants);
@@ -86,7 +88,7 @@ export function TicketCameraView({
               { label: W.lake, value: cam.waterBodyName ?? W.noLake },
               { label: W.site, value: <Domain>{site ?? W.noSite}</Domain> },
               ...(sender === null ? [] : [{ label: W.sender, value: <Domain>{sender}</Domain> }]),
-              { label: W.showing, value: showingWords(cam, now) },
+              { label: W.showing, value: showingWords(cam, at) },
             ]}
           />
           {lakeLink !== undefined && <div className="flex">{lakeLink}</div>}
@@ -127,7 +129,7 @@ function LakeChip({ cam }: { cam: StaffCam }) {
   if (cam.waterBodyId === null || cam.waterBodyName === null || linkFor === undefined) return null;
   return (
     <LinkChip
-      link={linkFor(lakePath(cam.waterBodyId, here))}
+      link={linkFor(lakeCamPath(cam._id, cam.waterBodyId, here))}
       label={W.toLake(cam.waterBodyName)}
       slot="ticket-camera-lake"
     />

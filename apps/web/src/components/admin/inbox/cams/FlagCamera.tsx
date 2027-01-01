@@ -12,7 +12,7 @@ import { useInspectorContext } from '../../inspector/inspectorContext';
 import { LinkChip } from '../blocks/LinkChip';
 import type { FlagMember } from '../handlers/Flag/flagTypes';
 import { CameraRead, useStaffCam } from './CameraRead';
-import { lakePath, placePath } from './ticketCams';
+import { lakeCamPath, placePath } from './ticketCams';
 
 type Reason = FlagMember['reason'];
 
@@ -35,7 +35,7 @@ const FIXABLE = Object.keys(FLAG_CAM_WORDS.fixes) as Fixable[];
 /** Where a flag's fix is made, or `null` where there's no page for it. */
 export function fixPath(cam: StaffCam, reason: Fixable, here: string): string | null {
   if (reason !== 'not_this_lake') return placePath(cam, here);
-  return cam.waterBodyId === null ? null : lakePath(cam.waterBodyId, here);
+  return cam.waterBodyId === null ? null : lakeCamPath(cam._id, cam.waterBodyId, here);
 }
 
 /**

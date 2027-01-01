@@ -53,8 +53,7 @@ export const HEALTH_FAMILY_PAGE: Readonly<Record<HealthFamily, HealthFamilyPage>
   lists: 'built',
   people: 'built',
   geometry: 'built',
-  // B10's console pull request builds it, and says so here.
-  lakeCams: 'mocked',
+  lakeCams: 'built',
   machinery: 'health',
 };
 
@@ -153,7 +152,7 @@ export const HEALTH_FAMILY_OF: Readonly<Record<string, HealthFamily>> = {
   'retry parked body geometry': 'geometry',
   'repair body geometry drift': 'geometry',
   'find bodies missing geometry': 'geometry',
-  // Lake cams (B10 §6; drawn, not built).
+  // Lake cams (B10 §6).
   'check lake cams': 'lakeCams',
   'erase old youtube data': 'lakeCams',
   // Machinery: the backbone's own upkeep, on Health.

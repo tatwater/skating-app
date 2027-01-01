@@ -440,6 +440,7 @@ describe('a row’s words and where it goes', () => {
         'lists',
         'people',
         'geometry',
+        'lakeCams',
       ].includes(healthFamilyOf(job) as string);
       expect(link.kind).toBe(built ? 'page' : 'drawer');
     }
@@ -532,6 +533,7 @@ describe('the family grouping', () => {
       ['lists', '/admin/machinery/lists'],
       ['people', '/admin/machinery/people'],
       ['geometry', '/admin/machinery/geometry'],
+      ['lakeCams', '/admin/machinery/lake-cams'],
     ]);
     const corpus = families[0]?.rows[0];
     expect(corpus).toMatchObject({ schedule: 'By hand', lastAt: at(13, 31) });

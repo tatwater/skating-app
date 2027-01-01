@@ -68,6 +68,8 @@ export const RETURN_PATHS = [
   '/admin/inbox',
   // A person's record sheet's *Opens* (8.10): back to the person, the sheet on the same item.
   '/admin/people',
+  // A lake cam's *Edit*: back to the camera on Machinery's page.
+  '/admin/machinery/lake-cams',
 ] as const;
 
 /** Where the place control and ⇧⏎ go when no `from` came with the link: the Corpus list. */
