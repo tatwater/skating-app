@@ -293,6 +293,10 @@ describe('opening', () => {
   });
 
   it('records nothing for an edit a door already recorded', async () => {
+    h.openWebDoor.mockImplementation(async () => ({
+      ...freshSheet('b1'),
+      mode: { kind: 'edit', reportId: 'r1' },
+    }));
     const router = renderAt('/');
     await screen.findByText('Explore');
     await act(() =>
@@ -337,6 +341,10 @@ describe('opening', () => {
   it.each([
     ['the browser’s Forward', null],
     ['its address, over a new report left open', { ...freshSheet('b1'), dirty: true }],
+    [
+      'its address, over another report’s edit',
+      { ...freshSheet('b1'), mode: { kind: 'edit' as const, reportId: 'r2' } },
+    ],
   ])('an edit still being saved isn’t opened again from before it, by %s', async (_, kept) => {
     const words = /^Your last changes haven’t been saved yet/;
     h.openWebDoor.mockImplementation(async () => ({
@@ -357,6 +365,24 @@ describe('opening', () => {
     expect(h.openWebDoor).toHaveBeenCalledOnce();
     expect(screen.queryByText(words)).toBeNull();
     expect(opened()).toEqual([['report_sheet_opened', { entry: 'edit' }]]);
+  });
+
+  it('another report’s edit isn’t drawn under this one’s address while this one is fetched', async () => {
+    h.status = 'offline';
+    let answer = (_: unknown) => {};
+    h.openWebDoor.mockImplementation(async (_c, params: { edit?: string }) =>
+      params.edit === 'r2'
+        ? { ...freshSheet('b1'), mode: { kind: 'edit', reportId: 'r2' } }
+        : new Promise((done) => (answer = done)),
+    );
+    const router = renderAt('/?post=r2');
+    await screen.findByTestId('sheet');
+    await act(() => router.navigate({ to: '/', search: { post: 'r1' } } as never));
+    expect(await screen.findByText(/^No connection/)).toBeInTheDocument();
+    expect(screen.queryByTestId('sheet')).toBeNull();
+    await act(async () => answer({ ...freshSheet('b1'), mode: { kind: 'edit', reportId: 'r1' } }));
+    expect(await screen.findByTestId('sheet')).toBeInTheDocument();
+    expect(getSheet()?.mode).toMatchObject({ reportId: 'r1' });
   });
 
   it('the form that’s being saved is still there after a crash', async () => {

@@ -568,8 +568,13 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   const savingEdit = useSending(
     sheet?.mode.kind === 'edit' ? editOfReport(sheet.mode.reportId) : '',
   );
-  // A new report left open behind the edit isn't what this door opens.
-  const behind = editWaiting && sheet?.mode.kind === 'create' && !postCreateSent(attempt);
+  // An edit's door draws that report's edit and nothing else: not a new report left open behind it, nor
+  // another report's edit that was up as the address changed.
+  const behind =
+    door.kind === 'edit' &&
+    sheet !== null &&
+    !restoreMatchesDoor(sheet, webDoorParams(door)) &&
+    !postCreateSent(attempt);
   const ready = sheet !== null && !behind && !restoring && !waiting && error === null;
   const startOn =
     sheet !== null && door.kind === 'new' && door.waterBodyId !== undefined
