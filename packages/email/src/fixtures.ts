@@ -151,6 +151,12 @@ export const GROUP_POST_SPARSE: GroupPostInput = {
   ],
 };
 
+/** Whom a spot held, as the server says it: by the first name the links use. */
+const heldOn = (first: string, day: string) => ({
+  held: `${first} on ${day}`,
+  didnt: `${first} on ${day}`,
+});
+
 /** A section's readings as the server hands them over: the facts, and the warning when they carry one. */
 export function readingsOf(words: ShareReportWords): Pick<GroupPostSection, 'facts' | 'thinIce'> {
   const thinIce = thinIceOf(words.iceThickness);
@@ -191,6 +197,7 @@ export const GROUP_POST_THIN_ICE: GroupPostInput = {
             { method: 'estimated', supportable: false, where: { sector: 'N' } },
           ],
         },
+        held: heldOn('Robin', 'Dec 16'),
         thinIceContext: {
           reach: 'near_shore',
           company: 'with_others',
@@ -345,6 +352,7 @@ export const GROUP_POST_ACCIDENT_THIN_ICE: GroupPostInput = {
             { valueCm: 3.81, method: 'estimated', supportable: false, where: { sector: 'E' } },
           ],
         },
+        held: heldOn('Pat', 'Jan 9'),
       }),
       reportHref: `${WEB}/report/k57ex3`,
       accident: { who: ['me'], at: jan9(12, 4), whyWeak: ['thin_spot'], gotOut: ['self'] },

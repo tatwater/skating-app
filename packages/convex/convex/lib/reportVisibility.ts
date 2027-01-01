@@ -170,6 +170,7 @@ export async function servedReport(
     accidentAddedAt: _added,
     answeredAgain: _again,
     movedThenTakenBack: _gone,
+    hazardIdsLeftOut: _unticked,
     ...rest
   } = shown;
   return accident === undefined ? rest : { ...rest, accident: accidentForReaders(accident) };

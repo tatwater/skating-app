@@ -141,4 +141,25 @@ describe('the thickness on a card', () => {
       ),
     );
   });
+
+  it('isn’t beside a thin ice mark with no figure either, or it would read as that ice’s', () => {
+    const card = (over: object) =>
+      buildFeedCardView(
+        {
+          iceTypes: [],
+          surfaceTags: [],
+          bodyName: 'Goose Pond',
+          skateEndTime: 0,
+          photoThumbUrls: [],
+          thicknessFound: [{ method: 'measured', count: 1, figure: { valueCm: 12.7 } }],
+          ...over,
+        } as unknown as FeedCardData,
+        1,
+      );
+    expect(card({}).thicknessLabels).toEqual(['5″ · measured once']);
+    expect(card({ thinIceMarked: true })).toMatchObject({
+      thinIceLabel: 'Thin ice marked',
+      thicknessLabels: [],
+    });
+  });
 });

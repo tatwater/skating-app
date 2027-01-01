@@ -8,7 +8,7 @@ import {
   NOTHING_OFFERED,
   type OfferedList,
   offeredHazards,
-  optOutsFromSavedRefs,
+  optOutsAsSent,
   PASSED_VERDICTS,
   type PassedHazard,
   type PassedTrackPoint,
@@ -17,13 +17,14 @@ import {
   sectionSummary,
   selectedValues,
   toggleBundleOptOut,
+  withBundleCandidates,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { Button, Text, XStack, YStack } from 'tamagui';
 import { accidentCandidateIds, accidentSpotOf } from '../../lib/accidentPin';
-import { getTrack } from '../../lib/draftStore';
+import { getTrack, listHazardItems } from '../../lib/draftStore';
 import { HazardBundlePrompt } from '../HazardBundlePrompt';
 import { spotRow } from './AccidentSpot';
 import { SheetChip } from './SheetChip';
@@ -123,14 +124,10 @@ export function HazardsSection({
     (ids: string[]) =>
       setReport(
         (r) => {
-          const applySaved =
-            r.savedHazardRefs !== undefined && r.bundleCandidateIds.length === 0 && ids.length > 0;
+          const next = withBundleCandidates(r, ids);
           return {
-            ...r,
-            bundleCandidateIds: ids,
-            ...(applySaved
-              ? { unbundledHazardIds: optOutsFromSavedRefs(ids, r.savedHazardRefs ?? []) }
-              : {}),
+            ...next,
+            unbundledHazardIds: optOutsAsSent(next.unbundledHazardIds, listHazardItems()),
           };
         },
         // The candidates arriving is the prompt's doing, not an edit.

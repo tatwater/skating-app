@@ -13,7 +13,6 @@ import {
   NO_KNOWN_HAZARDS,
   type OfferedFrom,
   offeredOrderWords,
-  optOutsFromSavedRefs,
   PASSED_VERDICTS,
   type PassedHazard,
   type PassedTrackPoint,
@@ -24,6 +23,7 @@ import {
   selectedValues,
   theRestWords,
   toggleBundleOptOut,
+  withBundleCandidates,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useCallback, useMemo, useRef } from 'react';
@@ -196,15 +196,7 @@ export function HazardsPanel({
           // The same set again is no change at all — returned as is, so the store sees nothing
           // (no write, no persist, no re-render).
           if (sameIds(r.bundleCandidateIds, ids)) return r;
-          const applySaved =
-            r.savedHazardRefs !== undefined && r.bundleCandidateIds.length === 0 && ids.length > 0;
-          return {
-            ...r,
-            bundleCandidateIds: ids,
-            ...(applySaved
-              ? { unbundledHazardIds: optOutsFromSavedRefs(ids, r.savedHazardRefs ?? []) }
-              : {}),
-          };
+          return withBundleCandidates(r, ids);
         },
         // The candidates arriving is the prompt's doing, not an edit.
         { quiet: true },

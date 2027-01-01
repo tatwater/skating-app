@@ -329,6 +329,22 @@ describe('BountyPanel', () => {
     expect(within(rows[1] as HTMLElement).queryByText(/thin ice/i)).toBeNull();
   });
 
+  it('names what a candidate’s author marked there that day', async () => {
+    const [first, second] = DETAIL.fulfillingReports;
+    seed({
+      fulfillingReports: [
+        { ...first, skateQuality: undefined, hazardTypes: ['wet_crack', 'open_water'] },
+        second,
+      ],
+    });
+    renderPanel();
+    await screen.findByRole('dialog', { name: 'Mascoma North' });
+    const marks = [...document.querySelectorAll('[data-slot="bounty-candidate"]')].map((row) =>
+      [...row.querySelectorAll('[data-attr="hazard-mark"]')].map((mark) => mark.textContent),
+    );
+    expect(marks).toEqual([['Open water / lead', 'Wet / working crack'], []]);
+  });
+
   it('marks a candidate where someone went through', async () => {
     seed({
       fulfillingReports: [

@@ -332,9 +332,9 @@ describe('thin ice', () => {
       'Thin ice reported: 1.5″.',
       THIN_ICE_LINE,
       'Clear black ice, the smoothest',
-      '1.5″ (measured), held',
+      '1.5″ (measured), held Robin on Dec 16',
       '3 pokes (poke test)',
-      'Didn’t hold',
+      'Didn’t hold Robin on Dec 16',
       '3 readings, south end and north end',
       'Stayed near shore · with others · had ice claws, throw rope, dry clothes',
       '02 · TAMARACK LAKE',
@@ -356,7 +356,7 @@ describe('thin ice', () => {
     }
     // Each reading says where it was, and they line up over the line that counts them.
     expect(r.text).toMatch(
-      /THICKNESS: {2}1\.5″ .*, south end\n {12}3 pokes .*\n {12}Didn’t hold, north end\n {12}3 readings/,
+      /THICKNESS: {2}1\.5″ .*, south end\n {12}3 pokes .*\n {12}Didn’t hold Robin on Dec 16, north end\n {12}3 readings/,
     );
     expect(r.html).toMatch(/<strong[^>]*>If someone goes in, call 911 first\.<\/strong>/);
     // The bold start is bold, and nothing folds or runs a script.

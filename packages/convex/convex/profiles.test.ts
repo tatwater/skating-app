@@ -659,11 +659,26 @@ describe('profiles.publicByIds', () => {
     expect(result[ada]).toEqual({
       username: 'ada',
       displayName: 'Ada Lovelace',
+      givenName: 'Ada',
       trustClass: 'new',
     });
-    expect(result[bob]).toEqual({ username: 'bob', displayName: 'Bob Builder', trustClass: 'new' });
+    expect(result[bob]).toMatchObject({ username: 'bob', displayName: 'Bob Builder' });
     expect(result[ghost]).toBeUndefined();
     expect(Object.keys(result)).toHaveLength(2);
+  });
+
+  test('gives the name somebody goes by alone, and none of an account that’s gone or going', async () => {
+    const t = convexTest(schema, modules);
+    const { id } = await provision(t, 'clerk_mary', 'mary');
+    const named = async (over: object) => {
+      await t.run((ctx) => ctx.db.patch(id, { givenName: 'Mary Ann', ...over }));
+      return (await t.withIdentity(READER).query(api.profiles.publicByIds, { profileIds: [id] }))[
+        id
+      ];
+    };
+    expect(await named({})).toMatchObject({ givenName: 'Mary Ann' });
+    expect(await named({ deletionRequestedAt: 1 })).not.toHaveProperty('givenName');
+    expect(await named({ status: 'deleted' })).not.toHaveProperty('givenName');
   });
 });
 

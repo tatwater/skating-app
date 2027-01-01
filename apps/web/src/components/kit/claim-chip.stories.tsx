@@ -11,7 +11,7 @@ function Claims() {
     <div className="flex flex-wrap gap-(--space-1_5)">
       <ClaimChip tone="bad">3.5″ measured</ClaimChip>
       <ClaimChip>black ice</ClaimChip>
-      <ClaimChip>still open, south end</ClaimChip>
+      <ClaimChip>open water, south end</ClaimChip>
     </div>
   );
 }

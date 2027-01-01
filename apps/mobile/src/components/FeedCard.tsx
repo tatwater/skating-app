@@ -1,6 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-native-fontawesome';
 import { faStar } from '@fortawesome/sharp-solid-svg-icons';
-import { buildFeedCardView, type FeedCardData } from '@skating/core';
+import { buildFeedCardView, CONFLICTING_LABEL, type FeedCardData } from '@skating/core';
 import { Image, ScrollView } from 'react-native';
 import { Text, useTheme, XStack, YStack } from 'tamagui';
 import { useUnits } from '../lib/unitsStore';
@@ -129,9 +129,11 @@ export function FeedCard({
       {card.accidentLabel ||
       card.suitabilityLabel ||
       card.thinIceLabel ||
+      card.hazardLabels.length > 0 ||
       card.qualityLabel ||
       card.vantageLabel ||
       card.sightingLabels.length > 0 ||
+      card.conflicting ||
       chips.length > 0 ? (
         <XStack gap="1-5" flexWrap="wrap" alignItems="center">
           {/* Someone went through (D503): first, whatever else the report says. */}
@@ -142,12 +144,19 @@ export function FeedCard({
           ) : null}
           {/* The thin-ice mark (D502), before "Great": the surface can be wonderful and the risk high. */}
           {card.thinIceLabel ? <Badge tone="warning">{card.thinIceLabel}</Badge> : null}
+          {/* What else they marked there that day (D657): the worst named, the rest counted. */}
+          {card.hazardLabels.map((label) => (
+            <Badge key={label} tone="warning">
+              {label}
+            </Badge>
+          ))}
           {card.qualityLabel ? <Badge tone="solid">{card.qualityLabel}</Badge> : null}
           {/* Provenance a reader needs (D191): only off the ice, where it changes how a chip reads. */}
           {card.vantageLabel ? <Badge>{card.vantageLabel}</Badge> : null}
           {card.sightingLabels.map((label) => (
             <Badge key={label}>{label}</Badge>
           ))}
+          {card.conflicting ? <Badge>{CONFLICTING_LABEL}</Badge> : null}
           {chips.map((chip) => (
             <Badge key={chip}>{chip}</Badge>
           ))}

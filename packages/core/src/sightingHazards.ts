@@ -1,7 +1,7 @@
 /**
  * The pin a sighting implies (D210). A skater who saw open water or skim ice on part of the lake
  * they did not skate has reported a hazard there, whichever control they used to say it: the
- * sighting is the reader's line (*Still open, south end*), and the hazard is the map pin that
+ * sighting is the reader's line (*Open water, south end*), and the hazard is the map pin that
  * decays, clusters and warns — the safety object (D3). So a located `open` / `skim` sighting
  * derives an `open_water` / `thin_ice` hazard at report create, on the server, for every client.
  *
@@ -164,16 +164,25 @@ const FROM_AN_ANSWER = 'Seen, not skated: ';
 export const answerPinWords = (answer: string): string => `${FROM_AN_ANSWER}${answer}`;
 
 /**
- * What a person wrote on a hazard, if they did. One made from an answer before pins were told apart
- * (`fromSighting`) is known by its words.
+ * A hazard's words as a reader has them now. One an answer put up before water seen open was called *Open
+ * water* (D658) is stored with what that answer said then.
  */
+export const hazardWordsNow = (description: string): string =>
+  description.startsWith(`${FROM_AN_ANSWER}Still open`)
+    ? description.replace('Still open', SIGHTING_LABELS.open)
+    : description;
+
+/**
+ * Did an answer put this up? One made before pins were told apart (`fromSighting`) is known by its words.
+ */
+export const isAnswerPin = (pin: { description?: string; fromSighting?: string }): boolean =>
+  pin.fromSighting !== undefined || pin.description?.startsWith(FROM_AN_ANSWER) === true;
+
+/** What a person wrote on a hazard, if they did. */
 export const wroteOnHazard = (pin: {
   description?: string;
   fromSighting?: string;
-}): string | undefined =>
-  pin.fromSighting !== undefined || pin.description?.startsWith(FROM_AN_ANSWER)
-    ? undefined
-    : pin.description || undefined;
+}): string | undefined => (isAnswerPin(pin) ? undefined : pin.description || undefined);
 
 /**
  * What a report tells its author of a hazard they moved, and then took back: about the marker, never the ice

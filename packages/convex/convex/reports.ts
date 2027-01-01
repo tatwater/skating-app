@@ -82,6 +82,7 @@ import {
 import { keepAndWithdrawHeld } from './lib/photoWithdraw';
 import { refreshPostLatestSkateEnd, refreshPostSearchText, syncPostPhotos } from './lib/postSync';
 import { followReportAccess, reportAccessArgs } from './lib/reportAccess';
+import { marksCache, type RowMarks, rowMarks } from './lib/reportMarks';
 import { followReport } from './lib/reportPins';
 import { syncReportSubAreas } from './lib/reportSubAreas';
 import { getViewableReport, loadBlockedAuthorIds, servedReport } from './lib/reportVisibility';
@@ -187,12 +188,16 @@ export const listByWaterBody = query({
     if (await signedOut(ctx)) return NO_PAGE;
     const viewer = await getCurrentProfile(ctx);
     const result = await pageBodyReports(ctx, args);
+    const marks = marksCache();
     // Served docs honor the put-in opt-out and keep an accident's staff answer back (`servedReport`);
     // the rows themselves are untouched.
-    return {
-      ...result,
-      page: await Promise.all(result.page.map((r) => servedReport(ctx, r, viewer))),
-    };
+    const served = await Promise.all(result.page.map((r) => servedReport(ctx, r, viewer)));
+    // What each author marked comes beside them, as a card has it (D657). The phone's list is this one.
+    const page: ((typeof served)[number] & RowMarks)[] = [];
+    for (const [i, r] of result.page.entries()) {
+      page.push({ ...(served[i] as (typeof served)[number]), ...(await rowMarks(ctx, r, marks)) });
+    }
+    return { ...result, page };
   },
 });
 

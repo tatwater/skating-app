@@ -228,6 +228,8 @@ export interface ReportDraft {
   activityId?: string;
   /** The author's own hazards to bundle into this report (D55) — see `HazardRef`. */
   hazardRefs?: HazardRef[];
+  /** The ones they were offered and unticked: the report never lists them as theirs that day (D655). */
+  leftOutHazardRefs?: HazardRef[];
   /**
    * Flush checkpoint: the condition alerts (D197) already filed for this Report, by reason — filed
    * after the Post exists (they carry its id as provenance), each on its own idempotency key, so a
@@ -361,6 +363,7 @@ export function createReportDraft(args: {
   /** A flush checkpoint an edit carries forward, so a re-save does not re-resolve the track. */
   activityId?: string;
   hazardRefs?: HazardRef[];
+  leftOutHazardRefs?: HazardRef[];
 }): ReportDraft {
   if ((args.form === undefined) === (args.sheet === undefined)) {
     throw new Error('A report draft carries a sheet or a form, and exactly one');
@@ -380,6 +383,8 @@ export function createReportDraft(args: {
     ...(args.hazardRefs !== undefined && args.hazardRefs.length > 0
       ? { hazardRefs: args.hazardRefs }
       : {}),
+    // Kept when it's empty: that they left none out is known, and a draft without it doesn't know.
+    ...(args.leftOutHazardRefs !== undefined ? { leftOutHazardRefs: args.leftOutHazardRefs } : {}),
   };
 }
 
@@ -731,7 +736,8 @@ export function referencedHazardLocalIds(drafts: readonly PostDraft[]): Set<stri
   const ids = new Set<string>();
   for (const d of drafts)
     for (const r of d.reports)
-      for (const ref of r.hazardRefs ?? []) if (ref.localId !== undefined) ids.add(ref.localId);
+      for (const ref of [...(r.hazardRefs ?? []), ...(r.leftOutHazardRefs ?? [])])
+        if (ref.localId !== undefined) ids.add(ref.localId);
   return ids;
 }
 
@@ -925,6 +931,7 @@ export interface PostFlushEffects {
       photoIds: string[];
       activityId?: string;
       attachHazardIds?: string[];
+      leaveOutHazardIds?: string[];
     })[];
   }): Promise<{ postId: string; reportIds: string[] }>;
   /**
@@ -1114,6 +1121,7 @@ export async function flushPost(
       input: ReportInput;
       waterBodyId: string;
       attachHazardIds: string[];
+      leaveOutHazardIds: string[];
     }[] = [];
     for (const original of d.reports) {
       let r = original;
@@ -1178,6 +1186,17 @@ export async function flushPost(
         r = { ...r, hazardRefs: refs };
         await saveReport(r);
       }
+      // The ones they unticked (D655). One still waiting in the hazard queue holds nothing back: the worst
+      // is that the report lists a hazard its author did mark there that day.
+      const leaveOutHazardIds: string[] = [];
+      for (const ref of r.leftOutHazardRefs ?? []) {
+        let hazardId = ref.hazardId;
+        if (hazardId === undefined && ref.localId !== undefined && effects.resolveHazardId) {
+          const resolution = await effects.resolveHazardId(ref.localId);
+          if (resolution.kind === 'sent') hazardId = resolution.hazardId;
+        }
+        if (hazardId !== undefined) leaveOutHazardIds.push(hazardId);
+      }
       // The pins a server failure sent on their own (B07) go with the Report as bundled hazards —
       // only those whose sighting it still has. One past the Report's hazard cap, or whose author
       // may no longer post hazards, the server leaves off rather than refusing the Report.
@@ -1203,7 +1222,7 @@ export async function flushPost(
         if (photosRefusal !== null) throw new PermanentFlushError(leg(r, photosRefusal));
       }
 
-      checked.push({ report: r, input, waterBodyId, attachHazardIds });
+      checked.push({ report: r, input, waterBodyId, attachHazardIds, leaveOutHazardIds });
     }
 
     if (!createSent) {
@@ -1231,7 +1250,7 @@ export async function flushPost(
     /** The ids of the Report photos left out of this create (`leftOut` is a count of them). */
     const leftOutIds = new Set<string>();
     const prepared: Parameters<PostFlushEffects['createPost']>[0]['reports'] = [];
-    for (const { report, input, waterBodyId, attachHazardIds } of checked) {
+    for (const { report, input, waterBodyId, attachHazardIds, leaveOutHazardIds } of checked) {
       let r = report;
 
       // 4. Upload photos, checkpointing each storageId / photoId the instant it lands (so a partial
@@ -1324,6 +1343,7 @@ export async function flushPost(
         photoIds,
         ...(activityId !== undefined ? { activityId } : {}),
         ...(attachHazardIds.length > 0 ? { attachHazardIds } : {}),
+        ...(leaveOutHazardIds.length > 0 ? { leaveOutHazardIds } : {}),
       });
     }
 

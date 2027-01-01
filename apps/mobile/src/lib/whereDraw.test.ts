@@ -52,7 +52,7 @@ const lake: WhereLake = {
 const named: Where = { extent: 'patches', point: landmarkPoint(POINT, 75) };
 const askOf = (over: Partial<WhereAsk> = {}): WhereAsk => ({
   reportId: 'r1',
-  question: 'Where is it still open?',
+  question: 'Where was the open water?',
   where: named,
   type: 'open_water',
   lake,

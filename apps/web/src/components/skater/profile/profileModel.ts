@@ -1,15 +1,17 @@
 import {
+  cardHazardLabels,
+  type HazardType,
   SKATE_QUALITY_LABELS,
   type SkateQuality,
   type ThinIce,
   TRUST_CLASS_LABELS,
   type TrustClass,
+  thinIceLabel,
   type Units,
   yearIfOld,
 } from '@skating/core';
 import { accidentMarkOf } from '@/lib/accidentWords';
 import { expiresLabel } from '../panels/panelTime';
-import { thinIceMark } from '../thinIce/thinIceWords';
 
 /**
  * The profile page's words, worked out once (row 6). Pure, so every date and plural is tested
@@ -110,6 +112,10 @@ export interface BountyDetail {
     skateQuality?: SkateQuality;
     /** The thin-ice warning, as a card carries it (D502). */
     thinIce?: ThinIce;
+    /** What its author marked there that day (D655, D657). */
+    thinIceMarked?: true;
+    hazardTypes?: HazardType[];
+    hazardsUnread?: true;
     /** Someone went through (D503). */
     wentThrough?: true;
   }[];
@@ -162,7 +168,8 @@ export function bountyCards(
           dayKicker(r.skateEndTime, now, timeZone),
           accidentMarkOf(r),
           r.skateQuality ? SKATE_QUALITY_LABELS[r.skateQuality] : null,
-          thinIceMark(r.thinIce, units),
+          thinIceLabel(r, units),
+          ...cardHazardLabels(r.hazardTypes, r.hazardsUnread),
         ]
           .filter(Boolean)
           .join(' · '),

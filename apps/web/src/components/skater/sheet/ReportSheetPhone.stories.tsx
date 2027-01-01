@@ -951,21 +951,21 @@ export const TheFrameStaysPut: Story = {
   },
 };
 
-/** *Where was it still open?* opened from a chip at the foot of what can be seen: all of it comes up. */
+/** *Where was the open water?* opened from a chip at the foot of what can be seen: all of it comes up. */
 function OpensAWhere() {
   const [open, setOpen] = useState(false);
   return (
     <div className="h-svh overflow-y-auto">
       <div className="h-[85svh]" />
       <button type="button" data-slot="the-chip" className="h-10" onClick={() => setOpen(true)}>
-        Still open
+        Open water
       </button>
       <WhereCards
         cards={[
           {
             id: 'open',
-            label: 'Still open',
-            question: 'Where was it still open?',
+            label: 'Open water',
+            question: 'Where was the open water?',
             where: undefined,
             onChange: fn(),
           },

@@ -41,7 +41,7 @@ describe('whereCardsFor — the where cards both sheets render (Greptile P2 on #
       state = sheetReducer(state, a);
     };
     const words = {
-      label: (t: string) => (t === 'open' ? 'Still open' : t),
+      label: (t: string) => (t === 'open' ? 'Open water' : t),
       question: () => 'Where?',
     };
     let cards = whereCardsFor(state, 'sightings', dispatch, words);
@@ -50,8 +50,8 @@ describe('whereCardsFor — the where cards both sheets render (Greptile P2 on #
     expect(added).toBe('sightings:open#2');
     cards = whereCardsFor(state, 'sightings', dispatch, words);
     expect(cards.map((c) => [c.id, c.label, c.question])).toEqual([
-      ['sightings:open', 'Still open', 'Where?'],
-      ['sightings:open#2', 'Still open (2)', 'Where?'],
+      ['sightings:open', 'Open water', 'Where?'],
+      ['sightings:open#2', 'Open water (2)', 'Where?'],
     ]);
     cards[1]?.onChange({ sector: 'N' });
     expect(whereMarkText(state, 'sightings', 'open')).toBe('◆ S +1');

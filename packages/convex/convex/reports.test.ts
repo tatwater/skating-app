@@ -376,7 +376,7 @@ describe('reports.create', () => {
         type: 'open_water',
         geometryKind: 'polygon',
         originReportId: reportId,
-        description: 'Seen, not skated: Still open, south end',
+        description: 'Seen, not skated: Open water, south end',
       });
       const report = await t.run((ctx) => ctx.db.get(reportId));
       expect(report?.hazardIdsCreated).toEqual([hazards[0]?._id]);

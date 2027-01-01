@@ -2,6 +2,7 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   buildLakeCaption,
+  CONFLICTING_LABEL,
   contourBodyKey,
   describeLakeDepth,
   describeSubAreaHeader,
@@ -50,7 +51,7 @@ import { RequestButtons } from './RequestLake';
 import { SeasonEmptyState, SeasonFilter, useResetBrowseSeason } from './SeasonFilter';
 import { StandingNotice } from './StandingNotice';
 import { SubAreaSpread } from './SubAreaSpread';
-import { ThinIceMark } from './ThinIce';
+import { HazardMarks, ThinIceMark } from './ThinIce';
 import { WeatherPlacePicker } from './WeatherPlacePicker';
 import { WindExposure } from './WindExposure';
 
@@ -607,6 +608,8 @@ function ReportFeed({
               </XStack>
               {report.accident ? <AccidentMark /> : null}
               <ThinIceMark row={report} />
+              <HazardMarks row={report} />
+              {report.conflicting ? <Badge>{CONFLICTING_LABEL}</Badge> : null}
               {report.iceTypes.length > 0 ? (
                 <XStack gap="1-5" flexWrap="wrap">
                   {iceTypeKeys(report.iceTypes).map((iceType) => (
