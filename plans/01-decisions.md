@@ -18314,8 +18314,10 @@ track. A photo the app had put on the map from the photo's own location still sh
 - **With no launch, lot or track known, every spot the app placed is held back.** The report's point is then the lake's own default,
   where nobody got on, so no photo can be said to be far enough away, and somebody who left the launch out to keep it private
   would have had no cover. D478 fails closed the same way. It goes too for a launch, a lot or a track the report names that has
-  since been deleted.
-- **The words by the switch name each place that's measured from**, so nobody who gave only a lot takes the launch to be covered.
+  since been deleted, and for a launch its author took off in an edit: the old spot is off the report, not kept as where they got on.
+  A watch skate that was only ever kept without its points isn't a track deleted, and goes by the launch they picked.
+- **The words by the switch name each place that's measured from**, so nobody who gave only a lot takes the launch to be covered. They
+  promise a picked spot "from now on", since a photo already posted, or sent by an older app, can't say its spot was picked.
 - **While the account stands it's decided when a report is read, and nothing is erased.** It goes for reports already posted, and for a launch hidden in
   a later edit; showing the launch again brings the spots back. An email to a group already sent stays as it went.
 - **Thickness readings keep theirs** (D58), and a hazard its own place: somebody put each of those on the map to be seen.

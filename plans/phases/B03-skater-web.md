@@ -3644,19 +3644,30 @@ somebody's choice: it stays and can still be moved. Taken off the map, it goes b
 with no other mark reads as the file's.
 
 **As a watch's track is erased** (`releaseReportTrack`), the spots it held back come off in the same write, so a second run has nothing
-to do. A page looks at 300 photos at most, three full reports. It takes 25 tracks where it took 200: 110 of the longest tracks
-were more than one write may read, and that account would never have finished being deleted.
+to do. A page looks at 300 photos at most, three full reports.
+
+**Every pass over a departing account's tracks reads 25 at a time** (`TRACK_PAGE`, `lib/contentPurge.ts`): this one, the pass before it
+that takes the unpublished recordings off, and the same pass in the 30 days before. About a hundred of the longest tracks are all one
+transaction may read. Both passes are tested over 130 of them, from the request and to the end of the deletion.
+
+**A launch taken off in an edit** is sent as `point: null`, as a lot already was, and the report goes back to the lake's default point with
+no `pointPlaced`. So the lake's markers, the group email's map, the bay, the town, the sheet reopened and the photos all stop going by it. An
+older app leaves the point out, which means "leave it alone"; there it's taken off only when the listed launch went with it.
 
 **The server goes out first.** An older one refuses a photo that says who placed it, and the report with it. Both websites wait for
-their server's deploy, so neither can get ahead. A phone build has to follow the deploy of the server it talks to. A pull
+their server's deploy, so neither can get ahead. The same goes for `point: null`. A phone build has to follow the deploy of the server it talks to. A pull
 request's preview talks to dev, so until this is merged a photo placed by hand can't be sent from there.
 
 **What the reviews found.** The matched launch wasn't measured from, nor the lot; deleting an account would have shown the spots a
 watch's track had held back; the phone's *Place* passed for a spot picked by hand; and a report with nothing to measure from was
-covered by nothing. All are fixed.
+covered by nothing. A second review found the pass that reads tracks before the last one, the launch taken off in an edit, the watch skate
+kept without its points, and words by the switch that weren't true of a photo already posted. All are fixed.
 
 **What it left.**
 
+- A launch taken off in an edit before this is still on that report, and nothing says which those are. Taking it off again clears it.
+- The download of somebody's data reads all their tracks at once, and three reads for one lake take up to 200 or 400. Each could pass what one
+  transaction may read, with enough of the longest tracks.
 - The author isn't told, on the report or in the sheet, which of their photos others see without a spot.
 
 **Not tried:** a signed-in app, or a real phone.

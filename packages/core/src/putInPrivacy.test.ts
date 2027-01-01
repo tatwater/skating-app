@@ -29,7 +29,10 @@ describe('the copy', () => {
     expect(SHOW_PUT_IN_EXPLAINER).toMatch(
       /near the launch or lot you picked, or near either end of your path/,
     );
-    expect(SHOW_PUT_IN_EXPLAINER).toMatch(/unless you picked the spot yourself/);
+    // Not of one posted already, or sent by an older app: neither says who picked its spot.
+    expect(SHOW_PUT_IN_EXPLAINER).toMatch(
+      /If you pick a photo's spot on the map from now on, it still shows/,
+    );
     expect(SHOW_PUT_IN_EXPLAINER).toMatch(/With no launch, lot or path, that goes for every photo/);
   });
 

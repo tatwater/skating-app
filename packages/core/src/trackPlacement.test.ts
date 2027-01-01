@@ -12,6 +12,7 @@ import {
   reportDraftPlacementIds,
 } from './draftQueue';
 import { haversineMeters, type LatLng } from './geometry';
+import { photoSpotWithheld } from './photo';
 import { openPostSheet, placeAlongTracks, reportCandidate, toPostDraft } from './postSheet';
 import { emptyReportForm } from './reportForm';
 import { PUT_IN_CLIP_M } from './track';
@@ -756,6 +757,15 @@ describe('whose say a photo’s spot is (D746)', () => {
     expect(putOnTheMap(photo('p', { coord: shore }), crystal)).toEqual(
       photo('p', { coord: shore, placeOnMap: true }),
     );
+  });
+
+  it('off the map and back on, it is where it was taken, picked by nobody, and held back by a hidden launch', () => {
+    const own = photo('p', { coord: pin, placeOnMap: true });
+    const back = putOnTheMap(takenOffTheMap(own), crystal, trackAt(T));
+    expect(back).toEqual(own);
+    const row = rowPlacementOf(sendablePlacement(back, true, undefined));
+    expect(row).toEqual({ placeOnMap: true, coord: pin });
+    expect(photoSpotWithheld(row, [{ lat: pin.lat + 0.0005, lng: pin.lng }])).toBe(true);
   });
 
   it('is the author’s when it doesn’t say, or the track said for it', () => {
