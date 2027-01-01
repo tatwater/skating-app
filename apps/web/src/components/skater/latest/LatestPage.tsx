@@ -12,7 +12,10 @@ import {
   latestFeedGroups,
   leftOutLine,
   noHomeLine,
+  notLoadedLine,
+  notLoadedPosts,
   openGroup,
+  POST_STILL_NOT_LOADED,
   type PostCardData,
   saysGroups,
   splitLeftOut,
@@ -35,6 +38,7 @@ import { usePagesThatFit } from '@/lib/usePagesThatFit';
 import { useIsMidWidth, useIsPhone } from '@/lib/usePhoneLayout';
 import { useSignedInArgs, useSignedInQueries } from '../../../lib/signedInArgs';
 import { Button } from '../../kit/button';
+import { toast } from '../../kit/toast';
 import { PostPhotoHost } from '../cards/PostPhotos';
 import { markWaterBodyOpenSource } from '../lake/openSource';
 import { flagPhoto } from '../panels/FlagDialog';
@@ -67,6 +71,9 @@ export const PAGE_SIZE = 20;
 /** How many places *Wanted near you* lists, and how many open bounties it reads to find them. */
 const WANTED_PLACES = 3;
 const WANTED_READ = 24;
+
+/** A post asked for again that came back no better (D705). */
+const stillNotLoaded = () => toast({ title: POST_STILL_NOT_LOADED, tone: 'bad' });
 
 /** A search leaves nothing out: no strip stands over it. */
 const NONE_ABOVE: ReadonlySet<string> = new Set();
@@ -110,14 +117,14 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   const feed = usePagesThatFit(
     api.posts.listFeed,
     useSignedInArgs(searching ? 'skip' : { filters: askLeftOut(value), ...skaterArg }),
-    { initialNumItems: PAGE_SIZE },
+    { initialNumItems: PAGE_SIZE, onStillRefused: stillNotLoaded },
   );
   const found = usePagesThatFit(
     api.posts.searchFeed,
     useSignedInArgs(
       query !== undefined ? { query, filters: askLeftOut(value), ...skaterArg } : 'skip',
     ),
-    { initialNumItems: PAGE_SIZE },
+    { initialNumItems: PAGE_SIZE, onStillRefused: stillNotLoaded },
   );
   const page = searching ? found : feed;
   const searchMeta = useQuery(
@@ -260,8 +267,10 @@ export function LatestPage({ search }: { search: LatestSearch }) {
         lift: liftNow,
         favorites: favoritePosts ?? [],
       });
+  // Which heading is true of a post that came without its reports, nobody knows: they're after the last.
+  const notLoaded = grouped ? notLoadedPosts(posts) : [];
   const rowCount =
-    groups?.reduce((n, g) => n + g.rows.length + g.held.length, 0) ??
+    groups?.reduce((n, g) => n + g.rows.length + g.held.length, notLoaded.length) ??
     sections.reduce((n, s) => n + s.items.length, 0);
   const state = headsKnown
     ? latestFeedState({
@@ -433,13 +442,23 @@ export function LatestPage({ search }: { search: LatestSearch }) {
             groups={groups}
             onMoreInGroup={moreInGroup}
             loadingGroup={asked?.list === listKey ? asked.last : undefined}
-            leftOut={leftOutLine(outOfReach, {
-              filters: value,
-              units,
-              exhausted,
-              listed: rowCount > 0,
-              above: leftOut,
-            })}
+            leftOut={
+              [
+                leftOutLine(outOfReach, {
+                  filters: value,
+                  units,
+                  exhausted,
+                  listed: rowCount > 0,
+                  above: leftOut,
+                }),
+                notLoadedLine(notLoaded.length),
+              ]
+                .filter(Boolean)
+                .join(' ') || null
+            }
+            notLoaded={notLoaded}
+            onTryAgain={page.tryAgain}
+            retryingId={page.trying}
             noHome={
               homeless && chosen.radiusMinutes !== undefined
                 ? { line: noHomeLine(posts, bodies), onSet: () => goTo('/settings/home') }

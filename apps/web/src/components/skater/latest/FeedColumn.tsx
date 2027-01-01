@@ -7,6 +7,7 @@ import {
   type FilterGroup,
   formatSeason,
   type LatestGroup,
+  NOT_LOADED_HEADING,
   type PostCardData,
   reportsIn,
   seasonOf,
@@ -39,7 +40,12 @@ export interface FeedColumnProps {
   onMoreInGroup?: (key: FilterGroup) => void;
   /** The group that last asked for a page. */
   loadingGroup?: FilterGroup | undefined;
-  /** How many reports the thickness left out, said at the top (D676). */
+  /** In groups, the posts that came without their reports (D705), which are in none: after the last. */
+  notLoaded?: readonly PostCardData[];
+  onTryAgain?: (postId: string) => void;
+  /** The post being asked for again. */
+  retryingId?: string | undefined;
+  /** What the list leaves out or couldn't load, said at the top (D676, D705). */
   leftOut?: string | null;
   /** A drive time is picked with no home set: what that does here, and the way to setting one (D677). */
   noHome?: { line: string; onSet: () => void } | undefined;
@@ -48,7 +54,7 @@ export interface FeedColumnProps {
   now: number;
   /** Over the feed: the search's result line, or whose reports these are. */
   header?: ReactNode;
-  /** `usePaginatedQuery`'s paging. */
+  /** The pages' (`usePagesThatFit`). */
   canLoadMore: boolean;
   loadingMore: boolean;
   onLoadMore: () => void;
@@ -146,9 +152,17 @@ function Rows({
   onOpenReport,
   selectedReportId,
   onOpenLake,
+  onTryAgain,
+  retryingId,
 }: Pick<
   FeedColumnProps,
-  'now' | 'reportHref' | 'onOpenReport' | 'selectedReportId' | 'onOpenLake'
+  | 'now'
+  | 'reportHref'
+  | 'onOpenReport'
+  | 'selectedReportId'
+  | 'onOpenLake'
+  | 'onTryAgain'
+  | 'retryingId'
 > & {
   rows: readonly LatestRow[];
   /** Nothing is listed after these: the last one carries no rule. */
@@ -164,6 +178,8 @@ function Rows({
         onOpenReport={onOpenReport}
         selectedReportId={selectedReportId}
         last={endsList && i === rows.length - 1}
+        onTryAgain={onTryAgain}
+        retrying={retryingId === row.data.postId}
       />
     ) : (
       <WeatherMatchCard
@@ -186,6 +202,7 @@ function Groups({
   ...props
 }: FeedColumnProps & { groups: readonly LatestGroup[] }): ReactNode {
   const { canLoadMore, loadingMore, onMoreInGroup, loadingGroup, leftOut = null } = props;
+  const { notLoaded = [] } = props;
   const list = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLSpanElement>(null);
   const said = useFromTheTop(top, { warned: warningsInGroups(groups), leftOut });
@@ -226,7 +243,11 @@ function Groups({
         const loading = loadingMore && loadingGroup === key;
         return (
           <Section key={key} title={label} wraps className="gap-(--space-8)">
-            <Rows {...props} rows={rows} endsList={g === groups.length - 1} />
+            <Rows
+              {...props}
+              rows={rows}
+              endsList={g === groups.length - 1 && notLoaded.length === 0}
+            />
             {rows.length === 0 && (
               <p data-slot="latest-group-empty" className="m-0 text-assist text-fg2">
                 {canLoadMore || loadingMore || held.length > 0
@@ -262,6 +283,11 @@ function Groups({
           </Section>
         );
       })}
+      {notLoaded.length > 0 && (
+        <Section title={NOT_LOADED_HEADING} wraps className="gap-(--space-8)">
+          <Rows {...props} rows={notLoaded.map((data) => ({ kind: 'report', data }))} endsList />
+        </Section>
+      )}
     </div>
   );
 }

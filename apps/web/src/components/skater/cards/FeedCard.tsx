@@ -1,10 +1,11 @@
 import {
   buildPostCardView,
   POST_NOT_LOADED_WORDS,
+  POST_TRY_AGAIN,
   type PostCardData,
   waterBodyDisplayName,
 } from '@skating/core';
-import { useState } from 'react';
+import { type MouseEvent as ReactMouseEvent, useEffect, useId, useRef, useState } from 'react';
 import { useUnits } from '@/lib/units';
 
 import { cn } from '@/lib/utils';
@@ -12,8 +13,9 @@ import { Avatar } from '../../kit/avatar';
 import { Badge } from '../../kit/badge';
 import { Button } from '../../kit/button';
 import { PersonName } from '../../PersonName';
-import { navLinkProps } from '../chrome';
+import { isPlainLeftClick, navLinkProps } from '../chrome';
 import { DeviceCredit } from '../credit/DeviceCredit';
+import { panelTriggerProps } from '../panels/panelNavigation';
 import { clockLabel, dayLabel, whenLabel } from '../panels/panelTime';
 import { PostThumbs } from './PostPhotos';
 import { Corner, Counts, ReportCard } from './ReportCard';
@@ -43,6 +45,9 @@ export interface FeedCardProps {
   selectedReportId?: string;
   /** The last post of a list carries no rule under it. */
   last?: boolean;
+  /** Ask again for a post that came without its reports (D705), and whether that's under way. */
+  onTryAgain?: ((postId: string) => void) | undefined;
+  retrying?: boolean;
 }
 
 /** Past this, the body folds behind "Read more". */
@@ -59,10 +64,19 @@ export function FeedCard({
   commentCount,
   selectedReportId,
   last = false,
+  onTryAgain,
+  retrying = false,
 }: FeedCardProps) {
   const view = buildPostCardView(post, now, useUnits());
   const [expanded, setExpanded] = useState(false);
   const sequence = post.reports.length > 1;
+  // The title and the words open the post's first report, the one its first block opens.
+  const opensId = post.reports[0]?.reportId ?? post.notLoaded?.reportId;
+  const open = () => opensId !== undefined && onOpenReport(opensId);
+  const titleLink =
+    view.title !== null && opensId !== undefined ? navLinkProps(reportHref(opensId), open) : null;
+  const firstId = useId();
+  const words = useWordsPress(open);
   const long =
     view.body !== null &&
     (view.body.length > FOLD_CHARS || view.body.split('\n').length > FOLD_LINES);
@@ -114,14 +128,30 @@ export function FeedCard({
           </header>
           {view.title !== null && (
             <h3 className="m-0 text-[1.1875rem] leading-[1.25] font-semibold text-fg">
-              {view.title}
+              {titleLink !== null ? (
+                // It says what the report's own link says, warnings first, after the title; that one then
+                // isn't a second stop for a keyboard.
+                <a
+                  {...titleLink}
+                  aria-describedby={firstId}
+                  data-slot="post-title-link"
+                  className="text-inherit no-underline outline-none hover:underline focus-visible:shadow-focus"
+                >
+                  {view.title}
+                </a>
+              ) : (
+                view.title
+              )}
             </h3>
           )}
           {view.body !== null && (
             <div className="flex flex-col items-start gap-(--space-1)">
+              {/* A bigger place to press for the title, and no stop of its own for a keyboard or a screen reader. */}
               <p
+                {...words}
+                data-slot="post-words"
                 className={cn(
-                  'm-0 text-body leading-[1.55] whitespace-pre-line text-fg1 [text-wrap:pretty]',
+                  'm-0 cursor-pointer text-body leading-[1.55] whitespace-pre-line text-fg1 [text-wrap:pretty]',
                   !expanded && 'line-clamp-4',
                 )}
               >
@@ -146,6 +176,10 @@ export function FeedCard({
           notLoaded={post.notLoaded}
           href={reportHref(post.notLoaded.reportId)}
           onOpen={onOpenReport}
+          id={firstId}
+          linkedAbove={titleLink !== null}
+          onTryAgain={onTryAgain && (() => onTryAgain(post.postId))}
+          retrying={retrying}
         />
       )}
       {post.reports.length > 0 && (
@@ -177,6 +211,7 @@ export function FeedCard({
                 href={reportHref(report.reportId)}
                 onOpen={() => onOpenReport(report.reportId)}
                 selected={selectedReportId === report.reportId}
+                {...(i === 0 ? { id: firstId, linkedAbove: titleLink !== null } : {})}
               />
             </li>
           ))}
@@ -194,32 +229,80 @@ export function FeedCard({
   );
 }
 
-/** In place of a post's lakes, where they couldn't be loaded even on their own (D705): which, and the way to read it. */
+/** How long a click of a mouse on the words waits, to be told from the first of a double click. */
+const DOUBLE_CLICK_MS = 300;
+
+/**
+ * A press on a post's words opens its report, and choosing some of them doesn't: not a drag, not the click
+ * that lets go of what was chosen, and not a double click, which a lone click with a mouse therefore waits out.
+ */
+function useWordsPress(open: () => void) {
+  const chosen = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const anyChosen = () => window.getSelection()?.isCollapsed === false;
+  return {
+    onPointerDown: () => {
+      chosen.current = anyChosen();
+    },
+    onClick: (event: ReactMouseEvent<HTMLElement>) => {
+      clearTimeout(timer.current);
+      const letGo = chosen.current;
+      chosen.current = false;
+      if (!isPlainLeftClick(event) || event.detail > 1 || letGo || anyChosen()) return;
+      if ((event.nativeEvent as PointerEvent).pointerType === 'mouse')
+        timer.current = setTimeout(open, DOUBLE_CLICK_MS);
+      else open();
+    },
+  };
+}
+
+/** In place of a post's lakes, where they couldn't be loaded even on their own (D705): which, and the ways to read it. */
 function NotLoaded({
   notLoaded: { reportId, bodyName, others },
   href,
   onOpen,
+  id,
+  linkedAbove,
+  onTryAgain,
+  retrying,
 }: {
   notLoaded: NonNullable<PostCardData['notLoaded']>;
   href: string;
   onOpen: (reportId: string) => void;
+  id: string;
+  linkedAbove: boolean;
+  onTryAgain: (() => void) | undefined;
+  retrying: boolean;
 }) {
   const link = navLinkProps(href, () => onOpen(reportId));
   return (
-    <a
-      href={link.href}
-      onClick={link.onClick}
+    <div
       data-slot="post-not-loaded"
-      data-attr="report-card"
-      className="flex flex-col gap-(--space-1_5) border border-solid border-line bg-panel px-(--space-4) py-(--space-3_5) text-inherit no-underline outline-none hover:border-line2 focus-visible:shadow-focus max-md:-mx-(--space-2) max-md:px-(--space-3) max-md:py-(--space-3)"
+      className="flex flex-col items-start gap-(--space-2_5) border border-solid border-line bg-panel px-(--space-4) py-(--space-3_5) hover:border-line2 max-md:-mx-(--space-2) max-md:px-(--space-3) max-md:py-(--space-3)"
     >
-      <span className="text-body font-semibold text-fg">
-        {waterBodyDisplayName(bodyName)}
-        {others && ' and others'}
-      </span>
-      <span className="text-assist leading-body text-fg1 [text-wrap:pretty]">
-        {POST_NOT_LOADED_WORDS}
-      </span>
-    </a>
+      <a
+        id={id}
+        href={link.href}
+        onClick={link.onClick}
+        data-attr="report-card"
+        {...panelTriggerProps('report', reportId)}
+        {...(linkedAbove ? { tabIndex: -1 } : {})}
+        className="flex flex-col gap-(--space-1_5) self-stretch text-inherit no-underline outline-none focus-visible:shadow-focus"
+      >
+        <span className="text-body font-semibold text-fg">
+          {waterBodyDisplayName(bodyName)}
+          {others && ' and others'}
+        </span>
+        <span className="text-assist leading-body text-fg1 [text-wrap:pretty]">
+          {POST_NOT_LOADED_WORDS}
+        </span>
+      </a>
+      {onTryAgain && (
+        <Button size="xs" data-attr="post-try-again" loading={retrying} onClick={onTryAgain}>
+          {POST_TRY_AGAIN}
+        </Button>
+      )}
+    </div>
   );
 }

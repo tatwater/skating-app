@@ -183,10 +183,52 @@ export const Post: Story = {
     await expect(
       within(post).getByRole('heading', { name: 'Two stops on the way home' }),
     ).toBeVisible();
-    const blocks = within(post).getAllByRole('link');
+    const blocks = [...post.querySelectorAll<HTMLElement>('[data-slot="report-card"]')];
     await expect(blocks).toHaveLength(2);
     for (const block of blocks) await expect(getComputedStyle(block).borderRadius).toBe('0px');
     await expect(within(post).getByText('Hike-in')).toBeVisible();
+  },
+};
+
+const told = fn();
+
+/** A post's title and its words open its first report; *Read more* only unfolds them. */
+export const WordsOpenIt: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="32rem">
+      {() => (
+        <div className="w-[30rem] px-(--space-7) py-(--space-5)">
+          <FeedCard
+            post={{
+              ...POST_ANA,
+              body: 'Crystal first, for an hour before the sun got to it. Smooth from the beach to the point, and a skin of snow past that. Then over the hill to the other one, where the walk in took longer than the skate did and we had the whole of it to ourselves until dark. Bring the wider blades if it snows again.',
+            }}
+            now={BOARD_NOW}
+            reportHref={(id) => `/latest?report=${id}`}
+            onOpenReport={(id) => told(id)}
+            last
+          />
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    told.mockClear();
+    const quad = must(canvasElement.querySelector<HTMLElement>('[data-theme-pair] > section'));
+    const title = within(quad).getByRole('link', { name: 'Two stops on the way home' });
+    await expect(title).toHaveAttribute('href', '/latest?report=r4');
+    await userEvent.click(title);
+    await expect(told).toHaveBeenLastCalledWith('r4');
+    await userEvent.click(within(quad).getByRole('button', { name: 'Read more' }));
+    await expect(told).toHaveBeenCalledTimes(1);
+    // No link is in another, and a keyboard goes from the title to *Read more* to the second lake.
+    await expect(quad.querySelector('a a, a button')).toBeNull();
+    title.focus();
+    await userEvent.tab();
+    await expect(within(quad).getByRole('button', { name: 'Show less' })).toHaveFocus();
+    await userEvent.tab();
+    await expect(document.activeElement).toHaveAttribute('href', '/latest?report=r5');
   },
 };
 
@@ -206,6 +248,7 @@ export const NotLoaded: Story = {
             now={BOARD_NOW}
             reportHref={(id) => `/latest?report=${id}`}
             onOpenReport={(id) => opened(id)}
+            onTryAgain={(id) => told(id)}
             last
           />
         </div>
@@ -213,12 +256,16 @@ export const NotLoaded: Story = {
     </SkaterPair>
   ),
   play: async ({ canvasElement }) => {
+    told.mockClear();
     const quad = must(canvasElement.querySelector<HTMLElement>('[data-theme-pair] > section'));
-    const link = within(quad).getByRole('link');
+    const link = within(quad).getByRole('link', { name: /Goose Pond/ });
     await expect(link).toHaveAttribute('href', '/latest?report=r9');
     await expect(link).toHaveTextContent('Goose Pond and others');
     await expect(link).toHaveTextContent('any warnings in it aren’t showing');
-    await expect(getComputedStyle(link).borderRadius).toBe('0px');
+    const box = must(link.closest<HTMLElement>('[data-slot="post-not-loaded"]'));
+    await expect(getComputedStyle(box).borderRadius).toBe('0px');
+    await userEvent.click(within(quad).getByRole('button', { name: 'Try again' }));
+    await expect(told).toHaveBeenCalledWith(POST_ANA.postId);
   },
 };
 

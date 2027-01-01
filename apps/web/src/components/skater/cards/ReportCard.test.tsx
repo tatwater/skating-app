@@ -7,7 +7,7 @@ import {
 } from '@skating/core';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CARD_ACCIDENT } from '../accident/accidentFixtures';
 import {
@@ -445,7 +445,8 @@ describe('FeedCard', () => {
     expect(
       within(post).getByRole('heading', { name: 'Two stops on the way home' }),
     ).toBeInTheDocument();
-    const reports = within(post).getAllByRole('link');
+    const [title, ...reports] = within(post).getAllByRole('link');
+    expect(title).toHaveTextContent('Two stops on the way home');
     expect(reports.map((r) => r.getAttribute('href'))).toEqual([
       '/latest?report=r4',
       '/latest?report=r5',
@@ -457,19 +458,134 @@ describe('FeedCard', () => {
     expect(onOpenReport).toHaveBeenCalledWith('r4');
   });
 
+  describe('its title and its words', () => {
+    const TITLE = 'Two stops on the way home';
+    const WORDS = 'Mill Pond first, then over the hill.';
+    const draw = (over: Partial<PostCardData> = {}) => {
+      const onOpenReport = vi.fn();
+      const view = render(
+        <FeedCard
+          post={{ ...POST_ANA, body: WORDS, ...over }}
+          now={now}
+          reportHref={(id) => `/latest?report=${id}`}
+          onOpenReport={onOpenReport}
+        />,
+      );
+      return { onOpenReport, ...view };
+    };
+    const choose = (node: HTMLElement) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      window.getSelection()?.addRange(range);
+    };
+    afterEach(() => {
+      window.getSelection()?.removeAllRanges();
+      vi.useRealTimers();
+    });
+
+    it('open the post’s first report, and the title is a link to it', async () => {
+      const { onOpenReport } = draw();
+      const title = screen.getByRole('link', { name: TITLE });
+      expect(title).toHaveAttribute('href', '/latest?report=r4');
+      await userEvent.click(title);
+      expect(onOpenReport).toHaveBeenLastCalledWith('r4');
+      fireEvent.click(screen.getByText(WORDS));
+      expect(onOpenReport).toHaveBeenCalledTimes(2);
+      expect(onOpenReport).toHaveBeenLastCalledWith('r4');
+      // Pressed for a new tab, the link is the browser's own, and the words do nothing.
+      fireEvent.click(title, { metaKey: true });
+      fireEvent.click(screen.getByText(WORDS), { metaKey: true });
+      expect(onOpenReport).toHaveBeenCalledTimes(2);
+    });
+
+    it('are one stop for a keyboard, that says what the report’s own link says', async () => {
+      const { container } = draw();
+      const title = screen.getByRole('link', { name: TITLE });
+      const [first, second] = [...container.querySelectorAll('[data-slot="report-card"]')];
+      expect(first?.id).toBeTruthy();
+      expect(title).toHaveAttribute('aria-describedby', first?.id);
+      await userEvent.tab();
+      expect(title).toHaveFocus();
+      await userEvent.tab();
+      expect(second).toHaveFocus();
+      expect(container.querySelector('a a, a button')).toBeNull();
+    });
+
+    it('leave the report its own stop on a post with words and no title', async () => {
+      const { title: _title, ...untitled } = POST_ANA;
+      const { container, onOpenReport } = draw({ ...untitled, title: undefined } as never);
+      await userEvent.tab();
+      expect(container.querySelector('[data-slot="report-card"]')).toHaveFocus();
+      fireEvent.click(screen.getByText(WORDS));
+      expect(onOpenReport).toHaveBeenCalledWith('r4');
+    });
+
+    it('can be chosen from, by a drag or a double click, without opening it', () => {
+      vi.useFakeTimers();
+      const { onOpenReport, unmount } = draw();
+      const words = screen.getByText(WORDS);
+      const mouse = (detail: number) =>
+        fireEvent(
+          words,
+          Object.assign(new MouseEvent('click', { bubbles: true, cancelable: true, detail }), {
+            pointerType: 'mouse',
+          }),
+        );
+      // A drag ends in a click, with the words chosen.
+      fireEvent.pointerDown(words);
+      choose(words);
+      mouse(1);
+      // The next click lets them go: the browser has, by the time it's a click.
+      fireEvent.pointerDown(words);
+      window.getSelection()?.removeAllRanges();
+      mouse(1);
+      vi.advanceTimersByTime(1000);
+      // Two clicks choose a word.
+      mouse(1);
+      mouse(2);
+      vi.advanceTimersByTime(1000);
+      expect(onOpenReport).not.toHaveBeenCalled();
+      // One alone is a press.
+      mouse(1);
+      vi.advanceTimersByTime(1000);
+      expect(onOpenReport).toHaveBeenCalledTimes(1);
+      // And one the card left behind is nothing.
+      mouse(1);
+      unmount();
+      vi.advanceTimersByTime(1000);
+      expect(onOpenReport).toHaveBeenCalledTimes(1);
+    });
+
+    it('open a post that came without its reports too', async () => {
+      const { onOpenReport } = draw({
+        reports: [],
+        notLoaded: { reportId: 'r9', bodyName: 'Goose Pond', others: false },
+      });
+      await userEvent.tab();
+      const title = screen.getByRole('link', { name: TITLE });
+      expect(title).toHaveFocus();
+      expect(title).toHaveAccessibleDescription(/any warnings in it aren’t showing/);
+      fireEvent.click(screen.getByText(WORDS));
+      expect(onOpenReport).toHaveBeenCalledWith('r9');
+      expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    });
+  });
+
   it('folds a long body behind Read more', async () => {
     const body = 'A long day. '.repeat(40);
+    const onOpenReport = vi.fn();
     render(
       <FeedCard
         post={{ ...POST_ANA, body, edited: true, omittedCount: 1 }}
         now={now}
         reportHref={(id) => `/report/${id}`}
-        onOpenReport={vi.fn()}
+        onOpenReport={onOpenReport}
       />,
     );
     const more = screen.getByRole('button', { name: 'Read more' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
     await userEvent.click(more);
+    expect(onOpenReport).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute(
       'aria-expanded',
       'true',

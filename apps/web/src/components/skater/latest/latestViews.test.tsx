@@ -355,6 +355,35 @@ describe('FeedColumn', () => {
     expect(props.onOpenReport).toHaveBeenCalledWith('rep1');
   });
 
+  it('ends a list in groups with the posts that came without their reports, each to be asked for again', () => {
+    const onTryAgain = vi.fn();
+    const bare = {
+      ...POST,
+      postId: 'big',
+      title: 'Every pond in town',
+      reports: [],
+      notLoaded: { reportId: 'r9', bodyName: 'Goose Pond', others: true },
+    };
+    const props = feedProps({
+      sections: [],
+      groups: [{ key: 'gives', label: 'Give a thickness', rows: [], held: [] }],
+      notLoaded: [bare],
+      onTryAgain,
+      leftOut: '1 post didn’t load here.',
+    });
+    const { rerender } = render(<FeedColumn {...props} />);
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual([
+      'Give a thickness',
+      'Didn’t load here',
+      'Every pond in town',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onTryAgain).toHaveBeenCalledWith('big');
+    expect(props.onOpenReport).not.toHaveBeenCalled();
+    rerender(<FeedColumn {...props} retryingId="big" />);
+    expect(screen.getByRole('button', { name: /Try again/ })).toHaveAttribute('aria-busy', 'true');
+  });
+
   it('offers Load more, a skeleton while it loads, and the matched-lakes cap', () => {
     const props = feedProps({ canLoadMore: true, exhausted: false, bodiesShown: 2 });
     const { rerender } = render(<FeedColumn {...props} />);

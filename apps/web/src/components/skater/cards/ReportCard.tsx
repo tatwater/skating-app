@@ -78,6 +78,10 @@ export interface ReportCardProps {
   selected?: boolean;
   /** The last row of a list carries no rule under it. */
   last?: boolean;
+  /** For its post's title to be described by it. */
+  id?: string;
+  /** Its post's title goes to this report too, just above it: a keyboard stops there, and not here again. */
+  linkedAbove?: boolean;
 }
 
 export function ReportCard({
@@ -98,6 +102,8 @@ export function ReportCard({
   commentCountCapped = false,
   selected = false,
   last = false,
+  id,
+  linkedAbove = false,
 }: ReportCardProps) {
   // A pond nobody named still gets a heading.
   const card = buildFeedCardView(
@@ -117,6 +123,8 @@ export function ReportCard({
   ].join('. ');
   return (
     <a
+      id={id}
+      {...(linkedAbove ? { tabIndex: -1 } : {})}
       href={link.href}
       onClick={link.onClick}
       aria-label={label}

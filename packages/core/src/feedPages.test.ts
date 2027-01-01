@@ -1,13 +1,18 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  askAgain,
   askMore,
   askSmaller,
   FEED_PAGE_MAX_READS,
   firstAsk,
+  lostItsPlace,
+  type PageAnswer,
   type PageAsks,
+  plainAskOf,
   postCardReads,
   postsThatFit,
+  readPages,
 } from './feedPages';
 import { POST_MAX_PHOTOS, POST_MAX_REPORTS } from './post';
 
@@ -79,6 +84,15 @@ describe('asking again for a smaller page', () => {
     ]);
   });
 
+  it('keeps the pages after one post, which ends where it did with or without what’s in it', () => {
+    let state = askMore(firstAsk(0, 1), 'a', 20, 1);
+    state = askSmaller(state, 0, 2);
+    expect(state.asks).toEqual([
+      { id: 2, cursor: null, numItems: 1, plain: true },
+      { id: 1, cursor: 'a', numItems: 2 },
+    ]);
+  });
+
   it('leaves everything alone for a page it no longer asks for', () => {
     const state = firstAsk(0, 20);
     expect(askSmaller(state, 9, 1)).toBe(state);
@@ -113,5 +127,82 @@ describe('asking for more', () => {
 
   it('starts from the top when nothing was asked for yet', () => {
     expect(askMore({ asks: [], gaveUp: false }, 'a', 20, 1)).toEqual(firstAsk(1, 20));
+  });
+});
+
+describe('a post that came without what’s in it', () => {
+  const answer = (postId: string, more: Partial<PageAnswer> = {}): PageAnswer => ({
+    page: [{ postId }],
+    isDone: false,
+    continueCursor: 'a',
+    ...more,
+  });
+  const asks: PageAsks = {
+    asks: [
+      { id: 0, cursor: null, numItems: 1, plain: true },
+      { id: 1, cursor: 'a', numItems: 2 },
+    ],
+    gaveUp: false,
+  };
+
+  it('is asked for again whole, in its own place', () => {
+    expect(askAgain(asks, 0, 'p0', 5).asks).toEqual([
+      { id: 5, cursor: null, numItems: 1, again: 'p0' },
+      { id: 1, cursor: 'a', numItems: 2 },
+    ]);
+    // A page that came whole isn't one.
+    expect(askAgain(asks, 1, 'p1', 5).asks).toEqual(asks.asks);
+  });
+
+  it('is found by the ask that got it, and never by one that came whole', () => {
+    const answers = { 0: answer('p0'), 1: answer('p1') };
+    expect(plainAskOf(asks.asks, answers, 'p0')?.id).toBe(0);
+    expect(plainAskOf(asks.asks, answers, 'p1')).toBeUndefined();
+    expect(plainAskOf(asks.asks, {}, 'p0')).toBeUndefined();
+    expect(plainAskOf(asks.asks, { 0: new Error('down') }, 'p0')).toBeUndefined();
+  });
+
+  it('is never lost by a try, whatever comes of it', () => {
+    fc.assert(
+      fc.property(fc.boolean(), (better) => {
+        const tried = askAgain(asks, 0, 'p0', 5);
+        const after = better ? tried : askSmaller(tried, 5, 6);
+        expect(after.gaveUp).toBe(false);
+        expect(after.asks.map((a) => a.cursor)).toEqual([null, 'a']);
+      }),
+    );
+  });
+
+  describe('reading what came back', () => {
+    it('takes the pages in order, and the last once all are in', () => {
+      const last = answer('p1', { isDone: true });
+      expect(readPages(asks.asks, { 0: answer('p0'), 1: last })).toEqual({
+        items: [{ postId: 'p0' }, { postId: 'p1' }],
+        last,
+        refused: null,
+      });
+      expect(readPages([], {})).toEqual({ items: [], last: undefined, refused: null });
+    });
+
+    it('stops at the first that isn’t in, or that can’t be read', () => {
+      const first = { items: [{ postId: 'p0' }], last: undefined };
+      expect(readPages(asks.asks, { 0: answer('p0') })).toEqual({ ...first, refused: null });
+      const error = new Error('timed out');
+      expect(readPages(asks.asks, { 0: answer('p0'), 1: error })).toEqual({
+        ...first,
+        refused: { ask: asks.asks[1], error },
+      });
+      const split = answer('p1', { pageStatus: 'SplitRequired' });
+      expect(readPages(asks.asks, { 0: answer('p0'), 1: split })).toEqual({
+        ...first,
+        refused: { ask: asks.asks[1], error: null },
+      });
+    });
+
+    it('knows a place in a list that’s gone', () => {
+      expect(lostItsPlace(new Error('InvalidCursor: gone'))).toBe(true);
+      expect(lostItsPlace(new Error('timed out'))).toBe(false);
+      expect(lostItsPlace(null)).toBe(false);
+    });
   });
 });

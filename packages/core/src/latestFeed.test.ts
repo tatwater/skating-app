@@ -12,6 +12,8 @@ import {
   leftOutItem,
   leftOutLine,
   noHomeLine,
+  notLoadedLine,
+  notLoadedPosts,
   openGroup,
   reportsIn,
   saysGroups,
@@ -476,5 +478,49 @@ describe('latestFeedGroups (D675)', () => {
         }
       }),
     );
+  });
+});
+
+describe('a post that came without its reports (D705)', () => {
+  const bare = {
+    ...post('big', 2),
+    reports: [],
+    notLoaded: { reportId: 'big-r', bodyName: 'Goose Pond', others: true },
+  } as PostCardData;
+
+  it('keeps its time slot in a list with no groups, whatever a strip over it shows', () => {
+    const posts = [post('a', 1), bare, post('b', 3)];
+    expect(sections({ posts, recommendedIds: new Set(['a-r']) })).toEqual([
+      ['today', ['big', 'b']],
+    ]);
+  });
+
+  it('is under no heading of a filter’s, and is found for the end of the list', () => {
+    const gives = { ...post('a', 1) };
+    gives.reports = gives.reports.map((r) => ({
+      ...r,
+      filterFit: { group: 'gives' },
+    })) as PostCardData['reports'];
+    const posts = [gives, bare];
+    expect(saysGroups(posts)).toBe(true);
+    const groups = latestFeedGroups({
+      posts,
+      bodies: [],
+      exhausted: true,
+      recommendedIds: new Set(),
+      filters: { thicknessFloorCm: 7.62 },
+      units: 'us',
+      stops: {},
+    });
+    expect(groups.flatMap((g) => [...g.rows, ...g.held]).map(rowId)).toEqual(['a']);
+    expect(notLoadedPosts(posts)).toEqual([bare]);
+  });
+
+  it('is said over the list to be uncounted among the warnings, never to have none', () => {
+    expect(notLoadedLine(0)).toBeNull();
+    expect(notLoadedLine(1)).toBe(
+      '1 post didn’t load here, so any warnings in it aren’t counted. It’s at the end of this list.',
+    );
+    expect(notLoadedLine(3)).toMatch(/^3 posts didn’t load here, so any warnings in them/);
   });
 });

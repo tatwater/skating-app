@@ -608,6 +608,8 @@ describe('buildPostCardView (A10 / D186)', () => {
     expect(buildPostCardView(post({ body: 'Glass.' }), now).hasHeader).toBe(true);
     expect(buildPostCardView(post({ reports: [CARD, CARD] }), now).hasHeader).toBe(true);
     expect(buildPostCardView(post({ omittedCount: 1 }), now).hasHeader).toBe(true);
+    const notLoaded = { reportId: 'r1', bodyName: 'Goose Pond', others: false };
+    expect(buildPostCardView(post({ reports: [], notLoaded }), now).hasHeader).toBe(true);
   });
 
   it('the header time is the Post’s sort key, and the omitted line counts lakes honestly', () => {

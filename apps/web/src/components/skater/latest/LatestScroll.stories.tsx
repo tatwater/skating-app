@@ -688,12 +688,15 @@ export const KeepsItsPostThroughAResize: Story = {
       await rest();
       const post = atTop();
       const was = under(post);
+      // Read partway down, it's kept as far into the post, which is as tall as its new width makes it.
+      const into = was < 0 ? was / post.offsetHeight : null;
+      const kept = () => (into === null ? was : into * post.offsetHeight);
       for (const width of [1440, 700, 1000, 1440, 1000, 700]) {
         await laptopScreen(width, 800);
         await waitFor(() => expect(Math.abs(page.clientWidth - width)).toBeLessThan(20));
         await rest();
         await expect(atTop(), `${from}, ${width} wide`).toBe(post);
-        await expect(Math.abs(under(post) - was), `${from}, ${width} wide`).toBeLessThan(4);
+        await expect(Math.abs(under(post) - kept()), `${from}, ${width} wide`).toBeLessThan(4);
       }
     }
     // At the top of the page it stays at the top, with what steps in over the posts in view.

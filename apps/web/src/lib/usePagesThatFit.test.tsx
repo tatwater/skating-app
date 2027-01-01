@@ -58,10 +58,17 @@ function list(n: number, { heavy = [] as number[], broken = [] as number[], most
   };
 }
 
-const use = (args: Record<string, unknown> | 'skip' = {}) =>
-  renderHook(({ args }) => usePagesThatFit(query, args as never, { initialNumItems: 20 }), {
-    initialProps: { args },
-  });
+const named = (r: number) => ({ postId: `p${r}`, notLoaded: true });
+
+const use = (args: Record<string, unknown> | 'skip' = {}, onStillRefused?: () => void) =>
+  renderHook(
+    ({ args }) =>
+      usePagesThatFit(query, args as never, {
+        initialNumItems: 20,
+        ...(onStillRefused ? { onStillRefused } : {}),
+      }),
+    { initialProps: { args } },
+  );
 const sizes = () => m.asks.map((a) => (a.plain === true ? 'plain' : a.paginationOpts.numItems));
 
 beforeEach(() => {
@@ -192,6 +199,63 @@ describe('usePagesThatFit', () => {
     rerender({ args: { filter: 'b' } });
     expect(m.asks.at(-1)?.filter).toBe('b');
     expect(sizes()).toEqual([20, 10, 20, 10]);
+  });
+
+  describe('a post that came without what’s in it, asked for again', () => {
+    /** Three posts, one to a page after the first couldn't be read: the first by its name alone. */
+    const three = (down: () => boolean) => (ask: Ask) => {
+      const at = Number(ask.paginationOpts.cursor ?? 0);
+      if (at > 0) return { page: [{ postId: `p${at}` }], isDone: at === 2, continueCursor: '2' };
+      if (ask.plain === true) return { page: [named(0)], isDone: false, continueCursor: '1' };
+      return down() ? TIMED_OUT : { page: [{ postId: 'p0' }], isDone: false, continueCursor: '1' };
+    };
+
+    it('takes its own place once it’s read, and what came after it stays', () => {
+      let down = true;
+      const still = vi.fn();
+      m.serve = three(() => down);
+      const { result } = use({}, still);
+      act(() => result.current.loadMore(20));
+      act(() => result.current.loadMore(20));
+      expect(result.current.results).toEqual([named(0), { postId: 'p1' }, { postId: 'p2' }]);
+      down = false;
+      act(() => result.current.tryAgain('p0'));
+      expect(result.current.results).toEqual([
+        { postId: 'p0' },
+        { postId: 'p1' },
+        { postId: 'p2' },
+      ]);
+      expect(result.current.status).toBe('Exhausted');
+      expect(still).not.toHaveBeenCalled();
+      // Whole now: there's nothing to ask for again.
+      const before = m.asks.length;
+      act(() => result.current.tryAgain('p0'));
+      expect(m.asks).toHaveLength(before);
+    });
+
+    it('stays as it is while that’s on its way, and says so once when it’s no better', () => {
+      const still = vi.fn();
+      let waiting = false;
+      const serve = three(() => true);
+      m.serve = (ask) =>
+        waiting && ask.plain !== true && ask.paginationOpts.cursor === null
+          ? undefined
+          : serve(ask);
+      const { result, rerender } = use({}, still);
+      act(() => result.current.loadMore(20));
+      act(() => result.current.loadMore(20));
+      const all = [named(0), { postId: 'p1' }, { postId: 'p2' }];
+      waiting = true;
+      act(() => result.current.tryAgain('p0'));
+      expect(result.current).toMatchObject({ results: all, trying: 'p0', status: 'LoadingMore' });
+      waiting = false;
+      rerender({ args: {} });
+      expect(result.current).toMatchObject({ results: all, trying: undefined });
+      expect(still).toHaveBeenCalledTimes(1);
+      // And it can be asked for again.
+      act(() => result.current.tryAgain('p0'));
+      expect(still).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('says nothing to Sentry where there is none', () => {
