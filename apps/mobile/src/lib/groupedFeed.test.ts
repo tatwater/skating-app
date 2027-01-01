@@ -5,6 +5,7 @@ import {
   type GroupPaging,
   groupedItems,
   moreOfGroup,
+  readingBegan,
   topLine,
 } from './groupedFeed';
 
@@ -128,10 +129,48 @@ describe('groupedItems (D675)', () => {
       asked: 'leavesOut',
     }).flatMap((i) => (i.kind === 'more' ? [[i.spoken, i.loading, i.disabled]] : []));
     expect(feet).toEqual([
-      ['Load more: Every reading 3 in or more', false, true],
+      ['Load more: Every thickness given is 3 in or more', false, true],
       ['Load more: Some readings under 3 in', false, true],
       ['Loading: No thickness given', true, true],
     ]);
+  });
+});
+
+it('holds a foot with something waiting too while another group’s page is on its way', () => {
+  const first = [post('thick', 0, ['gives']), post('quiet', 1, ['leavesOut'])];
+  const stops = moreOfGroup(grouped(first), 'leavesOut', {}, loaded(first)).stops;
+  const both = [...first, post('thick two', 2, ['gives'])];
+  const feet = groupedItems(grouped(both, stops), {
+    canLoadMore: false,
+    loadingMore: true,
+    asked: 'leavesOut',
+  }).flatMap((i) => (i.kind === 'more' ? [[i.label, i.disabled]] : []));
+  expect(feet).toEqual([
+    ['Show 1 more', true],
+    ['Load more', true],
+    ['Loading…', true],
+  ]);
+});
+
+describe('readingBegan (D675)', () => {
+  const first = [post('thick', 0, ['gives']), post('quiet', 1, ['leavesOut'])];
+  const loading: GroupPaging = { canLoadMore: false, loadingMore: true, asked: undefined };
+
+  it('makes a page no group asked for the last group’s, so it puts nothing in above the reader', () => {
+    const began = readingBegan(grouped(first), loading, loaded(first));
+    expect(began?.last).toBe('leavesOut');
+    const both = [...first, post('thick two', 2, ['gives']), post('quiet two', 3, ['leavesOut'])];
+    expect(grouped(both, began?.stops).map((g) => [g.rows.length, g.held.length])).toEqual([
+      [1, 1],
+      [0, 0],
+      [2, 0],
+    ]);
+  });
+
+  it('has nothing to do with no page on its way, one a group asked for, or a list not in groups', () => {
+    expect(readingBegan(grouped(first), OPEN, loaded(first))).toBeNull();
+    expect(readingBegan(grouped(first), { ...loading, asked: 'gives' }, loaded(first))).toBeNull();
+    expect(readingBegan([], loading, loaded(first))).toBeNull();
   });
 });
 

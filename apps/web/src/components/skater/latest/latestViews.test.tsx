@@ -361,6 +361,10 @@ describe('FeedColumn', () => {
     expect(screen.getByText(/Showing the 2 most recently matched lakes/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(props.onLoadMore).toHaveBeenCalled();
+    // With no home to measure from, narrowing it would show nobody another lake.
+    expect(screen.getByText(/Narrow the drive time/)).toBeInTheDocument();
+    rerender(<FeedColumn {...props} homeUnset />);
+    expect(screen.queryByText(/Narrow the drive time/)).toBeNull();
     expect(screen.queryByText('That’s everything')).toBeNull();
     rerender(<FeedColumn {...props} canLoadMore={false} loadingMore />);
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();

@@ -26,7 +26,7 @@ import {
   iceTypeKeys,
   isFavoriteReport,
   type LatLng,
-  type LeftOut,
+  type LeftOutReport,
   type LngLat,
   lakeAxis,
   leftOutByThickness,
@@ -52,6 +52,7 @@ import {
   surfaceTagKeys,
   thicknessFoundOf,
   thicknessSummaryOf,
+  thinnestReading,
   viewerDriveTime,
   visiblePostReports,
   type WeatherDiscoveryFilter,
@@ -464,8 +465,8 @@ export interface FeedViewer {
   now: number;
   caches: FeedCardCaches;
   weatherCaches: { bayCells: Map<string, string | null>; digests: Map<string, boolean> };
-  /** Counted as the page is read, when it was asked to be: what the thickness alone kept out (D676). */
-  leftOut?: LeftOut;
+  /** Kept as the page is read, when it was asked for: the reports the thickness alone kept out (D676). */
+  leftOut?: LeftOutReport[];
   /** What a reading's bay is called, for the card that says where it was; `null` caches one that is gone. */
   bayNames: Map<string, string | null>;
   /** The bay's own drive-time coordinate (A09 kickoff call 2); `null` caches a bay that is gone. */
@@ -492,7 +493,7 @@ export async function loadFeedViewer(ctx: QueryCtx, rawFilters: unknown): Promis
     now,
     caches: { bodyInfo: new Map(), authors: new Map(), bayRings: new Map(), viewer },
     weatherCaches: { bayCells: new Map(), digests: new Map() },
-    ...(asksLeftOut(rawFilters) ? { leftOut: { count: 0, thinIce: 0 } } : {}),
+    ...(asksLeftOut(rawFilters) ? { leftOut: [] } : {}),
     bayNames: new Map(),
     bayCoords: new Map(),
   };
@@ -534,17 +535,19 @@ export async function reportMatchesFeed(
     ...(weatherMatched !== undefined ? { weatherMatched } : {}),
   };
   if (matchesFilters(report, viewer.filters, context)) return true;
-  const { leftOut } = viewer;
-  if (leftOut && leftOutByThickness(report, viewer.filters, context)) {
-    leftOut.count++;
-    if (thinIceOf(r.iceThickness)) leftOut.thinIce++;
+  if (viewer.leftOut && leftOutByThickness(report, viewer.filters, context)) {
+    viewer.leftOut.push({
+      reportId: r._id,
+      ...(r.suitability !== undefined ? { suitability: r.suitability } : {}),
+      ...markFields(r),
+    });
   }
   return false;
 }
 
 /** A page's posts, and at its end what the thickness kept out of it, when it was asked and there's any. */
 export const withLeftOut = (page: PostCardData[], { leftOut }: FeedViewer): PostCardData[] =>
-  leftOut && leftOut.count > 0 ? [...page, leftOutItem(leftOut)] : page;
+  leftOut && leftOut.length > 0 ? [...page, leftOutItem(leftOut)] : page;
 
 /** A Report as the filters read it. */
 function filterable(r: Doc<'reports'>): FilterableReport {
@@ -562,8 +565,8 @@ function filterable(r: Doc<'reports'>): FilterableReport {
 /**
  * Which of the list's headings a Report that passed the filters goes under (D675), and in the middle one
  * the two readings its card gives. Nothing when the filters ask for no detail. The thinnest's place is
- * sent in words alone: its bay's name is one read per distinct bay on the page, and how the lake lies
- * comes off the outline the card already has.
+ * sent in words alone: its bay's name is at most one read a report, and one per distinct bay on the page,
+ * and how the lake lies comes off the outline the card already has.
  */
 async function filterFitFor(
   ctx: QueryCtx,
@@ -577,9 +580,8 @@ async function filterFitFor(
   if (filterGroupOf(report, filters) !== 'someUnder')
     return { filterFit: filterFitOf(report, filters) };
   const bayNames: Record<string, string> = {};
-  for (const { where } of r.iceThickness?.readings ?? []) {
-    const id = where?.subAreaId;
-    if (id === undefined) continue;
+  const id = thinnestReading(r.iceThickness?.readings ?? [])?.where?.subAreaId;
+  if (id !== undefined) {
     let name = viewer.bayNames.get(id);
     if (name === undefined) {
       const bayId = ctx.db.normalizeId('waterBodySubAreas', id);

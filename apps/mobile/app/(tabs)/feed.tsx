@@ -42,7 +42,14 @@ import { recommendedBesideStrip, stripCards } from '../../src/lib/accidentStrip'
 import { useHiddenAccidents } from '../../src/lib/accidentStripStore';
 import { useFeedFilters } from '../../src/lib/feedFiltersStore';
 import { feedHeads } from '../../src/lib/feedHeads';
-import { type GroupedItem, groupedItems, moreOfGroup, topLine } from '../../src/lib/groupedFeed';
+import {
+  type GroupedItem,
+  type GroupPaging,
+  groupedItems,
+  moreOfGroup,
+  readingBegan,
+  topLine,
+} from '../../src/lib/groupedFeed';
 import { cacheReports, loadCachedReports } from '../../src/lib/reportCache';
 import { useSignedInArgs, useSignedInQueries } from '../../src/lib/signedInArgs';
 import { useUnits } from '../../src/lib/unitsStore';
@@ -248,10 +255,13 @@ export default function NewsfeedScreen() {
   // Nor can a server from before groups: then the list is as it always was.
   const inGroups = asksGroups && saysGroups(results) && headsKnown && !isOfflineFallback;
   const [asked, setAsked] = useState<{ list: string; last: FilterGroup; stops: GroupStops }>();
+  // Gone with the list it was for: one come back to starts over at its first page, and so does this.
+  if (asked !== undefined && asked.list !== filtersKey) setAsked(undefined);
   const stops = asked?.list === filtersKey ? asked.stops : {};
+  const bodies = bodyResults?.results ?? [];
   const loaded = {
     posts: results,
-    bodies: bodyResults?.results ?? [],
+    bodies,
     exhausted: status === 'Exhausted',
     recommendedIds,
   };
@@ -266,7 +276,15 @@ export default function NewsfeedScreen() {
   // The line over the groups, as it was when the top of the list was last in view: see `groupedItems`.
   const top = topLine(
     groups,
-    inGroups ? leftOutLine(leftOut, filters.value, units, status === 'Exhausted') : null,
+    inGroups
+      ? leftOutLine(leftOut, {
+          filters: filters.value,
+          units,
+          exhausted: status === 'Exhausted',
+          listed: groups.some((g) => g.rows.length > 0 || g.held.length > 0),
+          above: recommendedIds,
+        })
+      : null,
   );
   const headHeight = useRef(Number.POSITIVE_INFINITY);
   const [keptTop, setKeptTop] = useState<{ list: string; line: string | null }>();
@@ -274,18 +292,25 @@ export default function NewsfeedScreen() {
     if (past && keptTop?.list !== filtersKey) setKeptTop({ list: filtersKey, line: top });
     else if (!past && keptTop !== undefined) setKeptTop(undefined);
   };
+  const paging: GroupPaging = {
+    canLoadMore: status === 'CanLoadMore',
+    loadingMore: status === 'LoadingMore',
+    asked: asked?.list === filtersKey ? asked.last : undefined,
+  };
   const groupItems = groupedItems(
     groups,
-    {
-      canLoadMore: status === 'CanLoadMore',
-      loadingMore: status === 'LoadingMore',
-      asked: asked?.list === filtersKey ? asked.last : undefined,
-    },
+    paging,
     keptTop?.list === filtersKey ? keptTop.line : top,
   );
   // The filters this list has been scrolled under. Until it has, nothing of it was read past, so the
   // pages that fill a short one go straight into their groups.
   const scrolledUnder = useRef<string | null>(null);
+  const scrolled = () => {
+    if (scrolledUnder.current === filtersKey) return;
+    scrolledUnder.current = filtersKey;
+    const began = readingBegan(groups, paging, loaded);
+    if (began) setAsked({ list: filtersKey, ...began });
+  };
   const sections =
     headsKnown && !inGroups
       ? latestFeedSections({
@@ -336,13 +361,13 @@ export default function NewsfeedScreen() {
         contentContainerStyle={{ padding: 16, gap: 12 }}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-        onScrollBeginDrag={() => {
-          scrolledUnder.current = filtersKey;
-        }}
+        onScrollBeginDrag={scrolled}
         scrollEventThrottle={100}
-        onScroll={({ nativeEvent }) =>
-          scrolledPast(nativeEvent.contentOffset.y > headHeight.current)
-        }
+        onScroll={({ nativeEvent }) => {
+          // A screen reader and a keyboard move the list with no drag.
+          if (nativeEvent.contentOffset.y > 0) scrolled();
+          scrolledPast(nativeEvent.contentOffset.y > headHeight.current);
+        }}
         onEndReachedThreshold={0.5}
         onEndReached={() => {
           // Only under the live list, once it draws: a held or cached list would read pages unseen.
@@ -385,7 +410,7 @@ export default function NewsfeedScreen() {
               weather={discovery}
               noHome={
                 homeUnset
-                  ? { line: noHomeLine(feedData), onSet: () => router.navigate('/you') }
+                  ? { line: noHomeLine(feedData, bodies), onSet: () => router.navigate('/you') }
                   : undefined
               }
             />

@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { feedSectionForTime, feedSectionRank, type PostCardData } from './feed';
+import { feedSectionForTime, feedSectionRank, type LeftOutReport, type PostCardData } from './feed';
 import { sanitizeFeedFilters } from './feedFilters';
 import type { FilterGroup } from './filterGroups';
 import {
@@ -16,6 +16,7 @@ import {
   reportsIn,
   saysGroups,
   splitLeftOut,
+  warningsInGroups,
 } from './latestFeed';
 import type { BodyResultData } from './weatherDiscovery';
 
@@ -217,37 +218,56 @@ describe('what a thickness left out', () => {
 
   it('is added up over the pages, and never drawn as a post', () => {
     const [a, b] = [post('a', 1), post('b', 2)];
-    const pages = [
-      a,
-      leftOutItem({ count: 2, thinIce: 1 }),
-      b,
-      leftOutItem({ count: 1, thinIce: 0 }),
-    ];
-    expect(splitLeftOut(pages)).toEqual({ posts: [a, b], leftOut: { count: 3, thinIce: 1 } });
+    const [x, y] = [{ reportId: 'x' }, { reportId: 'y' }];
+    const pages = [a, leftOutItem([x]), b, leftOutItem([y])];
+    expect(splitLeftOut(pages)).toEqual({ posts: [a, b], leftOut: [x, y] });
     const none = [a, b];
-    expect(splitLeftOut(none)).toEqual({ posts: none, leftOut: null });
+    expect(splitLeftOut(none)).toEqual({ posts: none, leftOut: [] });
     // The same list, so what waits on it isn't woken.
     expect(splitLeftOut(none).posts).toBe(none);
   });
 
-  it('is said with how many of them warn of thin ice', () => {
-    const line = (count: number, thinIce: number, done = false) =>
-      leftOutLine({ count, thinIce }, at5, 'us', done);
-    expect(line(3, 2)).toBe(
-      '3 more reports are left out so far: no reading in them reaches 5 in. 2 of them have a thin ice warning.',
+  const thinIce = { underTwo: true, throughout: true, found: '1″' };
+  const line = (
+    warned: Partial<LeftOutReport>[],
+    over: Partial<Parameters<typeof leftOutLine>[1]> = {},
+  ) =>
+    leftOutLine(
+      warned.map((over, i) => ({ reportId: `out-${i}`, ...over })),
+      {
+        filters: at5,
+        units: 'us',
+        exhausted: true,
+        listed: true,
+        above: new Set(),
+        ...over,
+      },
     );
-    expect(line(3, 1, true)).toBe(
-      '3 more reports are left out: no reading in them reaches 5 in. 1 of them has a thin ice warning.',
+
+  it('is said with how many of them warn, and of what', () => {
+    expect(line([{ thinIce }, { thinIce }, {}], { exhausted: false })).toBe(
+      '3 more reports are left out so far: no reading in them reaches 5 in. 2 of them have a warning: thin ice.',
     );
-    expect(line(2, 2, true)).toMatch(/All of them have a thin ice warning\.$/);
-    expect(line(1, 1, true)).toBe(
-      '1 more report is left out: no reading in it reaches 5 in. It has a thin ice warning.',
+    // A *Don't go* and somebody through the ice are left out by the same figure.
+    expect(line([{ suitability: 'dont_go' }, { thinIce, wentThrough: true }, {}])).toMatch(
+      /2 of them have a warning: someone through the ice, Don’t go and thin ice\.$/,
     );
-    expect(line(4, 0)).toMatch(/reaches 5 in\.$/);
-    expect(leftOutLine(null, at5, 'us', true)).toBeNull();
-    expect(leftOutLine({ count: 1, thinIce: 0 }, { thicknessFloorCm: 8 }, 'metric', true)).toMatch(
-      /8 cm\.$/,
+    expect(line([{ thinIce }, {}])).toMatch(/1 of them has a warning: thin ice\.$/);
+    expect(line([{ thinIce }, { thinIce }])).toMatch(/All of them have a warning: thin ice\.$/);
+    expect(line([{ thinIce }])).toBe(
+      '1 more report is left out: no reading in it reaches 5 in. It has a warning: thin ice.',
     );
+    expect(line([{}, {}])).toMatch(/reaches 5 in\.$/);
+    expect(line([])).toBeNull();
+    expect(line([{}], { filters: { thicknessFloorCm: 8 }, units: 'metric' })).toMatch(/8 cm\.$/);
+  });
+
+  it('is no *more* with nothing in the list, and never counts one a strip above shows', () => {
+    expect(line([{}, {}], { listed: false })).toMatch(/^2 reports are left out:/);
+    expect(line([{ wentThrough: true }, {}], { above: new Set(['out-0']) })).toBe(
+      '1 more report is left out: no reading in it reaches 5 in.',
+    );
+    expect(line([{}], { above: new Set(['out-0']) })).toBeNull();
   });
 });
 
@@ -289,11 +309,15 @@ describe('latestFeedGroups (D675)', () => {
     // Favorites are let off the drive time by every server, so they say nothing of it.
     for (const list of [[], [post('mine', 1, true)]])
       expect(noHomeLine(list)).toBe('We can’t tell how far any lake is without one.');
+    // A lake the weather matched is from any distance too.
+    expect(noHomeLine([], [lake('far', 1)])).toMatch(/so these are from any distance\.$/);
+    const mine = { ...lake('mine', 1), isFavorite: true };
+    expect(noHomeLine([], [mine])).not.toMatch(/any distance/);
   });
 
   it('is one list for each heading, newest first, a favorite in its own time', () => {
     expect(groups(loaded(page1)).map((g) => g.label)).toEqual([
-      'Every reading 3 in or more',
+      'Every thickness given is 3 in or more',
       'Some readings under 3 in',
       'No thickness given',
     ]);
@@ -313,6 +337,28 @@ describe('latestFeedGroups (D675)', () => {
     const next = openGroup(stops, 'gives', both);
     expect(drawn(both, next)).toEqual([['m1', 'm2', 'm3'], ['s1'], ['u1', 'u2']]);
     expect(held(both, next).flat()).toEqual([]);
+  });
+
+  it('warns of what waits behind a group’s own foot, the first’s too, after what’s in view', () => {
+    const warns = (p: PostCardData): PostCardData => ({
+      ...p,
+      reports: p.reports.map((r) => ({ ...r, suitability: 'dont_go' as const })),
+    });
+    const before = loaded([...page1, warns(inGroup('first', 4.5, 'gives'))]);
+    // In the first group's own rows it's there to be read.
+    expect(warningsInGroups(groups(before))).toBeNull();
+    const stops = openGroup({}, 'leavesOut', before);
+    const after = loaded([...before.posts, warns(inGroup('waits', 5, 'gives'))]);
+    expect(held(after, stops)[0]).toEqual(['waits']);
+    expect(warningsInGroups(groups(after, stops))).toMatchObject({
+      count: 1,
+      firstReportId: 'waits-r',
+    });
+    const both = loaded([...after.posts, warns(inGroup('shown', 6, 'leavesOut'))]);
+    expect(warningsInGroups(groups(both, stops))).toMatchObject({
+      count: 2,
+      firstReportId: 'shown-r',
+    });
   });
 
   it('lets in a report posted since, at the top, as the feed always has', () => {

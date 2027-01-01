@@ -5,12 +5,19 @@ import {
   feedSectionForTime,
   feedSectionRank,
   groupFeedSections,
-  type LeftOut,
+  type LeftOutReport,
   type PostCardData,
   withoutRecommended,
 } from './feed';
 import type { FeedFilters } from './feedFilters';
-import { FILTER_GROUPS, type FilterGroup, filterGroupHeadings, postInGroup } from './filterGroups';
+import {
+  FILTER_GROUPS,
+  type FilterGroup,
+  filterGroupHeadings,
+  postInGroup,
+  warningsAmong,
+  warningsBelow,
+} from './filterGroups';
 import { THICKNESS_BOX_UNIT } from './thicknessEntry';
 import { thicknessFloorShown } from './thicknessShown';
 import type { Units } from './units';
@@ -125,7 +132,7 @@ export function latestFeedSections(input: LatestFeedInput): FeedSection<LatestRo
 // ── What a thickness left out (D676) ────────────────────────────────────────────────────────────
 
 /**
- * The filters as a list asks for them that will say how many reports the thickness left out. It goes in with
+ * The filters as a list asks for them that will say which reports the thickness left out. It goes in with
  * the filters, since a server from before this reads past a filter it doesn't know and refuses an argument
  * it doesn't.
  */
@@ -137,46 +144,58 @@ export const asksLeftOut = (raw: unknown): boolean =>
 
 /**
  * What a page that was asked ends with. Convex's paging hook hands on a page's items and nothing else of
- * it, so the count goes as one: no post, with no reports, and {@link splitLeftOut} takes it out again. An
- * app that doesn't ask is never sent one.
+ * it, so they go as one: no post, with no reports, and {@link splitLeftOut} takes it out again. An app
+ * that doesn't ask is never sent one.
  */
-export const leftOutItem = (leftOut: LeftOut): PostCardData =>
+export const leftOutItem = (leftOut: LeftOutReport[]): PostCardData =>
   ({ postId: 'left-out', reports: [], leftOut }) as unknown as PostCardData;
 
-/** The posts of some pages, and what they left out between them; `null` with nothing, or no word of it. */
+/** The posts of some pages, and the reports they left out between them. */
 export function splitLeftOut(items: PostCardData[]): {
   posts: PostCardData[];
-  leftOut: LeftOut | null;
+  leftOut: LeftOutReport[];
 } {
-  const counts = items.flatMap((item) => item.leftOut ?? []);
-  if (counts.length === 0) return { posts: items, leftOut: null };
-  const sum = (key: keyof LeftOut) => counts.reduce((n, c) => n + c[key], 0);
-  return {
-    posts: items.filter((item) => item.leftOut === undefined),
-    leftOut: { count: sum('count'), thinIce: sum('thinIce') },
-  };
+  const leftOut = items.flatMap((item) => item.leftOut ?? []);
+  if (leftOut.length === 0) return { posts: items, leftOut };
+  return { posts: items.filter((item) => item.leftOut === undefined), leftOut };
 }
 
-/** *3 more reports are left out: no reading in them reaches 5 in. 2 of them have a thin ice warning.* */
+/**
+ * *3 more reports are left out: no reading in them reaches 5 in. 2 of them have a warning: thin ice.*
+ * `above` is what a strip over the list shows anyway, and `listed` whether the list has any to be *more* than.
+ */
 export function leftOutLine(
-  leftOut: LeftOut | null,
-  filters: FeedFilters,
-  units: Units,
-  exhausted: boolean,
+  leftOut: readonly LeftOutReport[],
+  {
+    filters,
+    units,
+    exhausted,
+    listed,
+    above,
+  }: {
+    filters: FeedFilters;
+    units: Units;
+    exhausted: boolean;
+    listed: boolean;
+    above: ReadonlySet<string>;
+  },
 ): string | null {
-  if (leftOut === null) return null;
-  const { count, thinIce } = leftOut;
+  const out = leftOut.filter((r) => !above.has(r.reportId));
+  const count = out.length;
+  if (count === 0) return null;
   const one = count === 1;
   const figure = `${thicknessFloorShown(filters.thicknessFloorCm, units)} ${THICKNESS_BOX_UNIT[units].short}`;
+  const among = warningsAmong(out);
+  const warned = among?.warned.length ?? 0;
   const whose = one
     ? 'It has'
-    : thinIce === count
+    : warned === count
       ? 'All of them have'
-      : `${thinIce} of them ${thinIce === 1 ? 'has' : 'have'}`;
+      : `${warned} of them ${warned === 1 ? 'has' : 'have'}`;
   return [
-    `${count} more ${one ? 'report is' : 'reports are'} left out${exhausted ? '' : ' so far'}:`,
+    `${count}${listed ? ' more' : ''} ${one ? 'report is' : 'reports are'} left out${exhausted ? '' : ' so far'}:`,
     `no reading in ${one ? 'it' : 'them'} reaches ${figure}.`,
-    ...(thinIce > 0 ? [`${whose} a thin ice warning.`] : []),
+    ...(among ? [`${whose} a warning: ${among.said}.`] : []),
   ].join(' ');
 }
 
@@ -201,11 +220,15 @@ export const saysGroups = (posts: readonly PostCardData[]): boolean =>
   posts.every((post) => post.reports.every((report) => report.filterFit !== undefined));
 
 /**
- * What's said under a drive time with no home to measure it from (D677). That the reports are from any
- * distance only where one is there to show it: a drive time never leaves a favorite out.
+ * What's said under a drive time with no home to measure it from (D677). That these are from any distance
+ * only where a report or a matched lake is there to show it: a drive time never leaves a favorite out.
  */
-export const noHomeLine = (posts: readonly PostCardData[]): string =>
-  posts.some((post) => post.reports.some((report) => report.isFavorite !== true))
+export const noHomeLine = (
+  posts: readonly PostCardData[],
+  bodies: readonly BodyResultData[] = [],
+): string =>
+  posts.some((post) => post.reports.some((report) => report.isFavorite !== true)) ||
+  bodies.some((body) => !body.isFavorite)
     ? DRIVE_TIME_NO_HOME.overReports
     : DRIVE_TIME_NO_HOME.line;
 
@@ -281,3 +304,14 @@ export function openGroup(
 /** The reports of some rows, for what is said of them together. */
 export const reportsIn = (rows: readonly LatestRow[]): FeedCardData[] =>
   rows.flatMap((row) => (row.kind === 'report' ? row.data.reports : []));
+
+/**
+ * What the groups warn of below the first one's own reports: in the later ones, then in what waits behind
+ * any group's *Show more*, the first's too, where nothing else on the page would say it.
+ */
+export const warningsInGroups = (
+  groups: readonly LatestGroup[],
+): ReturnType<typeof warningsBelow> =>
+  warningsBelow(
+    [...groups.slice(1).map((g) => g.rows), ...groups.map((g) => g.held)].flatMap(reportsIn),
+  );

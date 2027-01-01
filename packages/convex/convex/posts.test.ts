@@ -1,10 +1,15 @@
-import { askLeftOut, FAVORITE_LIFT_PER_SECTION, splitLeftOut } from '@skating/core';
+import {
+  askLeftOut,
+  FAVORITE_LIFT_PER_SECTION,
+  type PostCardData,
+  splitLeftOut,
+} from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { postSearchText } from './lib/postSync';
-import { FAVORITE_SOURCES_CAP, legacyPostFor } from './posts';
+import { FAVORITE_SOURCES_CAP, legacyPostFor, listFeed } from './posts';
 import { a10ShapePatch } from './reports';
 import schema from './schema';
 
@@ -954,6 +959,55 @@ describe('posts.listFeed — a Post feed with per-Report filters (A10 §2.4)', (
     expect(gone?.[1]?.thinnest?.place).toBe('at the mouth');
   });
 
+  test('a report with readings in many bays costs one more read, for the thinnest’s (D676)', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'clerk_author');
+    const body = await seedBody(t);
+    const bays = await t.run((ctx) =>
+      Promise.all(
+        Array.from({ length: 6 }, (_, i) =>
+          ctx.db.insert('waterBodySubAreas', {
+            waterBodyId: body,
+            name: `Bay ${i}`,
+            searchText: `Bay ${i}`,
+            polygon: { type: 'Polygon', coordinates: [square(0.6)] },
+            bbox: { minLat: 0.6, minLng: 0.6, maxLat: 0.7, maxLng: 0.7 },
+            centroid: { lat: 0.65, lng: 0.65 },
+            surfaceAreaSqM: 1_000_000,
+            displayScore: 1,
+            minVisibleZoom: 10,
+            createdByUserId: author.id,
+            createdAt: T0,
+            updatedAt: T0,
+          }),
+        ),
+      ),
+    );
+    const readings = bays.map((subAreaId, i) => ({
+      valueCm: (i === 4 ? 1 : 3) * 2.54,
+      method: 'measured',
+      where: { subAreaId },
+    }));
+    await author.as.mutation(api.posts.create, {
+      reports: [
+        { ...FRESH, waterBodyId: body, skateEndTime: T0, iceThickness: { readings } },
+      ] as never,
+    });
+    const read = (filters?: object) =>
+      t.withIdentity(READER).run(async (ctx) => {
+        // The registered body, run here so what it spent can be read.
+        const { _handler: list } = listFeed as unknown as {
+          _handler: (ctx: unknown, args: object) => Promise<{ page: PostCardData[] }>;
+        };
+        const { page } = await list(ctx, { ...ALL, filters });
+        const { documentsRead } = await ctx.meta.getTransactionMetrics();
+        return { fit: page[0]?.reports[0]?.filterFit, documents: documentsRead.used };
+      });
+    const grouped = await read({ thicknessFloorCm: 3 * 2.54 });
+    expect(grouped.fit?.thinnest?.place).toBe('in Bay 4');
+    expect(grouped.documents - (await read()).documents).toBe(1);
+  });
+
   test('a page that’s asked says how many reports their thickness kept out, and how many warn (D676)', async () => {
     const t = convexTest(schema, modules);
     const author = await seedUser(t, 'clerk_author');
@@ -968,7 +1022,7 @@ describe('posts.listFeed — a Post feed with per-Report filters (A10 §2.4)', (
     // One post gone whole, and one short of a lake.
     await author.as.mutation(api.posts.create, { reports: [drilled(1.5, 5)] as never });
     await author.as.mutation(api.posts.create, {
-      reports: [drilled(6, 1), drilled(4, 2)] as never,
+      reports: [drilled(6, 1), drilled(4, 2, { suitability: 'dont_go' })] as never,
     });
     const filters = { thicknessFloorCm: 5 * 2.54 };
     const read = async (asked: object) =>
@@ -976,10 +1030,13 @@ describe('posts.listFeed — a Post feed with per-Report filters (A10 §2.4)', (
 
     const { posts, leftOut } = splitLeftOut(await read(askLeftOut(filters)));
     expect(posts.map((p) => p.reports.length)).toEqual([1]);
-    expect(leftOut).toEqual({ count: 2, thinIce: 1 });
+    // Both from before the one they're beside, and each with what it warns of and nothing else.
+    expect(leftOut).toMatchObject([{ suitability: 'dont_go' }, { thinIce: { underTwo: true } }]);
+    expect(leftOut[0]).not.toHaveProperty('thinIce');
+    expect(Object.keys(leftOut[1] ?? {}).sort()).toEqual(['reportId', 'suitability', 'thinIce']);
     // A page with nothing left on it still says so.
     const bare = splitLeftOut(await read(askLeftOut({ thicknessFloorCm: 7 * 2.54 })));
-    expect(bare).toEqual({ posts: [], leftOut: { count: 3, thinIce: 1 } });
+    expect([bare.posts, bare.leftOut.length]).toEqual([[], 3]);
     // Nothing kept out, nothing added.
     expect(await read(askLeftOut({ thicknessFloorCm: 2.54 }))).toHaveLength(2);
     // An app from before this never asks, and gets posts alone, each with a report in it.

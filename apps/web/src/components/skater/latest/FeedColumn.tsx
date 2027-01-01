@@ -11,7 +11,7 @@ import {
   reportsIn,
   seasonOf,
   thresholdLabel,
-  warningsBelow,
+  warningsInGroups,
 } from '@skating/core';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { useUnits } from '@/lib/units';
@@ -43,6 +43,8 @@ export interface FeedColumnProps {
   leftOut?: string | null;
   /** A drive time is picked with no home set: what that does here, and the way to setting one (D677). */
   noHome?: { line: string; onSet: () => void } | undefined;
+  /** There's nowhere to measure a drive time from, picked or not: narrowing it would show nobody more. */
+  homeUnset?: boolean;
   now: number;
   /** Over the feed: the search's result line, or whose reports these are. */
   header?: ReactNode;
@@ -105,7 +107,7 @@ function FeedLoading() {
 
 function Feed(props: FeedColumnProps) {
   const { sections, groups, now, canLoadMore, loadingMore, onLoadMore, exhausted } = props;
-  const { bodiesShown, firstPostEnd } = props;
+  const { bodiesShown, firstPostEnd, homeUnset = false } = props;
   const lastSection = sections.length - 1;
   return (
     <>
@@ -119,8 +121,8 @@ function Feed(props: FeedColumnProps) {
       <div className="flex flex-col items-center gap-(--space-3_5) empty:hidden">
         {bodiesShown !== null && (
           <p className="m-0 text-assist text-fg3">
-            Showing the {bodiesShown} most recently matched lakes. Narrow the drive time to see
-            others.
+            Showing the {bodiesShown} most recently matched lakes.
+            {!homeUnset && ' Narrow the drive time to see others.'}
           </p>
         )}
         {groups ? null : loadingMore ? (
@@ -185,18 +187,11 @@ function Groups({
 }: FeedColumnProps & { groups: readonly LatestGroup[] }): ReactNode {
   const { canLoadMore, loadingMore, onMoreInGroup, loadingGroup, leftOut = null } = props;
   const list = useRef<HTMLDivElement>(null);
-  const later = groups.slice(1);
   const top = useRef<HTMLSpanElement>(null);
-  // The ones in view first, then the ones waiting behind a group's own *Show more*.
-  const said = useFromTheTop(top, {
-    warned: warningsBelow(
-      [...later.map((g) => g.rows), ...later.map((g) => g.held)].flatMap(reportsIn),
-    ),
-    leftOut,
-  });
+  const said = useFromTheTop(top, { warned: warningsInGroups(groups), leftOut });
   const { warned } = said;
   const showFirst = (reportId: string) => {
-    const waiting = later.find((g) => reportsIn(g.held).some((r) => r.reportId === reportId));
+    const waiting = groups.find((g) => reportsIn(g.held).some((r) => r.reportId === reportId));
     const at =
       waiting === undefined
         ? `[data-panel-trigger="${CSS.escape(panelTriggerKey('report', reportId))}"]`
@@ -245,8 +240,8 @@ function Groups({
                 data-attr="latest-load-more"
                 data-group={key}
                 loading={loading}
-                // Another group's page is on its way: this one's would stop that one short of it.
-                disabled={loadingMore && !loading && held.length === 0}
+                // Another group's page is on its way: a press here would stop that one short of it.
+                disabled={loadingMore && !loading}
                 onClick={() => onMoreInGroup?.(key)}
               >
                 {held.length > 0 ? `Show ${held.length} more` : 'Load more'}

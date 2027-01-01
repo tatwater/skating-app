@@ -480,7 +480,7 @@ describe('LatestPage · in groups (D675)', () => {
   it('puts what gives the thickness first, then what has a thin spot, then what says nothing', () => {
     page();
     expect(drawn()).toEqual([
-      ['Every reading 3 in or more', 'thick'],
+      ['Every thickness given is 3 in or more', 'thick'],
       ['Some readings under 3 in', 'mixed'],
       ['No thickness given', 'quiet'],
     ]);
@@ -500,7 +500,7 @@ describe('LatestPage · in groups (D675)', () => {
     fakes.paginated = { results: unsaid, status: 'CanLoadMore', loadMore };
     page();
     expect(drawn()).toEqual([]);
-    expect(screen.queryByText(/No thickness given|Every reading/)).toBeNull();
+    expect(screen.queryByText(/No thickness given|Every thickness/)).toBeNull();
     expect([...document.querySelectorAll('h3')].map((h) => h.textContent)).toEqual([
       'quiet',
       'thick',
@@ -537,24 +537,59 @@ describe('LatestPage · in groups (D675)', () => {
     fakes.paginated = { results: [...FIRST, ...NEXT], status: 'CanLoadMore', loadMore };
     view.rerender(<LatestPage search={{}} />);
     expect(drawn()).toEqual([
-      ['Every reading 3 in or more', 'thick'],
+      ['Every thickness given is 3 in or more', 'thick'],
       ['Some readings under 3 in', 'mixed'],
       ['No thickness given', 'quiet', 'quiet two'],
     ]);
     // What came for the first group waits at its foot, and lets itself in without another read.
-    press(/^Show 1 more: Every reading/);
+    press(/^Show 1 more: Every thickness/);
     expect(loadMore).toHaveBeenCalledTimes(1);
-    expect(drawn()[0]).toEqual(['Every reading 3 in or more', 'thick', 'thick two']);
+    expect(drawn()[0]).toEqual(['Every thickness given is 3 in or more', 'thick', 'thick two']);
   });
 
-  it('marks only the group that asked as loading', () => {
+  it('marks only the group that asked as loading, and holds the others’ feet meanwhile', () => {
     const view = page();
-    press(/^Load more: Every reading/);
-    fakes.paginated = { results: FIRST, status: 'LoadingMore', loadMore };
+    press(/^Load more: Every thickness/);
+    // One of them has something waiting, and a press on it would take the page from the group that asked.
+    fakes.paginated = { results: [...FIRST, ...NEXT], status: 'LoadingMore', loadMore };
     view.rerender(<LatestPage search={{}} />);
-    const buttons = screen.getAllByRole('button', { name: /^Load/ });
+    const buttons = screen.getAllByRole('button', { name: /^(Load|Show)/ });
+    expect(buttons.map((b) => b.textContent?.split(':')[0])).toEqual([
+      'Load more',
+      'Load more',
+      'Show 1 more',
+    ]);
     expect(buttons.map((b) => b.getAttribute('aria-busy'))).toEqual(['true', null, null]);
+    expect(buttons[1]).toBeDisabled();
     expect(buttons[2]).toBeDisabled();
+  });
+
+  it('starts a list over when its filters come back, as its pages do', () => {
+    fakes.paginated = { results: [...FIRST, ...NEXT], status: 'CanLoadMore', loadMore };
+    const view = page();
+    press(/^Load more: No thickness given/);
+    m.filters = { thicknessFloorCm: 4 * INCH };
+    view.rerender(<LatestPage search={{}} />);
+    // Back again, at its first page, and the next one comes for the last group.
+    m.filters = AT_LEAST_3;
+    fakes.paginated = { results: FIRST, status: 'CanLoadMore', loadMore };
+    view.rerender(<LatestPage search={{}} />);
+    press(/^Load more: No thickness given/);
+    fakes.paginated = { results: [...FIRST, ...NEXT], status: 'CanLoadMore', loadMore };
+    view.rerender(<LatestPage search={{}} />);
+    expect(drawn()[0]).toEqual(['Every thickness given is 3 in or more', 'thick']);
+    expect(screen.getByRole('button', { name: /^Show 1 more: Every/ })).toBeInTheDocument();
+  });
+
+  it('warns of a report that waits behind the first group’s own foot', () => {
+    const view = page();
+    press(/^Load more: No thickness given/);
+    const late = made('late', 40, 'gives', { suitability: 'dont_go' });
+    fakes.paginated = { results: [...FIRST, late], status: 'Exhausted', loadMore };
+    view.rerender(<LatestPage search={{}} />);
+    expect(screen.getByText('1 report further down has a warning: Don’t go.')).toBeInTheDocument();
+    press(/^Show it/);
+    expect(document.activeElement).toHaveTextContent('Show 1 more: Every thickness given');
   });
 
   it('keeps the room each foot had once everything is in, and says so', () => {
@@ -572,14 +607,14 @@ describe('LatestPage · in groups (D675)', () => {
     m.filters = { thicknessFloorCm: 4 * INCH };
     fakes.paginated = { results: [...FIRST, ...NEXT], status: 'Exhausted', loadMore };
     view.rerender(<LatestPage search={{}} />);
-    expect(drawn()[0]).toEqual(['Every reading 4 in or more', 'thick', 'thick two']);
+    expect(drawn()[0]).toEqual(['Every thickness given is 4 in or more', 'thick', 'thick two']);
     expect(screen.getByText('That’s everything')).toBeInTheDocument();
   });
 
   it('keeps an empty first group, and says so', () => {
     fakes.paginated = { results: [FIRST[0]], status: 'CanLoadMore', loadMore };
     const view = page();
-    expect(drawn()[0]).toEqual(['Every reading 3 in or more']);
+    expect(drawn()[0]).toEqual(['Every thickness given is 3 in or more']);
     expect(screen.getAllByText('None in the reports loaded so far.')).toHaveLength(2);
     fakes.paginated = { results: [FIRST[0]], status: 'Exhausted', loadMore };
     view.rerender(<LatestPage search={{}} />);
@@ -603,7 +638,7 @@ describe('LatestPage · in groups (D675)', () => {
 
   it('counts a warning still waiting behind a group’s own foot, and goes there', () => {
     const view = page();
-    press(/^Load more: Every reading/);
+    press(/^Load more: Every thickness/);
     fakes.paginated = {
       results: [...FIRST, made('late warning', 40, 'leavesOut', { wentThrough: true })],
       status: 'Exhausted',
@@ -616,11 +651,17 @@ describe('LatestPage · in groups (D675)', () => {
   });
 
   it('says over the list how many the thickness left out, and how many of them warn', () => {
-    const results = [...FIRST, leftOutItem({ count: 3, thinIce: 2 })];
+    const thinIce = { underTwo: true, throughout: true, found: '1″' };
+    const out = [
+      { reportId: 'o1', thinIce },
+      { reportId: 'o2', suitability: 'dont_go' as const },
+      { reportId: 'o3' },
+    ];
+    const results = [...FIRST, leftOutItem(out)];
     fakes.paginated = { results, status: 'Exhausted', loadMore };
     const view = page();
     const LINE =
-      '3 more reports are left out: no reading in them reaches 3 in. 2 of them have a thin ice warning.';
+      '3 more reports are left out: no reading in them reaches 3 in. 2 of them have a warning: Don’t go and thin ice.';
     expect(screen.getByText(LINE)).toBeInTheDocument();
     expect(drawn().map((g) => g.length)).toEqual([2, 2, 2]);
     expect(fakes.paginatedArgs).toContainEqual({
@@ -629,7 +670,7 @@ describe('LatestPage · in groups (D675)', () => {
     // And where that left nothing at all.
     fakes.paginated = { results: results.slice(3), status: 'Exhausted', loadMore };
     view.rerender(<LatestPage search={{}} />);
-    expect(screen.getByText(LINE)).toBeInTheDocument();
+    expect(screen.getByText(LINE.replace(' more', ''))).toBeInTheDocument();
     expect(document.querySelector('[data-slot="latest-groups"]')).toBeNull();
   });
 

@@ -482,7 +482,7 @@ const inGroups = (screen: () => Promise<void>): Story => ({
     const cards = () => [...page.querySelectorAll<HTMLElement>('[data-slot="feed-card"]')];
     const more = (label: string) => q.getByRole('button', { name: new RegExp(`: ${label}$`) });
     const [every, some, none] = [
-      'Every reading 3 in or more',
+      'Every thickness given is 3 in or more',
       'Some readings under 3 in',
       'No thickness given',
     ] as const;

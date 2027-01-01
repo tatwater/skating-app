@@ -235,6 +235,8 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   const units = useUnits();
   const listKey = `${filtersKey}|${query ?? ''}|${skater ?? ''}`;
   const [asked, setAsked] = useState<{ list: string; last: FilterGroup; stops: GroupStops }>();
+  // Gone with the list it was for: one come back to starts over at its first page, and so does this.
+  if (asked !== undefined && asked.list !== listKey) setAsked(undefined);
   const stops = asked?.list === listKey ? asked.stops : {};
   const loaded = { posts, bodies, exhausted, recommendedIds: leftOut };
   const groups = grouped
@@ -428,12 +430,19 @@ export function LatestPage({ search }: { search: LatestSearch }) {
             groups={groups}
             onMoreInGroup={moreInGroup}
             loadingGroup={asked?.list === listKey ? asked.last : undefined}
-            leftOut={leftOutLine(outOfReach, value, units, exhausted)}
+            leftOut={leftOutLine(outOfReach, {
+              filters: value,
+              units,
+              exhausted,
+              listed: rowCount > 0,
+              above: leftOut,
+            })}
             noHome={
               homeless && value.radiusMinutes !== undefined
-                ? { line: noHomeLine(posts), onSet: () => goTo('/settings/home') }
+                ? { line: noHomeLine(posts, bodies), onSet: () => goTo('/settings/home') }
                 : undefined
             }
+            homeUnset={homeless}
             now={now}
             header={header}
             canLoadMore={status === 'CanLoadMore'}

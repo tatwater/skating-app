@@ -255,7 +255,17 @@ const IN_GROUPS: PostCardData[] = Array.from({ length: 24 }, (_, i) => {
   } as PostCardData;
 });
 
-const LEFT_OUT = leftOutLine({ count: 3, thinIce: 2 }, { thicknessFloorCm: 7.62 }, 'us', true);
+const THIN = { thinIce: { underTwo: true, throughout: true, found: '1.5″' } };
+const LEFT_OUT = leftOutLine(
+  [{ reportId: 'out-1', ...THIN }, { reportId: 'out-2', ...THIN }, { reportId: 'out-3' }],
+  {
+    filters: { thicknessFloorCm: 7.62 },
+    units: 'us',
+    exhausted: true,
+    listed: true,
+    above: new Set(),
+  },
+);
 
 /** The same first page with nothing to warn of, then a last one that's all for the last group, and warns. */
 const FOR_THE_LAST: PostCardData[] = IN_GROUPS.map((post, i) => ({

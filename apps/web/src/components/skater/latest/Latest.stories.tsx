@@ -190,7 +190,7 @@ export const InGroups: Story = {
     await expect(q.getAllByText('3 in, and 1.75 in by the inlet')).toHaveLength(3);
     await expect(q.getByText('You haven’t set a home yet.')).toBeVisible();
     // The keyboard: the group's button keeps the focus while its page comes, and after.
-    const more = q.getByRole('button', { name: /: Every reading/ });
+    const more = q.getByRole('button', { name: /: Every thickness/ });
     more.focus();
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(more).toHaveAttribute('aria-busy', 'true'));

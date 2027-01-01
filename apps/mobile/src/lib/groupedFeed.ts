@@ -10,7 +10,7 @@ import type {
   LatestGroup,
   PostCardData,
 } from '@skating/core';
-import { openGroup, reportsIn, warningsBelow } from '@skating/core';
+import { openGroup, warningsInGroups } from '@skating/core';
 
 export type GroupedItem =
   | { kind: 'warned'; key: string; line: string }
@@ -40,18 +40,14 @@ export interface GroupPaging {
 }
 
 /**
- * What's said over the first group: the warnings in the later ones, then what the thickness left out
+ * What's said over the first group: the warnings further down, then what the thickness left out
  * (`leftOutLine`). `null` with nothing to say.
  */
 export function topLine(
   groups: readonly LatestGroup[],
   leftOut: string | null = null,
 ): string | null {
-  const later = groups.slice(1);
-  const warned = warningsBelow(
-    [...later.map((g) => g.rows), ...later.map((g) => g.held)].flatMap(reportsIn),
-  );
-  return [warned?.line, leftOut].filter(Boolean).join(' ') || null;
+  return [warningsInGroups(groups)?.line, leftOut].filter(Boolean).join(' ') || null;
 }
 
 /**
@@ -101,8 +97,8 @@ export function groupedItems(
                 label: loading ? 'Loading…' : more,
                 spoken: `${loading ? 'Loading' : more}: ${label}`,
                 loading,
-                // Another group's page is on its way: this one's would stop that one short of it.
-                disabled: loading || (loadingMore && held.length === 0),
+                // Another group's page is on its way: a press here would stop that one short of it.
+                disabled: loadingMore,
               },
             ]
           : asked !== undefined
@@ -133,4 +129,19 @@ export function moreOfGroup(
 ): { stops: GroupStops; loadPage: boolean } {
   const waiting = groups.find((g) => g.key === key)?.held.length ?? 0;
   return { stops: openGroup(stops, key, loaded), loadPage: waiting === 0 };
+}
+
+/**
+ * Somebody has begun to scroll a list whose next page is already on its way, asked for to fill a short first
+ * one and so for no group. From here it's the last group's, as the end of the scroll asks for it: what it
+ * brings for the others waits at their feet, and doesn't go in above the reader. `null` with no such page.
+ */
+export function readingBegan(
+  groups: readonly LatestGroup[],
+  { loadingMore, asked }: GroupPaging,
+  loaded: Parameters<typeof openGroup>[2],
+): { last: FilterGroup; stops: GroupStops } | null {
+  const last = groups[groups.length - 1];
+  if (last === undefined || !loadingMore || asked !== undefined) return null;
+  return { last: last.key, stops: openGroup({}, last.key, loaded) };
 }

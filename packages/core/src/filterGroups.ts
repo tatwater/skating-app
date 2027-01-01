@@ -7,9 +7,9 @@
  * group's is the one the reader typed. Nothing here ranks a lake.
  */
 
-import type { FeedCardData, PostCardData } from './feed';
+import type { FeedCardData, LeftOutReport, PostCardData } from './feed';
 import type { FeedFilters, FilterableReading, FilterableReport } from './feedFilters';
-import type { LakeAxis } from './lakeParts';
+import { type LakeAxis, partNoun } from './lakeParts';
 import { iceTypeKeys, surfaceTagKeys } from './reportFields';
 import { humanizeEnum, SKATE_QUALITY_LABELS, THICKNESS_METHOD_LABELS } from './reportView';
 import { THICKNESS_BOX_UNIT } from './thicknessEntry';
@@ -73,7 +73,10 @@ export const filtersGroup = (filters: FeedFilters): boolean => detailsAsked(filt
 const lowestCm = (r: ThicknessFigure) => r.valueCm ?? r.minCm;
 const highestCm = (r: ThicknessFigure) => r.valueCm ?? r.maxCm ?? r.minCm;
 
-/** A spot that gave way, whatever figure was guessed beside it: its pokes are the reading (D502). */
+/**
+ * A spot that gave way: in a poke or two, whatever was guessed beside them (D502), or with no figure. One
+ * that didn't hold and has a figure goes by the figure, and keeps its thin-ice mark.
+ */
 const gaveWay = (r: FilterableReading) =>
   fewPokes(r) || (r.supportable === false && lowestCm(r) === undefined);
 
@@ -128,21 +131,36 @@ function readingPlace(
   const spot = where?.point !== undefined || reading.coord !== undefined;
   if (where === undefined) return spot ? 'at one spot' : undefined;
   const { extent: _extent, ...part } = where;
+  const { sector } = part;
   const words = describeWhere(part, bayNames, axisDeg);
   if (words === '') return spot ? 'at one spot' : undefined;
-  if (part.sector === 'near_shore') return words;
-  if (part.sector === 'head' || part.sector === 'mouth') return `at ${words}`;
-  if (part.sector !== undefined) {
-    const lead = / end\b/.test(words) ? 'at' : / side\b/.test(words) ? 'on' : 'in';
-    return `${lead} the ${words}`;
+  if (sector === 'near_shore') return words;
+  if (sector === 'head' || sector === 'mouth') return `at ${words}`;
+  if (sector === 'middle') return `in the ${words}`;
+  if (sector !== undefined) {
+    // By the part alone: a landmark's name or the author's words after it can say *end* or *side* too.
+    const noun = partNoun(sector, part.subAreaId === undefined ? axisDeg : undefined);
+    return `${noun === 'end' ? 'at' : noun === 'side' ? 'on' : 'in'} the ${words}`;
   }
   const inBay = part.subAreaId !== undefined && bayNames?.[part.subAreaId] !== undefined;
   return inBay ? `in ${words}` : words;
 }
 
+/** The thinnest of a report's readings, and nothing is thinner than a spot that gave way. */
+export function thinnestReading(
+  readings: readonly FilterableReading[],
+): FilterableReading | undefined {
+  const thin = (r: FilterableReading) =>
+    gaveWay(r) ? -1 : (lowestCm(r) ?? Number.POSITIVE_INFINITY);
+  return readings.reduce<FilterableReading | undefined>(
+    (a, b) => (a === undefined || thin(b) < thin(a) ? b : a),
+    undefined,
+  );
+}
+
 /**
  * A passed report's group, and in the middle one the two readings its card gives. `bayNames` and `axisDeg`
- * are only for the thinnest's place.
+ * are only for the thinnest's place ({@link thinnestReading}).
  */
 export function filterFitOf(
   report: FilterableReport,
@@ -150,12 +168,9 @@ export function filterFitOf(
   ground: { bayNames?: Readonly<Record<string, string>>; axisDeg?: LakeAxis } = {},
 ): FilterFit {
   const group = filterGroupOf(report, filters);
-  if (group !== 'someUnder') return { group };
   const readings = report.iceThickness?.readings ?? [];
-  // Nothing is thinner than a spot that gave way.
-  const thin = (r: FilterableReading) =>
-    gaveWay(r) ? -1 : (lowestCm(r) ?? Number.POSITIVE_INFINITY);
-  const thinnest = readings.reduce((a, b) => (thin(b) < thin(a) ? b : a));
+  const thinnest = thinnestReading(readings);
+  if (group !== 'someUnder' || thinnest === undefined) return { group };
   const others = readings.filter((r) => r !== thinnest && !gaveWay(r) && lowestCm(r) !== undefined);
   const thickest = others.reduce<FilterableReading | undefined>(
     (a, b) => (a === undefined || (highestCm(b) ?? 0) > (highestCm(a) ?? 0) ? b : a),
@@ -236,7 +251,8 @@ export function filterGroupHeadings(
       `Rated ${SKATE_QUALITY_LABELS[quality].toLowerCase()}${quality === 'great' ? '' : ' or better'}`,
       'No quality given',
     ],
-    thickness: [`Every reading ${figure} or more`, 'No thickness given'],
+    // *Given*, since a poke count beside it, or a spot that only held, is no thickness.
+    thickness: [`Every thickness given is ${figure} or more`, 'No thickness given'],
     ice: [`${anyOf(filters.iceTypes ?? [])} reported`, 'No ice type given'],
     surface: [`${anyOf(filters.surfaceTags ?? [])} reported`, 'No surface given'],
     snow: ['Reported with no snow', 'Some snow, or snow not mentioned'],
@@ -271,29 +287,38 @@ export const elsewhereLabel = (count: number): string | null =>
     ? null
     : `${count} more ${count === 1 ? 'lake' : 'lakes'} from this post under another heading`;
 
-const WARNINGS: readonly { is: (r: FeedCardData) => boolean; words: string }[] = [
+const WARNINGS: readonly { is: (r: LeftOutReport) => boolean; words: string }[] = [
   { is: (r) => r.wentThrough === true, words: 'someone through the ice' },
   { is: (r) => r.suitability === 'dont_go', words: 'Don’t go' },
   { is: (r) => r.thinIce !== undefined, words: 'thin ice' },
 ];
 
+/** The reports here that warn of something, and of what, in words; `null` with none. */
+export function warningsAmong<T extends LeftOutReport>(
+  reports: readonly T[],
+): { warned: [T, ...T[]]; said: string } | null {
+  const [first, ...rest] = reports.filter((r) => WARNINGS.some((w) => w.is(r)));
+  if (first === undefined) return null;
+  const warned: [T, ...T[]] = [first, ...rest];
+  const kinds = WARNINGS.filter((w) => warned.some(w.is)).map((w) => w.words);
+  const last = kinds.pop() as string;
+  return { warned, said: kinds.length > 0 ? `${kinds.join(', ')} and ${last}` : last };
+}
+
 /**
- * What the later groups hold that a reader of the first should know of: a report that says *Don't go*, thin
- * ice, or that someone went through, lower in the list than its day would have put it. `null` with none.
+ * What a reader at the top should know of the reports further down: one that says *Don't go*, thin ice, or
+ * that someone went through, lower in the list than its day would have put it. `null` with none.
  */
 export function warningsBelow(
   reports: readonly FeedCardData[],
 ): { count: number; line: string; firstReportId: string } | null {
-  const warned = reports.filter((r) => WARNINGS.some((w) => w.is(r)));
-  const [first] = warned;
-  if (first === undefined) return null;
-  const kinds = WARNINGS.filter((w) => warned.some(w.is)).map((w) => w.words);
-  const last = kinds.pop();
-  const said = kinds.length > 0 ? `${kinds.join(', ')} and ${last}` : last;
+  const among = warningsAmong(reports);
+  if (among === null) return null;
+  const { warned, said } = among;
   const many = warned.length !== 1;
   return {
     count: warned.length,
     line: `${warned.length} ${many ? 'reports' : 'report'} further down ${many ? 'have' : 'has'} a warning: ${said}.`,
-    firstReportId: first.reportId,
+    firstReportId: warned[0].reportId,
   };
 }

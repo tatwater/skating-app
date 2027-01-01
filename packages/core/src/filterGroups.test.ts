@@ -60,11 +60,15 @@ describe('filterGroupOf: a thickness', () => {
     expect(groupAt3(drilled(4), { minCm: inch(2), method: 'told' })).toBe('someUnder');
   });
 
-  it('never leads with a spot that gave way', () => {
+  it('never leads with a spot that gave way with no thickness of its own', () => {
     expect(groupAt3(drilled(4), { method: 'poke', pokeCount: 1 })).toBe('someUnder');
     expect(groupAt3({ valueCm: inch(4), method: 'poke', pokeCount: 2 })).toBe('someUnder');
     expect(groupAt3(drilled(4), { method: 'measured', supportable: false })).toBe('someUnder');
+    // Nobody gave these a thickness, and the heading speaks only of the ones given.
     expect(groupAt3(drilled(4), { method: 'poke', pokeCount: 6 })).toBe('gives');
+    expect(groupAt3(drilled(4), { method: 'measured', supportable: true })).toBe('gives');
+    // It gave its thickness. What it did is on the card, as the thin-ice mark.
+    expect(groupAt3(drilled(4, { supportable: false }))).toBe('gives');
   });
 
   it('puts no figure at all last', () => {
@@ -221,6 +225,8 @@ describe('the middle group’s line', () => {
     expect(at({ sector: 'N' })).toBe('at the north end');
     expect(at({ sector: 'E' })).toBe('on the east side');
     expect(at({ sector: 'NE' }, 0)).toBe('in the northeast corner');
+    // The northwest of a lake that runs northeast is its long side.
+    expect(at({ sector: 'NW' }, 45)).toBe('on the northwest side');
     expect(at({ sector: 'middle' })).toBe('in the middle');
     expect(at({ sector: 'near_shore' })).toBe('near shore');
     expect(at({ sector: 'mouth', subAreaId: 'bay' })).toBe('at the mouth of Malletts Bay');
@@ -230,6 +236,15 @@ describe('the middle group’s line', () => {
       'near Apple Island',
     );
     expect(at({ point: { coord, radiusMeters: 50 } })).toBe('at one spot');
+    // The word before it is the part's own, whatever the landmark or their words go on to say.
+    expect(at({ sector: 'middle', words: 'toward the north end' })).toBe(
+      'in the middle: “toward the north end”',
+    );
+    const point = { coord, radiusMeters: 50, name: 'Land’s End' };
+    expect(at({ sector: 'E', point })).toBe('on the east side near Land’s End');
+    expect(at({ sector: 'NE', words: 'past the west side' }, 0)).toBe(
+      'in the northeast corner: “past the west side”',
+    );
   });
 
   it('puts a marked reading with no words at one spot', () => {
@@ -280,7 +295,7 @@ describe('filterGroupHeadings', () => {
     expect(labels({})).toEqual([]);
     expect(labels({ radiusMinutes: 60 })).toEqual([]);
     expect(labels(AT_LEAST_3)).toEqual([
-      'Every reading 3 in or more',
+      'Every thickness given is 3 in or more',
       'Some readings under 3 in',
       'No thickness given',
     ]);

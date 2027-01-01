@@ -380,15 +380,14 @@ export interface PostCardData {
   /** Its lakes that are under another of the list's headings (`postInGroup`). Never the server's. */
   elsewhereCount?: number;
   /** Only on the item a page ends with when it was asked for one, which is no post (`leftOutItem`). */
-  leftOut?: LeftOut;
+  leftOut?: LeftOutReport[];
 }
 
-/** The reports a page read past because none of their readings reaches the thickness asked for. */
-export interface LeftOut {
-  count: number;
-  /** How many of those carry the thin-ice warning (D502). */
-  thinIce: number;
-}
+/** A report a page read past because none of its readings reaches the thickness asked for, and its warnings. */
+export type LeftOutReport = Pick<
+  FeedCardData,
+  'reportId' | 'suitability' | 'thinIce' | 'wentThrough'
+>;
 
 /**
  * The Post header, render-ready (A10 / D186). `hasHeader` is the one decision both surfaces make
