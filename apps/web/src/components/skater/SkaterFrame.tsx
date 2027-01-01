@@ -125,8 +125,9 @@ function useWheelBeside(scroller: RefObject<HTMLElement | null>): void {
 }
 
 const SCROLL_KEYS = ['PageUp', 'PageDown', 'Home', 'End'];
-/** The fields a caret can be put in from here. */
-const LINE_OF_TEXT = ['text', 'search', 'tel', 'url', 'password'];
+/** The fields typed in on one line, and those of them a caret can be put in from here. */
+const CARET_MOVES = ['text', 'search', 'tel', 'url', 'password'];
+const LINE_OF_TEXT = [...CARET_MOVES, 'email', 'number'];
 
 /**
  * A key pressed while typing never moves the page. Left to itself the browser scrolls it from a
@@ -143,7 +144,7 @@ function useKeysStayInFields(scroller: RefObject<HTMLElement | null>): void {
       if (!scroller.current?.contains(field)) return;
       if (event.key === 'PageUp' || event.key === 'PageDown') {
         event.preventDefault();
-      } else if (onMac()) {
+      } else if (onMac() && CARET_MOVES.includes(field.type)) {
         event.preventDefault();
         const caret = event.key === 'Home' ? 0 : field.value.length;
         field.setSelectionRange(caret, caret);

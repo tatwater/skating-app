@@ -116,6 +116,14 @@ describe('a key pressed while typing', () => {
     expect(caret()).toBe(0);
   });
 
+  it('is the same in a field whose caret can’t be put anywhere from here', () => {
+    mac.value = true;
+    render(frame(<input type="email" aria-label="Email" />));
+    const email = screen.getByLabelText('Email');
+    expect(fireEvent.keyDown(email, { key: 'PageDown' })).toBe(false);
+    expect(fireEvent.keyDown(email, { key: 'End' })).toBe(true);
+  });
+
   it('leaves every other key, chord, field and place alone', () => {
     mac.value = true;
     render(
