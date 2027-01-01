@@ -169,7 +169,14 @@ function openFacts(row: InboxRowView): Pick<RowView, 'chips' | 'title' | 'sub'> 
         ? join(FILED_BY_APP, row.occurrences > 1 && occurrence(row.occurrences))
         : row.firstFiler === null
           ? null
-          : flaggedBy(andMore(row.firstFiler.displayName, row.filers - 1, row.memberCountIsFloor));
+          : // Read nullish: a backend a deploy behind serves no `filers`.
+            flaggedBy(
+              andMore(
+                row.firstFiler.displayName,
+                (row.filers ?? row.memberCount) - 1,
+                row.memberCountIsFloor,
+              ),
+            );
       return {
         chips,
         title,

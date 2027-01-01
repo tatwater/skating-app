@@ -8435,8 +8435,9 @@ export default defineSchema({
     lastActivityAt: v.number(),
     memberCount: v.number(),
     // How many people a flag's item has heard from, where that is fewer than its flags: one person may
-    // flag one thing for several reasons (D645). Absent: as many as `memberCount`, which is every item
-    // stored before it, when a person had one flag on a thing. A flag the app filed counts as one.
+    // flag one thing for several reasons (D645). Absent: as many as `memberCount`, and every item stored
+    // before the field, which shows what it always did. One of those that holds a person twice (theirs
+    // closed, then filed again) is put right by the drift repair. A flag the app filed counts as one.
     filers: v.optional(v.number()),
     waterBodyId: v.optional(v.id('waterBodies')),
     subjectUserId: v.optional(v.id('profiles')),
