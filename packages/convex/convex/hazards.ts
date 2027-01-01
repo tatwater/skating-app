@@ -1159,7 +1159,8 @@ const placeOfPin = (
 /**
  * What a hazard's own page calls each person behind it, for a signed-in reader: `undefined` across a block
  * either way (D32), and for an account that's gone or going, so that nothing tells one from the other
- * (D730). Staff are told whoever they've blocked: they may have to decide about it (D37). Nobody is read twice.
+ * (D730): somebody leaving reads it of their own as well. Staff are told whoever they've blocked: they may
+ * have to decide about it (D37). Nobody is read twice.
  */
 async function reporterNamesFor(
   ctx: QueryCtx,
@@ -1171,7 +1172,7 @@ async function reporterNamesFor(
   return async (id) => {
     if (!names.has(id)) {
       const person = blocked.has(id) ? null : await ctx.db.get(id);
-      const told = person !== null && (staff || id === viewer?._id || hasLivingName(person));
+      const told = person !== null && (staff || hasLivingName(person));
       names.set(id, told ? person.displayName : undefined);
     }
     return names.get(id);
@@ -1245,7 +1246,9 @@ export const get = query({
     const viewer = await getCurrentProfile(ctx);
     const nameOf = await reporterNamesFor(ctx, viewer);
     const reporterName = await nameOf(hazard.createdByUserId);
-    return reporterName === undefined ? unnamed(view) : { ...view, reporterName };
+    if (reporterName !== undefined) return { ...view, reporterName };
+    // Somebody leaving is named nowhere, and is still told that it's theirs.
+    return hazard.createdByUserId === viewer?._id ? view : unnamed(view);
   },
 });
 

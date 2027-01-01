@@ -259,12 +259,17 @@ describe.each(['blocked them', 'was blocked by them'] as const)(
 
 describe('with no block', () => {
   test('a reporter on their way out is still told a hazard is theirs, and staff what’s left of the name', async () => {
-    const { t, reader, reporter, hazardId } = await world('no block');
+    const { t, reader, reporter, hazardId: first, mark } = await world('no block');
+    const hazardId = await foldTogether(t, first, await mark(reporter));
     await t.run((ctx) =>
       ctx.db.patch(reporter.id, { deletionRequestedAt: 1, displayName: 'Deleted skater' }),
     );
     const theirs = await reporter.as.query(api.hazards.get, { hazardId });
     expect(theirs?.createdByUserId).toBe(reporter.id);
+    expect(theirs).not.toHaveProperty('reporterName');
+    // Nor on the pins drawn as one with it: they read their own as everybody does.
+    const pins = await reporter.as.query(api.hazards.listClusterMembers, { hazardId });
+    expect(pins.map((pin) => pin.reporterName)).toEqual([undefined, undefined]);
     await t.run((ctx) => ctx.db.patch(reader.id, { role: 'moderator' }));
     expect(await reader.as.query(api.hazards.get, { hazardId })).toMatchObject({
       reporterName: 'Deleted skater',
