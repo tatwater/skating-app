@@ -3,6 +3,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { LAUNCH_LANDMARKS_READ, launchNameOf } from './lib/putInNames';
 import schema from './schema';
 
 /** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
@@ -280,7 +281,7 @@ describe('the B03 card fields (§11)', () => {
     expect((await cardsFor(author.as, body))[0]?.putInName).toBe('Private Dock');
   });
 
-  test('an unnamed launch takes its compass name; a hidden one, none; nothing measured, no summary', async () => {
+  test('an unnamed launch takes its side of the lake; a hidden one, none; nothing measured, no summary', async () => {
     const t = convexTest(schema, modules);
     const author = await seedUser(t, 'author');
     const body = await seedBody(t);
@@ -290,12 +291,76 @@ describe('the B03 card fields (§11)', () => {
     await seedReport(t, author.id, body, { putInId: hidden, skateEndTime: T0 - 1 });
     await seedReport(t, author.id, body, { putInId: unnamed, skateEndTime: T0 - 2 });
     const cards = await cardsFor(t.withIdentity(READER), body);
-    expect(cards[0]?.putInName).toBe('N launch');
+    expect(cards[0]?.putInName).toBe('North side launch');
     expect(cards[1]?.putInName).toBeUndefined();
-    expect(cards[2]?.putInName).toBe('N launch');
+    expect(cards[2]?.putInName).toBe('North side launch');
     expect(cards[0]?.thickness).toBeUndefined();
     expect(cards[0]?.thicknessFound).toBeUndefined();
     expect(cards[0]?.notesExcerpt).toBeUndefined();
+  });
+
+  test('a launch nobody named is called by the landmark it stands at, one read a lake (D744)', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'author');
+    const body = await seedBody(t);
+    const putInId = await seedPutIn(t, body);
+    const coord = (await t.run((ctx) => ctx.db.get(putInId)))?.coord;
+    if (!coord) throw new Error('no launch');
+    const landmark = (name: string, removedAt?: number) =>
+      t.run((ctx) =>
+        ctx.db.insert('bodyLandmarks', {
+          waterBodyId: body,
+          name,
+          kind: 'beach',
+          point: coord,
+          source: 'osm',
+          externalIds: [],
+          aliases: [],
+          createdAt: T0,
+          updatedAt: T0,
+          ...(removedAt !== undefined ? { removedAt } : {}),
+        }),
+      );
+    await seedReport(t, author.id, body, { putInId });
+    await landmark('Old Beach', T0);
+    expect((await cardsFor(t.withIdentity(READER), body))[0]?.putInName).toBe('North side launch');
+    await landmark('Cummings Beach');
+    expect((await cardsFor(t.withIdentity(READER), body))[0]?.putInName).toBe(
+      'Cummings Beach launch',
+    );
+  });
+
+  test('past what one page may read for names, a launch goes by its side of the lake', async () => {
+    const t = convexTest(schema, modules);
+    const body = await seedBody(t);
+    const putInId = await seedPutIn(t, body);
+    const names = await t.run(async (ctx) => {
+      const putIn = await ctx.db.get(putInId);
+      if (!putIn) throw new Error('no launch');
+      await ctx.db.insert('bodyLandmarks', {
+        waterBodyId: body,
+        name: 'Cummings Beach',
+        kind: 'beach',
+        point: putIn.coord,
+        source: 'osm',
+        externalIds: [],
+        aliases: [],
+        createdAt: T0,
+        updatedAt: T0,
+      });
+      const south = { lat: putIn.coord.lat + 1, lng: putIn.coord.lng };
+      const other = 'other lake' as Id<'waterBodies'>;
+      const full = new Map([[other, Array.from({ length: LAUNCH_LANDMARKS_READ }) as never[]]]);
+      const read = new Map();
+      return [
+        await launchNameOf(ctx, putIn, south, full),
+        await launchNameOf(ctx, putIn, south, read),
+        // A name of its own needs none of them.
+        await launchNameOf(ctx, { ...putIn, name: 'Town ramp' }, south, new Map()),
+        [...read.keys()],
+      ];
+    });
+    expect(names).toEqual(['South side launch', 'Cummings Beach launch', 'Town ramp', [body]]);
   });
 });
 

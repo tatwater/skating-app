@@ -1,0 +1,80 @@
+import type { Polygon } from 'geojson';
+import { describe, expect, it } from 'vitest';
+import { destinationPoint, type LatLng } from './geometry';
+import { isUnlistedPutIn, LOT_AT_SHORE_M, unlistedAt, unlistedPutIns } from './unlistedPutIns';
+
+const CENTER = { lat: 43.9, lng: -72.15 };
+const corner = (bearing: number) => {
+  const { lat, lng } = destinationPoint(CENTER, bearing, 1_000);
+  return [lng, lat];
+};
+/** A square lake, its south shore 707 m below the middle. */
+const LAKE: Polygon = {
+  type: 'Polygon',
+  coordinates: [[corner(45), corner(135), corner(225), corner(315), corner(45)]],
+};
+const SOUTH_SHORE = destinationPoint(CENTER, 180, 1_000 * Math.SQRT1_2);
+/** So many meters off the south shore, and so many along it. */
+const off = (meters: number, along = 0): LatLng =>
+  destinationPoint(destinationPoint(SOUTH_SHORE, 180, meters), 90, along);
+
+const offered = (over: Partial<Parameters<typeof unlistedPutIns>[0]> = {}) =>
+  unlistedPutIns({
+    markers: [],
+    putIns: [],
+    parking: [],
+    outline: LAKE,
+    interiorPoint: CENTER,
+    ...over,
+  });
+
+describe('unlistedPutIns (D745)', () => {
+  it('offers what the map marks from skaters’ reports, named as the map names it', () => {
+    const markers = [{ cluster: true as const, coord: SOUTH_SHORE }, { coord: off(0, 400) }];
+    const [spot, ...rest] = offered({ markers });
+    expect(rest).toEqual([]);
+    expect(spot).toMatchObject({ coord: SOUTH_SHORE, name: 'South side launch' });
+    expect(spot && isUnlistedPutIn(spot.id)).toBe(true);
+    expect(isUnlistedPutIn('k57abc')).toBe(false);
+    const landmarks = [{ name: 'Cummings Beach', point: off(20) }];
+    expect(offered({ markers, landmarks })[0]?.name).toBe('Cummings Beach launch');
+    expect(offered({ markers, interiorPoint: undefined })[0]?.name).toBe('Put-in');
+  });
+
+  it('offers a lot right at the shore, as the shore beside it', () => {
+    const near = { id: 'lot-1', coord: off(LOT_AT_SHORE_M - 20), name: 'Fishing Access' };
+    const unnamed = { id: 'lot-2', coord: off(40, 400) };
+    const far = { id: 'lot-3', coord: off(LOT_AT_SHORE_M + 20, -400), name: 'Town Hall' };
+    const out = offered({ parking: [near, unnamed, far] });
+    expect(out.map((p) => p.name)).toEqual(['By Fishing Access', 'By the parking lot']);
+    expect(out[0]?.coord.lat).toBeCloseTo(SOUTH_SHORE.lat, 4);
+  });
+
+  it('leaves out a lot whose launch is on the list already, linked or close by', () => {
+    const lot = { id: 'lot-1', coord: off(40), name: 'Fishing Access' };
+    const linked = { coord: off(0, 600), parkingAreaId: 'lot-1' };
+    expect(offered({ parking: [lot], putIns: [linked] })).toEqual([]);
+    expect(offered({ parking: [lot], putIns: [{ coord: off(0, 100) }] })).toEqual([]);
+    expect(offered({ parking: [lot], putIns: [{ coord: off(0, 300) }] })).toHaveLength(1);
+    // And one where skaters already say they got on: that's one spot, not two.
+    const markers = [{ cluster: true as const, coord: off(0, 50) }];
+    expect(offered({ parking: [lot], markers })).toHaveLength(1);
+  });
+
+  it('asks nothing of the lots until the lake has an outline to measure from', () => {
+    const parking = [{ id: 'lot-1', coord: off(40) }];
+    const markers = [{ cluster: true as const, coord: SOUTH_SHORE }];
+    expect(offered({ parking, markers, outline: null })).toHaveLength(1);
+  });
+});
+
+describe('unlistedAt', () => {
+  const spots = [{ id: 'a', coord: SOUTH_SHORE }];
+
+  it('knows the spot a report was placed from, and nowhere else', () => {
+    expect(unlistedAt(spots, SOUTH_SHORE)?.id).toBe('a');
+    expect(unlistedAt(spots, off(1))?.id).toBe('a');
+    expect(unlistedAt(spots, off(10))).toBeUndefined();
+    expect(unlistedAt(spots, undefined)).toBeUndefined();
+  });
+});

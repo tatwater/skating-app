@@ -57,24 +57,81 @@ export const ACCESS_CONDITION_REASONS = [
   'plank_needed',
   'walk_in',
   'plowed_trail',
+  'lot_plowed',
   'snowed_in',
   'other_condition',
 ] as const;
 export type AccessConditionReason = (typeof ACCESS_CONDITION_REASONS)[number];
 
 /**
- * The conditions a skater taps, and the ones a reader of prose may suggest (D620). `other_condition` is
- * neither: it's what a line written with nothing tapped is filed as, so the words alone are enough.
+ * The conditions a skater taps (D620). `other_condition` isn't one: it's what a line written with nothing
+ * tapped is filed as, so the words alone are enough.
  */
 export const ACCESS_CONDITION_CHOICES = ACCESS_CONDITION_REASONS.filter(
   (reason) => reason !== 'other_condition',
 );
 export type AccessConditionChoice = Exclude<AccessConditionReason, 'other_condition'>;
 
-/** Is this a condition with a chip of its own? */
-export function isAccessConditionChoice(reason: string): reason is AccessConditionChoice {
-  return isAccessCondition(reason) && reason !== 'other_condition';
+/**
+ * The ones a reader of prose may suggest. Not every choice: it offers what its prompt was measured on, and
+ * *Lot plowed* came later. Adding it here changes what the model is asked, so it waits for that measuring.
+ */
+export const ACCESS_READ_CHOICES = ACCESS_CONDITION_CHOICES.filter(
+  (reason) => reason !== 'lot_plowed',
+);
+
+/**
+ * The problems a report can name as well (D743). Each works just as it does from the lake's page: it lowers
+ * that launch in directions until two people say it's open. Only the ones somebody standing at the lot or
+ * the gate that day can see for themselves; a closed road or a private launch is the lake page's to say.
+ */
+export const ACCESS_REPORT_PROBLEMS = [
+  'gate_locked',
+  'not_plowed',
+  'lot_full',
+] as const satisfies readonly AccessAlertReason[];
+export type AccessReportProblem = (typeof ACCESS_REPORT_PROBLEMS)[number];
+
+/** Every chip under *What did you find there?*, in the order it's shown, on both apps. */
+export const ACCESS_REPORT_CHOICES = [
+  'icy_lot',
+  'mud_at_launch',
+  'plank_needed',
+  'walk_in',
+  'plowed_trail',
+  'lot_plowed',
+  'not_plowed',
+  'snowed_in',
+  'lot_full',
+  'gate_locked',
+] as const satisfies readonly (AccessConditionChoice | AccessReportProblem)[];
+export type AccessReportChoice = (typeof ACCESS_REPORT_CHOICES)[number];
+
+/** Is this something a report has a chip for? */
+export function isAccessReportChoice(reason: string): reason is AccessReportChoice {
+  return (ACCESS_REPORT_CHOICES as readonly string[]).includes(reason);
 }
+
+/** What a report may file, and so what an edit of it may take off: its chips, and a line by itself. */
+export const ACCESS_REPORT_REASONS = [...ACCESS_REPORT_CHOICES, 'other_condition'] as const;
+export type AccessReportReason = (typeof ACCESS_REPORT_REASONS)[number];
+
+export function isAccessReportReason(reason: string): reason is AccessReportReason {
+  return (ACCESS_REPORT_REASONS as readonly string[]).includes(reason);
+}
+
+/**
+ * The chip that can't be true of the same lot on the same day, so picking one lets go of the other. Only
+ * inside one report: on the lake's page *Lot plowed* and *Not plowed* stand side by side, each with its own
+ * day and its own votes, and neither speaks for the other (D743).
+ */
+const ACCESS_OPPOSITE: Partial<Record<AccessReportChoice, AccessReportChoice>> = {
+  lot_plowed: 'not_plowed',
+  not_plowed: 'lot_plowed',
+};
+
+export const accessOppositeOf = (reason: string): AccessReportChoice | undefined =>
+  isAccessReportChoice(reason) ? ACCESS_OPPOSITE[reason] : undefined;
 
 /**
  * The two reasons that say nothing by themselves (D620): what they mean is all in the note, so one without
@@ -92,7 +149,30 @@ export const ACCESS_LINE_NEEDS_PLACE =
   'Pick your put-in or lot, or the line you wrote about it won’t go up.';
 
 /** The reasons that are the lot's own: they file against it even when a put-in is chosen too (D197). */
-const LOT_SHAPED_REASONS: ReadonlySet<string> = new Set(['icy_lot', 'snowed_in', 'plowed_trail']);
+const LOT_SHAPED_REASONS: ReadonlySet<string> = new Set([
+  'icy_lot',
+  'snowed_in',
+  'plowed_trail',
+  'lot_plowed',
+  'not_plowed',
+  'lot_full',
+]);
+
+/** Under the line for a spot they placed themselves: it's the report's own, and goes nowhere else. */
+export const GETTING_ON_NOTE_HINT =
+  'This goes on your report only. To tell skaters on the lake’s page, pick a launch or lot it has.';
+
+/** The same while they keep their put-in to themselves: the line says where it is as plainly as a pin. */
+export const GETTING_ON_NOTE_KEPT_BACK =
+  'With your put-in off the map, this is kept back too. Only you and our moderators see it.';
+
+/** What an author reads on a report that keeps its put-in back (`showPutIn`). Moderators still see it. */
+export const ACCESS_KEPT_BACK =
+  'Other skaters aren’t shown where you got on or parked. You kept it off this report.';
+
+/** And once they've tapped something before marking a spot by hand, since nothing holds it there. */
+export const ACCESS_FINDINGS_NEED_PLACE =
+  'What you tapped needs a launch or lot from the list, so it won’t go up for a spot you placed.';
 
 /** What an access condition is about: the put-in, or the lot. */
 export type AccessConditionTarget =
@@ -150,6 +230,7 @@ export const ACCESS_REASON_LABELS: Record<AccessReason, string> = {
   plank_needed: 'Plank needed',
   walk_in: 'Walk in',
   plowed_trail: 'Plowed trail',
+  lot_plowed: 'Lot plowed',
   snowed_in: 'Snowed in',
   other_condition: 'Worth knowing',
 };
@@ -189,6 +270,8 @@ const ACCESS_FINDING_CLASS: Record<AccessReason, AccessFindingClass> = {
   plank_needed: 'caution',
   walk_in: 'note',
   plowed_trail: 'note',
+  // A fact about a lot on a day, never good news about the ice (D3): gray, like the trail.
+  lot_plowed: 'note',
   other_condition: 'note',
 };
 
@@ -429,4 +512,34 @@ export function accessAlertVoteControls(alert: { official: boolean; isOwn?: bool
   open: boolean;
 } {
   return { stillBlocked: !alert.official, open: !alert.official || alert.isOwn === true };
+}
+
+/** What the grouping reads of a finding. */
+interface GroupableFinding {
+  note?: string | null | undefined;
+  createdAt: number;
+}
+
+/**
+ * The findings at one place, with the ones one report made together and its line said once (D742). A report
+ * files its one line with every condition, so each box held the same words. They're one report's when they
+ * carry the same line and were seen at the same moment. That's read off what everyone is shown already: a
+ * report may keep its launch back, so nothing here says which report it was.
+ *
+ * A launch and its lot are shown together, and one report speaks of both, so what each is about doesn't part
+ * them. A group stands where its first stood. Each finding is still its own, with its own votes. One with no
+ * line is by itself.
+ */
+export function groupFindings<T extends GroupableFinding>(
+  findings: readonly T[],
+): { note: string | undefined; findings: T[] }[] {
+  const groups = new Map<string, { note: string | undefined; findings: T[] }>();
+  findings.forEach((finding, i) => {
+    const note = finding.note?.trim() || undefined;
+    const key = note === undefined ? `${i}` : JSON.stringify([finding.createdAt, note]);
+    const group = groups.get(key);
+    if (group) group.findings.push(finding);
+    else groups.set(key, { note, findings: [finding] });
+  });
+  return [...groups.values()];
 }

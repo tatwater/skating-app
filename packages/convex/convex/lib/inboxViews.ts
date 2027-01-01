@@ -97,7 +97,7 @@ import {
   requestBudget,
 } from './readBudget';
 import { type RecordFacts, recordFactsOf } from './recordRules';
-import { hasOwnWords, postWordsOf, reportLine } from './reportWords';
+import { hasOwnWords, ownWordsOf, postWordsOf, reportLine } from './reportWords';
 import { trustClassFor } from './reputation';
 import {
   alongsideAnswer,
@@ -462,7 +462,7 @@ async function reportSubject(
     skateStartTime: report.skateStartTime ?? null,
     skateEndTime: report.skateEndTime,
     observedFrom: report.observedFrom ?? null,
-    notes: r.text(report, report.notes),
+    notes: r.text(report, ownWordsOf(report)),
     ...r.held(report),
     claims: claimsOf(report),
     ...(await reportPhotoCount(r, report)),
@@ -496,7 +496,7 @@ async function corroborationsOf(r: InboxReader, reportId: Id<'reports'>): Promis
  */
 async function reportLineOf(r: InboxReader, report: Doc<'reports'>): Promise<string> {
   if (hasOwnWords(report)) return r.text(report, report.notes)?.trim() ?? '';
-  return reportLine(report, await postReadOf(r, report));
+  return reportLine(r.held(report).wordsHeld ? {} : report, await postReadOf(r, report));
 }
 
 /** A report's post, where this viewer may read the words of both; else `null`. */

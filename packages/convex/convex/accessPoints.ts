@@ -83,6 +83,7 @@ import { resolveSurvivor } from './lib/bodies';
 import { linkAuditRow, queueLibraryRefresh, refreshBodyLibrary } from './lib/bodyLibrary';
 import { ACCESS_ALERT_TARGETS, ACCESS_AMENITIES, APPROACH_KINDS } from './lib/enums';
 import { listedBodiesNearCoord } from './lib/geoNear';
+import { liveLandmarksForBody } from './lib/landmarkRows';
 import {
   assertOwnedPhotos,
   PHOTO_HELD_DETACH,
@@ -1283,13 +1284,17 @@ export const accessForBody = query({
     );
 
     const interior = (body.interiorPoint ?? body.centroid) as LatLng | undefined;
+    // For the launches nobody has named, which say the place they stand at (D744). One bounded read.
+    const landmarks = live.some((r) => !r.name?.trim())
+      ? await liveLandmarksForBody(ctx, waterBodyId)
+      : [];
     const putIns = live.map((r) => ({
       id: r._id,
       coord: r.coord,
-      // Resolved here so both clients get the same fallback label — a compass side derived from the
-      // body's *interior* point, never its `centroid`, which is Turf's `pointOnFeature` and lands on
-      // the shoreline (a bearing taken from there is noise).
-      name: resolvePutInName(r.name, r.coord, interior),
+      // Resolved here so both clients get the same fallback label: the landmark it stands at, else the side
+      // of the lake, taken from the body's *interior* point, never its `centroid`, which is Turf's
+      // `pointOnFeature` and lands on the shoreline (a bearing taken from there is noise).
+      name: resolvePutInName(r.name, r.coord, interior, landmarks),
       source: r.source,
       parkingAreaId: r.parkingAreaId,
       approachMeters: r.approachMeters,

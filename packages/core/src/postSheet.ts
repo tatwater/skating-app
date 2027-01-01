@@ -17,7 +17,7 @@
  */
 
 import type { MultiPolygon, Polygon } from 'geojson';
-import { type AccessConditionReason, isAccessCondition } from './accessAlert';
+import type { AccessReportReason } from './accessAlert';
 import {
   type AccessPhotoTarget,
   accessConditionFilings,
@@ -172,7 +172,7 @@ export function filedAccess(sheet: ReportSheetState): string {
 /** What an edit found getting on, when it isn't what the Report said already; else `undefined`. */
 export function editedAccess(
   post: PostSheet,
-): { conditions: AccessConditionReason[]; note?: string } | undefined {
+): { conditions: AccessReportReason[]; note?: string } | undefined {
   const [report] = post.reports;
   if (post.mode.kind !== 'edit' || post.mode.access === undefined || report === undefined)
     return undefined;
@@ -180,7 +180,7 @@ export function editedAccess(
   const filings = accessConditionFilings(report.sheet);
   const note = filings[0]?.note;
   return {
-    conditions: filings.map(({ reason }) => reason).filter(isAccessCondition),
+    conditions: filings.map(({ reason }) => reason),
     ...(note !== undefined ? { note } : {}),
   };
 }
@@ -729,6 +729,9 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
           : []),
         ...(validation.errors.some((e) => e.field.startsWith('iceThickness'))
           ? (['thickness'] as const)
+          : []),
+        ...(validation.errors.some((e) => e.field === 'gettingOnNote')
+          ? (['access'] as const)
           : []),
       ];
       out.push({

@@ -1,6 +1,6 @@
 /**
  * **What a report says of its launch and lot, kept in step with the report** (D197, D538). The conditions
- * its author picks go up as access alerts naming the report. They are part of what one person saw on one
+ * its author picks, and the problems they name (D743), go up as access alerts naming the report. They are part of what one person saw on one
  * day: when the author corrects the day they carry the new one, and when the author corrects what they
  * found, so do they.
  */
@@ -9,12 +9,13 @@ import {
   ACCESS_ALERT_NOTE_MAX_CHARS,
   ACCESS_NOTE_NEEDED,
   type AccessAlertVote,
-  type AccessConditionReason,
+  type AccessReportReason,
   accessAlertExpiryFor,
+  accessAlertKindOf,
   accessConditionTarget,
   accessReasonNeedsNote,
   deriveAccessAlertLifecycle,
-  isAccessCondition,
+  isAccessReportReason,
   isMinor,
   seasonEndMs,
   seasonOf,
@@ -24,11 +25,11 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { applyRetraction } from './alertRetraction';
-import { ACCESS_CONDITION_REASONS } from './enums';
+import { ACCESS_REPORT_REASONS } from './enums';
 import { hasOpenFlag } from './openFlags';
 import { literals } from './validators';
 
-/** Past any report's: the sheet files one row a condition, and there are about half a dozen. */
+/** Past any report's: the sheet files one row a chip, and there are about ten. */
 export const MAX_ALERTS_PER_REPORT = 32;
 
 /** The report shows nobody where they got on (`showPutIn`), so what it found there can't say the hour. */
@@ -37,7 +38,7 @@ export const keepsPutInBack = (report: Pick<Doc<'reports'>, 'showPutIn'>): boole
 
 /** What an edit says they found getting on: all of it, or none. Absent leaves what is there alone. */
 export const reportAccessArgs = v.object({
-  conditions: v.array(literals(ACCESS_CONDITION_REASONS)),
+  conditions: v.array(literals(ACCESS_REPORT_REASONS)),
   note: v.optional(v.string()),
 });
 
@@ -63,7 +64,7 @@ export async function alertsOfReport(
  * keeps the words it was pinned with, so the line is read off the others while there are any.
  */
 export function accessNoteOf(alerts: readonly Doc<'accessAlerts'>[]): string | undefined {
-  const conditions = alerts.filter((alert) => isAccessCondition(alert.reason));
+  const conditions = alerts.filter((alert) => isAccessReportReason(alert.reason));
   const theirs = conditions.filter((alert) => alert.status !== 'official');
   return (theirs.length > 0 ? theirs : conditions).find((alert) => alert.note)?.note;
 }
@@ -172,7 +173,7 @@ export async function followReportAccess(
   profile: Doc<'profiles'>,
   report: Doc<'reports'>,
   was: Doc<'reports'>,
-  access: { conditions: AccessConditionReason[]; note?: string } | undefined,
+  access: { conditions: AccessReportReason[]; note?: string } | undefined,
   now: number,
 ): Promise<void> {
   const dayOnly = keepsPutInBack(report);
@@ -201,8 +202,8 @@ export async function followReportAccess(
   );
   for (const alert of standing) {
     const key = targetOf(alert);
-    // A blocker is never the sheet's to file, so it's never the sheet's to take off.
-    if (!isAccessCondition(alert.reason)) await followDay(ctx, alert, at, now);
+    // The sheet has no chip for it, so it's never the sheet's to take off.
+    if (!isAccessReportReason(alert.reason)) await followDay(ctx, alert, at, now);
     else if (!wanted.has(key)) await takeOff(ctx, alert, dayOnly, now);
     else if (sameNote || alert.note === note) {
       wanted.delete(key);
@@ -230,7 +231,7 @@ export async function followReportAccess(
       ...idsOf(target),
       waterBodyId: report.waterBodyId,
       reason,
-      kind: 'condition',
+      kind: accessAlertKindOf(reason),
       note,
       createdByUserId: profile._id,
       reportId: report._id,

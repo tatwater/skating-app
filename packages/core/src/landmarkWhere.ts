@@ -98,12 +98,12 @@ export function searchLandmarks(
 }
 
 /** The nearest landmark within `maxMeters` of a coordinate, or `null`. */
-export function nearestLandmark(
+export function nearestLandmark<T extends Pick<SheetLandmark, 'point'>>(
   coord: LatLng,
-  landmarks: readonly SheetLandmark[],
+  landmarks: readonly T[],
   maxMeters = LANDMARK_SNAP_M,
-): SheetLandmark | null {
-  let best: { landmark: SheetLandmark; distance: number } | null = null;
+): T | null {
+  let best: { landmark: T; distance: number } | null = null;
   for (const landmark of landmarks) {
     const distance = haversineMeters(coord, landmark.point);
     if (distance > maxMeters) continue;

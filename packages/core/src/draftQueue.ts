@@ -31,9 +31,9 @@
 
 import {
   type AccessAlertTarget,
-  type AccessConditionReason,
+  type AccessReportReason,
   accessConditionTarget,
-  isAccessConditionChoice,
+  isAccessReportChoice,
 } from './accessAlert';
 import type { LatLng } from './geometry';
 import type { StartedWith } from './nextReport';
@@ -555,7 +555,7 @@ export interface AccessConditionFiling {
   targetType: AccessAlertTarget;
   putInId?: string;
   parkingAreaId?: string;
-  reason: string;
+  reason: AccessReportReason;
   note?: string;
   /** When the skater saw it — the Report's end time, so a flush days later does not read as fresh. */
   observedAt?: number;
@@ -565,8 +565,8 @@ export function accessConditionFilings(sheet: ReportSheetState): AccessCondition
   const { putInId, parkingAreaId } = sheet.scalars;
   const note = sheet.scalars.accessNote?.trim() || undefined;
   const [end] = selectedValues(sheet, 'endTime');
-  const picked = selectedValues(sheet, 'accessConditions').filter(isAccessConditionChoice);
-  const reasons: readonly AccessConditionReason[] =
+  const picked = selectedValues(sheet, 'accessConditions').filter(isAccessReportChoice);
+  const reasons: readonly AccessReportReason[] =
     picked.length === 0 && note !== undefined ? ['other_condition'] : picked;
   return reasons.flatMap((reason) => {
     const target = accessConditionTarget(reason, {

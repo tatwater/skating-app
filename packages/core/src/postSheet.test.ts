@@ -1887,13 +1887,14 @@ describe('what was found getting on, in an edit (D538)', () => {
 
   it('is what was filed, and an edit of anything else sends none of it', () => {
     const post = opened({
-      conditions: ['icy_lot', 'gate_locked', 'plank_needed'],
+      conditions: ['icy_lot', 'gate_locked', 'road_closed', 'plank_needed'],
       note: 'By the ramp',
     });
     const [report] = post.reports;
-    // A blocker is never the sheet's.
+    // A closed road is the lake page's to say. A locked gate is the report's too (D743).
     expect(report && selectedValues(report.sheet, 'accessConditions')).toEqual([
       'icy_lot',
+      'gate_locked',
       'plank_needed',
     ]);
     expect(report?.sheet.scalars.accessNote).toBe('By the ramp');
@@ -1992,6 +1993,26 @@ describe('what was found getting on, in an edit (D538)', () => {
         gaps: [],
         sections: ['thickness'],
         message: expect.stringMatching(/^One of your thickness readings has no number\./),
+      },
+    ]);
+  });
+
+  it('so does one about a spot placed by hand, which goes on the report (D742)', () => {
+    const long = 'x'.repeat(ACCESS_LINE_MAX_CHARS + 1);
+    const edit = change(
+      opened(),
+      { type: 'setScalar', key: 'putInId', value: undefined },
+      { type: 'setScalar', key: 'parkingAreaId', value: undefined },
+      { type: 'setScalar', key: 'point', value: { lat: 44, lng: -72 } },
+      { type: 'setScalar', key: 'accessNote', value: long },
+    );
+    expect(postRefusals(edit, NOW)).toEqual([
+      {
+        reportId: 'rep-1',
+        gaps: [],
+        sections: ['access'],
+        message:
+          'The line about where you got on is 281 characters; shorten it to 280 or fewer, under Access.',
       },
     ]);
   });

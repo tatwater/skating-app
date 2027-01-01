@@ -1,5 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import type { AccessReportChoice } from './accessAlert';
 import type { ThicknessReadingInput } from './report';
 import {
   chipKeysOfType,
@@ -768,12 +769,16 @@ describe('sections', () => {
       );
     expect(said('Park on the left.')).toBe('Put-in chosen · Plank needed · Note written');
     expect(said(' ')).toBe('Put-in chosen · Plank needed');
-    // Somewhere on the shore with no launch or lot: a line left from one isn't sent, so isn't said.
+    // A spot they placed themselves: the line goes up with the report, and what they tapped can't.
     const elsewhere = run([
       { type: 'setScalar', key: 'point', value: { lat: 44, lng: -72 } },
       { type: 'setScalar', key: 'accessNote', value: 'Park on the left.' },
+      { type: 'select', field: 'accessConditions', key: 'plank_needed', value: 'plank_needed' },
     ]);
-    expect(sectionSummary(elsewhere, 'access', TZ)).toBe('');
+    expect(sectionSummary(elsewhere, 'access', TZ)).toBe('Put-in placed · Note written');
+    // Nowhere at all: a line left from a launch isn't sent, so isn't said.
+    const nowhere = run([{ type: 'setScalar', key: 'accessNote', value: 'Park on the left.' }]);
+    expect(sectionSummary(nowhere, 'access', TZ)).toBe('');
     expect(sectionSummary(s, 'photos', TZ)).toBe('1 photo');
     expect(sectionSummary(s, 'writing', TZ)).toBe('one two three four five six seven eight');
     for (const section of SHEET_SECTIONS) expect(sectionFilled(s, section)).toBe(true);
@@ -1396,6 +1401,60 @@ describe('sheetFromReport (the edit door, §4.1)', () => {
         },
       ),
     );
+  });
+});
+
+describe('the line about a spot placed by hand (D742)', () => {
+  const at = { type: 'setScalar' as const, key: 'point' as const, value: { lat: 44, lng: -72 } };
+  const line = (value: string) => ({
+    type: 'setScalar' as const,
+    key: 'accessNote' as const,
+    value,
+  });
+  const launch = { type: 'setScalar' as const, key: 'putInId' as const, value: 'pi-1' };
+  const sent = (s: ReportSheetState) => toReportInput(s).gettingOnNote;
+
+  it('goes on the report only while no launch or lot is chosen', () => {
+    expect(sent(run([at, line(' Park at the bend. ')]))).toBe('Park at the bend.');
+    expect(sent(run([at, line('Park at the bend.'), launch]))).toBeUndefined();
+    expect(
+      sent(run([at, line('x'), { type: 'setScalar', key: 'parkingAreaId', value: 'lot-1' }])),
+    ).toBeUndefined();
+    expect(sent(run([line('Park at the bend.')]))).toBeUndefined();
+    expect(sent(run([at]))).toBeUndefined();
+  });
+
+  it('opens with an edit, and emptied takes it off', () => {
+    const seed = {
+      waterBodyId: 'wb1',
+      skateEndTime: OPENED,
+      point: { lat: 44, lng: -72 },
+      gettingOnNote: 'Park at the bend.',
+      photoIds: [],
+    };
+    const opened = sheetFromReport(seed, OPENED);
+    expect(opened.scalars.accessNote).toBe('Park at the bend.');
+    expect(sent(opened)).toBe('Park at the bend.');
+    expect(sent(run([line('  ')], opened))).toBeNull();
+    // What's filed at a launch is the line, when both are known.
+    expect(
+      sheetFromReport({ ...seed, access: { conditions: [], note: 'Icy.' } }, OPENED).scalars
+        .accessNote,
+    ).toBe('Icy.');
+  });
+
+  it('picking plowed lets go of not plowed, and of nothing else (D743)', () => {
+    const pick = (key: AccessReportChoice) => ({
+      type: 'select' as const,
+      field: 'accessConditions' as const,
+      key,
+      value: key,
+    });
+    const found = (...keys: AccessReportChoice[]) =>
+      selectedValues(run(keys.map(pick)), 'accessConditions');
+    expect(found('not_plowed', 'icy_lot', 'lot_plowed')).toEqual(['icy_lot', 'lot_plowed']);
+    expect(found('lot_plowed', 'not_plowed')).toEqual(['not_plowed']);
+    expect(found('snowed_in', 'lot_plowed')).toEqual(['snowed_in', 'lot_plowed']);
   });
 });
 
