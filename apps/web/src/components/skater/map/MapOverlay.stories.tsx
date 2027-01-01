@@ -1675,16 +1675,18 @@ const overTheKey =
       // On a phone, as near to it as a hazard on the map can be: just above the row that it's in.
       const to = phone ? slot('map-key').getBoundingClientRect().top - 12 : y;
       map.panBy([at.x - x, at.y - to], { animate: false });
-      await wait(50);
-      for (const [dx, dy] of [
-        [0, 0],
-        [-9, -9],
-        [9, 9],
-      ] as const) {
-        await expect(pin('a')).toContainElement(
-          document.elementFromPoint(x + dx, to + dy) as HTMLElement,
-        );
-      }
+      // The mark takes its new place, and the press the page finds there, within a frame or two.
+      await waitFor(() => {
+        for (const [dx, dy] of [
+          [0, 0],
+          [-9, -9],
+          [9, 9],
+        ] as const) {
+          expect(pin('a')).toContainElement(
+            document.elementFromPoint(x + dx, to + dy) as HTMLElement,
+          );
+        }
+      });
       // And the key is still there to read.
       await expect(depth).toBeVisible();
       await expect(getComputedStyle(depth).opacity).toBe('1');
