@@ -15,7 +15,6 @@ import {
 } from '@skating/core';
 import {
   act,
-  cleanup,
   createEvent,
   fireEvent,
   render,
@@ -589,23 +588,10 @@ describe('Another report, on a post that’s filling up', () => {
     return onAdded;
   };
 
-  it('says how many are left from two, on the button and in its menu', async () => {
+  it('says nothing of the limit itself, which the note beside it has', async () => {
     draw(holding(POST_MAX_REPORTS - 1));
-    const trigger = screen.getByRole('button', { name: 'Another report, 1 left' });
-    await userEvent.click(trigger);
-    expect(
-      await screen.findByText(
-        `A post holds ${POST_MAX_REPORTS} reports, so there’s room for 1 more.`,
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it('names the phone’s plus with what’s left, and nothing before then', () => {
-    draw(holding(POST_MAX_REPORTS - 2), 'icon');
-    expect(screen.getByRole('button', { name: 'Another report, 2 left' })).toBeInTheDocument();
-    cleanup();
-    draw(holding(POST_MAX_REPORTS - 3), 'icon');
-    expect(screen.getByRole('button', { name: 'Another report' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Another report' }));
+    expect(await screen.findByRole('menu')).not.toHaveTextContent(String(POST_MAX_REPORTS));
   });
 
   it('is no button at all once the post is full', () => {

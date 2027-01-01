@@ -1,13 +1,6 @@
 import { POST_MAX_REPORTS, type SheetReport } from '@skating/core';
 import { describe, expect, it } from 'vitest';
-import {
-  overLimitWords,
-  POST_FULL,
-  photosNoRoomWords,
-  roomInPost,
-  roomLeft,
-  roomLeftWords,
-} from './postLimit';
+import { limitNote, overLimitWords, POST_HOLDS, photosNoRoomWords, roomInPost } from './postLimit';
 
 const holding = (reports: number) => ({
   reports: Array.from({ length: reports }, (_, i) => ({ id: `r${i}` }) as SheetReport),
@@ -20,16 +13,21 @@ describe('how many reports a post holds', () => {
     expect(roomInPost(holding(POST_MAX_REPORTS + 3))).toBe(-3);
   });
 
-  it('says how many are left only once it’s close', () => {
-    expect([9, 3, 2, 1, 0, -1].map(roomLeft)).toEqual([null, null, '2 left', '1 left', null, null]);
-    expect(roomLeftWords(3)).toBeNull();
-    expect(roomLeftWords(1)).toBe(
-      `A post holds ${POST_MAX_REPORTS} reports, so there’s room for 1 more.`,
-    );
+  it('notes how many there are of how many, from two short of it until it’s full', () => {
+    const note = (left: number) => limitNote(holding(POST_MAX_REPORTS - left));
+    expect(limitNote(holding(1))).toBeNull();
+    expect(note(3)).toBeNull();
+    for (const left of [2, 1, 0])
+      expect(note(left)).toEqual([
+        `${POST_MAX_REPORTS - left} of ${POST_MAX_REPORTS} lake reports`,
+        'allowed per post',
+      ]);
+    // Over it, the notice says what to do, and a count past the limit says nothing more.
+    expect(note(-1)).toBeNull();
   });
 
   it('reads the number from the one constant, everywhere it’s said', () => {
-    for (const words of [POST_FULL.title, overLimitWords(-1), photosNoRoomWords(1)])
+    for (const words of [POST_HOLDS, overLimitWords(-1), photosNoRoomWords(1)])
       expect(words).toMatch(new RegExp(`holds ${POST_MAX_REPORTS}\\b`));
   });
 

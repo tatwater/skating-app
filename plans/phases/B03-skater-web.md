@@ -2526,8 +2526,12 @@ that took over five hundred steps and two posts. This is what could be fixed wit
 the end. Decisions: D621, D622.
 
 **What was built.**
-- **The limit of ten is said before the eleventh.** From eight reports the row of lakes says how many are left. At ten,
-  the three ways to add one make room for a line: "A post holds 10 reports. The rest can go in another post." Photos that would open
+- **The limit of ten is said before the eleventh.** From two below it up to the limit, the bar over the tabs has the
+  founder's note, on two short lines: "9 of 10 lake reports" over "allowed per post". Below that it says nothing about
+  a limit. At ten the three ways to add one are gone, and the note stands where *Another report* was. On a phone the
+  note is the count that opens the list of lakes, in place of "10 reports", so it takes nothing from the tabs or their
+  ×. Under 1280 px the note takes the place of "Report 4 of 9" and *Another report* is its plus alone, so the
+  open lake's tab is whole. Photos that would open
   an eleventh wait beside the post for the author to place, and say so, rather than post as part of another day's report. A post that is over anyway is stopped before its photos go up.
 - **A look from the shore** is asked when they looked (D622).
 - **What each lake still needs** is on its tab from the start, as a count and never as a word that it's ready. After a
@@ -2557,7 +2561,13 @@ the end. Decisions: D621, D622.
 **What it left**, on [the running list](./B04-skater-contributions.md#the-running-list): the phone app's half of the
 above, the hazard refusal's words, and the sum's first hour.
 
-**With the founder:** whether a post may hold more than ten; whether "How was it?" and "Who is it for?" stay required of
+**What the founder said** (2026-12-31, from the screenshots): a sentence about the limit took too much of the bar, and
+the note above is his wording, shown for the last three. A post may hold twenty: that's its own change, with its
+proof on a local backend, and every word here reads the number from `POST_MAX_REPORTS`. The words for a look from the
+shore are right (D622).
+
+**With the founder:** whether an inactive lake of the exact name may come above active ones that share a word (D621);
+whether "How was it?" and "Who is it for?" stay required of
 someone who only looked; carrying answers from one lake to the next; keys to change lakes from anywhere on the page.
 
 ## 9. The onboarding and the season check (added 2026-11-24)

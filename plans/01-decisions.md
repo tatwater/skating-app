@@ -16612,7 +16612,8 @@ is likelier meant, and both are in sight.
 
 ## D622 — A look from the shore has the time they looked, and no time off the ice (B03; amends D192)
 
-**Decided (2026-12-31; the words are the builder's, and with the founder):** someone who only looked was asked "When did
+**Decided (2026-12-31; the founder confirmed the words, and that it's one time and not a range, with no skating
+words):** someone who only looked was asked "When did
 you get off the ice?", refused for "when you got off the ice", and their report told readers they'd been on it.
 
 - **From the shore or a drive-by it's "When did you look?"**; seen by someone else, "When was it seen?". One time: no

@@ -20,6 +20,7 @@ import {
 import { Tabs, TabsList, TabsTab } from '@/components/kit/tabs';
 import { cn } from '@/lib/utils';
 import { cornerDay, skateWhen } from '../panels/panelTime';
+import type { limitNote } from './postLimit';
 import { SectionMeter } from './SectionMeter';
 import { answersNeeded, gapsFor, lakeIsTracks } from './sheetModel';
 
@@ -90,14 +91,18 @@ export function LakeTabs({
     .join(';');
   // biome-ignore lint/correctness/useExhaustiveDependencies: `drawn` is what the tabs say.
   useEffect(() => {
-    const bringIn = () =>
-      row.current
-        ?.querySelector(`[data-report="${CSS.escape(activeId)}"]`)
-        ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    const tab = row.current?.querySelector(`[data-report="${CSS.escape(activeId)}"]`);
+    const bringIn = () => tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     bringIn();
     // Turned on its side and back, the row is as wide as before and scrolled somewhere else.
     window.addEventListener('resize', bringIn);
-    return () => window.removeEventListener('resize', bringIn);
+    // What stands beside the row takes some of its width, and the open tab grows as it's told more.
+    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(bringIn);
+    for (const box of [row.current, tab]) if (box) sizes?.observe(box);
+    return () => {
+      window.removeEventListener('resize', bringIn);
+      sizes?.disconnect();
+    };
   }, [activeId, drawn, brought]);
   const hidden = useHiddenPast(row, ordered.length);
   // Two reports on two days say which: the hours alone read as one day's.
@@ -121,8 +126,9 @@ export function LakeTabs({
         loopFocus={false}
         inert={inert}
         className={cn(
-          // The open tab stops short of a faded edge, with the next one's number showing past it.
-          'min-w-0 flex-1 items-stretch overflow-x-auto scroll-px-(--space-14) in-data-phone:scroll-px-(--space-5)',
+          // The open tab stops short of a faded edge, with the next one's number showing past it. On
+          // a small laptop, a tablet or a phone it's as wide as the row nearly is, so the edges are only the arrow's.
+          'min-w-0 flex-1 items-stretch overflow-x-auto scroll-px-(--space-14) max-xl:scroll-px-(--space-6) in-data-phone:scroll-px-(--space-6)',
           inert && 'opacity-50',
         )}
       >
@@ -217,7 +223,7 @@ function RowEdge({
         row.current?.scrollBy({ left: (before ? -0.8 : 0.8) * row.current.clientWidth })
       }
       className={cn(
-        'absolute inset-y-0 z-1 flex w-10 cursor-pointer items-center border-0 from-bg from-40% to-transparent p-0 text-fg2 outline-none hover:text-fg in-data-phone:pointer-events-none in-data-phone:w-6',
+        'absolute inset-y-0 z-1 flex w-10 cursor-pointer items-center border-0 from-bg from-40% to-transparent p-0 text-fg2 outline-none hover:text-fg max-xl:w-6 in-data-phone:pointer-events-none in-data-phone:w-6',
         before ? 'left-0 justify-start bg-linear-to-r' : 'right-0 justify-end bg-linear-to-l',
       )}
     >
@@ -375,6 +381,22 @@ function AnswersNeeded({ count, refused }: { count: number; refused: boolean }) 
   );
 }
 
+/** How many reports a post has of those it can, in two short lines (`limitNote`). */
+export function LimitNote({
+  note: [count, of],
+}: {
+  note: NonNullable<ReturnType<typeof limitNote>>;
+}) {
+  return (
+    <span
+      data-slot="limit-note"
+      className="flex flex-col gap-(--space-1) text-left text-assist leading-none font-regular tracking-normal whitespace-nowrap text-fg2 normal-case"
+    >
+      <span className="font-semibold text-fg1">{count}</span> <span>{of}</span>
+    </span>
+  );
+}
+
 /**
  * *All lakes*: every lake in the post, in the tabs' order, with when it's about and what it still needs.
  * On a desk it's at the end of the row. On a phone it's the count at the head of the sheet that opens
@@ -383,6 +405,7 @@ function AnswersNeeded({ count, refused }: { count: number; refused: boolean }) 
 export function AllLakes({
   phone,
   words,
+  limit,
   ordered,
   activeId,
   refusals,
@@ -392,6 +415,8 @@ export function AllLakes({
 }: LakesProps & {
   /** The head's words, which a phone presses. */
   words: string;
+  /** What a phone's head says instead as the post fills: the same count, and of how many (`limitNote`). */
+  limit: ReturnType<typeof limitNote>;
 }) {
   const now = Date.now();
   return (
@@ -399,17 +424,25 @@ export function AllLakes({
       <DropdownMenuTrigger
         data-attr="sheet-all-lakes"
         inert={inert}
-        {...(phone ? { 'aria-label': `${words}, all lakes` } : {})}
+        {...(phone ? { 'aria-label': `${limit?.join(' ') ?? words}, all lakes` } : {})}
         className={cn(
           'flex shrink-0 cursor-pointer items-center gap-(--space-2) border-0 border-solid border-line bg-transparent text-kick leading-none font-semibold tracking-head whitespace-nowrap text-fg2 uppercase outline-none hover:text-fg focus-visible:shadow-focus data-popup-open:text-fg',
           phone
-            ? '-ml-(--space-4) h-full px-(--space-4) font-medium'
+            ? cn(
+                '-ml-(--space-4) h-full px-(--space-4) font-medium',
+                // The narrowest phone keeps *Saved* whole beside the note.
+                limit !== null && 'pr-(--space-1_5)',
+              )
             : 'border-r px-(--space-4_5) data-popup-open:bg-panel',
           inert && 'opacity-50',
         )}
       >
         {phone ? (
-          words
+          limit === null ? (
+            words
+          ) : (
+            <LimitNote note={limit} />
+          )
         ) : (
           // A tablet's row needs the width more than the words.
           <>

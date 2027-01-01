@@ -68,7 +68,7 @@ import { seedFromFile } from './GpxImport';
 import { NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
 import { LAKE_IS_FILE_TRACKS, LAKE_IS_TRACKS } from './LakePlaceLine';
 import { PhotoTileMenu } from './PhotoTileMenu';
-import { overLimitWords, POST_FULL } from './postLimit';
+import { limitNote, overLimitWords } from './postLimit';
 import { ReportSheet } from './ReportSheet';
 import { closeTopSheetLayer } from './sheetLayers';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
@@ -336,6 +336,31 @@ describe('a draft kept with more reports than a post holds', () => {
     expect(h.post).not.toHaveBeenCalled();
   });
 
+  it('notes the count beside Another report from two short of a full post, and not before', () => {
+    const noted = () => document.querySelector('[data-slot="limit-note"]')?.textContent ?? null;
+    const draw = (by: number, edit = false) => {
+      const post = over(by);
+      setSheet(edit ? { ...post, mode: { kind: 'edit', reportId: 'r0' } } : post);
+      const { unmount } = render(
+        <SheetSlotsProvider
+          value={{ anotherReport: () => <button type="button">Another report</button> }}
+        >
+          <Connected />
+        </SheetSlotsProvider>,
+      );
+      const there = [noted(), screen.queryByRole('button', { name: 'Another report' }) !== null];
+      unmount();
+      return there;
+    };
+    const says = (n: number) => `${n} of ${POST_MAX_REPORTS} lake reports allowed per post`;
+    expect(draw(-3)).toEqual([null, true]);
+    expect(draw(-2)).toEqual([says(POST_MAX_REPORTS - 2), true]);
+    expect(draw(-1)).toEqual([says(POST_MAX_REPORTS - 1), true]);
+    expect(draw(0)).toEqual([says(POST_MAX_REPORTS), false]);
+    expect(draw(1)).toEqual([null, false]);
+    expect(draw(0, true)[0]).toBeNull();
+  });
+
   it('is told the same when another lake is asked for, and not to post it first', () => {
     render(<DraftQuestion post={over(2)} lake="Lake Morey" onAnswer={vi.fn()} />);
     const asked = screen.getByRole('alertdialog');
@@ -354,9 +379,7 @@ describe('a draft kept with more reports than a post holds', () => {
     );
     expect(document.querySelector('[data-slot="notice-over-limit"]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Another report' })).toBeNull();
-    // Beside the tabs, and under them where a tablet has no room: one of the two is drawn.
-    for (const words of [POST_FULL.title, POST_FULL.sub])
-      expect(screen.getAllByText(words)).toHaveLength(2);
+    for (const words of limitNote(over(0)) ?? []) expect(screen.getByText(words)).toBeVisible();
   });
 });
 

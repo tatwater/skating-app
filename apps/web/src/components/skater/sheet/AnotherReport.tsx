@@ -6,12 +6,11 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuNote,
   DropdownMenuTrigger,
 } from '@/components/kit/dropdown-menu';
 import { updateSheet, useSheet } from '@/lib/sheetStore';
 import { cn } from '@/lib/utils';
-import { roomInPost, roomLeft, roomLeftWords } from './postLimit';
+import { roomInPost } from './postLimit';
 import type { AnotherReportSlotProps } from './sheetSlots';
 
 /**
@@ -19,8 +18,8 @@ import type { AnotherReportSlotProps } from './sheetSlots';
  * (the tabs sort by time once it has one), or a different lake — a fresh Report on the same full
  * *Which lake?* the top bar opens. Pure over the Post, so the two adds are unit-tested.
  *
- * A post holds only so many: as it fills, it says how many are left, and once it's full there's no
- * button at all: the sheet's top has the words in its place (`PostFull`).
+ * A post holds only so many: as it fills, the note beside this says how many it has (`LimitNote`), and
+ * once it's full there's no button at all.
  */
 export function addAnotherVisit(
   post: PostSheet,
@@ -65,6 +64,7 @@ export function AnotherReport({
   activeReportId,
   onAdded,
   variant = 'tab',
+  besideNote = false,
 }: AnotherReportSlotProps) {
   const post = useSheet();
   const active = post?.reports.find((r) => r.id === activeReportId);
@@ -80,18 +80,12 @@ export function AnotherReport({
     });
     if (added !== null) onAdded(added);
   };
-  const room = post === null ? Number.POSITIVE_INFINITY : roomInPost(post);
-  const left = roomLeft(room);
-  const leftWords = roomLeftWords(room);
-  if (room <= 0) return null;
+  if (post !== null && roomInPost(post) <= 0) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         data-attr="sheet-another-report"
-        // Said apart from the name, which a screen reader would otherwise run it into.
-        {...(variant === 'icon' || left !== null
-          ? { 'aria-label': left === null ? 'Another report' : `Another report, ${left}` }
-          : {})}
+        {...(variant === 'icon' ? { 'aria-label': 'Another report' } : {})}
         className={cn(
           'flex cursor-pointer items-center gap-(--space-2) border-solid border-line bg-transparent text-kick leading-none font-semibold tracking-head text-fg2 uppercase outline-none hover:text-fg focus-visible:shadow-focus data-popup-open:bg-panel data-popup-open:text-fg',
           variant === 'tab' && 'h-full border-0 border-r px-(--space-4_5)',
@@ -101,8 +95,10 @@ export function AnotherReport({
         )}
       >
         <FontAwesomeIcon icon={faPlus} aria-hidden="true" />
-        {variant === 'icon' ? null : 'Another report'}
-        {variant !== 'icon' && left !== null ? <span className="text-warn">{left}</span> : null}
+        {variant === 'icon' ? null : (
+          // A tablet's or a small laptop's row needs the width for the note more than for the words.
+          <span className={cn(besideNote && 'max-xl:sr-only')}>Another report</span>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-82.5 max-w-(--available-width)">
         <DropdownMenuItem
@@ -127,11 +123,6 @@ export function AnotherReport({
         >
           <MenuLines title="A different lake" sub="From your devices, your photos, or a search" />
         </DropdownMenuItem>
-        {leftWords !== null ? (
-          <DropdownMenuNote className="h-auto border-0 border-t border-solid border-line py-(--space-2_5) leading-snug whitespace-normal text-fg2">
-            {leftWords}
-          </DropdownMenuNote>
-        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

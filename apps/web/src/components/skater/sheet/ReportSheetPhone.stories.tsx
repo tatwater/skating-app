@@ -25,7 +25,7 @@ import { goToFirstGap } from './firstGap';
 import { HazardSheetChrome, PHONE_MODE_BAR } from './HazardSheetFrame';
 import { KeepDraftDialog } from './KeepDraftDialog';
 import { PlacingFrameView } from './PlacingFrame';
-import { POST_FULL } from './postLimit';
+import { limitNote } from './postLimit';
 import { LeaveDialog, SheetFoot, SheetTop } from './ReportSheet';
 import { SectionMeter } from './SectionMeter';
 import { SheetPanel } from './SheetPanel';
@@ -322,9 +322,12 @@ const manyLakes = (lakes: number, phone: boolean, size: [number, number]): Story
     const c = within(canvasElement);
     const row = lakesRow();
     await expect(
-      c.getByText(phone ? `${lakes} reports` : `Report 1 of ${lakes}`, {
-        selector: 'button, span',
-      }),
+      c.getByText(
+        !phone
+          ? `Report 1 of ${lakes}`
+          : (limitNote({ reports: post(lakes).reports })?.[0] ?? `${lakes} reports`),
+        { selector: 'button, span' },
+      ),
     ).toBeVisible();
     await reachable(attr('sheet-close'));
     await reachable(attr('sheet-all-lakes'));
@@ -445,31 +448,57 @@ export const RefusedWithTenLakes: Story = {
 };
 const goThere = fn();
 
-/** A full post: the words are where the button was, all of them on the screen, and Close with them. */
-const fullPost = (lakes: number, phone: boolean, size: [number, number]): Story => ({
-  render: () => <Frame lakes={lakes} phone={phone} />,
+/**
+ * As a post fills: how many it has of how many it can, in two short lines, all of it on the screen, and
+ * the open lake, its × and Close with it. At the limit it's where *Another report* was; on a phone it's
+ * the count that opens the list.
+ */
+const filling = (lakes: number, phone: boolean, size: [number, number]): Story => ({
+  render: () => <Frame lakes={lakes} phone={phone} open="r3" />,
   play: async () => {
     await phoneScreen(...size);
-    await expect(document.querySelector('[data-attr="sheet-another-report"]')).toBeNull();
-    // Beside the tabs on a desk, and in a line of its own under them where there's no room.
-    const words = must(
-      [...document.querySelectorAll<HTMLElement>('[data-slot="post-full"]')].find((el) =>
-        el.checkVisibility(),
-      ),
+    const another = document.querySelector<HTMLElement>('[data-attr="sheet-another-report"]');
+    await expect(another === null).toBe(lakes >= POST_MAX_REPORTS);
+    if (another !== null) await reachable(another);
+    const [count, of] = must(limitNote({ reports: post(lakes).reports }));
+    const note = slot('limit-note');
+    await expect(note).toHaveTextContent(`${count} ${of}`);
+    await reachable(note);
+    await expect(note.scrollWidth).toBeLessThanOrEqual(note.clientWidth);
+    await expect(note.getBoundingClientRect().height).toBeLessThan(40);
+    const [saved, close] = [slot('sheet-saved'), attr('sheet-close')];
+    await expect(note.getBoundingClientRect().right).toBeLessThan(
+      saved.getBoundingClientRect().left,
     );
-    await expect(words).toHaveTextContent(POST_FULL.title);
-    await expect(words).toHaveTextContent(POST_FULL.sub);
-    await reachable(words);
-    await expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth);
-    await reachable(attr('sheet-close'));
+    await reachable(close);
+    await waitFor(() => clearOfTheEdges(openTab()));
     await noSideways();
   },
 });
-export const FullPostAtADesk = fullPost(POST_MAX_REPORTS, false, [1440, 900]);
-export const FullPostOnATablet = fullPost(POST_MAX_REPORTS, false, [768, 1024]);
-export const FullPostOnAPhone = fullPost(POST_MAX_REPORTS, true, [320, 568]);
-/** A draft from before the sheet stopped there: the same words, and the notice says what to take off. */
-export const TooManyOnAPhone = fullPost(POST_MAX_REPORTS + 2, true, [390, 844]);
+export const AlmostFullAtADesk = filling(POST_MAX_REPORTS - 2, false, [1440, 900]);
+export const AlmostFullOnALaptop = filling(POST_MAX_REPORTS - 1, false, [1280, 800]);
+export const AlmostFullOnASmallLaptop = filling(POST_MAX_REPORTS - 1, false, [1024, 768]);
+export const AlmostFullOnATablet = filling(POST_MAX_REPORTS - 1, false, [768, 1024]);
+export const AlmostFullOnAPhone = filling(POST_MAX_REPORTS - 1, true, [390, 844]);
+export const FullPostAtADesk = filling(POST_MAX_REPORTS, false, [1440, 900]);
+export const FullPostOnATablet = filling(POST_MAX_REPORTS, false, [768, 1024]);
+export const FullPostOnAPhone = filling(POST_MAX_REPORTS, true, [390, 844]);
+export const FullPostOnASmallPhone = filling(POST_MAX_REPORTS, true, [320, 568]);
+
+/** A draft from before the sheet stopped there has the count alone: the notice says what to take off. */
+export const TooManyOnAPhone: Story = {
+  render: () => <Frame lakes={POST_MAX_REPORTS + 2} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await expect(document.querySelector('[data-slot="limit-note"]')).toBeNull();
+    await expect(document.querySelector('[data-attr="sheet-another-report"]')).toBeNull();
+    await expect(
+      within(canvasElement).getByText(`${POST_MAX_REPORTS + 2} reports`, { selector: 'button' }),
+    ).toBeVisible();
+    await reachable(attr('sheet-close'));
+    await noSideways();
+  },
+};
 
 const at = (h: number, m = 0) => Date.UTC(2027, 0, 16, h + 5, m);
 /** Skates at each end of the day and across it, and one with no start yet. */

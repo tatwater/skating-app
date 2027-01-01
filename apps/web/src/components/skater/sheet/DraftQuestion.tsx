@@ -11,7 +11,7 @@ import {
 } from '@/components/kit/alert-dialog';
 import { Button } from '@/components/kit/button';
 import { INK_PRIMARY } from '../styles';
-import { overLimitWords, POST_FULL, roomInPost } from './postLimit';
+import { overLimitWords, POST_HOLDS, roomInPost } from './postLimit';
 import { lakesOf, waitingForLake } from './sheetModel';
 
 /** What the skater said to {@link DraftQuestion}. `close` is no answer: back to the page they were on. */
@@ -55,7 +55,7 @@ export function DraftQuestion({
         <AlertDialogBody>
           <p className="m-0 text-row text-fg1">
             {full
-              ? `You haven’t posted it yet. ${overLimitWords(roomInPost(post)) ?? `${POST_FULL.title} Post that one first, and ${lake} can go in another.`}`
+              ? `You haven’t posted it yet. ${overLimitWords(roomInPost(post)) ?? `${POST_HOLDS} Post that one first, and ${lake} can go in another.`}`
               : lake !== null
                 ? `You haven’t posted it yet. Pick up where you left off, or add ${lake} and post them together.`
                 : 'You haven’t posted it yet. We can’t reach this lake’s details right now, so it can’t be added here. Once you’re connected, you can add it from inside the report.'}

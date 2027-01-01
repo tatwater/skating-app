@@ -85,13 +85,13 @@ import { endFromPhotos, guessedEndMs } from './endGuess';
 import { goTo as goToAnswer, goToFirstGap } from './firstGap';
 import { InstrumentPane } from './InstrumentPane';
 import { LakeNameSearch } from './LakeNameSearch';
-import { AllLakes, LAKES_LISTED_FROM, LakeTabs, topWords } from './LakeTabs';
+import { AllLakes, LAKES_LISTED_FROM, LakeTabs, LimitNote, topWords } from './LakeTabs';
 import { LeaveQuestion, portalInto, SENT_LEAVE_WORDS } from './LeaveQuestion';
 import { changeHasWords } from './offItsLake';
 import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
 import { PlacingFrame } from './PlacingFrame';
 import { dayKey, fromAnotherDay } from './photoSort';
-import { overLimitWords, POST_FULL, roomInPost } from './postLimit';
+import { limitNote, overLimitWords, roomInPost } from './postLimit';
 import { pinsStayWords } from './RemoveTrack';
 import { ReportPanels } from './ReportPanels';
 import { SectionMeter } from './SectionMeter';
@@ -1055,11 +1055,14 @@ export function SheetTop({
     />
   );
   const words = topWords({ phone, editing, at: at + 1, of: ordered.length });
+  // An edit has its own reports, and can't be given another.
+  const limit = editing ? null : limitNote({ reports: ordered });
   const allLakes =
     ordered.length >= LAKES_LISTED_FROM ? (
       <AllLakes
         phone={phone}
         words={words}
+        limit={limit}
         ordered={ordered}
         activeId={activeId}
         refusals={refusals}
@@ -1093,6 +1096,7 @@ export function SheetTop({
         {anotherReport({
           activeReportId: activeId,
           onAdded: onSelect,
+          besideNote: limit !== null,
           ...(phone ? { variant: 'icon' as const } : {}),
         })}
       </div>
@@ -1102,14 +1106,24 @@ export function SheetTop({
       <div
         ref={top}
         data-slot="sheet-top"
-        className="flex h-13 shrink-0 items-stretch border-0 border-b border-solid border-line pl-(--space-5_5) in-data-phone:pl-(--space-4)"
+        className={cn(
+          'flex h-13 shrink-0 items-stretch border-0 border-b border-solid border-line pl-(--space-5_5) in-data-phone:pl-(--space-4)',
+          // With nothing said before them, the tabs start at the edge.
+          !phone && limit !== null && 'max-xl:pl-0',
+        )}
       >
         {/* The row of tabs holds only some of the lakes, so it's said how many there are: on a phone, which
             has no room for a list at the end of the row, that's what opens it. */}
         {phone && allLakes !== null ? (
           allLakes
         ) : (
-          <span className="mr-(--space-5_5) self-center text-kick leading-none font-medium tracking-head text-fg2 uppercase shrink-0 whitespace-nowrap in-data-phone:mr-(--space-3)">
+          <span
+            className={cn(
+              'mr-(--space-5_5) self-center text-kick leading-none font-medium tracking-head text-fg2 uppercase shrink-0 whitespace-nowrap in-data-phone:mr-(--space-3)',
+              // The note has the count, and a tablet's or a small laptop's row needs the width for the open lake's tab.
+              limit !== null && 'max-xl:sr-only max-xl:mr-0',
+            )}
+          >
             {words}
           </span>
         )}
@@ -1118,8 +1132,10 @@ export function SheetTop({
             {tabs}
             {allLakes}
             {another}
-            {full ? (
-              <PostFull className="shrink-0 flex-col justify-center gap-(--space-1) max-lg:hidden" />
+            {limit !== null ? (
+              <p role="status" className="m-0 flex shrink-0 items-center pl-(--space-4)">
+                <LimitNote note={limit} />
+              </p>
             ) : null}
           </>
         )}
@@ -1163,7 +1179,11 @@ export function SheetTop({
           </span>
           <Button size="sm" data-attr="sheet-close" onClick={onClose}>
             Close
-            <Kbd variant="dim" aria-hidden="true" className="in-data-phone:hidden">
+            <Kbd
+              variant="dim"
+              aria-hidden="true"
+              className={cn('in-data-phone:hidden', limit !== null && 'max-xl:hidden')}
+            >
               Esc
             </Kbd>
           </Button>
@@ -1180,28 +1200,7 @@ export function SheetTop({
           {another}
         </div>
       ) : null}
-      {/* A tablet's top has no room for it beside the tabs either. */}
-      {full ? (
-        <PostFull className="not-in-data-phone:lg:hidden flex-wrap gap-x-(--space-2) gap-y-(--space-1) border-0 border-b border-solid border-line py-(--space-2_5)" />
-      ) : null}
     </>
-  );
-}
-
-/** Where *Another report* was, on a post that can't take one: what a post holds, and where the rest go. */
-function PostFull({ className }: { className: string }) {
-  return (
-    <p
-      role="status"
-      data-slot="post-full"
-      className={cn(
-        'm-0 flex px-(--space-4) text-assist leading-tight whitespace-nowrap text-fg2',
-        className,
-      )}
-    >
-      <span className="font-semibold text-fg1">{POST_FULL.title}</span>
-      <span>{POST_FULL.sub}</span>
-    </p>
   );
 }
 
