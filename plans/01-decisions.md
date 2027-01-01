@@ -16910,3 +16910,58 @@ passkeys, how many just use email").** Clerk holds the ways in (D475). The conso
   banned people's stay current.
 
 **Related:** D174, D277, D475.
+
+---
+
+## D650 — A mark is only ever drawn on its own spot, and going to one the map doesn't show moves the map (B03; extends D549)
+
+**Decided (2027-01-01, the builder's call):** tabbing to a hazard off the edge of the map made the browser slide the whole
+layer of marks to show it. Every hazard, put-in and lake name was then drawn off its place, some over other water, until
+the page was loaded again.
+
+- **Nothing but the map itself moves a mark.** The layers over every map, the forms' and the console's included, are
+  clipped and can't be scrolled.
+- **Going to a mark by key moves the map** to it, clear of what lies over the map, at the same zoom. At once for somebody
+  who asks for less motion.
+- **A hazard opened from a report, or by its link, is shown on the map only if it can't be seen there already.** One
+  pressed on the map, or in the lake's own list, leaves the map alone, as before.
+- **What a mark says goes with the page it was said on**, and is there again only by pointing at the mark or tabbing to it.
+  A finger's press on a hazard opens it and leaves no name over the page that comes up.
+
+**Why:** a hazard drawn on the wrong water is a wrong warning (D3).
+
+**Related:** D3, D549, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
+
+---
+
+## D651 — A report's photos are pins to press, numbered the same in the report (B03)
+
+**Decided (2027-01-01, the builder's call):** a report's photos were numbered on its map and nowhere else, and pressing one
+pressed the lake under it, which put the report away.
+
+- **A pin opens its photo** in the report's own viewer, and closing the viewer comes back to the pin with the report as it
+  was.
+- **They lie under every hazard and put-in.** A press on a hazard, or near one and not on a photo, is the hazard's
+  (D3).
+- **Photos within 5 m of each other are one place to press.** The lowest number opens, and the viewer's arrows reach the
+  rest. A key reaches each.
+- **A press just beside a pin, or on the report's own track, does nothing.** A hazard there still opens.
+- **The number is the pin's**, on the photo's thumbnail and in the viewer, and only beside a map that shows the pins. They
+  run from 1 over the photos that have a place, so the map has no gaps. The viewer's "3 of 5" still counts all of them.
+- **A photo whose file is gone has no pin.**
+
+**Related:** D3, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
+
+---
+
+## D652 — On a phone, every lake opens at half height, and the depth key waits to be asked for (B03)
+
+**Decided (2027-01-01, the builder's call):** a lake picked from search took the height the last one was left at, so after
+reading one at full height the next came up with its map covered. And the depth key lay over a corner of the little map
+there is above the sheet.
+
+- **Another lake is somewhere new in the sheet**, and opens at half. The same lake's tabs and its bays keep the height.
+- **The depth key is a button that says "Depth"**, and opens over it. It still gives way to a mark it would cover. A wider
+  screen is as it was.
+
+**Related:** [`phase-B03`](./phases/B03-skater-web.md) §1.7, §8.39.
