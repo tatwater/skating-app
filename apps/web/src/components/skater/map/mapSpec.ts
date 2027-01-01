@@ -40,7 +40,7 @@ export interface MapInteractions {
 }
 
 /** The dock's controls this view shows (boards 1.1, 1.2, 3.16). Return-to-region isn't one: it follows the camera. */
-export const DOCK_CONTROLS = ['zoom', 'layers', 'locate', 'imagery', 'legend'] as const;
+export const DOCK_CONTROLS = ['zoom', 'layers', 'locate', 'imagery', 'cams', 'legend'] as const;
 export type DockControl = (typeof DOCK_CONTROLS)[number];
 export type DockControls = Readonly<Record<DockControl, boolean>>;
 
@@ -55,7 +55,14 @@ export type MapFit =
       bodyId: string;
       /** Frame this bay of it, once it's known to be one; the lake, if it turns out not to be. */
       subAreaId?: string;
+      /** In what a plate floated over the map leaves of it (a lake's list of cameras). */
+      beside?: true;
     }
+  /**
+   * A lake's camera, beside its plate: the whole lake where that still says where the camera is, and
+   * on a big one the shore it stands on.
+   */
+  | { kind: 'cam'; bodyId: string; camId: string; lng: number; lat: number }
   | { kind: 'bounds'; key: string; bounds: [[number, number], [number, number]] }
   | { kind: 'point'; key: string; lng: number; lat: number; zoom?: number }
   /** The five-state framing. */
@@ -66,7 +73,9 @@ export function fitKey(fit: MapFit | null): string | null {
   if (fit === null) return null;
   switch (fit.kind) {
     case 'body':
-      return `body:${fit.bodyId}${fit.subAreaId === undefined ? '' : `:${fit.subAreaId}`}`;
+      return `body:${fit.bodyId}${fit.subAreaId === undefined ? '' : `:${fit.subAreaId}`}${fit.beside ? ':beside' : ''}`;
+    case 'cam':
+      return `cam:${fit.camId}:${fit.lng},${fit.lat}`;
     case 'region':
       return 'region';
     case 'bounds':
@@ -84,6 +93,8 @@ export interface MapFocus {
   hazardId?: string;
   /** That hazard was opened from off the map (a report, the lake's list, a link): where its mark can't be seen, the map goes to it, once. */
   reveal?: true;
+  /** The camera that's open: brackets on its mark, and the way it looks drawn larger. */
+  camId?: string;
 }
 
 /** Geometry a view draws for itself. Compared by `key`, because comparing GeoJSON per render isn't free. */
@@ -172,6 +183,7 @@ const NO_DOCK: DockControls = {
   layers: false,
   locate: false,
   imagery: false,
+  cams: false,
   legend: false,
 };
 
@@ -228,7 +240,7 @@ export function askedBay({ focus, fit }: MapSpec): string | null {
 }
 
 /** A lake's frame, or one of its bays'. */
-export function bodyFit(bodyId: string, subAreaId?: string): MapFit {
+export function bodyFit(bodyId: string, subAreaId?: string): MapFit & { kind: 'body' } {
   return { kind: 'body', bodyId, ...(subAreaId !== undefined ? { subAreaId } : {}) };
 }
 
@@ -252,7 +264,33 @@ export function lakeMapSpec(
     overlays: { samples },
     interactions: { requestLake: true },
     fit: bodyFit(bodyId, asked),
-    dock: { zoom: true, layers: true, imagery: true, legend: true },
+    dock: { zoom: true, layers: true, imagery: true, cams: true, legend: true },
+  });
+}
+
+/**
+ * While a lake's cameras are open: the lake as it was, with room beside the plate. `cam` is the one
+ * that's open, where somebody has vouched for its place; without one the lake is what's framed.
+ */
+export function camsMapSpec(
+  bodyId: string,
+  subAreaId?: string,
+  cam: { id: string; pin: { lat: number; lng: number } | null } | null = null,
+): MapSpec {
+  const pin = cam?.pin;
+  return defineMapSpec({
+    id: 'cams',
+    focus: {
+      bodyId,
+      ...(subAreaId !== undefined ? { subAreaId } : {}),
+      ...(cam !== null ? { camId: cam.id } : {}),
+    },
+    layers: ALL_LAYERS,
+    fit:
+      cam !== null && pin
+        ? { kind: 'cam', bodyId, camId: cam.id, lng: pin.lng, lat: pin.lat }
+        : { ...bodyFit(bodyId, subAreaId), beside: true },
+    dock: { zoom: true, layers: true },
   });
 }
 
@@ -342,7 +380,7 @@ export function panelMapSpec(
     overlays: { track, photos },
     // Nothing to key without a line.
     trackKey: track === null ? null : trackKey,
-    dock: { zoom: true, layers: true, imagery: true, legend: true },
+    dock: { zoom: true, layers: true, imagery: true, cams: true, legend: true },
   });
 }
 
@@ -428,7 +466,8 @@ function sameFocus(a: MapFocus | null, b: MapFocus | null): boolean {
     a?.bodyId === b?.bodyId &&
     a?.subAreaId === b?.subAreaId &&
     a?.hazardId === b?.hazardId &&
-    a?.reveal === b?.reveal
+    a?.reveal === b?.reveal &&
+    a?.camId === b?.camId
   );
 }
 

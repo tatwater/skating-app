@@ -1,0 +1,492 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PHONE_QUERY } from '@/lib/usePhoneLayout';
+import { useSkaterMapStore } from '@/stores/skaterMapStore';
+import { BOARD_NOON } from '@/test/boardNow';
+import { convexReact, fakes, resetFakes } from '../testMocks';
+
+vi.mock('convex/react', () => convexReact);
+vi.mock('@tanstack/react-router', () => ({
+  useRouter: () => ({ history: { push: fakes.push, replace: fakes.replace } }),
+  useRouterState: ({ select }: { select: (s: unknown) => unknown }) =>
+    select({ location: fakes.location }),
+  useBlocker: () => {},
+}));
+vi.mock('@/lib/analytics', async (load) => ({
+  ...(await load<typeof import('@/lib/analytics')>()),
+  useAnalytics: () => ({ capture: fakes.capture }),
+}));
+// The forms are another build's: what's pinned here is what they're handed, and what they can do.
+vi.mock('./asks/CamFlagForm', () => ({
+  CamFlagForm: ({ cam, onDone }: { cam: { name: string }; onDone: () => void }) => (
+    <button type="button" onClick={onDone}>
+      Flag {cam.name}
+    </button>
+  ),
+}));
+vi.mock('./asks/CamOwnerForm', () => ({
+  CamOwnerForm: ({ cam, onClose }: { cam: { name: string }; onClose: () => void }) => (
+    <button type="button" onClick={onClose}>
+      Claim {cam.name}
+    </button>
+  ),
+}));
+
+import { LakePage } from '../lake/LakePage';
+import { lakeSearchSchema } from '../lake/lakeSearch';
+import { MapFloatContext } from '../map/MapFloat';
+import {
+  camera,
+  changed,
+  DAY,
+  HOUR,
+  LAST,
+  LINKED,
+  LIVE,
+  listOf,
+  MANY,
+  MINUTE,
+  OFF,
+  OLD,
+  OUTLINE,
+  ROAD,
+  STILL,
+} from './camFixtures';
+import type { LakeCamView } from './useLakeCams';
+
+const wasMedia = window.matchMedia;
+const onAPhone = () => {
+  window.matchMedia = ((query: string) => ({
+    ...wasMedia(query),
+    matches: query === PHONE_QUERY,
+  })) as typeof window.matchMedia;
+};
+
+beforeEach(() => {
+  resetFakes();
+  Element.prototype.getAnimations ??= () => [];
+  Element.prototype.animate ??= (() => ({
+    cancel: () => {},
+    finished: Promise.resolve(),
+  })) as never;
+  vi.useFakeTimers({ now: BOARD_NOON });
+  useSkaterMapStore.setState({ specs: { view: null, flow: null } });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  window.matchMedia = wasMedia;
+  useSkaterMapStore.setState({ specs: { view: null, flow: null } });
+});
+
+const serve = (cams: readonly LakeCamView[], servedAt?: number) =>
+  fakes.queries.set('lakeCams:listForBody', listOf(cams, servedAt));
+
+/** The lake's page at an address that moves as the app's would, with the map's float layer over it. */
+function open(cams: readonly LakeCamView[], query = 'act=cams') {
+  serve(cams);
+  for (const [name, value] of Object.entries({
+    'waterBodies:get': {
+      available: true,
+      body: {
+        _id: 'mascoma',
+        name: 'Mascoma Lake',
+        type: 'reservoir',
+        states: ['NH'],
+        source: 'osm',
+        dedupStatus: 'clean',
+        centroid: { lat: 43.62, lng: -72.13 },
+        polygon: OUTLINE,
+        surfaceAreaSqM: 4.6e6,
+      },
+    },
+    'subAreas:listForBody': [],
+    'hazards:listForBody': [],
+    'bodyFeatures:listForBody': [],
+    'weatherAlerts:listForBody': [],
+    'accessPoints:accessForBody': { putIns: [], parking: [], blockedIds: [], alerts: [] },
+  }))
+    fakes.queries.set(name, value);
+  function Page() {
+    const [float, setFloat] = useState<HTMLElement | null>(null);
+    const search = lakeSearchSchema.parse(
+      Object.fromEntries(new URLSearchParams(fakes.location.searchStr)),
+    );
+    return (
+      <MapFloatContext.Provider value={float}>
+        <LakePage id="mascoma" search={search} />
+        <div ref={setFloat} />
+      </MapFloatContext.Provider>
+    );
+  }
+  fakes.location = { pathname: '/water/mascoma', searchStr: query && `?${query}` };
+  const view = render(<Page />);
+  const again = () => view.rerender(<Page />);
+  const go = (href: string) => {
+    fakes.location = { pathname: '/water/mascoma', searchStr: href.replace(/^[^?]*/, '') };
+    again();
+  };
+  fakes.push.mockImplementation(go);
+  fakes.replace.mockImplementation(go);
+  again();
+  return { ...view, again, go };
+}
+
+const pane = () => screen.getByRole('region', { name: 'Lake cams' });
+const inPane = (name: string | RegExp) => within(pane()).getByRole('button', { name });
+const press = (name: string | RegExp) => fireEvent.click(inPane(name));
+const later = (ms: number) =>
+  act(() => {
+    vi.setSystemTime(BOARD_NOON + ms);
+    vi.advanceTimersByTime(MINUTE);
+  });
+const player = () => document.querySelector('iframe');
+
+describe('a live camera', () => {
+  /** Anything on the page, its head included, that would take a browser to YouTube. */
+  const reaches = () =>
+    [
+      ...document.querySelectorAll('iframe, script, link, img, source, video, [style*="url("]'),
+    ].filter((el) => /youtube|ytimg|googlevideo|google/i.test(el.outerHTML));
+
+  it('sends nothing to YouTube until somebody presses play', () => {
+    open([LIVE]);
+    expect(pane()).toHaveTextContent('Live when we checked at 11:57 AM. Plays from YouTube.');
+    expect(reaches()).toEqual([]);
+    // Nor the picture YouTube keeps for it.
+    expect(within(pane()).queryByRole('img')).toBeNull();
+    press('Watch live');
+    expect(reaches()).toHaveLength(1);
+  });
+
+  it('plays from the no-cookie address, telling it our site and nothing of the lake or the viewer', () => {
+    open([LIVE]);
+    press('Watch live');
+    const src = new URL(player()?.src ?? '');
+    expect(src.origin).toBe('https://www.youtube-nocookie.com');
+    expect(src.pathname).toBe('/embed/abcdefghijk');
+    expect(Object.fromEntries(src.searchParams)).toEqual({
+      autoplay: '1',
+      playsinline: '1',
+      rel: '0',
+    });
+    expect(player()).toHaveAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    expect(player()).toHaveAccessibleName('Sunset Cam, live on YouTube');
+    expect(pane()).toHaveTextContent('Live from North Dock Marina, on YouTube');
+  });
+
+  it('has nothing of ours in the player’s box', () => {
+    open([LIVE, STILL], 'act=cams&cam=cam2');
+    press('Watch live');
+    const stage = player()?.closest('[data-slot="cam-stage"]');
+    expect(stage?.querySelectorAll('*')).toHaveLength(2);
+    expect(stage).toHaveTextContent(/^$/);
+  });
+
+  it('is one at a time, and each asks for a press of its own', () => {
+    const other = camera({
+      ...LIVE,
+      _id: 'cam9',
+      name: 'Town Dock',
+      shows: { as: 'video', videoId: 'zzzzzzzzzzz', confirmedAt: BOARD_NOON },
+    });
+    open([LIVE, other], 'act=cams&cam=cam2');
+    press('Watch live');
+    press('Next camera');
+    expect(screen.getByRole('heading', { name: 'Town Dock' })).toBeInTheDocument();
+    expect(player()).toBeNull();
+    press('Watch live');
+    expect(document.querySelectorAll('iframe')).toHaveLength(1);
+    // Back to the first: it doesn't start by itself.
+    press('Previous camera');
+    expect(player()).toBeNull();
+  });
+
+  it('a new stream asks again, and a new answer about the same one keeps it playing', () => {
+    const { again } = open([LIVE]);
+    press('Watch live');
+    const playing = player();
+    serve([{ ...LIVE, shows: { as: 'video', videoId: 'abcdefghijk', confirmedAt: BOARD_NOON } }]);
+    again();
+    expect(player()).toBe(playing);
+    serve([{ ...LIVE, shows: { as: 'video', videoId: 'newstream00', confirmedAt: BOARD_NOON } }]);
+    again();
+    expect(player()).toBeNull();
+    expect(inPane('Watch live')).toBeInTheDocument();
+  });
+
+  it('goes off the page, playing or not, once nobody has seen it live for three hours', () => {
+    open([LIVE]);
+    press('Watch live');
+    later(3 * HOUR);
+    expect(player()).toBeNull();
+    expect(pane()).toHaveTextContent('This camera is off. Last seen today.');
+  });
+
+  it('fills the screen only where the browser can, by its own player', () => {
+    open([LIVE]);
+    press('Watch live');
+    expect(within(pane()).queryByRole('button', { name: 'Full screen' })).toBeNull();
+  });
+
+  it('asks the browser for the screen, and a refusal is let go', async () => {
+    Object.defineProperty(document, 'fullscreenEnabled', { value: true, configurable: true });
+    const ask = vi.fn().mockRejectedValue(new Error('no'));
+    HTMLElement.prototype.requestFullscreen = ask;
+    open([LIVE]);
+    press('Watch live');
+    press('Full screen');
+    await act(async () => {});
+    expect(ask).toHaveBeenCalledOnce();
+    expect(player()).not.toBeNull();
+    Object.defineProperty(document, 'fullscreenEnabled', { value: undefined, configurable: true });
+  });
+});
+
+describe('a picture', () => {
+  const age = () => document.querySelector('[data-slot="cam-age"]');
+
+  it('always says how old it is, to a reader too', () => {
+    open([STILL]);
+    expect(age()).toHaveTextContent('Picture changed 11:56 AM4 min ago');
+    expect(screen.getByRole('img', { name: /^The view from Shaker Landing/ })).toHaveAccessibleName(
+      /4 min ago/,
+    );
+  });
+
+  it('turns amber, then red, then goes, on a page nobody touches', () => {
+    open([camera({ shows: changed(0) })]);
+    later(6 * HOUR - 5 * MINUTE);
+    expect(age()).toHaveAttribute('data-age', 'fresh');
+    later(6 * HOUR);
+    expect(age()).toHaveClass('text-warn');
+    expect(pane()).toHaveTextContent('The camera may be off.');
+    later(DAY);
+    expect(age()).toHaveClass('text-bad');
+    expect(pane()).toHaveTextContent('the lake may have changed');
+    later(3 * DAY);
+    expect(age()).toBeNull();
+    expect(within(pane()).queryByRole('img')).toBeNull();
+    expect(pane()).toHaveTextContent('This camera is off.');
+  });
+
+  it('large, still says how old it is, and goes when the picture does', () => {
+    open([LAST]);
+    press('Full screen');
+    const large = screen.getByRole('dialog', { name: 'Shaker Landing' });
+    expect(large).toHaveTextContent('Last picture, 5:00 AM · 7 hours ago');
+    expect(large).toHaveTextContent('can’t show how thick');
+    later(3 * DAY);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('large, closes on Esc and leaves the camera open', () => {
+    open([STILL]);
+    press('Full screen');
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(pane()).toBeInTheDocument();
+  });
+
+  it('large, closes back to the camera', () => {
+    open([ROAD]);
+    press('Full screen');
+    expect(screen.getByRole('dialog')).toHaveTextContent(ROAD.credit as string);
+    fireEvent.click(screen.getByRole('button', { name: 'Close full screen' }));
+    expect(inPane('Full screen')).toBeInTheDocument();
+    expect(fakes.push).not.toHaveBeenCalled();
+  });
+
+  it('that won’t load says so, in place of a broken one', () => {
+    open([STILL]);
+    fireEvent.error(screen.getByRole('img', { name: /^The view/ }));
+    expect(pane()).toHaveTextContent('The picture didn’t load.');
+    expect(age()).toBeNull();
+    expect(within(pane()).queryByRole('button', { name: 'Full screen' })).toBeNull();
+  });
+});
+
+describe('a camera we only link to', () => {
+  it('opens its owner’s site in a tab of its own, and nobody else’s', () => {
+    open([LINKED]);
+    const link = within(pane()).getByRole('link', { name: /^Open tradingpost\.example/ });
+    expect(link).toHaveAttribute('href', 'https://tradingpost.example/cam');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveAccessibleName(/opens in a new tab/);
+  });
+
+  it('has the owner’s site beside a picture too', () => {
+    open([STILL]);
+    expect(within(pane()).getByRole('link')).toHaveAccessibleName(
+      /shakerlanding\.example.*opens in a new tab/,
+    );
+  });
+});
+
+describe('a camera that’s off', () => {
+  it('is still listed, marked off, and says when it was last seen', () => {
+    open([STILL, OFF]);
+    const row = within(pane()).getByRole('link', { name: /Town Beach/ });
+    expect(row).toHaveTextContent('Off');
+    fireEvent.click(row);
+    expect(pane()).toHaveTextContent('This camera is off. Last seen December 28.');
+    expect(pane()).not.toHaveTextContent('One view');
+  });
+});
+
+describe('a camera taken down while it’s open', () => {
+  it('goes at once, with its player and its question, and leads to the others', () => {
+    const { again } = open([STILL, LIVE], 'act=cams&cam=cam2');
+    press('Watch live');
+    press(/Something’s wrong/);
+    serve([STILL]);
+    again();
+    expect(player()).toBeNull();
+    expect(screen.queryByText('Flag Sunset Cam')).toBeNull();
+    expect(within(pane()).getByRole('status')).toHaveTextContent(
+      'We don’t show this camera any more.',
+    );
+    expect(pane()).not.toHaveTextContent('Sunset Cam');
+    press('See the other one');
+    expect(screen.getByRole('heading', { name: 'Shaker Landing' })).toBeInTheDocument();
+  });
+
+  it('that was the lake’s only one leaves nothing of it, large picture and all', () => {
+    const { again } = open([STILL], 'act=cams&cam=cam1');
+    press('Full screen');
+    serve([]);
+    again();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('img', { name: /The view/ })).toBeNull();
+    expect(pane()).toHaveTextContent('We don’t show this camera any more.');
+    expect(within(pane()).queryByRole('button', { name: /See the other/ })).toBeNull();
+  });
+
+  it('a link to a lake with none says so', () => {
+    open([]);
+    expect(pane()).toHaveTextContent('No cameras on Mascoma Lake right now.');
+  });
+});
+
+describe('several', () => {
+  it('are a list, each row with its name, its place and how old it is', () => {
+    open([STILL, LIVE, LINKED, { ...OLD, _id: 'old' as never }, OFF]);
+    expect(pane()).toHaveTextContent('5 on Mascoma Lake');
+    const rows = within(pane()).getAllByRole('listitem');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'Shaker LandingEnfield, NH4 min ago',
+      'Sunset CamEnfield, NHLive',
+      'The Trading PostEnfield, NHOn the owner’s site',
+      'Shaker LandingEnfield, NH1 day ago',
+      'Town BeachEnfield, NHOff',
+    ]);
+    expect(rows[3]?.querySelector('[data-age]')).toHaveClass('text-bad');
+  });
+
+  it('a row whose picture won’t load has the lake’s drawing', () => {
+    open([STILL, OFF]);
+    const row = within(pane()).getAllByRole('listitem')[0] as HTMLElement;
+    fireEvent.error(row.querySelector('img') as HTMLImageElement);
+    expect(row.querySelector('img')).toBeNull();
+    expect(row.querySelector('[data-slot="cam-drawing"]')).not.toBeNull();
+  });
+
+  it('go round by previous and next without filling the way back, and say which one it is', () => {
+    open(MANY, 'act=cams&cam=cam1');
+    expect(inPane(/^1 of 5/)).toBeInTheDocument();
+    press('Previous camera');
+    expect(fakes.replace).toHaveBeenLastCalledWith('/water/mascoma?act=cams&cam=cam4');
+    expect(within(pane()).getByRole('status')).toHaveTextContent('Town Beach');
+    press('Next camera');
+    press('Next camera');
+    expect(inPane(/^2 of 5/)).toBeInTheDocument();
+    expect(fakes.push).not.toHaveBeenCalled();
+    press(/^2 of 5/);
+    expect(within(pane()).getAllByRole('listitem')).toHaveLength(5);
+  });
+
+  it('on one spot are those alone, with a way to the rest', () => {
+    open(MANY, 'act=cams&spot=cam1,cam5');
+    expect(pane()).toHaveTextContent('2 here');
+    press('See all 5');
+    expect(pane()).toHaveTextContent('5 on Mascoma Lake');
+  });
+});
+
+describe('the page around them', () => {
+  const answerCount = () =>
+    (fakes.mutations.get('lakeCams:countOpen') as ReturnType<typeof vi.fn>).mock.calls.length;
+
+  it('has the map frame the open one, and no analytics event of its own', () => {
+    fakes.capture.mockClear();
+    open([STILL, LIVE], 'act=cams&cam=cam2');
+    expect(useSkaterMapStore.getState().specs.flow).toMatchObject({
+      focus: { bodyId: 'mascoma', camId: 'cam2' },
+      fit: { kind: 'cam', lng: LIVE.pin?.lng },
+    });
+    expect(JSON.stringify(fakes.capture.mock.calls)).not.toMatch(/cam/i);
+  });
+
+  it('frames the lake for one with no place on the map', () => {
+    open([OFF]);
+    expect(useSkaterMapStore.getState().specs.flow?.fit).toMatchObject({ kind: 'body' });
+  });
+
+  it('moves into the plate as it opens, and closes on Esc with nothing left in the address', () => {
+    const { go } = open([STILL, LIVE], 'tab=about');
+    go('/water/mascoma?tab=about&act=cams&cam=cam1');
+    expect(pane()).toHaveFocus();
+    fireEvent.keyDown(pane(), { key: 'Escape' });
+    expect(fakes.replace).toHaveBeenLastCalledWith('/water/mascoma?tab=about');
+    expect(screen.queryByRole('region', { name: 'Lake cams' })).toBeNull();
+  });
+
+  it('asks what’s wrong beside the camera, which stays as it was, and isn’t counted again', () => {
+    open([LIVE]);
+    press('Watch live');
+    const playing = player();
+    press(/Something’s wrong/);
+    expect(fakes.push).toHaveBeenLastCalledWith('/water/mascoma?act=cams&cam=cam2&ask=wrong');
+    expect(screen.getByRole('dialog', { name: 'Something’s wrong' })).toBeInTheDocument();
+    expect(player()).toBe(playing);
+    fireEvent.click(screen.getByRole('button', { name: 'Flag Sunset Cam' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(player()).toBe(playing);
+    expect(answerCount()).toBe(1);
+  });
+
+  it('asks whose it is, and Esc closes the question and not the camera', () => {
+    open([STILL]);
+    press('It’s my camera');
+    expect(screen.getByRole('button', { name: 'Claim Shaker Landing' })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(pane()).toBeInTheDocument();
+    act(() => void vi.advanceTimersByTime(100));
+    expect(inPane('It’s my camera')).toHaveFocus();
+  });
+
+  it('on a phone is what the lake’s sheet holds, and a question takes its place, not the player’s top', () => {
+    onAPhone();
+    open([LIVE]);
+    expect(pane().closest('[data-slot="phone-lake-drawer"]')).not.toBeNull();
+    // The sheet has the one ×.
+    expect(within(pane()).queryByRole('button', { name: 'Close lake cams' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Close/ })).toHaveLength(1);
+    press('Watch live');
+    press(/Something’s wrong/);
+    expect(player()).toBeNull();
+    expect(screen.getByRole('button', { name: 'Flag Sunset Cam' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Flag Sunset Cam' }));
+    expect(pane()).toBeInTheDocument();
+    expect(answerCount()).toBe(1);
+  });
+
+  it('says it’s loading until the cameras are in', () => {
+    const { again } = open([STILL]);
+    fakes.queries.delete('lakeCams:listForBody');
+    again();
+    expect(pane()).toHaveTextContent('Loading the cameras');
+  });
+});

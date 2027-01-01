@@ -60,6 +60,8 @@ export const EMPTY_FEATURES: GeoJSON.FeatureCollection = {
 export const SOURCES = {
   water: 'water',
   subAreas: 'sub-areas',
+  /** The way each of the open lake's cameras looks. */
+  camViews: 'cam-views',
   /** The open bay's lake, less the bay. */
   bayScrim: 'bay-scrim',
   landmarks: LANDMARK_SOURCE_ID,
@@ -87,6 +89,8 @@ export const SUB_AREA_SELECTED_LAYER = 'sub-area-selected';
 export const HAZARD_FILL_LAYER = 'hazard-fill';
 /** One report's own path. */
 export const REPORT_TRACK_LAYER = 'overlay-track';
+/** The way a camera looks: its fill, then its edge. */
+export const CAM_VIEW_LAYERS = ['cam-view-fill', 'cam-view-outline'] as const;
 export const WALK_LABEL_LAYER = 'approach-label';
 export const SAMPLE_RING_LAYER = 'weather-sample-ring';
 /**
@@ -155,6 +159,7 @@ export function skaterSources(contourArchiveUrl: string): Record<string, SourceS
     ...(contourArchiveUrl ? { [CONTOUR_SOURCE_ID]: contourSourceSpec(contourArchiveUrl) } : {}),
     [SOURCES.bayScrim]: geojson(),
     [SOURCES.subAreas]: geojson(),
+    [SOURCES.camViews]: geojson(),
     [SOURCES.landmarks]: geojson(),
     [SOURCES.approach]: geojson(),
     [SOURCES.tracks]: geojson(),
@@ -416,6 +421,29 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
       source: SOURCES.subAreas,
       filter: MATCH_NONE as never,
       paint: { 'line-color': palette.selected, 'line-width': 2 },
+    },
+    // The way each camera looks, under every name and every hazard: it says where a camera points,
+    // never that anything in it is clear.
+    {
+      id: CAM_VIEW_LAYERS[0],
+      type: 'fill',
+      source: SOURCES.camViews,
+      paint: {
+        'fill-color': palette.selected,
+        'fill-opacity': ['case', ['==', ['get', 'open'], true], 0.34, 0.13] as never,
+        'fill-antialias': false,
+      },
+    },
+    {
+      id: CAM_VIEW_LAYERS[1],
+      type: 'line',
+      source: SOURCES.camViews,
+      layout: { 'line-join': 'round' },
+      paint: {
+        'line-color': palette.selected,
+        'line-opacity': ['case', ['==', ['get', 'open'], true], 0.95, 0.45] as never,
+        'line-width': ['case', ['==', ['get', 'open'], true], 1.4, 1] as never,
+      },
     },
     ...placeNameLayers(palette, {
       landmarks: { id: 'landmark-label', source: SOURCES.landmarks },

@@ -175,7 +175,14 @@ const OverARealMap = ({
         <TheKey />
         <div className="[--map-foot-room:1.875rem]">
           <MapDockControls
-            controls={{ zoom: true, layers: true, locate: true, imagery: false, legend: true }}
+            controls={{
+              zoom: true,
+              layers: true,
+              locate: true,
+              imagery: false,
+              cams: false,
+              legend: true,
+            }}
             onZoomIn={zoomIn}
             onZoomOut={fn()}
             onLocate={fn()}

@@ -6,13 +6,14 @@
  */
 
 import { pointInPolygon } from '@skating/core';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { PHONE_QUERY } from '@/lib/usePhoneLayout';
 import { boundsForBody } from '@/lib/waterMap';
 import { BOARD_NOON } from '@/test/boardNow';
+import { camera, listOf, OFF } from '../cams/camFixtures';
 
 // ── The fake map ──────────────────────────────────────────────────────────────────────────────
 
@@ -63,6 +64,9 @@ class FakeMap {
   touchZoomRotate = new FakeHandler();
   keyboard = new FakeHandler();
   fitBounds = vi.fn();
+  /** What the whole lake would be drawn at. */
+  wholeAt = 13;
+  cameraForBounds = vi.fn(() => ({ zoom: this.wholeAt }));
   flyTo = vi.fn();
   jumpTo = vi.fn();
   zoomTo = vi.fn();
@@ -221,6 +225,7 @@ vi.mock('@/components/theme-provider', () => ({ useTheme: () => theme }));
 const navigate = vi.fn();
 /** Where the router is: Explore, unless a test says. */
 const router = vi.hoisted(() => ({
+  history: { push: vi.fn() },
   latestLocation: { pathname: '/', state: {} as Record<string, unknown> },
   /** The page that's drawn, which a navigation is a beat ahead of. */
   state: { resolvedLocation: { pathname: '/' } },
@@ -325,9 +330,8 @@ const { OutlineCache, OutlineFetcher } = await import('@/lib/outlineCache');
 const { useSkaterMapStore, DEFAULT_MAP_LAYERS, NO_OUTLINES } = await import(
   '@/stores/skaterMapStore'
 );
-const { bodyFit, exploreMapSpec, lakeMapSpec, panelMapSpec, defineMapSpec } = await import(
-  './mapSpec'
-);
+const { bodyFit, camsMapSpec, exploreMapSpec, lakeMapSpec, panelMapSpec, defineMapSpec } =
+  await import('./mapSpec');
 const { fitPaddingFor, middleOver, useMapCover } = await import('./mapCover');
 const { useMapSpec, usePanelLoadingSpec } = await import('./useMapSpec');
 const { PanelColumn } = await import('../panels/InsetCard');
@@ -437,17 +441,22 @@ function Harness({
   onCapture,
   onExitMode,
   onOpenImagery,
+  onOpenCams,
+  plate,
 }: {
   spec: ReturnType<typeof lakeMapSpec>;
   onCapture?: () => void;
   onExitMode?: () => void;
   onOpenImagery?: () => void;
+  onOpenCams?: (ids?: readonly string[]) => void;
+  plate?: ReactNode;
 }) {
-  useMapSpec(spec, { onCapture, onExitMode, onOpenImagery });
+  useMapSpec(spec, { onCapture, onExitMode, onOpenImagery, onOpenCams });
   // In the page's frame (`MapFrame`), as the app has it.
   return (
     <div data-slot="map-frame-map">
       <SkaterMapCanvas />
+      {plate}
     </div>
   );
 }
@@ -767,6 +776,95 @@ describe('the spec, applied', () => {
     const view = await mount(defineMapSpec({ id: 'hidden', visible: false }));
     view.rerender(<Harness spec={exploreMapSpec()} />);
     expect(map().resize).toHaveBeenCalled();
+  });
+});
+
+describe('a lake’s cameras', () => {
+  const PIN = { lat: 43.61, lng: -72.14 };
+  const open = (pin: typeof PIN | null = PIN) =>
+    camsMapSpec('mascoma', undefined, { id: 'cam1', pin });
+  const wedges = () =>
+    (map().sources.get('cam-views') as GeoJSON.FeatureCollection).features.map((f) => f.properties);
+  beforeEach(() => {
+    results.set('hazards:listForBody', []);
+    results.set('lakeCams:listForBody', listOf([camera({ pin: PIN }), OFF]));
+  });
+
+  it('are drawn where the server places them, with the way each looks, and counted on the button', async () => {
+    const onOpenCams = vi.fn();
+    await mount(lakeMapSpec('mascoma'), { onOpenCams });
+    expect(wedges()).toEqual([{ id: 'cam1', open: false }]);
+    // The one with no place is on no map, and is still one of the lake's two.
+    const marks = screen.getAllByRole('button', { name: /^Lake cam:/ });
+    expect(marks).toHaveLength(1);
+    fireEvent.click(marks[0] as HTMLElement);
+    expect(onOpenCams).toHaveBeenLastCalledWith(['cam1']);
+    fireEvent.click(screen.getByRole('button', { name: /^Lake cams.*2/ }));
+    expect(onOpenCams).toHaveBeenLastCalledWith();
+    expect(screen.getByText('Lake cam')).toBeInTheDocument();
+  });
+
+  it('open on the lake’s own page from a card that has no viewer', async () => {
+    await mount(panelMapSpec('mascoma', { hazardId: 'h1' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Lake cam:/ }));
+    expect(router.history.push).toHaveBeenCalledWith('/water/mascoma?act=cams&cam=cam1');
+  });
+
+  it('change nothing on a lake with none', async () => {
+    results.set('lakeCams:listForBody', listOf([]));
+    await mount(lakeMapSpec('mascoma'), { onOpenCams: vi.fn() });
+    expect(wedges()).toEqual([]);
+    expect(screen.queryByText(/lake cam/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /lake cam/i })).toBeNull();
+  });
+
+  it('take no press while one is a point being placed', async () => {
+    await mount(defineMapSpec({ ...lakeMapSpec('mascoma'), interactions: { click: 'capture' } }));
+    expect(screen.queryByRole('button', { name: /lake cam/i })).toBeNull();
+    expect(wedges()).toEqual([]);
+  });
+
+  it('frames the whole lake beside the open one, or the shore it’s on where that’s too far out', async () => {
+    await mount(open());
+    expect(map().fitBounds).toHaveBeenCalledOnce();
+    expect(wedges()).toEqual([{ id: 'cam1', open: true }]);
+    cleanup();
+    useSkaterMapStore.setState({ camera: null, specs: { view: null, flow: null } });
+    const view = render(<Harness spec={lakeMapSpec('mascoma')} />);
+    await act(async () => map().fire('load'));
+    map().wholeAt = 9;
+    map().fitBounds.mockClear();
+    view.rerender(<Harness spec={open()} />);
+    expect(map().fitBounds).not.toHaveBeenCalled();
+    expect(map().flyTo).toHaveBeenCalledWith(
+      expect.objectContaining({ center: [PIN.lng, PIN.lat], zoom: 13 }),
+    );
+  });
+
+  it('keeps the lake out from under the plate, on the side with more room', async () => {
+    const rects: Record<string, DOMRect> = {
+      host: new DOMRect(0, 0, 1000, 800),
+      wide: new DOMRect(16, 300, 528, 484),
+      tall: new DOMRect(16, 600, 900, 184),
+    };
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return rects[this.dataset.rect ?? 'host'] as DOMRect;
+    });
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const paddingBeside = async (rect: string) => {
+      await mount(open(), { plate: <div data-slot="map-float" data-rect={rect} /> });
+      const padding = map().fitBounds.mock.calls[0]?.[1].padding;
+      cleanup();
+      useSkaterMapStore.setState({ camera: null, specs: { view: null, flow: null } });
+      return padding;
+    };
+    const plain = fitPaddingFor(0);
+    expect(await paddingBeside('wide')).toEqual({ ...plain, left: 584 });
+    expect(await paddingBeside('tall')).toEqual({ ...plain, bottom: 240 });
   });
 });
 
