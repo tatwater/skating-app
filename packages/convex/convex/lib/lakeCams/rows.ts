@@ -100,15 +100,16 @@ export const HOLDING_CAMS_READ = 2 * MAX_LAKE_CAMS_PER_BODY;
 
 /**
  * **The cameras that keep this lake active at the rollover into `season`** (D740): core's
- * `cameraHoldsLake`, asked as of that 1 July when it's still ahead. A dry run and the console then
- * answer as the July pass will, unless a camera changes first.
+ * `cameraHoldsLake`, which counts from that season's 1 July whatever day it's asked. A dry run and the
+ * console then answer as the July pass will, unless a camera changes first.
  */
 export async function camsHoldingLake(
   ctx: QueryCtx,
   waterBodyId: Id<'waterBodies'>,
   season: Season,
 ): Promise<{ holding: number; capped: boolean; keeps: boolean }> {
-  const at = Math.max(Date.now(), seasonStartMs(season));
+  const july = seasonStartMs(season);
+  const now = Date.now();
   const cams = await ctx.db
     .query('lakeCams')
     .withIndex('by_water_body', (q) => q.eq('waterBodyId', waterBodyId))
@@ -118,7 +119,8 @@ export async function camsHoldingLake(
     cams.slice(0, HOLDING_CAMS_READ).map(async (camera) => {
       const state = await stateOf(ctx, camera._id);
       const { confirmedAt, changedAt, lastSeenAt } = state ?? {};
-      return cameraHoldsLake({ ...rightsOf(camera), confirmedAt, changedAt, lastSeenAt }, at);
+      const found = { confirmedAt, changedAt, lastSeenAt };
+      return cameraHoldsLake({ ...rightsOf(camera), ...found }, july, now);
     }),
   );
   const holding = holds.filter(Boolean).length;

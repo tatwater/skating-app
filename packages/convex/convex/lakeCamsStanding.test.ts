@@ -226,6 +226,16 @@ test('ahead of July, the dry run and the console both answer as of 1 July', asyn
   });
 });
 
+test('a camera whose year runs out during the pass keeps its lake, as the dry run said', async () => {
+  const t = harness();
+  const id = await lake(t, 'seen last July 10');
+  await cam(t, id, {}, { changedAt: seasonStartMs(SEASON - 1) + 9 * DAY });
+  vi.setSystemTime(seasonStartMs(SEASON) - 30 * DAY);
+  expect(await roll(t, false)).toMatchObject({ demoted: 0, retainedBy: { lake_cam: 1 } });
+  vi.setSystemTime(seasonStartMs(SEASON) + 12 * DAY);
+  expect(await roll(t, true)).toMatchObject({ demoted: 0, retainedBy: { lake_cam: 1 } });
+});
+
 describe('what it reads', () => {
   const spent = (t: T, id: Id<'waterBodies'>) =>
     t.run(async (ctx) => {
