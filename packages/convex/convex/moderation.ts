@@ -174,14 +174,6 @@ async function applyReportStatus(
     'reportCount',
     visibleDelta(report.moderationStatus, status),
   );
-  if (status === 'visible' && report.moderationStatus !== 'visible') {
-    // Its comments are on a page again: what their authors weren't told while it was down.
-    if (await owesComments(ctx, report._id)) {
-      await ctx.scheduler.runAfter(0, internal.notifications.tellOwedComments, {
-        reportId: report._id,
-      });
-    }
-  }
   if (move === undefined) await recomputeBodySummary(ctx, report.waterBodyId);
   else move.lakes.add(report.waterBodyId);
   await mirrorReportSubAreas(ctx, { ...report, moderationStatus: status });
@@ -204,6 +196,13 @@ async function moderateReport(
 ): Promise<void> {
   await applyReportStatus(ctx, report, status, audit, move);
   if (status === report.moderationStatus) return;
+  // Its comments are on a page again: what their authors weren't told while it was down. Only a moderator
+  // brings a report back, so an author's own removal never comes here.
+  if (status === 'visible' && (await owesComments(ctx, report._id))) {
+    await ctx.scheduler.runAfter(0, internal.notifications.tellOwedComments, {
+      reportId: report._id,
+    });
+  }
   await enqueueModeratorDecision(ctx, {
     recipientId: report.authorId,
     deciderId: audit.actorId,

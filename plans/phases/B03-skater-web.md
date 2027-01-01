@@ -3126,7 +3126,7 @@ was refused.
 
 **What it left.**
 - **Hiding something with some hundreds of flags may fail, and hide nothing**, on a busy server. The inbox's Hide already could.
-- While a report is down, nothing is said of a comment on it that is hidden or brought back.
+- While a report is down, nothing is said of a comment on it that is hidden or brought back. (It waits for the report since, §8.53.)
 - On a phone, the banner for a removal doesn't take the place of the one that said it was hidden.
 - A writer who had these notices off when something came back isn't told if it's hidden again, even with them on by then.
 
@@ -3176,6 +3176,33 @@ says the whole lake is open.
 **With the founder:** whether that hazard should go instead, the line under the form, and those other answers.
 
 **Not tried:** a real phone, or larger text on one.
+
+### 8.53 Moderators read the whole report (2027-01-01)
+
+What checking §8.47 in a browser found. Web, server and phone app; an optional field and an index on comments, nothing to run.
+Decisions: D706, D707, D708. §8.50 to §8.52 are held for work being built or in review.
+
+| | Before | Now |
+| --- | --- | --- |
+| **The words in a report's main box, to staff** | not shown: "No notes on this report" | shown wherever a report is judged or named (D706) |
+| **The same, on the writer's copy of their hidden report** | the title and the notes | all of it |
+| **A post of several reports** | | says which words are the whole post's, and which are this report's |
+| **A comment brought back while its report is down** | its writer never heard | told when the report is back (D707) |
+| **A hazard's page, once a moderator hides it** | "Hazard not found" | who hid it, and where to restore it (D708) |
+| **"9 filed", on the page of somebody who flagged the reader** | counted the flags about the reader | leaves them out (D688) |
+
+**How it reads.** `lib/reportWords` is the one place that says what a report's words are. A list reads a post only for a report
+with no words of its own, and counts it against the page's budget: a page of long ones is shorter, never refused.
+
+**What was looked at and left.** Staff search finds lakes and people, never words. The safety email to staff has no words of any
+kind in it (D706).
+
+**What it left.**
+- A hazard's own writer, on staff, still reads "Hazard not found".
+- Comments whose report comes back are told 50 at a time. That was not measured on a real
+  backend: it does for 50 about what §8.47 measured landing for 300 flags.
+
+**Not tried:** a real phone.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 
