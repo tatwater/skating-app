@@ -3251,9 +3251,10 @@ kind in it (D706).
   second of those can no longer be undone.
 
 **Not tried:** a real phone.
+
 ### 8.54 Finding a lake, and seeing its name (2027-01-01)
 
-Four things from the scouts' runs. Web, core and the server's search, with two lines in the phone app; nothing stored, nothing to run.
+Four things from the scouts' runs. Web, core and the server's search, with a few lines in the phone app; nothing stored, nothing to run.
 Decisions: D712, D713, D714.
 
 | | Before | Now |
