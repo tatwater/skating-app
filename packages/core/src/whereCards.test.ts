@@ -14,7 +14,13 @@ import {
 import { pinGroundOf, sightingPinHints, WHOLE_LAKE_PIN_HINT } from './sightingHazards';
 import { SECTORS } from './types';
 import { isWholeLakeOpen, type Where } from './where';
-import { deselectEveryPlace, whereCardsFor, whereLineWords, whereMarkText } from './whereCards';
+import {
+  deselectEveryPlace,
+  samePlaceAs,
+  whereCardsFor,
+  whereLineWords,
+  whereMarkText,
+} from './whereCards';
 
 describe('the mark on a chip', () => {
   it('says each part of the water in words or as the ring letters it, never as it is stored', () => {
@@ -485,5 +491,293 @@ describe('what is still to answer', () => {
     const [made] = whereCardsFor(state, 'sightings', () => {}, { label: (t) => t }, lake);
     expect(made).toMatchObject({ unanswered: true, where: { words: 'east side' } });
     expect(whereMarkText(state, 'sightings', 'open', lake)).toBe('◇');
+  });
+});
+
+describe('a card answered, skipped and answered again', () => {
+  type Said = { type: string; where?: Where };
+  const spot = (lat: number): Where => ({
+    point: { coord: { lat, lng: -73.3 }, radiusMeters: 75 },
+  });
+
+  /** A sheet with these on it, from the shore, and what its cards do to it. */
+  function sheetWith(
+    field: 'sightings' | 'iceTypes' | 'surfaceTags',
+    said: readonly Said[],
+    lake: Parameters<typeof samePlaceAs>[2] = null,
+  ) {
+    let state = sheetReducer(emptySheet(0, 'wb1'), {
+      type: 'select',
+      field: 'observedFrom',
+      key: 'shore',
+      value: 'shore',
+    });
+    const dispatch = (a: SheetAction) => {
+      state = sheetReducer(state, a);
+    };
+    const keys = new Map<string, number>();
+    for (const value of said) {
+      const n = (keys.get(value.type) ?? 0) + 1;
+      keys.set(value.type, n);
+      const key = n === 1 ? value.type : `${value.type}#${n}`;
+      dispatch({ type: 'select', field, key, value });
+    }
+    const cards = () => whereCardsFor(state, field, dispatch, { label: (t) => t }, lake);
+    return {
+      dispatch,
+      cards,
+      card: (key: string) => cards().find((c) => c.key === key),
+      chips: () => state.fields[field].chips,
+      said: () => selectedValues(state, field),
+    };
+  }
+
+  it('Skip takes back a place pressed just now, and keeps the one that was there', () => {
+    const s = sheetWith('sightings', [{ type: 'open' }, { type: 'skim', where: { sector: 'N' } }]);
+    const fresh = s.card('open');
+    fresh?.onChange(spot(44.5));
+    expect(s.card('open')?.where).toEqual(spot(44.5));
+    fresh?.putBack();
+    const earlier = s.card('skim');
+    earlier?.onChange({ sector: 'S', extent: 'patches' });
+    earlier?.putBack();
+    expect(s.said()).toEqual([{ type: 'open' }, { type: 'skim', where: { sector: 'N' } }]);
+  });
+
+  it('with nothing pressed it changes nothing at all', () => {
+    const s = sheetWith('iceTypes', [{ type: 'black_ice', where: { sector: 'N' } }]);
+    const before = s.chips();
+    s.card('black_ice')?.putBack();
+    expect(s.chips()).toBe(before);
+  });
+
+  it('words of theirs still to be confirmed still are', () => {
+    let state = sheetReducer(emptySheet(0, 'wb1'), {
+      type: 'applyExtraction',
+      seq: 1,
+      floors: { sightings: 0.5 },
+      fields: {
+        sightings: [
+          {
+            key: 'open',
+            value: { type: 'open', where: { sector: 'E' } },
+            confidence: 0.9,
+            evidence: { start: 0, end: 9, text: 'east side' },
+          },
+        ],
+      },
+      tooLong: { lake: true, bayIds: [] },
+    });
+    const dispatch = (a: SheetAction) => {
+      state = sheetReducer(state, a);
+    };
+    const card = () => whereCardsFor(state, 'sightings', dispatch, { label: (t) => t })[0];
+    const opened = card();
+    opened?.onChange({ words: 'east side', sector: 'N' });
+    expect(card()?.unanswered).toBe(false);
+    opened?.putBack();
+    expect(card()).toMatchObject({ unanswered: true, where: { words: 'east side' } });
+  });
+
+  it('one more place that never got one isn’t left as a card with no way out', () => {
+    const s = sheetWith('sightings', [{ type: 'open', where: { sector: 'N' } }]);
+    s.card('open')?.onAnotherPlace?.();
+    const added = s.card('open#2');
+    added?.onChange(spot(44.5));
+    added?.putBack();
+    expect(s.said()).toEqual([{ type: 'open', where: { sector: 'N' } }]);
+    // The first is the kind itself: a card skipped is never the chip taken off.
+    const bare = sheetWith('iceTypes', [{ type: 'black_ice' }]);
+    bare.card('black_ice')?.putBack();
+    expect(bare.said()).toEqual([{ type: 'black_ice' }]);
+  });
+
+  it('the whole lake, and what it put aside, are as they were either way round', () => {
+    const both: Said[] = [{ type: 'open', where: { sector: 'N' } }, { type: 'skim' }];
+    const s = sheetWith('sightings', both);
+    const opened = s.card('open');
+    opened?.onChange({ extent: 'whole' });
+    expect(s.said()).toHaveLength(1);
+    opened?.putBack();
+    expect(s.said()).toEqual(both);
+    // Opened on the whole lake, some of it picked, and skipped: pressed off, it's still what it put aside.
+    s.card('open')?.onChange({ extent: 'whole' });
+    const whole = s.card('open');
+    whole?.onChange({ sector: 'S' });
+    expect(s.said()).toHaveLength(2);
+    whole?.putBack();
+    expect(s.said()).toEqual([{ type: 'open', where: { extent: 'whole' } }]);
+    s.card('open')?.onChange(undefined);
+    expect(s.said()).toEqual(both);
+  });
+
+  const place = fc.record(
+    {
+      extent: fc.constantFrom('whole' as const, 'mostly' as const, 'patches' as const),
+      subAreaId: fc.constantFrom('b1', 'b2'),
+      sector: fc.constantFrom(...SECTORS),
+      words: fc.constantFrom('by the barn', 'past the point'),
+      point: fc.constantFrom(spot(44.5).point, spot(44.6).point),
+    },
+    { requiredKeys: [] },
+  );
+  const answer = fc.option(
+    place.map((w) => (Object.keys(w).length === 0 ? undefined : (w as Where))),
+    { nil: undefined },
+  );
+
+  it('whatever was pressed, Skip leaves every answer as it found it', () => {
+    fc.assert(
+      fc.property(
+        answer,
+        answer,
+        fc.array(answer, { minLength: 1, maxLength: 5 }),
+        fc.constantFrom('sightings' as const, 'iceTypes' as const),
+        (first, other, presses, field) => {
+          const [one, two] = field === 'sightings' ? ['open', 'skim'] : ['black_ice', 'glass'];
+          // A whole lake open and ice seen there can't both be on a sheet to begin with.
+          const whole =
+            field === 'sightings' && isWholeLakeOpen({ type: 'open', where: first as Where });
+          const s = sheetWith(field, [
+            ...(whole ? [] : [{ type: two as string, ...(other ? { where: other } : {}) }]),
+            { type: one as string, ...(first ? { where: first } : {}) },
+          ]);
+          const before = s.said();
+          const opened = s.card(one as string);
+          for (const where of presses) s.card(one as string)?.onChange(where);
+          opened?.putBack();
+          expect(s.said()).toHaveLength(before.length);
+          for (const v of before) expect(s.said()).toContainEqual(v);
+        },
+      ),
+    );
+  });
+
+  it('both places can be said: the one that went is this card’s again, and the new one has its own', () => {
+    const s = sheetWith('iceTypes', [
+      { type: 'black_ice', where: { sector: 'N', words: 'by the barn' } },
+    ]);
+    const was = s.card('black_ice')?.where;
+    s.card('black_ice')?.onChange({ sector: 'S', words: 'by the barn', extent: 'patches' });
+    expect(s.card('black_ice')?.onAnotherPlace?.(was)).toBe('iceTypes:black_ice#2');
+    // The words were typed for the first.
+    expect(s.said()).toEqual([
+      { type: 'black_ice', where: { sector: 'N', words: 'by the barn' } },
+      { type: 'black_ice', where: { sector: 'S', extent: 'patches' } },
+    ]);
+    // Words that are the new one's own stay with it.
+    s.card('black_ice#2')?.onChange({ sector: 'E', words: 'off the dock' });
+    s.card('black_ice#2')?.onAnotherPlace?.({ sector: 'S' });
+    expect(s.card('black_ice#3')?.where).toEqual({ sector: 'E', words: 'off the dock' });
+  });
+
+  describe('the same place as the last answer', () => {
+    const BEACH: SheetLandmark = {
+      _id: 'lm1',
+      name: 'the beach',
+      kind: 'beach',
+      point: { lat: 44.5, lng: -73.3 },
+      aliases: [],
+      prominence: 1,
+    };
+    const square = {
+      type: 'Polygon' as const,
+      coordinates: [
+        [
+          [-73.3, 44.5],
+          [-73.2, 44.5],
+          [-73.2, 44.6],
+          [-73.3, 44.6],
+          [-73.3, 44.5],
+        ],
+      ],
+    };
+    const lake = { polygon: square, silhouette: null, bays: [], landmarks: [BEACH] };
+
+    it('is offered to a card with none, from the one before it that has one, by its name', () => {
+      const s = sheetWith('iceTypes', [
+        { type: 'black_ice', where: { sector: 'N', extent: 'patches' } },
+        { type: 'snow_ice' },
+        { type: 'grey_ice' },
+      ]);
+      expect(samePlaceAs(s.cards(), 'iceTypes:grey_ice', lake)).toEqual({
+        label: 'Same place as the black_ice',
+        where: { sector: 'N' },
+      });
+      expect(samePlaceAs(s.cards(), 'iceTypes:black_ice', lake)).toBeNull();
+      expect(samePlaceAs(s.cards(), 'nowhere', lake)).toBeNull();
+      // Only a press fills it in, and with something said there's nothing to offer.
+      expect(s.card('grey_ice')?.where).toBeUndefined();
+      s.card('grey_ice')?.onChange({ extent: 'mostly' });
+      expect(samePlaceAs(s.cards(), 'iceTypes:grey_ice', lake)).toBeNull();
+    });
+
+    it('quotes a word that isn’t a thing, and never offers a card its own place back', () => {
+      const s = sheetWith('surfaceTags', [
+        { type: 'smooth', where: { sector: 'N' } },
+        { type: 'glass' },
+      ]);
+      expect(samePlaceAs(s.cards(), 'surfaceTags:glass', lake)?.label).toBe(
+        'Same place as “smooth”',
+      );
+      s.card('glass')?.onChange({ sector: 'N' });
+      s.card('glass')?.onAnotherPlace?.();
+      // The smooth place is the glass's already.
+      expect(samePlaceAs(s.cards(), 'surfaceTags:glass#2', lake)).toBeNull();
+    });
+
+    it('words are a place, unless they’re still to confirm; the whole lake isn’t one', () => {
+      const s = sheetWith('sightings', [
+        { type: 'skim', where: { words: 'by the barn' } },
+        { type: 'open' },
+      ]);
+      expect(samePlaceAs(s.cards(), 'sightings:open', lake)).toEqual({
+        label: 'Same place as the skim',
+        where: { words: 'by the barn' },
+      });
+      const wide = sheetWith('iceTypes', [
+        { type: 'black_ice', where: { extent: 'mostly' } },
+        { type: 'snow_ice' },
+      ]);
+      expect(samePlaceAs(wide.cards(), 'iceTypes:snow_ice', lake)).toBeNull();
+      const unsure = wide.cards().map((c) => ({
+        ...c,
+        unanswered: true,
+        where: c.key === 'black_ice' ? { words: 'east side' } : undefined,
+      }));
+      expect(samePlaceAs(unsure, 'iceTypes:snow_ice', lake)).toBeNull();
+    });
+
+    it('for open water, a landmark’s name still has its water to mark, and a spot on land isn’t offered', () => {
+      const named = { point: landmarkPoint(BEACH, 75) };
+      const s = sheetWith('sightings', [{ type: 'skim', where: named }, { type: 'open' }], lake);
+      const same = samePlaceAs(s.cards(), 'sightings:open', lake);
+      expect(same?.where).toEqual(named);
+      s.card('open')?.onChange(same?.where);
+      expect(s.card('open')?.unanswered).toBe(true);
+      const ashore = { point: { coord: { lat: 44.55, lng: -73.35 }, radiusMeters: 75 } };
+      const dry = sheetWith('sightings', [
+        { type: 'snow_covered', where: ashore },
+        { type: 'open' },
+      ]);
+      expect(samePlaceAs(dry.cards(), 'sightings:open', lake)).toBeNull();
+      const wet = { point: { coord: { lat: 44.55, lng: -73.25 }, radiusMeters: 75 } };
+      const out = sheetWith('sightings', [{ type: 'snow_covered', where: wet }, { type: 'open' }]);
+      expect(samePlaceAs(out.cards(), 'sightings:open', lake)?.where).toEqual(wet);
+    });
+
+    it('never brings how much of it there was', () => {
+      fc.assert(
+        fc.property(answer, (where) => {
+          const s = sheetWith('iceTypes', [
+            { type: 'black_ice', ...(where ? { where } : {}) },
+            { type: 'snow_ice' },
+          ]);
+          const same = samePlaceAs(s.cards(), 'iceTypes:snow_ice', null);
+          expect(same?.where ?? {}).not.toHaveProperty('extent');
+          expect(s.card('snow_ice')?.where).toBeUndefined();
+        }),
+      );
+    });
   });
 });

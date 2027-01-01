@@ -3476,6 +3476,41 @@ reads like one a moderator hid. A comment is never refused over a block. The exp
 
 **Not tried:** a real phone.
 
+### 8.57 Saying where (2027-01-01)
+
+Eight things the scouts ran into where the report sheet asks where on the lake something was. Web, core and the phone app; nothing
+stored, nothing on the server, nothing to run. Decisions: D720, D721, D722, D723. 8.56 is another thread's.
+
+| | Before | Now |
+| --- | --- | --- |
+| **What a card asks first, on an ordinary lake** | how much of it | a search, the bays, the landmarks, a point; then the part; then how much |
+| **A thickness's card** | how much of the lake, first | the spot, then the part, and no amounts |
+| **Skip, with a place just pressed** | kept it, and open water went on the map | the card as it was when it opened |
+| **A second place opened by mistake** | an empty card that couldn't be taken off | Skip takes it off |
+| **One place pressed after another** | the first was gone, and nothing said so | "Moved from the north end. Want both?" and *Keep both* |
+| ***+ Another place*** | at the foot of the card | beside the answer |
+| **The same place as the last answer** | found all over again | "Same place as the black ice", in a press |
+| **A bay picked on an ordinary lake** | the map stayed where it was | the map goes to it, and comes back |
+| **A spot in a bay, to a reader** | "Open water, Mill Cove" | "Open water, Mill Cove, at one spot" |
+| ***Name this spot*, before anything's typed** | nothing | who checks the name first, and the other way to say it |
+| **A search that finds no place** | nothing, but on a long lake | that there's none by that name, and what else to do |
+
+**What the build found.**
+- **A question's point could be armed on one card and land on the next**: pressing *A point on the lake* and then another card left
+  the map waiting for the second.
+- **The cards' row of names ran off the side** of a phone with four or more. It wraps now.
+- **The box for somebody's own words opened under everything else.** It opens where its chip was.
+- **A thickness marked in a bay says it once**: "3″ (measured), Mill Cove, at one spot", with "Measured once" under it. A spot that
+  only held, or didn't, has no "One spot" under it where its own line has said so (D715).
+
+**The phone app has all of it but one.** Its little lake can't be zoomed, so a bay that's picked is lit there, and the real
+map goes to it when it's opened. It says what moved in the answer's own line, with *Keep both* in place of *+ Another place*: nothing there
+holds a chip still under a finger while the rows over it grow.
+
+**With the founder:** the order, the new lines of words, and "at one spot".
+
+**Not tried:** a signed-in app, or a real phone.
+
 ### 8.59 "By a skater", and a thumbs-down that isn't counted (2027-01-01)
 
 The founder's answers to what §8.55 left open and to what followed from them, and the builder's calls around them. Web, phone and server. One optional field is added to a rating, and there's

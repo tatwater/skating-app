@@ -29,6 +29,7 @@ import {
   type SheetLandmark,
   type SilhouetteData,
   tooLongForParts,
+  type Where,
   type WhereBay,
 } from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -81,6 +82,17 @@ export function instrumentRing(
   });
 }
 
+/**
+ * Is the answer in a bay whose shape is known? The map has gone to it (`usePlaceFraming`), and its parts aren't
+ * the lake's, so there's no ring round the lake to draw or to press: the bay's parts are by their chips.
+ */
+export const atKnownBay = (
+  bays: readonly WhereBay[] | undefined,
+  where: Where | undefined,
+): boolean =>
+  where?.subAreaId !== undefined &&
+  bays?.some((b) => b.id === where.subAreaId && b.polygon !== undefined) === true;
+
 /** The nearest pin within `reach` px of a screen point, or `null`. */
 export function snapPin(
   pins: readonly InstrumentPin[],
@@ -120,7 +132,8 @@ export function pickOnInstrument(mode: ConsoleMode | null, coord: LatLng, ctx: P
   const xy = ctx.projection?.toXY([coord.lng, coord.lat]);
   if (mode.kind === 'where') {
     // Too long a lake has no ring, so nothing out there is an answer but the spot pressed.
-    const ringed = ctx.outline === null || !tooLongForParts(ctx.outline);
+    const ringed =
+      (ctx.outline === null || !tooLongForParts(ctx.outline)) && !atKnownBay(ctx.bays, mode.where);
     const ring = ctx.projection && ringed ? instrumentRing(ctx.projection, ctx.silhouette) : null;
     // The arcs take their own presses; this is one that just missed.
     if (ring && xy && onRing(ring, xy)) {

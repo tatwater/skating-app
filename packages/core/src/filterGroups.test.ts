@@ -352,6 +352,9 @@ describe('the middle group’s line', () => {
       'near Apple Island',
     );
     expect(at({ point: { coord, radiusMeters: 50 } })).toBe('at one spot');
+    expect(at({ subAreaId: 'bay', point: { coord, radiusMeters: 50 } })).toBe(
+      'in Malletts Bay, at one spot',
+    );
     // The word before it is the part's own, whatever the landmark or their words go on to say.
     expect(at({ sector: 'middle', words: 'toward the north end' })).toBe(
       'in the middle: “toward the north end”',
