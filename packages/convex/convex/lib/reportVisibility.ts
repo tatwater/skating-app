@@ -209,7 +209,8 @@ export async function servedReportPhotos(
  *
  * `unknown`, so that every photo is held back, when there's nothing to measure from, or something it
  * names is gone: a launch or a lot taken off the lake's list, or a track. A spot that was held back must
- * not come out because of that. Once the photos were checked as the track was erased
+ * not come out because of that. A watch skate that was only ever kept without its points isn't a track
+ * gone: its row is here and has none, and nothing takes a row's points off and leaves it. Once the photos were checked as the track was erased
  * (`trackPhotosChecked`), what's left was already shown, and stays so.
  */
 export async function hiddenPlacesOf(
@@ -226,8 +227,11 @@ export async function hiddenPlacesOf(
     path,
   );
   if (report.trackPhotosChecked === true) return places;
-  const gone =
-    launch === null || lot === null || (report.source === 'activity' && path === undefined);
+  const trackGone =
+    report.source === 'activity' &&
+    path === undefined &&
+    (track === null || track.path !== undefined);
+  const gone = launch === null || lot === null || trackGone;
   return gone || places.length === 0 ? 'unknown' : places;
 }
 

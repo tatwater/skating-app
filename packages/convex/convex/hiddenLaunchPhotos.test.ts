@@ -254,6 +254,34 @@ describe('a report that hides where its author got on', () => {
     expect((await see(w, 'skater', open.reportId)).every((p) => p.placeOnMap)).toBe(true);
   });
 
+  test('a watch skate kept without its points has no track to have lost: the launch is gone by', async () => {
+    const w = await world();
+    const spots = [{ coord: from(100) }, { coord: from(400) }];
+    const pathless = () =>
+      w.t.run((ctx) =>
+        ctx.db.insert('gpsActivities', {
+          userId: w.author,
+          provider: 'garmin' as const,
+          providerActivityId: 'passed near',
+          sportType: 'IceSkate',
+          startTime: T0,
+          detectedAt: T0,
+          promptState: 'converted' as const,
+        }),
+      );
+    const shown = async (over: Partial<Doc<'reports'>>) => {
+      const { reportId } = await addReport(w, spots, { source: 'activity', ...over });
+      return (await see(w, 'skater', reportId)).map((p) => p.placeOnMap);
+    };
+    const activityId = await pathless();
+    expect(await shown({ activityId })).toEqual([false, true]);
+    // With no launch picked either there's nothing to go by.
+    expect(await shown({ activityId, pointPlaced: undefined })).toEqual([false, false]);
+    // The row itself gone is a track gone, whatever it had.
+    await w.t.run((ctx) => ctx.db.delete(activityId));
+    expect(await shown({ activityId })).toEqual([false, false]);
+  });
+
   const addLot = (w: World, coord: Coord, status: 'visible' | 'hidden' = 'visible') =>
     w.t.run((ctx) =>
       ctx.db.insert('parkingAreas', {
