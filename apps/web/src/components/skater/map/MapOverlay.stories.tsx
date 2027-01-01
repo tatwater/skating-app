@@ -9,6 +9,7 @@ import { MAP_FOOT_ROOM, MapKey } from '@/components/kit/map-key';
 import type { Rect } from '@/lib/lakeLabelLayout';
 import { FoldedAttributionControl } from '@/lib/mapAttribution';
 import { MAP_CONTAINER_CLASS } from '@/lib/mapCanvas';
+import { useIsPhone } from '@/lib/usePhoneLayout';
 import { cn } from '@/lib/utils';
 import {
   fingerPath,
@@ -25,6 +26,7 @@ import { HEAD_ROOM_PX, InstrumentHead, questionRoomPx } from '../sheet/Instrumen
 import { frameRing, InstrumentOverlay } from '../sheet/InstrumentOverlay';
 import type { LngLatBox } from '../sheet/instrumentFeatures';
 import { fitRoom, useLakeLimits } from '../sheet/useLakeLimits';
+import { DepthKeyEntry } from './DepthLegend';
 import { HazardChooser } from './HazardChooser';
 import { HAZARD_NUDGE_MAX_M } from './hazardCrowds';
 import { MapDockControls } from './MapDockControls';
@@ -126,6 +128,20 @@ function RealMap({
   );
 }
 
+const BANDS = [
+  { bandIndex: 0, minDepthFt: 0, maxDepthFt: 10 },
+  { bandIndex: 2, minDepthFt: 10, maxDepthFt: 20 },
+  { bandIndex: 3, minDepthFt: 20, maxDepthFt: 30 },
+  { bandIndex: 4, minDepthFt: 30 },
+];
+
+/** As the page has it: a phone's holds the depths too, and all of it fits the row. */
+const TheKey = () => (
+  <MapKey kinds={['putIn', 'hazard']} className="touch-pan-x">
+    {useIsPhone() && <DepthKeyEntry bands={BANDS} />}
+  </MapKey>
+);
+
 const OverARealMap = ({
   hazards = HAZARDS,
   photos = [],
@@ -155,7 +171,7 @@ const OverARealMap = ({
             onOpenPutIn={openPutIn}
           />
         )}
-        <MapKey kinds={['putIn', 'hazard']} className="touch-pan-x" />
+        <TheKey />
         <div className="[--map-foot-room:1.875rem]">
           <MapDockControls
             controls={{ zoom: true, layers: true, locate: true, imagery: false, legend: true }}
@@ -240,12 +256,6 @@ async function ready(root: HTMLElement) {
     map.jumpTo(START);
   };
   return { map, pin, slot, reset };
-}
-
-/** The depth key as a phone has it, unfolded. */
-async function unfoldDepth(root: HTMLElement) {
-  await userEvent.click(await within(root).findByRole('button', { name: 'Depth' }));
-  return must(root.querySelector<HTMLElement>('[data-slot="depth-legend"]'));
 }
 
 /** A press that MapLibre and the page both hear, at `el`'s middle and then `by` px along. */
@@ -344,8 +354,7 @@ export const FingerDrag: Story = {
     await waitFor(() => expect(pin('p').localName).toBe('button'));
     await reset();
 
-    const depth = await unfoldDepth(canvasElement);
-    for (const el of [pin('a'), pin('p'), depth, slot('map-key')]) {
+    for (const el of [pin('a'), pin('p'), slot('map-key')]) {
       const name = el.getAttribute('aria-label') ?? '';
       const { x, y } = middle(el);
       await realFinger()(fingerPath({ x, y }, { x: x + 80, y: y - 40 }));
@@ -365,12 +374,11 @@ export const Pinch: Story = {
     await waitFor(() => expect(pin('p').localName).toBe('button'));
     await reset();
     const layers = within(canvasElement).getByRole('button', { name: 'Map layers' });
-    const depth = await unfoldDepth(canvasElement);
     for (const [one, two] of [
       [pin('a'), map.getCanvas()],
       [pin('a'), pin('b')],
       [pin('p'), pin('p')],
-      [depth, slot('map-key')],
+      [slot('depth-legend'), slot('map-key')],
       [layers, pin('b')],
     ] as const) {
       await pinch(one, two);
@@ -1580,27 +1588,59 @@ export const Keys: Story = {
   },
 };
 
-/** The depth key that has stepped aside for a mark is out of the way: what's there is the map's. */
-export const HiddenKeyLetsGo: Story = {
-  render: () => <OverARealMap />,
-  play: async ({ canvasElement }) => {
-    await phoneScreen(390, 844);
-    const { map, slot } = await ready(canvasElement);
-    // Folded, it's a button and no more, and one a finger can't miss.
-    const key = slot('depth-key');
-    await expect(key.querySelector('[data-slot="depth-legend"]')).toBeNull();
-    await expect(key.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    const { x, y } = middle(await unfoldDepth(canvasElement));
-    await expect(key).toContainElement(document.elementFromPoint(x, y) as HTMLElement);
-    key.toggleAttribute('data-over-mark', true);
-    await waitFor(() => expect(getComputedStyle(key).opacity).toBe('0'));
-    await expect(document.elementFromPoint(x, y)).toBe(map.getCanvas());
-    // Up, it holds presses, but the box around it and the buttons' column never do.
-    key.toggleAttribute('data-over-mark', false);
-    await expect(getComputedStyle(key).pointerEvents).toBe('auto');
-    await expect(getComputedStyle(slot('map-foot-controls')).pointerEvents).toBe('none');
+/**
+ * Each of `id`'s corners of the map in turn is brought under it: wherever the key is, a hazard there is on top,
+ * whole, and opens when pressed (D3).
+ */
+const overTheKey =
+  (phone: boolean): Story['play'] =>
+  async ({ canvasElement }) => {
+    if (phone) await phoneScreen(390, 844);
+    const { map, pin, slot } = await ready(canvasElement);
+    const depth = slot('depth-legend');
+    await expect(slot('map-key').contains(depth)).toBe(phone);
+    const box = depth.getBoundingClientRect();
+    for (const [x, y] of [
+      [box.left + 12, box.top + 12],
+      [box.left + box.width / 2, box.top + box.height / 2],
+      [box.right - 12, box.bottom - 12],
+    ] as const) {
+      openHazard.mockClear();
+      const at = middle(pin('a'));
+      // On a phone, as near to it as a hazard on the map can be: just above the row that it's in.
+      const to = phone ? slot('map-key').getBoundingClientRect().top - 12 : y;
+      map.panBy([at.x - x, at.y - to], { animate: false });
+      await wait(50);
+      for (const [dx, dy] of [
+        [0, 0],
+        [-9, -9],
+        [9, 9],
+      ] as const) {
+        await expect(pin('a')).toContainElement(
+          document.elementFromPoint(x + dx, to + dy) as HTMLElement,
+        );
+      }
+      // And the key is still there to read.
+      await expect(depth).toBeVisible();
+      await expect(getComputedStyle(depth).opacity).toBe('1');
+      if (phone) await realFinger()([{ x, y: to }]);
+      else must(document.elementFromPoint(x, to)?.closest<HTMLElement>('button')).click();
+      await waitFor(() => expect(openHazard).toHaveBeenCalledExactlyOnceWith('a'));
+      await wait(phone ? 1300 : 0);
+    }
+    // What isn't a control holds nothing back from the map.
     await expect(getComputedStyle(slot('map-dock')).pointerEvents).toBe('none');
-  },
+  };
+
+/** The depth key never hides a hazard, nor takes its press. */
+export const AHazardOnTheDepthKey: Story = {
+  render: () => <OverARealMap />,
+  play: overTheKey(false),
+};
+/** On a phone it's in the row along the foot, and lies over none of the map. */
+export const AHazardByTheDepthKeyOnAPhone: Story = {
+  render: () => <OverARealMap />,
+  play: overTheKey(true),
 };
 
 /** Every mark's middle is where the map draws its coordinates, to the pixel. */

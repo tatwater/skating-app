@@ -109,7 +109,6 @@ describe('MapDockControls', () => {
       dock({ trackKey: TRACK });
       expect(key()).toBeNull();
       expect(card()).toBeNull();
-      expect(screen.getByRole('button', { name: 'Depth' })).toBeInTheDocument();
     });
 
     it('is a card of its own on a lake with no depth, with no rule under it', () => {
@@ -133,26 +132,11 @@ describe('MapDockControls', () => {
     });
   });
 
-  it('on a phone keeps the depth key folded until it’s asked for, and folds it again', async () => {
+  it('on a phone lays no key over the map: the depths are in the one along its foot', () => {
     phone.is = true;
-    const user = userEvent.setup();
-    dock();
-    const depth = () => screen.queryByRole('img', { name: /Depth bands/ });
-    const button = screen.getByRole('button', { name: 'Depth' });
-    expect(depth()).toBeNull();
-    expect(button).toHaveAttribute('aria-expanded', 'false');
-    await user.click(button);
-    // The button says *Depth*; the key over it doesn't say it again.
-    expect(depth()).not.toHaveTextContent('Depth');
-    expect(button).toHaveAttribute('aria-expanded', 'true');
-    await user.click(button);
-    expect(depth()).toBeNull();
-  });
-
-  it('has no depth key on a phone where there’s no depth', () => {
-    phone.is = true;
-    dock({ depthShown: false });
-    expect(screen.queryByRole('button', { name: 'Depth' })).toBeNull();
+    dock({ trackKey: { title: 'Kate’s track' }, onOpenImagery: undefined });
+    expect(screen.queryByRole('img', { name: /Depth bands/ })).toBeNull();
+    expect(document.querySelector('[data-slot="map-foot-controls"]')).toBeNull();
   });
 
   it('marks the locate button busy while it looks', () => {

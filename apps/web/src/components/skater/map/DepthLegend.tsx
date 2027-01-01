@@ -1,5 +1,6 @@
 import { DEPTH_BAND_EDGES_FT, HEIGHT_UNIT, type Units } from '@skating/core';
 import type { ComponentProps } from 'react';
+import { MapKeyEntry } from '@/components/kit/map-key';
 import { bandRangeLabel, edgeFigure, type LegendBand } from '@/lib/depthBands';
 import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
@@ -55,7 +56,7 @@ function DepthLegend({
   ...props
 }: Omit<ComponentProps<'div'>, 'children'> & {
   bands?: readonly LegendBand[];
-  /** Off where something beside it says *Depth* already. */
+  /** Off where what's beside it says *Depth* already. */
   heading?: boolean;
 }) {
   const units = useUnits();
@@ -106,4 +107,21 @@ function DepthLegend({
   );
 }
 
-export { DepthLegend };
+/**
+ * The depths in a phone's map key, in the row along the map's foot with what the marks are. There it has room of
+ * its own: a card over a map that small lay on the hazards, and took their presses.
+ */
+function DepthKeyEntry({ bands }: { bands?: readonly LegendBand[] }) {
+  return (
+    <MapKeyEntry name="depth">
+      Depth
+      <DepthLegend
+        {...(bands ? { bands } : {})}
+        heading={false}
+        className="gap-[3px] border-0 bg-transparent p-0 tracking-normal normal-case"
+      />
+    </MapKeyEntry>
+  );
+}
+
+export { DepthKeyEntry, DepthLegend };

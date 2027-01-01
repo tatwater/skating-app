@@ -1216,27 +1216,6 @@ describe('MapMarksLayer', () => {
     });
   });
 
-  it('says where every mark is as they move, for what must not lie over one', () => {
-    const { map } = fakeMap();
-    const onMarksPlaced = vi.fn();
-    render(
-      <MapMarksLayer
-        map={map}
-        labels={[]}
-        putIns={[{ id: 'p', lng: 2, lat: 2 }]}
-        hazards={[hazard({ id: 'h' })]}
-        onOpenHazard={vi.fn()}
-        onChooseHazard={vi.fn()}
-        onMarksPlaced={onMarksPlaced}
-      />,
-    );
-    act(() => map.pan(50));
-    expect(onMarksPlaced).toHaveBeenLastCalledWith([
-      { left: 234, top: 184, right: 266, bottom: 216 },
-      { left: 534, top: 484, right: 566, bottom: 516 },
-    ]);
-  });
-
   it('stops following the camera when it unmounts', () => {
     const { map, handlers } = fakeMap();
     const { unmount } = render(

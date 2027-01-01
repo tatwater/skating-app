@@ -6,7 +6,7 @@
  */
 
 import { pointInPolygon } from '@skating/core';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -1843,6 +1843,32 @@ describe('clicks', () => {
     click([{ source: 'protomaps', sourceLayer: 'roads' }]);
     expect(navigate).not.toHaveBeenCalled();
     expect(useSkaterMapStore.getState().pendingMapClick).toBeNull();
+  });
+});
+
+describe('the depth key on a phone', () => {
+  const was = window.matchMedia;
+  afterEach(() => {
+    window.matchMedia = was;
+  });
+
+  it('is in the row along the foot, with the marks’ kinds or without any, and nowhere over the map', async () => {
+    window.matchMedia = ((query: string) => ({
+      ...was(query),
+      matches: query === PHONE_QUERY,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as typeof window.matchMedia;
+    await mount();
+    const row = () => screen.getByRole('list', { name: 'Map key' });
+    expect(within(row()).queryByRole('img', { name: /Depth bands/ })).toBeNull();
+    map().bandFeatures = [band(0), band(2)];
+    act(() => map().fire('sourcedata', { sourceId: 'bathymetry' }));
+    expect(row().lastElementChild).toHaveTextContent(/^Depth010ft$/);
+    expect(within(row()).getByRole('img', { name: /Depth bands/ })).toBe(
+      screen.getByRole('img', { name: /Depth bands/ }),
+    );
+    expect(document.querySelector('[data-slot="map-foot-controls"]')).toBeNull();
   });
 });
 

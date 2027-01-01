@@ -111,8 +111,6 @@ export interface MapMarksLayerProps {
   covers?: () => readonly Rect[];
   /** The page this map is under. What a mark says goes with the page it was said on. */
   page?: string | undefined;
-  /** Where every mark is now, in map px, each time they're placed: what must not lie over one. */
-  onMarksPlaced?: (marks: readonly Rect[]) => void;
   /** A satellite picture is up: the hazard mark under the mouse fades to show the ice beneath. */
   imagery?: boolean;
   /**
@@ -207,7 +205,6 @@ export function MapMarksLayer({
   reserved,
   covers = reserved ?? NOTHING_OVER,
   page,
-  onMarksPlaced,
   imagery = false,
   placedLabels,
 }: MapMarksLayerProps) {
@@ -517,7 +514,6 @@ export function MapMarksLayer({
       obstacles.push(markObstacle(p.x, p.y));
       marks.push(markObstacle(p.x, p.y));
     }
-    onMarksPlaced?.(marks);
 
     const candidates = labels.map((label) => ({
       id: label.id,
@@ -549,17 +545,7 @@ export function MapMarksLayer({
         lockup.style.alignItems = placement.mirrored ? 'flex-end' : 'flex-start';
       }
     }
-  }, [
-    map,
-    labels,
-    putIns,
-    photos,
-    hazards,
-    selectedHazardId,
-    reserved,
-    placedLabels,
-    onMarksPlaced,
-  ]);
+  }, [map, labels, putIns, photos, hazards, selectedHazardId, reserved, placedLabels]);
 
   // A mark that has gone in with others hands on the focus it had, or the map's keys would stop there.
   useLayoutEffect(() => {

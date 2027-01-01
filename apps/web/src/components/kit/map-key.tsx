@@ -142,9 +142,18 @@ const ENTRIES: Record<MapKeyKind, { label: string; glyph: () => ReactNode }> = {
 /** The key's order, whatever order a map hands its kinds in. */
 const MAP_KEY_ORDER = Object.keys(ENTRIES) as MapKeyKind[];
 
-function MapKey({ kinds, className }: { kinds: readonly MapKeyKind[]; className?: string }) {
+function MapKey({
+  kinds,
+  className,
+  children,
+}: {
+  kinds: readonly MapKeyKind[];
+  className?: string;
+  /** What a map explains beyond its marks, after them: a `MapKeyEntry` each. */
+  children?: ReactNode;
+}) {
   const shown = MAP_KEY_ORDER.filter((kind) => kinds.includes(kind));
-  if (shown.length === 0) return null;
+  if (shown.length === 0 && !children) return null;
   return (
     <ul
       data-slot="map-key"
@@ -161,17 +170,23 @@ function MapKey({ kinds, className }: { kinds: readonly MapKeyKind[]; className?
       )}
     >
       {shown.map((kind) => (
-        <li
-          key={kind}
-          data-key={kind}
-          className="inline-flex shrink-0 items-center gap-(--space-1_5)"
-        >
+        <MapKeyEntry key={kind} name={kind}>
           {ENTRIES[kind].glyph()}
           {ENTRIES[kind].label}
-        </li>
+        </MapKeyEntry>
       ))}
+      {children}
     </ul>
   );
 }
 
-export { MAP_FOOT_ROOM, MAP_KEY_ORDER, MAP_KEY_PX, MapKey, type MapKeyKind };
+/** One entry of the key. */
+function MapKeyEntry({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <li data-key={name} className="inline-flex shrink-0 items-center gap-(--space-1_5)">
+      {children}
+    </li>
+  );
+}
+
+export { MAP_FOOT_ROOM, MAP_KEY_ORDER, MAP_KEY_PX, MapKey, MapKeyEntry, type MapKeyKind };

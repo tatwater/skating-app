@@ -30,7 +30,7 @@ import {
   sameBands,
 } from '@/lib/depthBands';
 import { env } from '@/lib/env';
-import { type LabelPlacement, type Rect, rectsOverlap } from '@/lib/lakeLabelLayout';
+import type { LabelPlacement, Rect } from '@/lib/lakeLabelLayout';
 import { MAP_CONTAINER_CLASS, useMapCanvas } from '@/lib/mapCanvas';
 import { useIsPhone } from '@/lib/usePhoneLayout';
 import {
@@ -44,6 +44,7 @@ import {
 import { effectiveMapSpec, useSkaterMapStore } from '@/stores/skaterMapStore';
 import { askForPutIn } from '../lake/access/putInAsked';
 import { pinLinkState } from '../panels/panelNavigation';
+import { DepthKeyEntry } from './DepthLegend';
 import { HazardChooser } from './HazardChooser';
 import { standsFor, wayIn } from './hazardCrowds';
 import { MapDockControls } from './MapDockControls';
@@ -107,9 +108,6 @@ import { useSkaterMapData, type ViewportQuery } from './useSkaterMapData';
 export const CAMERA_WRITE_DELAY_MS = 300;
 /** The least height of map, px, that still has room for the zoom pair beside a lake. */
 const CRAMPED_MAP = 220;
-/** The depth key: folded on a phone, and elsewhere alone or in its card under a track's. */
-const DEPTH_KEY =
-  '[data-slot="map-foot-controls"] > :is([data-slot="depth-key"], [data-slot="depth-legend"], [data-slot="map-legend"])';
 /** What lies over the map besides the dock and the foot's plates: its key, its credits, a mode's bar, the imagery timeline. */
 const MAPS_OWN =
   '[data-slot="map-key"], .maplibregl-ctrl-attrib, [data-slot="map-mode-bar"], [data-slot="map-float-slot"] > *';
@@ -800,15 +798,11 @@ export default function SkaterMapCanvas() {
     },
     [containerRef, controlBoxes],
   );
-  // All of what lies over the map, for a mark to be shown clear of. Not the depth key under a finger, which gives
-  // way to a mark by itself.
+  // All of what lies over the map, for a mark to be shown clear of.
   const covers = useCallback((): Rect[] => {
     const frame = containerRef.current?.closest('[data-slot="map-frame-map"]') ?? null;
-    const boxes = boxesIn(frame, MAPS_OWN).concat(reserved());
-    if (!window.matchMedia('(pointer: coarse)').matches) return boxes;
-    const [depth] = controlBoxes(DEPTH_KEY);
-    return boxes.filter((box) => box.left !== depth?.left || box.top !== depth.top);
-  }, [containerRef, controlBoxes, boxesIn, reserved]);
+    return boxesIn(frame, MAPS_OWN).concat(reserved());
+  }, [containerRef, boxesIn, reserved]);
   // A hazard opened from a report or a link, off the map as it stands or under something: the map goes to it,
   // once whatever frame the page asked for is in. In plain view already, nothing moves.
   const openedHazard = spec.focus?.reveal ? (spec.focus.hazardId ?? null) : null;
@@ -824,18 +818,6 @@ export default function SkaterMapCanvas() {
       showOnMap(map, map.project([mark.lng, mark.lat]), covers());
     });
   }, [openedHazard, data.hazardMarks, pendingFit, liveMap, covers]);
-  // The depth key gives way to a mark: on a phone's map it would lie over a put-in, or a hazard.
-  const onMarksPlaced = useCallback(
-    (marks: readonly Rect[]) => {
-      const key = dockRef.current?.querySelector(DEPTH_KEY);
-      const [box] = controlBoxes(DEPTH_KEY);
-      key?.toggleAttribute(
-        'data-over-mark',
-        box !== undefined && marks.some((mark) => rectsOverlap(mark, box)),
-      );
-    },
-    [controlBoxes],
-  );
 
   // The key names what is drawn: the put-ins under their switch, the hazards by tone, the
   // community tracks' marks, and one report's own track.
@@ -904,7 +886,6 @@ export default function SkaterMapCanvas() {
             reserved={reserved}
             covers={covers}
             page={pathname}
-            onMarksPlaced={onMarksPlaced}
             imagery={imageryOn}
             placedLabels={placedLabels}
           />
@@ -914,7 +895,9 @@ export default function SkaterMapCanvas() {
             kinds={keyKinds}
             // Along itself under one finger, where it's longer than the map; never the page's pinch.
             className="touch-pan-x bottom-[var(--map-cover,0px)]"
-          />
+          >
+            {phone && dock.legend && depthDrawn && <DepthKeyEntry bands={bands} />}
+          </MapKey>
         )}
         {spec.mode && (
           <MapModeBar
