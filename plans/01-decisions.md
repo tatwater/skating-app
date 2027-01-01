@@ -16583,7 +16583,7 @@ that runs out.
 
 ---
 
-## D621 — A track coming in, or going, moves none of the hazards a report asks about (B03; extends D617)
+## D623 — A track coming in, or going, moves none of the hazards a report asks about (B03; extends D617)
 
 **Decided (2026-12-31, the builder's call):** D617 held the rows against what comes in over them. A GPS track still moved
 them: its card is above them, its words went into them, and what was pressed last was held instead.
@@ -16597,11 +16597,11 @@ them: its card is above them, its words went into them, and what was pressed las
 
 **Why:** a wrong answer here says a hazard is gone that isn't, or is there where it isn't (D3).
 
-**Related:** D3, D558, D612, D617, [`phase-B03`](./phases/B03-skater-web.md) §8.35.
+**Related:** D3, D558, D612, D617, [`phase-B03`](./phases/B03-skater-web.md) §8.36.
 
 ---
 
-## D622 — A report says what its author wrote on its hazards, and when one was moved and then taken off (B03; extends D615)
+## D624 — A report says what its author wrote on its hazards, and when one was moved and then taken off (B03; extends D615)
 
 **Decided (the founder, 2026-12-31, on one moved and then taken off; the rest is the builder's):** the report said only
 that it was "part of the lake".
@@ -16615,4 +16615,4 @@ that it was "part of the lake".
 
 **Cost:** one moved and taken off before this shipped still says only "part of the lake".
 
-**Related:** D3, D529, D615, [`phase-B03`](./phases/B03-skater-web.md) §8.35.
+**Related:** D3, D529, D615, [`phase-B03`](./phases/B03-skater-web.md) §8.36.

@@ -2454,7 +2454,7 @@ second press there, right after the first, does nothing.
 **What it left:**
 - **A hazard moved and then taken back** leaves its report saying only "part of the lake". The first place is known, but
   its author has said it was wrong, and the second is off the map. It needs a call on what to say, and then the server
-  to say it. *Said since §8.35 (D622).*
+  to say it. *Said since §8.36 (D624).*
 - The phone app has none of this yet: [the running list](./B04-skater-contributions.md#the-running-list).
 
 **Not tried:** any of it in a signed-in app or on a phone. The layouts were run in a real browser in Storybook, at a phone's
@@ -2519,7 +2519,7 @@ that every side with water on it makes a hazard.
 **Not tried:** a report with every side of Winnipesaukee on a Convex backend. Nothing stored changes, and a report posted
 before this doesn't get its hazard.
 
-### 8.35 What was left of the hazards after that (2026-12-31)
+### 8.36 What was left of the hazards after that (2026-12-31)
 
 Another look at the website in a browser, on a phone's size and a desk's, and the founder's answer to what §8.32 left.
 Built 2026-12-31 for the web, with some words and the comparison of an edit in core, and one optional field on the
@@ -2527,15 +2527,15 @@ server. Nothing to run, and nothing to fill in.
 
 | | Before | Now |
 | --- | --- | --- |
-| **The hazards a report asks about, when a track comes in or goes** | the last rows moved by 20 to 60 px, and a new one could put its answers where another’s were | they stay where they are on the screen (D621) |
+| **The hazards a report asks about, when a track comes in or goes** | the last rows moved by 20 to 60 px, and a new one could put its answers where another’s were | they stay where they are on the screen (D623) |
 | **What the track says of each** | after its name, and a long one took a second line | on a line of its own under *See on map*, there from the start |
 | **The same rows, when a hazard is begun and left** | 76 px down and back on a phone, 13 px at a desk | they stay |
 | **Something right by your track** | "1 ft off", "0 m off" | "you were right by it", nearer than 5 m (16 ft) |
 | **Deleting your own report or hazard on a phone** | went back two pages | goes back one |
 | **A number on the map, closed by pressing it again** | its bubble stayed up | its bubble goes with its list |
 | **In *Edit*, an answer pressed and taken back** | *Save changes* stayed on, and leaving asked "Leave without saving?" | nothing to save, and nothing asked |
-| **A hazard on a report's page** | its name and place | what its author wrote on it too (D622) |
-| **One its author moved, then took off the map** | only "part of the lake" | "You moved this one, and then took it off the map", or "They moved this one…" to anybody else (D622) |
+| **A hazard on a report's page** | its name and place | what its author wrote on it too (D624) |
+| **One its author moved, then took off the map** | only "part of the lake" | "You moved this one, and then took it off the map", or "They moved this one…" to anybody else (D624) |
 | **The same one, in *Edit*** | "Your report says where it is now" | "You moved a hazard this put on the map, and then took it off. Your report doesn’t say where it was." |
 
 **What the build found.**
