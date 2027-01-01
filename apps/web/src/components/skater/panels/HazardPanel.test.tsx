@@ -425,11 +425,21 @@ describe('HazardPanel', () => {
     seed();
     fakes.mutations.set(
       'hazardConfirmations:confirm',
-      vi.fn().mockRejectedValueOnce(new ConvexError('Too far away')).mockResolvedValue(null),
+      vi
+        .fn()
+        .mockRejectedValueOnce(new ConvexError('Too far away'))
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValue(null),
     );
     renderPanel();
     await userEvent.click(await screen.findByRole('button', { name: /Nothing here — never was/ }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Too far away');
+    // The server's reason is a toast; the line in the sheet is for one that never got there.
+    await waitFor(() =>
+      expect(toasts.toast).toHaveBeenLastCalledWith({ title: 'Too far away', tone: 'bad' }),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /Nothing here — never was/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Check your connection');
     expect(fakes.capture).not.toHaveBeenCalledWith('hazard_verdict_submitted', expect.anything());
     await userEvent.click(screen.getByRole('button', { name: /Nothing here — never was/ }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());

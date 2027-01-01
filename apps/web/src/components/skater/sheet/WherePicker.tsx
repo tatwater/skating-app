@@ -21,7 +21,7 @@ import {
   type Where,
   type WhereBay,
   type WhereExtent,
-  waterUnmarked,
+  waterMeant,
 } from '@skating/core';
 import { type ReactNode, useId, useMemo, useState } from 'react';
 import { Button } from '@/components/kit/button';
@@ -41,11 +41,9 @@ const EXTENT_LABELS: Record<Exclude<WhereExtent, 'whole'>, string> = {
   patches: 'In patches',
 };
 
-/** What's asked for once a landmark is named, for water somebody could go into. */
-const markTheWater = (name: string, press: 'click' | 'mark'): string =>
-  press === 'click'
-    ? `Now click the water you mean by ${name}. The name itself often stands on land.`
-    : `Mark the water you mean by ${name}. The name itself often stands on land.`;
+/** What's asked for once a landmark or a long bay is named, for water somebody could go into. */
+const markTheWater = (meant: string, press: 'click' | 'mark', byName: boolean): string =>
+  `${press === 'click' ? 'Now click' : 'Mark'} ${meant}.${byName ? ' The name itself often stands on land.' : ''}`;
 
 /**
  * The *where* affordance (A10 / D193) under a selected chip: how much of the lake, which bay,
@@ -98,7 +96,7 @@ export function WherePicker({
   const point = where?.point;
   const chosenLandmark = point?.landmarkId;
   const pickLandmark = (l: SheetLandmark) => onChange(pressLandmark(where, l, body));
-  const unmarked = marksWater && waterUnmarked(where, body);
+  const meant = marksWater ? waterMeant(where, body) : null;
 
   const extents = (
     <>
@@ -189,10 +187,10 @@ export function WherePicker({
   );
   const spot = (
     <>
-      {unmarked && point ? (
+      {meant !== null ? (
         <div className="flex flex-col items-start gap-(--space-2)" data-slot="where-mark">
           <p role="status" className="m-0 text-assist leading-body text-fg1 [text-wrap:pretty]">
-            {markTheWater(point.name ?? 'that name', onOpenMap === undefined ? 'click' : 'mark')}
+            {markTheWater(meant, onOpenMap === undefined ? 'click' : 'mark', point !== undefined)}
           </p>
           {onOpenMap !== undefined ? (
             <Button

@@ -85,6 +85,30 @@ describe('mergeTriggers / triggerCount (D169 coalescing)', () => {
       ...flag,
       resolution: 'dismissed',
     });
+    // Two flags of one person's on one thing (D645): something done about it is the news, in either
+    // order; two that came to nothing are the later one's. The other is kept beside it, still one event.
+    const acted = { flagId: 'f' as Id<'contentFlags'>, resolution: 'actioned' as const };
+    const nothing = { flagId: 'g' as Id<'contentFlags'>, resolution: 'dismissed' as const };
+    const verdict = (said: typeof acted | typeof nothing): NotificationTrigger => ({
+      kind: 'flag_resolved',
+      ...said,
+    });
+    const both = { kind: 'flag_resolved', ...acted, others: [nothing] };
+    expect(mergeTriggers(verdict(acted), verdict(nothing))).toEqual(both);
+    expect(mergeTriggers(verdict(nothing), verdict(acted))).toEqual(both);
+    expect(triggerCount(both as NotificationTrigger)).toBe(1);
+    expect(
+      mergeTriggers(verdict({ ...nothing, flagId: acted.flagId }), verdict(nothing)),
+    ).toMatchObject({ ...nothing, others: [{ flagId: acted.flagId }] });
+    // One of them decided again takes its own last answer's place, and only its own.
+    expect(
+      mergeTriggers(both as NotificationTrigger, verdict({ ...nothing, flagId: acted.flagId })),
+    ).toEqual({
+      kind: 'flag_resolved',
+      flagId: acted.flagId,
+      resolution: 'dismissed',
+      others: [nothing],
+    });
     const activity: NotificationTrigger = {
       kind: 'activity',
       activityId: 'a' as Id<'gpsActivities'>,

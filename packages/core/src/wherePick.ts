@@ -30,7 +30,7 @@ import {
   searchLandmarks,
 } from './landmarkWhere';
 import { spotOnWater } from './pinPlacement';
-import { labelUnknown, landmarkPointsOf, whereNamesPinShape } from './sightingHazards';
+import { labelUnknown, landmarkPointsOf, meansLess, whereNamesPinShape } from './sightingHazards';
 import { COMPASS_SECTORS, type Sector } from './types';
 import { aboutLength, type Units } from './units';
 import type { Where, WherePoint } from './where';
@@ -268,7 +268,7 @@ export function landmarkLetGo(
 
 /** What someone is told of a landmark's name a spot has lost. */
 export const landmarkLetGoWords = (name: string): string =>
-  `That’s too far from ${name} to say it’s near there, so your report only says it’s one spot on the lake.`;
+  `That’s too far from ${name} to say it’s near there, so your report won’t name it.`;
 
 const LAKE_SECTORS: readonly Sector[] = [...COMPASS_SECTORS, 'middle', 'near_shore'];
 const BAY_PARTS: readonly Sector[] = [...LAKE_SECTORS, 'head', 'mouth'];
@@ -341,4 +341,24 @@ export function waterUnmarked(
   const points = landmarkPointsOf(lake);
   const { point, ...rest } = where;
   return !whereNamesPinShape(labelUnknown(point, points) ? rest : where, points);
+}
+
+/**
+ * The water to ask for, for open water or skim ice: "the water you mean by Savage Island". `null` with nothing
+ * to ask. Somewhere with no water marked at all still has it to answer (`waterUnmarked`); a bay or a part that
+ * `meansLess` than it names is answered already, and only asked.
+ */
+export function waterMeant(
+  where: Where | undefined,
+  lake: Pick<WhereLake, 'landmarks' | 'bays'> | null,
+): string | null {
+  if (where === undefined) return null;
+  const landmarkPoints = landmarkPointsOf(lake);
+  const bays = Object.fromEntries(
+    (lake?.bays ?? []).flatMap((b) => (b.polygon ? [[b.id, b.polygon]] : [])),
+  );
+  const ground = { bays, ...(landmarkPoints !== undefined ? { landmarkPoints } : {}) };
+  if (!waterUnmarked(where, lake) && !meansLess(where, ground)) return null;
+  if (where.point !== undefined) return `the water you mean by ${where.point.name ?? 'that name'}`;
+  return `the water you mean in ${bayOf(lake, where.subAreaId)?.name ?? 'that bay'}`;
 }

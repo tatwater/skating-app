@@ -13,7 +13,7 @@
  *   landmark ask, a place on its body), open while the source is open;
  * - no item without a member, no open item without an open member, no two open items on one key;
  * - every member of a decided item is closed, and its audit row is on one of them;
- * - `memberCount`, `filedAt` and `rankKey` are what the members derive;
+ * - `memberCount`, `filers`, `filedAt` and `rankKey` are what the members derive;
  * - every `inboxCounts` row is the tally of the items, and no tally lacks a row;
  * - the drift repair's check finds nothing to fix.
  *
@@ -676,16 +676,21 @@ async function apply(w: World, e: Ev): Promise<void> {
         string,
       ];
       const id = await t.run(async (ctx) => {
-        // One open flag per flagger per target, as the table keeps it.
+        // One open flag per flagger, target and reason, as the table keeps it (D645).
+        const reason = REASONS[e.reason % REASONS.length] as (typeof REASONS)[number];
         const mine = (await ctx.db.query('contentFlags').collect()).some(
-          (f) => f.flaggerId === flagger.id && f.targetId === targetId && f.status === 'open',
+          (f) =>
+            f.flaggerId === flagger.id &&
+            f.targetId === targetId &&
+            f.reason === reason &&
+            f.status === 'open',
         );
         if (mine) return null;
         return ctx.db.insert('contentFlags', {
           flaggerId: flagger.id,
           targetType,
           targetId,
-          reason: REASONS[e.reason % REASONS.length] as (typeof REASONS)[number],
+          reason,
           status: 'open',
           origin: 'user',
           createdAt: Date.now(),
@@ -856,11 +861,12 @@ async function invariants(t: T, unfiled: ReadonlySet<string> = new Set()): Promi
       const d = await deriveItem(ctx, item);
       if (
         d.memberCount !== item.memberCount ||
+        d.filers !== item.filers ||
         d.filedAt !== item.filedAt ||
         d.rankKey !== item.rankKey
       ) {
         holes.push(
-          `${item.key}: stored ${item.memberCount}/${item.filedAt}/${item.rankKey}, derived ${d.memberCount}/${d.filedAt}/${d.rankKey}`,
+          `${item.key}: stored ${item.memberCount}/${item.filers}/${item.filedAt}/${item.rankKey}, derived ${d.memberCount}/${d.filers}/${d.filedAt}/${d.rankKey}`,
         );
       }
       for (const k of countKeysOf(item)) tally.set(k, (tally.get(k) ?? 0) + 1);

@@ -8,6 +8,7 @@
 
 import type { Doc, Id, TableNames } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
+import { FLAG_REASONS } from './enums';
 
 /** The statuses a flag waits in. `actioned` and `dismissed` are decided. */
 export const OPEN_FLAG_STATUSES = ['open'] as const;
@@ -33,6 +34,47 @@ export async function readOpenFlags(
   }
   rows.sort((a, b) => a.createdAt - b.createdAt);
   return { flags: rows.slice(0, cap), capped: capped || rows.length > cap };
+}
+
+/**
+ * The most open flags one person has on one thing: one for each reason (D645). Held by the two
+ * writers that could pass it, `contentFlags.flag` and a merge (`waterBodies.flaggedOnSurvivor`), so
+ * a read of one person's open flags on one thing is never longer than this.
+ */
+export const PERSON_OPEN_FLAGS_MAX = FLAG_REASONS.length;
+
+/** Whose flag, on what, for what: the three things that make two open flags the same one (D645). */
+export type SameFlag = Pick<
+  Doc<'contentFlags'>,
+  'targetType' | 'targetId' | 'flaggerId' | 'reason' | 'origin'
+>;
+
+/**
+ * The open flag that says what `flag` says: the same person's, on the same thing, for the same
+ * reason (D645). `origin` is part of it, because an automatic flag names the person whose thumb
+ * crossed the line, who filed nothing: theirs never stands in for one they file. Exact however many
+ * flags the target holds: it reads only this person's open ones ({@link PERSON_OPEN_FLAGS_MAX}).
+ */
+export async function openFlagLike(
+  ctx: QueryCtx,
+  flag: SameFlag,
+): Promise<Doc<'contentFlags'> | null> {
+  for (const status of OPEN_FLAG_STATUSES) {
+    const found = await ctx.db
+      .query('contentFlags')
+      .withIndex('by_target_flagger_status_origin', (q) =>
+        q
+          .eq('targetType', flag.targetType)
+          .eq('targetId', flag.targetId)
+          .eq('flaggerId', flag.flaggerId)
+          .eq('status', status)
+          .eq('origin', flag.origin),
+      )
+      .filter((q) => q.eq(q.field('reason'), flag.reason))
+      .first();
+    if (found) return found;
+  }
+  return null;
 }
 
 /** A point read by id — `ctx.db.get`, or a caller's read that charges a budget first. */

@@ -8,6 +8,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { NOTHING_TO_FLAG } from './contentFlags';
 import { InboxReader, itemView } from './lib/inboxViews';
 import { ReadBudget } from './lib/readBudget';
 import schema from './schema';
@@ -468,7 +469,7 @@ describe('whole documents carry only the ids a viewer may learn of', () => {
           targetId: w.byStatus[status],
           reason: 'inappropriate',
         }),
-      ).rejects.toThrow('Target not found');
+      ).rejects.toThrow(NOTHING_TO_FLAG);
     }
     expect(
       await skater.mutation(api.contentFlags.flag, {

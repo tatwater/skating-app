@@ -20,6 +20,7 @@ import {
   type Where,
   type WhereLake,
   type WherePoint,
+  waterMeant,
 } from '@skating/core';
 import { handOff } from './handOff';
 
@@ -104,8 +105,10 @@ export function whereAskWords(ask: WhereAsk, draft: HazardDraft | null): string 
   const marked = whereFromDraft(ask, draft);
   const letGo = marked && landmarkLetGo(ask.where, marked, ask.letGo);
   if (letGo) return landmarkLetGoWords(letGo.name);
-  const named = ask.where?.point?.byName === true ? ask.where.point.name : undefined;
   if (marked !== null) return 'Tap again to move it.';
+  const meant = ask.type === undefined ? null : waterMeant(ask.where, ask.lake);
+  if (meant !== null) return `Tap ${meant}.`;
+  const named = ask.where?.point?.byName === true ? ask.where.point.name : undefined;
   return named === undefined ? 'Tap the spot on the lake.' : `Tap the water you mean by ${named}.`;
 }
 

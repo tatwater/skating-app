@@ -4987,7 +4987,7 @@ export default defineSchema({
     // `occurrences: 1`, resetting the count on exactly the contributor the mechanism exists to track.
     // `status` and `reason` in the key turn both halves into equality reads, so no cap is involved in
     // the decision at all — `reason` earns its place because open rows are NOT one-per-target (user
-    // flags dedupe per flagger, so a much-flagged report carries one per reporter).
+    // flags dedupe per flagger and reason, so a much-flagged report carries several).
     .index('by_target_status_reason', ['targetType', 'targetId', 'status', 'reason'])
     // Analytics (Phase 07-2): flags *filed* on a day, and flags *resolved* on a day. The resolution
     // index is keyed by status first so the rollup reads only terminal rows in the day's range —
@@ -5002,9 +5002,9 @@ export default defineSchema({
     // ── The reopen rule's exact questions (PR #170): each a point read, never a window ──
     // Has a newer flag taken this one's place?
     .index('by_supersedes', ['supersedesFlagId'])
-    // Does this person have an open flag on this target? `origin: 'user'` for their own filing (the
-    // reopen rule; an automatic flag names the rater whose thumb crossed it), the four-field prefix for
-    // any (the filing's one-open-flag dedupe, `contentFlags.flag`).
+    // This person's open flags on this target: at most one a reason (D645), so the rows are read for
+    // the one that says the same thing (`lib/openFlags.openFlagLike`, and the reopen rule).
+    // `origin: 'user'` for their own filing: an automatic flag names the rater whose thumb crossed it.
     .index('by_target_flagger_status_origin', [
       'targetType',
       'targetId',
@@ -8434,6 +8434,11 @@ export default defineSchema({
     filedAt: v.number(),
     lastActivityAt: v.number(),
     memberCount: v.number(),
+    // How many people a flag's item has heard from, where that is fewer than its flags: one person may
+    // flag one thing for several reasons (D645). Absent: as many as `memberCount`, and every item stored
+    // before the field, which shows what it always did. One of those that holds a person twice (theirs
+    // closed, then filed again) is put right by the drift repair. A flag the app filed counts as one.
+    filers: v.optional(v.number()),
     waterBodyId: v.optional(v.id('waterBodies')),
     subjectUserId: v.optional(v.id('profiles')),
     decidedAt: v.optional(v.number()),

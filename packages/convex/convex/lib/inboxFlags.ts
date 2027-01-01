@@ -26,7 +26,7 @@ import {
 } from './inboxItems';
 import { OWN_FILING_REFUSAL } from './inboxRules';
 import { bumpMetricMetaCounter } from './metrics';
-import { OPEN_FLAG_STATUSES } from './openFlags';
+import { OPEN_FLAG_STATUSES, PERSON_OPEN_FLAGS_MAX } from './openFlags';
 import { ownContentRefusal } from './ownContent';
 import { ROW_MAX } from './readBudget';
 
@@ -53,20 +53,26 @@ export const UNDO_TOO_LARGE =
 /** The automatic flag's `origin` values: `'auto'`, and absent (a row from before the field). */
 const AUTO_ORIGINS = ['auto', undefined] as const;
 
-/** The most one-row reads {@link reopenFactsOf} makes (one flag's kind reads only its half). */
+/** The most reads {@link reopenFactsOf} makes (one flag's kind reads only its half). */
 export const REOPEN_FACT_READS = 1 + OPEN_FLAG_STATUSES.length * AUTO_ORIGINS.length;
+
+/**
+ * The most rows those reads bring back: what supersedes it, and the same person's open flags on the
+ * target, at most one a reason (an automatic flag's half is fewer).
+ */
+export const REOPEN_FACT_ROWS = 1 + OPEN_FLAG_STATUSES.length * PERSON_OPEN_FLAGS_MAX;
 
 /**
  * What reopening one flag costs an undo's page, at its worst: the flag read whole twice — by the
  * refusal check and by its patch (its reconcile reads it from the patched copy, `syncReopened`) — the
- * reopen rule's exact facts ({@link REOPEN_FACT_READS} one-row reads, each matched row read whole),
+ * reopen rule's exact facts ({@link REOPEN_FACT_ROWS} rows at most, each read whole),
  * its member, and its writes: the flag back whole, its `reopen_flag` row, its member. Held above what
  * an undo is measured to read per flag (`inboxBatch.test.ts`); a page reopens while the transaction
  * still holds one more of these.
  */
 export const FLAG_REOPEN_COST: TxCost = {
-  bytesRead: (2 + REOPEN_FACT_READS) * ROW_MAX.contentFlag + 2 * ROW_MAX.inboxMember,
-  documentsRead: 14 + REOPEN_FACT_READS,
+  bytesRead: (2 + REOPEN_FACT_ROWS) * ROW_MAX.contentFlag + 2 * ROW_MAX.inboxMember,
+  documentsRead: 14 + REOPEN_FACT_ROWS,
   databaseQueries: 7 + REOPEN_FACT_READS,
   documentsWritten: 4,
   // The flag written back whole, its member, and its `reopen_flag` row: a reason of at most the cap
@@ -282,34 +288,34 @@ const LEAD_ROW_READ = 32;
 export type ReopenFacts = {
   /** A newer flag names this one as the flag it replaced (`supersedesFlagId`). */
   superseded: boolean;
-  /** The same person has another open flag of their own on the target (any reason). */
+  /** The same person has another open flag of their own on the target, for the same reason. */
   reporterOpen: boolean;
   /** An automatic flag of the same reason is open on the target. */
   autoOpen: boolean;
 };
 
-/** A one-row read, charged as the caller charges (an undo's offer through its reservation). */
-export type OneRead = <T>(read: () => Promise<T[]>) => Promise<T[]>;
-const plainOne: OneRead = (read) => read();
+/** A read of at most `rows`, charged as the caller charges (an undo's offer through its reservation). */
+export type FactRead = <T>(rows: number, read: () => Promise<T[]>) => Promise<T[]>;
+const plainRead: FactRead = (_rows, read) => read();
 
 /**
- * **The reopen rule's facts, each an indexed point read** (PR #170) — never a scan of the target's
+ * **The reopen rule's facts, each an exact indexed read** (PR #170) — never a scan of the target's
  * newest flags, which a much-flagged target's own rows can push the deciding one out of. Whatever the
  * target holds — one flag or five thousand — the same answer, `eq` on every field of each index:
  * `by_supersedes` (does a row name it), `by_target_flagger_status_origin` (the person's own open
- * filing on the target, an open status at a time), `by_target_status_reason_origin` (an automatic flag
- * of its reason open on the target — `origin` `'auto'` or absent, the field being optional). Each
- * `take(1)` asks "is there one", never "the first few". At most five reads.
+ * filings on the target, all of them: at most one a reason), `by_target_status_reason_origin` (an
+ * automatic flag of its reason open on the target — `origin` `'auto'` or absent, the field being
+ * optional). At most {@link REOPEN_FACT_READS} reads and {@link REOPEN_FACT_ROWS} rows.
  */
 export async function reopenFactsOf(
   ctx: QueryCtx,
   flag: Doc<'contentFlags'>,
-  one: OneRead = plainOne,
+  take: FactRead = plainRead,
 ): Promise<ReopenFacts> {
   const t = { type: flag.targetType, id: flag.targetId };
   const superseded =
     (
-      await one(() =>
+      await take(1, () =>
         ctx.db
           .query('contentFlags')
           .withIndex('by_supersedes', (q) => q.eq('supersedesFlagId', flag._id))
@@ -320,7 +326,7 @@ export async function reopenFactsOf(
   let autoOpen = false;
   for (const status of OPEN_FLAG_STATUSES) {
     if (flag.origin === 'user' && !reporterOpen) {
-      const mine = await one(() =>
+      const mine = await take(PERSON_OPEN_FLAGS_MAX, () =>
         ctx.db
           .query('contentFlags')
           .withIndex('by_target_flagger_status_origin', (q) =>
@@ -331,14 +337,14 @@ export async function reopenFactsOf(
               .eq('status', status)
               .eq('origin', 'user'),
           )
-          .take(1),
+          .take(PERSON_OPEN_FLAGS_MAX),
       );
-      reporterOpen = mine.some((f) => f._id !== flag._id);
+      reporterOpen = mine.some((f) => f._id !== flag._id && f.reason === flag.reason);
     }
     if (flag.origin !== 'user') {
       for (const origin of AUTO_ORIGINS) {
         if (autoOpen) break;
-        const auto = await one(() =>
+        const auto = await take(1, () =>
           ctx.db
             .query('contentFlags')
             .withIndex('by_target_status_reason_origin', (q) =>
@@ -364,8 +370,8 @@ export async function reopenFactsOf(
  * where the code keeps one: refused when a newer flag supersedes it (`supersedesFlagId`); for an
  * automatic flag, when an open automatic flag of its reason is on the target now (the auto-flag
  * bundling keeps one per target and reason, `lib/autoFlag`); for a person's flag, when that person
- * has an open flag on the target now (one open flag per flagger per target, `contentFlags.flag`).
- * Other people's open flags beside it are the ordinary case — several reporters, one item. `facts` are
+ * has an open flag on the target for the same reason now (`contentFlags.flag` keeps one, D645).
+ * Theirs for another reason, and other people's, beside it are the ordinary case. `facts` are
  * {@link reopenFactsOf}'s exact answers.
  */
 export function flagReopenRefusalOf(

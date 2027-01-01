@@ -91,6 +91,7 @@ export const SAFETY_ROW: InboxRowView = {
   author: ROB,
   firstFiler: SARAH,
   autoFiled: false,
+  filers: 1,
   occurrences: 1,
   can: { dismiss: null, hide: null, remove: null },
 } as InboxRowView;
@@ -199,6 +200,7 @@ export const ALERT_ROW: InboxRowView = {
   author: ROB,
   firstFiler: KATE,
   autoFiled: false,
+  filers: 1,
   occurrences: 1,
 } as InboxRowView;
 
@@ -217,6 +219,7 @@ export const PHOTO_ROW: InboxRowView = {
   author: KATE,
   firstFiler: SARAH,
   autoFiled: false,
+  filers: 1,
   occurrences: 1,
 } as InboxRowView;
 
@@ -235,6 +238,7 @@ export const AUTO_ROW: InboxRowView = {
   author: ROB,
   firstFiler: null,
   autoFiled: true,
+  filers: 1,
   occurrences: 4,
 } as InboxRowView;
 
@@ -254,6 +258,7 @@ export const WITHDRAWN_ROW: InboxRowView = {
   author: ROB,
   firstFiler: KATE,
   autoFiled: false,
+  filers: 1,
   occurrences: 1,
 } as InboxRowView;
 

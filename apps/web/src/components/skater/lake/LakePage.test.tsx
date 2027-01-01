@@ -1,5 +1,6 @@
-import { ACCIDENT_READ } from '@skating/core';
+import { ACCIDENT_READ, FLAG_NOTE_MAX_CHARS } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { ConvexError } from 'convex/values';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
@@ -624,9 +625,33 @@ describe('About (1.9, 1.14)', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     });
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not send that. Try again.');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Not sent. Check your connection and try again.',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('says why the server wouldn’t take the report in a toast, and keeps what was typed', async () => {
+    answer({ 'waterBodies:get': lake({ publicAccess: undefined }) });
+    fakes.mutations.set(
+      'contentFlags:flag',
+      vi.fn().mockRejectedValue(new ConvexError('Your flagging has been restricted')),
+    );
+    renderLake({ tab: 'about' });
+    fireEvent.click(screen.getByRole('button', { name: 'Report no public access' }));
+    const box = screen.getByRole('textbox', { name: 'How you know' });
+    expect(box).toHaveAttribute('maxlength', String(FLAG_NOTE_MAX_CHARS));
+    fireEvent.change(box, { target: { value: 'A gate across the road' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    });
+    expect(toasts.toast).toHaveBeenLastCalledWith({
+      title: 'Your flagging has been restricted',
+      tone: 'bad',
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(box).toHaveValue('A gate across the road');
   });
 
   it('marks a report already sent, and shows the open reports while unruled', () => {

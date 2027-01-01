@@ -107,6 +107,7 @@ async function examine(ctx: QueryCtx, item: Doc<'inboxItems'>): Promise<Examinat
   else if (
     derived.status !== item.status ||
     derived.memberCount !== item.memberCount ||
+    derived.filers !== item.filers ||
     derived.filedAt !== item.filedAt ||
     derived.rankKey !== item.rankKey
   ) {

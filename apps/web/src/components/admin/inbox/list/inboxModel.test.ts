@@ -151,8 +151,20 @@ describe('a row, as the boards draw it', () => {
       memberCountIsFloor: true,
     } as InboxRowView;
     expect(rowView(ask, NOW).sub).toContain('Asked by 500+');
-    const flag = { ...SAFETY_ROW, memberCount: 500, memberCountIsFloor: true } as InboxRowView;
+    const flag = {
+      ...SAFETY_ROW,
+      filers: 500,
+      memberCount: 500,
+      memberCountIsFloor: true,
+    } as InboxRowView;
     expect(rowView(flag, NOW).sub).toContain('flagged by Sarah Berman and 499+ more');
+    // One person who flagged it for two reasons is one person.
+    const twice = { ...SAFETY_ROW, filers: 1, memberCount: 2 } as InboxRowView;
+    expect(rowView(twice, NOW).sub).toContain('flagged by Sarah Berman');
+    expect(rowView(twice, NOW).sub).not.toContain('more');
+    // A backend a deploy behind serves no `filers`: as many as the flags, as it was.
+    const behind = { ...SAFETY_ROW, filers: undefined, memberCount: 3 } as unknown as InboxRowView;
+    expect(rowView(behind, NOW).sub).toContain('flagged by Sarah Berman and 2 more');
     const bay = {
       ...BAY_ROW,
       askers: 500,

@@ -14,7 +14,7 @@ import {
   timelineFraction,
   timelineModel,
   updateReport,
-  waterUnmarked,
+  waterMeant,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import type * as maplibregl from 'maplibre-gl';
@@ -53,9 +53,8 @@ import { withoutMapWords } from './withoutMap';
 
 /** What a question of where asks of the map, by what's left to say. */
 function whereHint(mode: Extract<ConsoleMode, { kind: 'where' }>, body: SheetBody | null): string {
-  const name = mode.where?.point?.name;
-  if (mode.marksWater && name !== undefined && waterUnmarked(mode.where, body))
-    return `Click the water you mean by ${name}`;
+  const meant = mode.marksWater ? waterMeant(mode.where, body) : null;
+  if (meant !== null) return `Click ${meant}`;
   return asksForPlace(body)
     ? 'Find the place beside the map, or click the spot on the lake'
     : 'Click the spot on the lake, or pick a whole part of it on the ring or beside the map';

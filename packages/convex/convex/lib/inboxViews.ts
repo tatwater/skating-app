@@ -1314,6 +1314,7 @@ export async function rowLabel(
           oldest && oldest.origin === 'user'
             ? personRef(await r.get<'profiles'>('profile', oldest.flaggerId))
             : null,
+        filers: item.filers ?? item.memberCount,
         autoFiled: oldest ? oldest.origin !== 'user' : false,
         occurrences: oldest?.occurrences ?? 1,
       };

@@ -17,8 +17,8 @@
  *   `mergeDrawn` are in `inboxRulesVsWrites.test.ts`.)
  */
 
-import { NOTIFICATION_PREF_DEFAULTS } from '@skating/core';
-import { ConvexError } from 'convex/values';
+import { FLAG_NOTE_MAX_CHARS, NOTIFICATION_PREF_DEFAULTS } from '@skating/core';
+import { ConvexError, getDocumentSize } from 'convex/values';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
@@ -28,6 +28,7 @@ import type { MutationCtx } from './_generated/server';
 import { STAYS_BEHIND_CAP } from './bodyConsole';
 import { BACKFILL_PHASES, reviewAuditOf } from './inboxItems';
 import { readSnapshot } from './lib/audit';
+import { FLAG_REASONS } from './lib/enums';
 import { bodySource, fileMember, flagSource, inboxBatch, requestSource } from './lib/inboxItems';
 import {
   DRAWN_SURVIVOR_READ,
@@ -44,6 +45,7 @@ import {
   RETARGET_CAP,
   rowCost,
   THRESHOLDS,
+  TX_LIMITS,
 } from './lib/mergeLoad';
 import { UNMERGING_REFUSAL } from './lib/unmergeState';
 import schema from './schema';
@@ -1736,6 +1738,42 @@ describe('the merge estimate is a bound in every dimension (R11)', () => {
   test('flags at their edge', async () => {
     await atTheEdge('flags', flagsOn);
   }, 120_000);
+
+  test('flags at their edge, every flagger with every other reason at its longest on the survivor (D645)', async () => {
+    const others = FLAG_REASONS.filter((reason) => reason !== 'no_public_access');
+    let heaviest = 0;
+    const edge = await atTheEdge('flags', async (w, from, n) => {
+      const flaggers = await people(w, from, n, 'flagger');
+      await w.t.run(async (ctx) => {
+        const open = { targetType: 'waterbody', status: 'open', createdAt: NOW } as const;
+        for (const flaggerId of flaggers) {
+          await ctx.db.insert('contentFlags', {
+            ...open,
+            flaggerId,
+            targetId: w.loser,
+            reason: 'no_public_access',
+          });
+          for (const reason of others) {
+            const note = '界'.repeat(FLAG_NOTE_MAX_CHARS);
+            await ctx.db.insert('contentFlags', {
+              ...open,
+              flaggerId,
+              targetId: w.survivor,
+              reason,
+              note,
+            });
+          }
+        }
+        for (const f of await ctx.db.query('contentFlags').collect()) {
+          heaviest = Math.max(heaviest, getDocumentSize(f));
+        }
+      });
+    });
+    // What those flags weigh, which the estimate leaves to its reserve, fits in it.
+    const reserve = TX_LIMITS.bytesRead - THRESHOLDS.bytesRead;
+    expect(heaviest).toBeGreaterThan(3 * FLAG_NOTE_MAX_CHARS);
+    expect(edge * others.length * heaviest).toBeLessThan(reserve);
+  }, 600_000);
 
   test('flags at their edge, over a busy survivor: the preview and the write read a point a flag (Greptile on #173)', async () => {
     await atTheEdge('flags', flagsOn, undefined, 400);

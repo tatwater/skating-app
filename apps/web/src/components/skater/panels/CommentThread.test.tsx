@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { convexReact, fakes, resetFakes } from '../testMocks';
@@ -168,6 +169,19 @@ describe('CommentThreadView', () => {
     expect(props.onRemove).not.toHaveBeenCalled(); // asked first
     await confirmDelete();
     expect(props.onRemove).toHaveBeenCalledWith('c2');
+  });
+
+  it('says why the server wouldn’t post it in a toast, and keeps the words', async () => {
+    const onCreate = vi.fn().mockRejectedValue(new ConvexError('That report is gone'));
+    view({ onCreate });
+    const box = screen.getByRole('textbox', { name: 'Add a comment' });
+    await userEvent.type(box, 'Going to look.');
+    await userEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenLastCalledWith({ title: 'That report is gone', tone: 'bad' }),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(box).toHaveValue('Going to look.');
   });
 
   it('posts from the compose box, and keeps the words when it fails', async () => {

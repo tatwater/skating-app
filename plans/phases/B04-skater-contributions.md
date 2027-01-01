@@ -670,6 +670,11 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   author took it off the map** (D624), and nothing tells them: its *Edit history* is on its page, which goes with it, and
   the lake's *Taken down* list says only "Withdrawn by …, its author". The moves are kept until it's erased
   (`contentRevisions`, `hazards.movedAt`), so a line on that list could say so and open them. *Not yet planned.*
+- **2026-12-31 · left by** the build of B03 §8.38 — **the phone app's flag form** says a daily limit and nothing else the
+  server refuses (flagging switched off, a suspended account, a note over 1,000 characters): the press does nothing. Its
+  note box has no limit, and **its *Not helpful*** is still there on somebody you blocked (D646, D647). *Not yet planned.*
+- **2026-12-31 · left by** the same build — **the Inbox's list** shows a flagged thing's first reason only, and a row that
+  starts with an automatic flag doesn't name who flagged it later. Opening it shows both. *Not yet planned.*
 
 ---
 

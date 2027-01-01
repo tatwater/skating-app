@@ -663,7 +663,11 @@ describe('ReportPanel', () => {
     await userEvent.click(action);
     expect(remove).not.toHaveBeenCalled(); // the first press only arms it
     await userEvent.click(screen.getByRole('button', { name: /Delete report/ }));
-    expect(await screen.findByText('Already removed')).toBeInTheDocument();
+    // Refused, it says why in a toast, and the dialog stays to try again.
+    await waitFor(() =>
+      expect(toasts.toast).toHaveBeenLastCalledWith({ title: 'Already removed', tone: 'bad' }),
+    );
+    expect(screen.queryByText('Not deleted.')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /Delete report/ }));
     await userEvent.click(screen.getByRole('button', { name: /Delete report/ }));
     await waitFor(() => expect(remove).toHaveBeenCalledTimes(2));

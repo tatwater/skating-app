@@ -41,7 +41,7 @@ import { MAX_LANDMARKS_PER_BODY, REQUEST_KINDS, REQUEST_STATUSES } from '@skatin
 import { getDocumentSize } from 'convex/values';
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { OPEN_FLAG_STATUSES } from './openFlags';
+import { OPEN_FLAG_STATUSES, PERSON_OPEN_FLAGS_MAX } from './openFlags';
 
 /** The one sentence a merge too heavy for one transaction is refused with, preview and write alike. */
 export const MERGE_TOO_BIG =
@@ -296,13 +296,15 @@ export const PER_ROW: Record<MergeMoveKind | 'survivorSubAreas' | 'survivorLandm
       ...(place > 0 ? { extraMs: 1 } : {}),
     };
   },
-  // its flagger's flag on the survivor, a point read per open status (1, since `reviewing` was
-  // narrowed out, D283), the patch 1, the re-key 8: 10 — linear, each a point read (the R11 fix:
-  // never a scan of the survivor's flags). Time: 2.7 ms.
+  // its flagger's own open flags on the survivor, a range per open status (1, since `reviewing` was
+  // narrowed out, D283) of at most one a reason (D645), the patch 1, the re-key 8: 10 calls, linear
+  // (the R11 fix: never a scan of the survivor's flags). Time: 2.7 ms. Those flags' bytes are the
+  // reserve's ({@link SAFETY}): at the most flags that fit, every flagger with every other reason at its
+  // longest note is under 3 MiB (`mergeV2.test.ts` merges one).
   flags: () => ({
     reads: 4,
     writes: 1,
-    documentsRead: OPEN_FLAG_STATUSES.length + REKEY.documentsRead,
+    documentsRead: OPEN_FLAG_STATUSES.length * PERSON_OPEN_FLAGS_MAX + REKEY.documentsRead,
     documentsWritten: 1 + REKEY.documentsWritten,
     databaseQueries: OPEN_FLAG_STATUSES.length + 1 + REKEY.databaseQueries,
   }),

@@ -97,6 +97,7 @@ import {
   flagReopenRefusalOf,
   isOpenFlag,
   REOPEN_FACT_READS,
+  REOPEN_FACT_ROWS,
   reopenFactsOf,
   reopenFlagsClosedBy,
 } from './inboxFlags';
@@ -478,18 +479,18 @@ export const UNDO_WITH_ITS_DECISION = 'This closed with another decision; undo t
 const undoFlagDecision: UndoHandler = {
   blocked: (row) => (meta(row).withActionId !== undefined ? UNDO_WITH_ITS_DECISION : null),
   undoTakesAway: () => UNDO_POLICY.reopen_flag.takesAway(),
-  // The flag, and the reopen rule's exact facts about its target — at most `REOPEN_FACT_READS` one-row
-  // reads (PR #170: never the target's newest flags, which can leave out the deciding row).
+  // The flag, and the reopen rule's exact facts about its target — at most `REOPEN_FACT_ROWS`
+  // rows (PR #170: never the target's newest flags, which can leave out the deciding row).
   refusalCost: () => ({
-    bytes: (1 + REOPEN_FACT_READS) * ROW_MAX.contentFlag + ACTOR_CHECK_COST.bytes,
+    bytes: (1 + REOPEN_FACT_ROWS) * ROW_MAX.contentFlag + ACTOR_CHECK_COST.bytes,
     reads: 1 + REOPEN_FACT_READS + ACTOR_CHECK_COST.reads,
-    docs: 1 + REOPEN_FACT_READS + ACTOR_CHECK_COST.docs,
+    docs: 1 + REOPEN_FACT_ROWS + ACTOR_CHECK_COST.docs,
   }),
   refusal: async (ctx, row, read, viewer) => {
     const id = ctx.db.normalizeId('contentFlags', row.targetId);
     const flag = id ? await read.row('contentFlag', id) : null;
     const facts = flag
-      ? await reopenFactsOf(ctx, flag, (r) => read.take('contentFlag', 1, r))
+      ? await reopenFactsOf(ctx, flag, (rows, r) => read.take('contentFlag', rows, r))
       : null;
     return (
       flagReopenRefusalOf(flag, facts) ??

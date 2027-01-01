@@ -105,6 +105,10 @@ const WINDOW_EXCEPTIONS: Record<string, string> = {
     '(c) the closers’ cap: a takedown or alert verdict closes ≤ FLAGS_READ a status; the rest stay open, shown in the item; the undo’s gather holds every one (DECISION_FLAGS_MAX — inboxReopenRule.test.ts)',
   'lib/inboxFlags.ts#leadRowOf':
     '(c) an undo writes its own row on the target before any flag’s (a Post’s ≤10 members first), so the lead is in the first LEAD_ROW_READ — inboxReopenRule.test.ts’ later-page cases, inboxPages.test.ts',
+  'lib/inboxFlags.ts#reopenFactsOf':
+    '(c) one person’s own open flags on one thing: the filing, a merge and the reopen itself keep one a reason, so PERSON_OPEN_FLAGS_MAX (every reason there is) holds them all — flagReasons.test.ts, inboxReopenRule.test.ts',
+  'lib/undoHandlersCorpus.ts#undoFlagDecision':
+    '(c) the same read, charged to the offer’s budget: the count is `reopenFactsOf`’s own',
   'lib/undo.ts#undoRowOf':
     '(a) the state is whether any row undid it, and one is enough; which tagged row names the actor is the same undo’s, the same actor',
   'lib/undoHandlers.ts#recordOnlyRefusal':

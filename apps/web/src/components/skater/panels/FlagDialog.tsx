@@ -1,9 +1,10 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faFlag } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
+import { FLAG_NOTE_MAX_CHARS } from '@skating/core';
 import { useMutation } from 'convex/react';
 import { useState } from 'react';
-import { limitToasted } from '../../../lib/limitToast';
+import { toastServerRefusal } from '../../../lib/limitToast';
 import { Button } from '../../kit/button';
 import {
   Dialog,
@@ -18,6 +19,7 @@ import {
 } from '../../kit/dialog';
 import { RadioGroup, RadioRow } from '../../kit/radio';
 import { Textarea } from '../../kit/textarea';
+import { CharactersLeft } from '../feedback/CharactersLeft';
 
 /** Flag targets and reasons mirror the server's enums (`FLAG_TARGET_TYPES`, `FLAG_REASONS`). */
 export type FlagTarget = 'report' | 'comment' | 'hazard';
@@ -44,8 +46,9 @@ export interface FlagDialogViewProps {
 }
 
 /**
- * Flag something for a moderator (D32): a reason, an optional note, then "Thanks". The flag is
- * deduped server-side to one open flag per target per person, so a second flag is harmless.
+ * Flag something for a moderator (D32): a reason, an optional note, then "Thanks". The server keeps
+ * one a person for each reason (D645): another reason is another flag, and new words on the same one are
+ * added to it.
  */
 export function FlagDialogView({
   target,
@@ -64,8 +67,10 @@ export function FlagDialogView({
     try {
       await onSubmit(reason, note.trim() === '' ? undefined : note.trim());
       setState('sent');
-    } catch {
-      setState('failed');
+    } catch (error) {
+      // What the server said no with is a toast (D268), with what was typed still here. The line below
+      // is for a flag that never got an answer.
+      setState(toastServerRefusal(error) ? 'idle' : 'failed');
     }
   };
 
@@ -112,8 +117,10 @@ export function FlagDialogView({
                 aria-label="Note (optional)"
                 placeholder="Anything that helps a moderator (optional)"
                 value={note}
+                maxLength={FLAG_NOTE_MAX_CHARS}
                 onValueChange={(value) => setNote(value)}
               />
+              <CharactersLeft length={note.length} max={FLAG_NOTE_MAX_CHARS} className="self-end" />
               {state === 'failed' && (
                 <p role="alert" className="m-0 text-assist text-bad">
                   Not sent. Check your connection and try again.
@@ -157,8 +164,7 @@ export function FlagDialog({
   label?: string;
   size?: 'sm' | 'xs';
 }) {
-  // A limit's refusal is a toast too (B07-2), beside the dialog's own failed state.
-  const flag = limitToasted(useMutation(api.contentFlags.flag));
+  const flag = useMutation(api.contentFlags.flag);
   return (
     <FlagDialogView
       target={target}

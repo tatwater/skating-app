@@ -23,6 +23,7 @@ import {
   spotSizeWords,
   WHERE_SPOT_RADIUS_M,
   type WhereLake,
+  waterMeant,
   waterUnmarked,
 } from './wherePick';
 
@@ -253,6 +254,47 @@ describe('what each press makes of the answer', () => {
     // With no landmarks to know it by, it's still only a name.
     expect(waterUnmarked(named, { landmarks: [] })).toBe(true);
     expect(waterUnmarked({ ...named, sector: 'N' }, null)).toBe(false);
+  });
+
+  it('the water is asked for wherever a whole bay or part is more than they likely mean', () => {
+    const lake = lakeOf(60);
+    const named: Where = { point: landmarkPoint(POINT, 75) };
+    const by = 'the water you mean by Thompsons Point';
+    expect(waterMeant(named, lake)).toBe(by);
+    expect(waterMeant({ ...named, subAreaId: 'small' }, lake)).toBe(by);
+    expect(waterMeant({ ...named, sector: 'N' }, lakeOf(9))).toBe(by);
+    expect(waterMeant({ ...named, subAreaId: 'small' }, { ...lake, landmarks: [] })).toBe(by);
+    const { name: _, ...unnamed } = landmarkPoint(POINT, 75);
+    expect(waterMeant({ point: unnamed }, lake)).toBe('the water you mean by that name');
+    expect(waterMeant({ subAreaId: 'long' }, lake)).toBe('the water you mean in Inland Sea');
+    // What they said is what they meant, or it's marked.
+    for (const where of [
+      undefined,
+      { subAreaId: 'small' },
+      { subAreaId: 'unseen' },
+      { sector: 'N' as const },
+      { point: spot },
+      { subAreaId: 'long', point: spot },
+      { words: 'x' },
+    ])
+      expect(waterMeant(where, lake)).toBeNull();
+    expect(waterMeant({ subAreaId: 'gone' }, null)).toBeNull();
+  });
+
+  it('marked inside the bay, the spot is the hazard’s and the bay and the landmark stay said', () => {
+    const inBay = { ...POINT, subAreaId: 'small' };
+    const lake = { ...lakeOf(60), landmarks: [inBay] };
+    const near = { lat: 44.03, lng: -72.995 };
+    const closer = { ...inBay, point: { lat: 44.03, lng: -73 } };
+    const marked = markSpot({ subAreaId: 'small', point: landmarkPoint(closer, 75) }, near, {
+      ...lake,
+      landmarks: [closer],
+    });
+    expect(marked).toEqual({
+      subAreaId: 'small',
+      point: { coord: near, radiusMeters: 75, name: 'Thompsons Point', landmarkId: 'lm1' },
+    });
+    expect(waterMeant(marked, lake)).toBeNull();
   });
 });
 
