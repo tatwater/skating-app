@@ -25,7 +25,6 @@ import { Button } from '@/components/kit/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { forgetRefusedSpot, sayRefusedSpot } from '@/components/skater/refusedSpot';
 import { INK_PRIMARY } from '@/components/skater/styles';
-import { useSheet } from '@/lib/sheetStore';
 import { useUnits } from '@/lib/units';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
@@ -220,7 +219,7 @@ interface PlacingProps {
  * it is up, so there are the region map and this one, never a third.
  */
 export function PlacingFrame(props: PlacingProps) {
-  const body = useReportLake(props.report, useSheet()?.mode.kind === 'edit');
+  const body = useReportLake(props.report);
   const moved = useMovedSightings();
   return <PlacingFrameView {...props} body={body} moved={moved} />;
 }

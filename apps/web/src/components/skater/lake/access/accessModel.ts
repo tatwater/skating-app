@@ -219,7 +219,7 @@ export function putInCards(
     // `?? []` as the shipped access section had it: a caller may hand over a partial answer.
     const alerts = (access.alerts ?? []).filter(
       (a) =>
-        a.putInId === p.id ||
+        (a.shownAt ?? a.putInId) === p.id ||
         (p.parkingAreaId !== undefined && a.parkingAreaId === p.parkingAreaId),
     );
     const name = p.name ?? 'Put-in';

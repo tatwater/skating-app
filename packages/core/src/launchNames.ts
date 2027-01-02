@@ -33,6 +33,8 @@ export interface PinToName {
 export interface LaunchToName extends PinToName {
   /** Set by staff, whose word goes over what was imported beside it. */
   official?: boolean | undefined;
+  /** Known only from a report, and not from the map data. */
+  derived?: boolean | undefined;
   /** Whether there's a lot people walk to it from, and what that's called. */
   hasLot?: boolean | undefined;
   lot?: string | undefined;
@@ -114,14 +116,27 @@ function placesBy(these: readonly PinToName[], name: string, near: readonly Near
   return by;
 }
 
-/** Which way each of these lies from the middle of them all, where that tells it from the rest. */
-function waysOut(rest: readonly PinToName[], all: readonly PinToName[]): Map<string, string> {
+/** Somewhere that's called something already, which nothing here changes. */
+export interface Held {
+  name: string;
+  coord: LatLng;
+}
+
+/**
+ * Which way each of `rest` lies from the middle of `all` that are called the same, where that tells it from the
+ * others: the rest of these, and `held`, which have the bare name.
+ */
+function waysOut(
+  rest: readonly PinToName[],
+  held: readonly PinToName[],
+  all: readonly PinToName[],
+): Map<string, string> {
   const mean = (of: (pin: PinToName) => number) =>
     all.reduce((sum, p) => sum + of(p), 0) / all.length;
   const middle = { lat: mean((p) => p.coord.lat), lng: mean((p) => p.coord.lng) };
   const words = new Map<string, string>();
   const byWay = new Map<string, { id: string; off: number }[]>();
-  for (const { id, coord } of rest) {
+  for (const { id, coord } of [...rest, ...held]) {
     const way = wayFrom(middle, coord);
     byWay.set(way, [...(byWay.get(way) ?? []), { id, off: haversineMeters(middle, coord) }]);
   }
@@ -145,12 +160,18 @@ function toldApart(
   these: readonly LaunchToName[],
   name: string,
   near: readonly Near[],
-  taken: ReadonlySet<string>,
+  held: readonly Held[],
 ): Map<string, string> {
   const names = new Map<string, string>();
-  const used = new Set(taken);
+  const used = new Set(held.map((one) => key(one.name)));
+  // Those that have this name already count for where each is, and keep it.
+  const others = held
+    .filter((one) => key(one.name) === key(name))
+    .map(({ coord }, i) => ({ id: `held:${i}`, coord }));
+  const all = [...these, ...others];
+  const asked = new Set(these.map(({ id }) => id));
   const give = (id: string, words: string) => {
-    if (names.has(id) || used.has(key(words))) return;
+    if (!asked.has(id) || names.has(id) || used.has(key(words))) return;
     used.add(key(words));
     names.set(id, words);
   };
@@ -162,9 +183,9 @@ function toldApart(
     if (lots.indexOf(key(said)) === i && lots.lastIndexOf(key(said)) === i)
       give(id, `${name}, by ${said}`);
   }
-  for (const [id, { place }] of placesBy(these, name, near)) give(id, `${name}, by ${place}`);
+  for (const [id, { place }] of placesBy(all, name, near)) give(id, `${name}, by ${place}`);
   const rest = these.filter(({ id }) => !names.has(id));
-  for (const [id, way] of waysOut(rest, these)) give(id, `${name}, ${way}`);
+  for (const [id, way] of waysOut(rest, others, all)) give(id, `${name}, ${way}`);
   for (const { id } of these) if (!names.has(id)) names.set(id, name);
   return names;
 }
@@ -189,26 +210,33 @@ function namesOf(
   places: PlacesToNameBy,
   noun: Noun,
   near: readonly Near[],
-  taken: ReadonlySet<string> = new Set(),
+  held: readonly Held[] = [],
 ): Map<string, string> {
   const alike = new Map<string, LaunchToName[]>();
   for (const pin of pins) {
     const name = called(pin, places, noun);
     if (name !== undefined) alike.set(name, [...(alike.get(name) ?? []), pin]);
   }
+  const taken = new Set(held.map(({ name }) => key(name)));
   const names = new Map<string, string>();
   for (const [name, these] of alike) {
-    if (these.length === 1 && !taken.has(key(name))) {
-      names.set((these[0] as PinToName).id, name);
-      continue;
-    }
-    for (const [id, words] of toldApart(these, name, near, taken)) names.set(id, words);
-    // A town's whole shore of launches, and no telling them apart by it: the side of the lake says more.
-    const same = these.filter((pin) => names.get(pin.id) === name);
-    if (same.length < 2 || !same.every((pin) => pin.town !== undefined)) continue;
-    const said = new Set([...taken, ...[...names.values()].map(key)]);
+    const [one, another] = these;
+    if (one !== undefined && another === undefined && !taken.has(key(name)))
+      names.set(one.id, name);
+    else for (const [id, words] of toldApart(these, name, near, held)) names.set(id, words);
+  }
+  // A town's whole shore of launches, and no telling them apart by it: the side of the lake says more. Only
+  // once every other has its name, or one of these could be given another's.
+  for (const [name, these] of alike) {
+    const same = these.filter((pin) => pin.town !== undefined && names.get(pin.id) === name);
+    if (same.length < 2) continue;
+    const said = pins.flatMap(({ id, coord }) => {
+      const has = names.get(id);
+      return has === undefined ? [] : [{ name: has, coord }];
+    });
     const bySide = same.map(({ town: _, ...pin }) => pin);
-    for (const [id, words] of namesOf(bySide, places, noun, near, said)) names.set(id, words);
+    for (const [id, words] of namesOf(bySide, places, noun, near, [...held, ...said]))
+      names.set(id, words);
   }
   return names;
 }
@@ -219,16 +247,21 @@ function namesOf(
  * for one (`DEFAULT_PUTIN_MERGE_METERS`).
  *
  * One that staff set stands for what was imported beside it. Two with names of their own are two places,
- * however near. Else the one with a name stands for it, then one with a lot, then the first there.
+ * however near. Else the one with a name stands for it, then one with a lot, then one on the map data over one
+ * only reports told of, then by id: the same one whatever order they're read in.
  */
 export function launchPlaces(
-  launches: readonly Pick<LaunchToName, 'id' | 'coord' | 'name' | 'official' | 'hasLot'>[],
+  launches: readonly Pick<
+    LaunchToName,
+    'id' | 'coord' | 'name' | 'official' | 'hasLot' | 'derived'
+  >[],
 ): Map<string, string> {
   type Row = (typeof launches)[number];
-  const rank = (l: Row) => (l.official ? 0 : clean(l.name) !== undefined ? 1 : l.hasLot ? 2 : 3);
+  const rank = (l: Row) =>
+    l.official ? 0 : clean(l.name) !== undefined ? 1 : l.hasLot ? 2 : l.derived ? 4 : 3;
   const kept: Row[] = [];
   const places = new Map<string, string>();
-  for (const launch of [...launches].sort((a, b) => rank(a) - rank(b))) {
+  for (const launch of [...launches].sort((a, b) => rank(a) - rank(b) || (a.id < b.id ? -1 : 1))) {
     const own = key(launch.name);
     let at: { id: string; off: number } | undefined;
     for (const one of launch.official ? [] : kept) {
@@ -272,19 +305,20 @@ export function launchNames(
  */
 export function spotNames(
   spots: readonly PinToName[],
-  launches: readonly string[],
+  launches: readonly Held[],
   places: PlacesToNameBy,
 ): Map<string, string> {
-  return namesOf(spots, places, 'launch', nearPlaces(spots, places), new Set(launches.map(key)));
+  return namesOf(spots, places, 'launch', nearPlaces(spots, places), launches);
 }
 
-/** Every lot by what it's called. The only one with no name is "Parking lot", and needs to be no more. */
+/** Every lot by what it's called. The only one with no name is "Parking lot", unless one is named that. */
 export function parkingNames(
   lots: readonly PinToName[],
   places: PlacesToNameBy,
 ): Map<string, string> {
   const unnamed = lots.filter(({ name }) => clean(name) === undefined);
-  const only = unnamed.length === 1 ? unnamed[0] : undefined;
+  const taken = lots.some(({ name }) => key(name) === key(ONE_LOT));
+  const only = unnamed.length === 1 && !taken ? unnamed[0] : undefined;
   return namesOf(
     lots.map((lot) => (lot === only ? { ...lot, name: ONE_LOT } : lot)),
     places,

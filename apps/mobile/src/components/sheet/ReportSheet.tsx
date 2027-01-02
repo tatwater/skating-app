@@ -803,7 +803,7 @@ function ReportHeader({
 }) {
   const report = post.reports.find((r) => r.id === reportId);
   const editing = post.mode.kind === 'edit';
-  const body = useSheetBody(report, editing);
+  const body = useSheetBody(report);
   const name = report?.bodyName ?? body?.name;
   const silhouette = useMemo(() => body?.silhouette ?? null, [body]);
   if (!report) return null;

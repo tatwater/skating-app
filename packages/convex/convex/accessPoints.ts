@@ -91,8 +91,9 @@ import {
   photoHeld,
   photoVisible,
   resolvePhotoUrls,
+  shownPhotoIds,
 } from './lib/photoAccess';
-import { LakeNames } from './lib/putInNames';
+import { LakeNames, walkedFrom } from './lib/putInNames';
 import { DOC_MAX, readInWaves } from './lib/readBudget';
 import { activateOnEvidence } from './lib/standing';
 import { latLng, literals } from './lib/validators';
@@ -1264,9 +1265,10 @@ export const accessForBody = query({
     // Bounded by construction: put-ins are themselves capped, so this adds at most that many gets.
     const referenced = new Map<string, Awaited<ReturnType<typeof loadParkingForBody>>[number]>();
     for (const row of live) {
-      if (!row.parkingAreaId) continue;
-      if (referenced.has(row.parkingAreaId)) continue;
-      const lot = await ctx.db.get(row.parkingAreaId);
+      const { parkingAreaId } = walkedFrom(row, visible, places);
+      if (!parkingAreaId) continue;
+      if (referenced.has(parkingAreaId)) continue;
+      const lot = await ctx.db.get(parkingAreaId);
       if (lot?.status !== 'visible') continue;
       referenced.set(lot._id, {
         id: lot._id,
@@ -1278,7 +1280,8 @@ export const accessForBody = query({
         fee: lot.fee,
       });
     }
-    for (const lot of await loadParkingForBody(ctx, waterBodyId)) {
+    const lakeLots = await loadParkingForBody(ctx, waterBodyId);
+    for (const lot of lakeLots) {
       if (referenced.has(lot.id)) continue;
       // In the bay view, a lot no launch of the bay references still belongs if it is within the
       // inference radius of the bay's own outline — the walk from it lands on this shore.
@@ -1301,13 +1304,19 @@ export const accessForBody = query({
       unsaid.some(
         (r) => haversineMeters(lot.coord, r.coord) <= LOT_AT_SHORE_M + DEFAULT_PUTIN_MERGE_METERS,
       );
+    // Named among all the lake's lots, so a bay's page calls one what the lake's does.
     const calledLots = await lake.parking(
-      [...referenced.values()].map((lot) => ({
-        id: lot.id,
-        coord: lot.coord,
-        name: lot.name,
-        bayId: live.find((r) => r.parkingAreaId === lot.id && r.subAreaId !== undefined)?.subAreaId,
-      })),
+      [...new Map([...lakeLots, ...referenced.values()].map((lot) => [lot.id, lot])).values()].map(
+        (lot) => ({
+          id: lot.id,
+          coord: lot.coord,
+          name: lot.name,
+          bayId: rows.find(
+            (r) =>
+              r.parkingAreaId === lot.id && r.status === 'visible' && r.subAreaId !== undefined,
+          )?.subAreaId,
+        }),
+      ),
     );
     const parking = [...referenced.values()].map((lot) => ({
       ...lot,
@@ -1318,35 +1327,40 @@ export const accessForBody = query({
     // Alerts on launches and lots this answer does not contain are noise in the bay view; the lake
     // view keeps every one.
     const inAnswer = new Set<string>([...live.map((r) => r._id), ...referenced.keys()]);
-    const alerts = (await loadLiveAlertsForBody(ctx, waterBodyId)).filter(
+    const onFile = (await loadLiveAlertsForBody(ctx, waterBodyId)).filter(
       (a) =>
         bayPolygon === null ||
         (a.putInId !== undefined && inAnswer.has(a.putInId)) ||
         (a.parkingAreaId !== undefined && inAnswer.has(a.parkingAreaId)),
     );
 
-    // One of a row of docks keeps its own place in the lists where it has something of its own to show.
+    // One of a row of docks keeps its own place in the lists where it has a photo or a rule of its own to show.
     const ownThings = new Set<string>();
     for (const r of live) {
       if (standsFor(r) === undefined) continue;
       if (
         r.postedAccess !== undefined ||
-        alerts.some((a) => a.putInId === r._id) ||
         r.approachKindOverride !== undefined ||
-        (await ctx.db
-          .query('accessPhotos')
-          .withIndex('by_put_in', (q) => q.eq('putInId', r._id))
-          .first()) !== null
+        (
+          await shownPhotoIds(
+            ctx,
+            (await loadAccessPhotoRows(ctx, 'put_in', r._id, undefined)).map((row) => row.photoId),
+          )
+        ).length > 0
       )
         ownThings.add(r._id);
     }
-    // The one that stands for them has the lot and the walk of one that has them, where it has none itself.
-    const withLot = (r: Doc<'putIns'>) =>
-      r.parkingAreaId !== undefined
-        ? r
-        : (live.find((o) => standsFor(o) === r._id && o.parkingAreaId !== undefined) ?? r);
+    // What's found at a dock with no place of its own is found at the one that stands for it: a gate locked at
+    // one of them is locked at the launch people read about.
+    const byId = new Map(visible.map((r) => [r._id, r]));
+    const alerts = onFile.map((a): typeof a & { shownAt?: string } => {
+      const row = a.putInId === undefined ? undefined : byId.get(a.putInId);
+      const shownAt = row === undefined || ownThings.has(row._id) ? undefined : standsFor(row);
+      return shownAt === undefined ? a : { ...a, shownAt };
+    });
     const putIns = live.map((r) => {
-      const walked = withLot(r);
+      // The one that stands for them has the lot and the walk of one that has them, where it has none itself.
+      const walked = walkedFrom(r, visible, places);
       return {
         id: r._id,
         coord: r.coord,
@@ -1356,6 +1370,8 @@ export const accessForBody = query({
         ...(standsFor(r) === undefined ? {} : { sameAs: standsFor(r) }),
         ...(ownThings.has(r._id) ? { ownThings: true as const } : {}),
         source: r.source,
+        // The lot and the walk below are a dock's beside it, and not on this row: the console doesn't edit them.
+        ...(walked === r ? {} : { lotFromBeside: true as const }),
         parkingAreaId: walked.parkingAreaId,
         approachMeters: walked.approachMeters,
         approachAscentM: walked.approachAscentM,
@@ -1380,7 +1396,7 @@ export const accessForBody = query({
       // beside the launch, but it never demotes it.
       blockedIds: alerts
         .filter((a) => !isAccessCondition(a.reason))
-        .map((a) => a.putInId ?? a.parkingAreaId)
+        .flatMap((a) => [a.putInId ?? a.parkingAreaId, a.shownAt])
         .filter((id): id is NonNullable<typeof id> => id !== undefined),
       alerts,
     };

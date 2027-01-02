@@ -14,7 +14,7 @@ import {
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { launchToName } from './putInNames';
+import { launchToName, walkedFrom } from './putInNames';
 import { HIDE_SUPPRESS_METERS, isSuppressed } from './putInSuppression';
 import { takeCappedResult } from './scan';
 
@@ -208,7 +208,7 @@ export async function putInMarkersForBody(
         source: 'official',
         id: o._id,
         ...(o.name ? { name: o.name } : {}),
-        ...approachOf(o),
+        ...approachOf(walkedFrom(o, shown, places)),
       });
     }
   }
@@ -225,7 +225,7 @@ export async function putInMarkersForBody(
       source: 'osm',
       id: row._id,
       ...(row.name ? { name: row.name } : {}),
-      ...approachOf(row),
+      ...approachOf(walkedFrom(row, shown, places)),
     });
   }
 

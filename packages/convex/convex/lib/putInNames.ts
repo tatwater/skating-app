@@ -46,6 +46,12 @@ export interface LakeLaunches {
   places: ReadonlyMap<string, string>;
 }
 
+/**
+ * What a town's or a bay's outline counts for against {@link LAUNCH_NAMES_READ}: a town's is 3 KB mostly and
+ * 80 KB at most, and a page of cards on lakes in forty towns each mustn't read them all as if they were names.
+ */
+const OUTLINE_ROWS = 10;
+
 /** What one query has read so far to name launches. */
 export interface LaunchNamesRead {
   lakes: Map<Id<'waterBodies'>, LakeNames>;
@@ -60,6 +66,14 @@ export const launchNamesRead = (): LaunchNamesRead => ({
   turn: Promise.resolve(),
 });
 
+/** One query's, for a caller that has no place to keep it: each of a post's reports asks about its own lake. */
+const readByQuery = new WeakMap<QueryCtx, LaunchNamesRead>();
+function readOf(ctx: QueryCtx): LaunchNamesRead {
+  const read = readByQuery.get(ctx) ?? launchNamesRead();
+  readByQuery.set(ctx, read);
+  return read;
+}
+
 /** What the naming rule asks of a stored launch. */
 export const launchToName = (
   row: Pick<Doc<'putIns'>, '_id' | 'coord' | 'name' | 'source' | 'parkingAreaId'>,
@@ -68,8 +82,27 @@ export const launchToName = (
   coord: row.coord,
   name: row.name,
   official: row.source === 'official',
+  derived: row.source === 'derived',
   hasLot: row.parkingAreaId !== undefined,
 });
+
+/**
+ * Whose lot and walk a launch goes by: its own, else those of one of the docks it stands for. Never where staff
+ * said how it's reached, which a dock's shorter walk would contradict. The list and the map's dashed line both
+ * ask, so they can't describe two walks.
+ */
+export function walkedFrom(
+  row: Doc<'putIns'>,
+  rows: readonly Doc<'putIns'>[],
+  places: LakeLaunches['places'],
+): Doc<'putIns'> {
+  if (row.parkingAreaId !== undefined || row.approachKindOverride !== undefined) return row;
+  if (places.get(row._id) !== row._id) return row;
+  return (
+    rows.find((r) => r.status === 'visible' && r.parkingAreaId && places.get(r._id) === row._id) ??
+    row
+  );
+}
 
 /** Each town's own name and boundary. Plattsburgh the city and the town are both "Plattsburgh launch". */
 const townsToNameBy = (
@@ -79,6 +112,7 @@ const townsToNameBy = (
 /** One lake's launches, and what it has to name them by, each read when it's first wanted. */
 export class LakeNames {
   private launchesRead: Promise<LakeLaunches> | undefined;
+  private rowsRead: Promise<readonly Doc<'putIns'>[]> | undefined;
   private landmarksRead: Promise<Doc<'bodyLandmarks'>[]> | undefined;
   private townsRead: Promise<{ name: string; id: Id<'adminAreas'> }[]> | undefined;
   private areasRead: Promise<Doc<'adminAreas'>[]> | undefined;
@@ -93,12 +127,13 @@ export class LakeNames {
 
   /** `held` is the lake's stored launches, hidden ones with them, where the caller has read them already. */
   launches(held?: readonly Doc<'putIns'>[]): Promise<LakeLaunches> {
-    this.launchesRead ??= this.nameLaunches(held);
+    if (held !== undefined) this.rowsRead ??= Promise.resolve(held);
+    this.launchesRead ??= this.nameLaunches();
     return this.launchesRead;
   }
 
-  private async nameLaunches(held?: readonly Doc<'putIns'>[]): Promise<LakeLaunches> {
-    const rows = held ?? (await this.storedLaunches());
+  private async nameLaunches(): Promise<LakeLaunches> {
+    const rows = await this.stored();
     const hidden = rows.filter((r) => r.status === 'hidden');
     const shown = rows.filter(
       (r) =>
@@ -133,13 +168,16 @@ export class LakeNames {
     return { names: launchNames(launches, await this.placesToNameBy()), places };
   }
 
-  private async storedLaunches(): Promise<Doc<'putIns'>[]> {
-    const rows = await this.ctx.db
+  private stored(): Promise<readonly Doc<'putIns'>[]> {
+    this.rowsRead ??= this.ctx.db
       .query('putIns')
       .withIndex('by_water_body', (q) => q.eq('waterBodyId', this.waterBodyId))
-      .take(MAX_PUT_IN_ROWS_SCANNED);
-    this.read.rows += rows.length;
-    return rows;
+      .take(MAX_PUT_IN_ROWS_SCANNED)
+      .then((rows) => {
+        this.read.rows += rows.length;
+        return rows;
+      });
+    return this.rowsRead;
   }
 
   landmarks(): Promise<Doc<'bodyLandmarks'>[]> {
@@ -174,7 +212,7 @@ export class LakeNames {
     const held = this.bays.get(id);
     if (held !== undefined) return held;
     const name = this.ctx.db.get(id).then((bay) => {
-      this.read.rows += 1;
+      this.read.rows += OUTLINE_ROWS;
       return bay === null || bay.removedAt !== undefined || bay.surfaceAreaSqM > BAY_NAMES_MAX_SQM
         ? undefined
         : bay.name;
@@ -201,7 +239,7 @@ export class LakeNames {
     const towns = await this.towns();
     if (new Set(towns.map(({ name }) => name)).size < 2) return undefined;
     this.areasRead ??= Promise.all(towns.map(({ id }) => this.ctx.db.get(id))).then((areas) => {
-      this.read.rows += areas.length;
+      this.read.rows += areas.length * OUTLINE_ROWS;
       return areas.filter((area) => area !== null);
     });
     return (await this.areasRead).find(
@@ -217,23 +255,27 @@ export class LakeNames {
   /** The spots reports say people got on at, which take none of the launches' names. */
   async spots(spots: readonly PinToName[]): Promise<Map<string, string>> {
     if (spots.length === 0) return new Map();
-    const { names } = await this.launches();
+    const { names, places } = await this.launches();
     const placed: PinToName[] = [];
     for (const spot of spots) placed.push(await this.placed(spot, undefined));
-    return spotNames(placed, [...new Set(names.values())], await this.placesToNameBy());
+    const launches = (await this.stored()).flatMap(({ _id, coord }) => {
+      const name = places.get(_id) === _id ? names.get(_id) : undefined;
+      return name === undefined ? [] : [{ name, coord }];
+    });
+    return spotNames(placed, launches, await this.placesToNameBy());
   }
 
   /** The lots, each in the bay of a launch it serves (`bayId`), by what it's called. */
   async parking(
     lots: readonly (PinToName & { bayId?: Id<'waterBodySubAreas'> | undefined })[],
   ): Promise<Map<string, string>> {
-    const named = lots.map(({ name }) => name?.trim().toLowerCase() || undefined);
-    const unnamed = named.filter((name) => name === undefined).length;
-    if (unnamed < 2 && new Set(named).size === named.length)
+    const unnamed = lots.filter(({ name }) => !name?.trim()).length;
+    const names = new Set(lots.map(({ name }) => (name?.trim() || ONE_LOT).toLowerCase()));
+    if (unnamed < 2 && names.size === lots.length)
       return new Map(lots.map(({ id, name }) => [id, name?.trim() || ONE_LOT]));
     const placed: PinToName[] = [];
     for (const { bayId, ...lot } of lots)
-      placed.push(lot.name?.trim() || unnamed < 2 ? lot : await this.placed(lot, bayId));
+      placed.push(lot.name?.trim() ? lot : await this.placed(lot, bayId));
     return parkingNames(placed, await this.placesToNameBy());
   }
 }
@@ -243,7 +285,7 @@ export async function launchNameOf(
   ctx: QueryCtx,
   putIn: Pick<Doc<'putIns'>, '_id' | 'name' | 'coord' | 'waterBodyId'>,
   interiorPoint: { lat: number; lng: number } | undefined,
-  read: LaunchNamesRead = launchNamesRead(),
+  read: LaunchNamesRead = readOf(ctx),
 ): Promise<string | undefined> {
   const turn = read.turn.then(async () => {
     let lake = read.lakes.get(putIn.waterBodyId);

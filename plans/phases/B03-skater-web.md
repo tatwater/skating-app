@@ -3778,10 +3778,10 @@ nothing to run. Decisions: D756 to D758.
 | | Launches that share a name with another on their lake | Lakes |
 | --- | --- | --- |
 | **Before** | 1,442 | 189 |
-| **Before, with those standing together counted once** | 596 of 2,748 | 101 |
-| **Now** | 30 of 2,748 | 8 |
+| **Before, with those standing together counted once** | 598 of 2,751 | 101 |
+| **Now** | 30 of 2,751 | 8 |
 
-The ten worst, by the second of those rules and now: Lake Champlain 83 to 0, Bow Lake 41 to 8, Lake George 37 to 0, Sebago 30 to 2,
+The ten worst, by the second of those rules and now: Lake Champlain 84 to 0, Bow Lake 41 to 8, Lake George 37 to 0, Sebago 31 to 2,
 Schroon 27 to 0, Eel Pond 21 to 3, Fourth Machias 15 to 3, Winnipesaukee 14 to 0, Great Pond 14 to 5, Mooselookmeguntic 13 to 0. Those
 left are docks along one shore, with no bay, town or landmark between them.
 

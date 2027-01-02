@@ -164,6 +164,16 @@ describe('which launches are one place (D756)', () => {
     });
   });
 
+  it('is the same one whatever order they’re read in, and the map data’s over one only a report told of', () => {
+    const [a, b] = [launch('a', SOUTH, { derived: true }), launch('b', at(90, 20, SOUTH))];
+    for (const pair of [
+      [a, b],
+      [b, a],
+    ])
+      expect(places(pair)).toEqual({ a: 'b', b: 'b' });
+    expect(places([b, launch('a', SOUTH)])).toEqual({ a: 'a', b: 'a' });
+  });
+
   it('keeps two with names of their own, and lets what staff set stand for what was imported', () => {
     const near = at(90, 20, SOUTH);
     const named = launch('a', SOUTH, { name: 'Town Docks' });
@@ -182,10 +192,35 @@ describe('the spots from skaters’ reports, and the lots', () => {
     expect(spotNames(spots, [], lake()).get('s')).toBe('South side launch');
     const beside = spotNames(
       spots,
-      ['South side launch'],
+      [{ name: 'South side launch', coord: at(180, 2_000) }],
       lake([place('Doe Point', at(180, 3_500))]),
     );
     expect(beside.get('s')).toBe('South side launch, by Doe Point');
+  });
+
+  it('a spot is told from the launch that has its name by where that one is', () => {
+    const spots: PinToName[] = [{ id: 's', coord: at(180, 3_000) }];
+    const held = [{ name: 'South side launch', coord: at(180, 2_000) }];
+    expect(spotNames(spots, held, lake()).get('s')).toBe('South side launch, south');
+    // Doe Point is the launch's, and so says nothing of the spot.
+    const byTheLaunch = lake([place('Doe Point', at(180, 2_400))]);
+    expect(spotNames(spots, held, byTheLaunch).get('s')).toBe('South side launch, south');
+  });
+
+  it('a town’s launches that go by the side of the lake take no name another has', () => {
+    // Three in Alburgh in a line, which nothing tells apart, and one in no town we have, first or last.
+    const alburgh = [0, 1, 2].map((i) =>
+      launch(`a${i}`, at(0, 4_000 + i * 400), { town: 'Alburgh' }),
+    );
+    const other = launch('z', at(0, 9_000));
+    for (const pins of [
+      [...alburgh, other],
+      [other, ...alburgh],
+    ]) {
+      const names = launchNames(pins, lake());
+      expect(names.get('z')).toBe('North side launch');
+      for (const { id } of alburgh) expect(names.get(id)).not.toBe('North side launch');
+    }
   });
 
   it('the one lot with no name is the parking lot, and two are told apart as launches are', () => {
@@ -194,6 +229,9 @@ describe('the spots from skaters’ reports, and the lots', () => {
       { id: 'b', coord: NORTH, name: 'Fishing Access' },
     ];
     expect([...parkingNames(lots, lake()).values()]).toEqual(['Parking lot', 'Fishing Access']);
+    // One named for being one has the name, and the other goes by where it is.
+    const both = [lots[0] as PinToName, { id: 'b', coord: NORTH, name: 'Parking Lot' }];
+    expect([...parkingNames(both, lake()).values()]).toEqual(['South side parking', 'Parking Lot']);
     const beach = place('Cummings Beach', NORTH, 'beach');
     const unnamed = [
       { id: 'a', coord: SOUTH },

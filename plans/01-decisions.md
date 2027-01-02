@@ -18612,8 +18612,9 @@ in brackets, and the map, the list and the report could each say something else.
 - **Two of one name are told apart by what's there**: the lot people walk to it from, else the nearest landmark within half a mile that the other
   isn't nearer to, else the way they lie from each other ("Roberts Cove launch, northwest"). One thing after the comma, and never a number.
 - **Nothing to tell them apart by, and they share the name.** That's 30 of the region's launches, nearly all on shores lined with docks.
-- **Launches within 150 m of each other with no names of their own are one place**, in the list as on the map. One with a photo, a rule
-  or a finding of its own keeps its card.
+- **Launches within 150 m of each other with no names of their own are one place**, in the list as on the map. One with a photo or a
+  rule of its own keeps its card. What's found at any other is on the card of the one that stands for it, so a gate locked at one dock
+  is locked at the launch people read about.
 - **The server says the name, once a query**, and the lake's page, the map, the report, its form, the cards and the emails print it.
   Parking lots go by the same rule: "Alton Bay parking". A lake's only lot with no name stays "Parking lot".
 

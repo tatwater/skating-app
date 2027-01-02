@@ -101,6 +101,25 @@ describe('putInCards', () => {
     expect(byId('launch').alerts).toEqual([]);
   });
 
+  it('hangs what’s found at a dock on the launch that stands for it', () => {
+    const dock = { ...MASCOMA_ACCESS.putIns[0], id: 'dock', sameAs: 'dam' };
+    const out = putInCards(
+      {
+        ...MASCOMA_ACCESS,
+        putIns: [...MASCOMA_ACCESS.putIns, dock],
+        alerts: (MASCOMA_ACCESS.alerts ?? []).map(({ parkingAreaId: _, ...a }) => ({
+          ...a,
+          putInId: 'dock',
+          shownAt: 'dam',
+        })),
+      } as AccessData,
+      'web',
+      ACCESS_NOW,
+    );
+    expect(out.some((c) => c.id === 'dock')).toBe(false);
+    expect(out.find((c) => c.id === 'dam')?.alerts.map((a) => a.id)).toEqual(['alert-snow']);
+  });
+
   it('says the day and the part of it for one from a report that keeps its put-in back', () => {
     const toldAs = (more: object) =>
       ({

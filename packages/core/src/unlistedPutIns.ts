@@ -81,7 +81,7 @@ export function unlistedPutIns({
   }[];
   outline: Polygon | MultiPolygon | null;
   /**
-   * Where a report that's being edited says they got on. A spot marked from that report alone is their own, and
+   * Where a report that's being edited said they got on when it was opened (`placedAt`). A spot marked from that report alone is their own, and
    * to them it's no launch with a name: it's the spot they placed.
    */
   own?: LatLng | undefined;

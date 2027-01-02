@@ -328,7 +328,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     [post, sent, minute],
   );
   const active = post.reports.find((r) => r.id === activeId) ?? post.reports[0];
-  const body = useReportLake(active, editing);
+  const body = useReportLake(active);
   // The hazard being shown went with its lake, or came off the map: nothing here is it.
   const lookGone =
     mode?.kind === 'look' && body !== null && !body.hazards.some((h) => h.id === mode.hazardId);
@@ -342,7 +342,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   const placingId =
     placing === null ? undefined : (findPhoto(post, placing.photoId)?.reportId ?? placing.reportId);
   const placed = post.reports.find((r) => r.id === placingId && r.id !== active?.id);
-  const placedBody = useReportLake(placed, editing);
+  const placedBody = useReportLake(placed);
   const lakeIds = useMemo(
     () =>
       [...new Set(post.reports.flatMap((r) => r.sheet.waterBodyId ?? []))] as Id<'waterBodies'>[],

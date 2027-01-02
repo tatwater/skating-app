@@ -8,6 +8,7 @@ import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { launchNameOf } from './lib/putInNames';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -287,6 +288,20 @@ describe('a launch is called one thing everywhere (D756)', () => {
         createdAt: T0,
       });
     });
+    const hidden = docks[3] as Id<'putIns'>;
+    await t.run(async (ctx) => {
+      const photo = await ctx.db.query('photos').first();
+      if (photo === null) throw new Error('no photo');
+      const { _id, _creationTime, ...rest } = photo;
+      const photoId = await ctx.db.insert('photos', { ...rest, moderationStatus: 'hidden' });
+      await ctx.db.insert('accessPhotos', {
+        targetType: 'put_in',
+        putInId: hidden,
+        photoId,
+        uploaderId: photo.uploaderId,
+        createdAt: T0,
+      });
+    });
     const { putIns, parking } = await access(t, lake);
     expect(putIns[0]).toMatchObject({ id: withLot, name: 'South side launch' });
     expect(putIns).toHaveLength(6);
@@ -304,13 +319,61 @@ describe('a launch is called one thing everywhere (D756)', () => {
     const south = from(180, 5_500);
     const named = await seedLaunch(t, lake, south, { name: 'Town Docks' });
     const lot = await seedLot(t, lake, from(180, 60, south));
-    await seedLaunch(t, lake, from(90, 30, south), { parkingAreaId: lot, approachMeters: 60 });
+    const approachPath = [from(180, 60, south), from(90, 30, south)];
+    await seedLaunch(t, lake, from(90, 30, south), {
+      parkingAreaId: lot,
+      approachMeters: 60,
+      approachPath,
+    });
     expect((await access(t, lake)).putIns[0]).toMatchObject({
       id: named,
       name: 'Town Docks',
       parkingAreaId: lot,
       approachMeters: 60,
+      // The console edits the row, and the row has none.
+      lotFromBeside: true,
     });
+    // The map draws the walk the page describes.
+    expect(await marks(t, lake)).toMatchObject([{ id: named, approachPath }]);
+    // One staff said is a hike in keeps that, and no dock's shorter walk.
+    await t.run((ctx) => ctx.db.patch(named, { approachKindOverride: 'hike_in' }));
+    const hike = (await access(t, lake)).putIns[0];
+    expect(hike).toMatchObject({ id: named, approachKindOverride: 'hike_in' });
+    expect(hike?.parkingAreaId).toBeUndefined();
+    expect((await marks(t, lake))[0]?.approachPath).toBeUndefined();
+  });
+
+  test('a gate locked at one of the docks is locked at the one that stands for them', async () => {
+    const t = convexTest(schema, modules);
+    const lake = await seedLake(t);
+    const south = from(180, 5_500);
+    const named = await seedLaunch(t, lake, south, { name: 'Town Docks' });
+    const dock = await seedLaunch(t, lake, from(90, 30, south));
+    await t.run(async (ctx) => {
+      await ctx.db.insert('accessAlerts', {
+        targetType: 'put_in',
+        putInId: dock,
+        waterBodyId: lake,
+        reason: 'gate_locked',
+        kind: 'blocker',
+        season: '2026-27',
+        confirmCount: 0,
+        denyCount: 0,
+        status: 'active',
+        createdByUserId: await ctx.db.insert('profiles', profile('finder')),
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 86_400_000,
+      });
+    });
+    const answer = await access(t, lake);
+    expect(answer.blockedIds.sort()).toEqual([dock, named].sort());
+    expect(answer.alerts).toMatchObject([{ putInId: dock, shownAt: named }]);
+    expect(answer.putIns.some((p) => p.ownThings)).toBe(false);
+    // With a rule of its own it has a place of its own, and what's found there is found there alone.
+    await t.run((ctx) => ctx.db.patch(dock, { postedAccess: { note: 'Members only' } }));
+    const apart = await access(t, lake);
+    expect(apart.blockedIds).toEqual([dock]);
+    expect(apart.alerts[0]?.shownAt).toBeUndefined();
   });
 
   test('a spot from reports is called apart from the launches, and by its own bay', async () => {
@@ -341,6 +404,42 @@ describe('a launch is called one thing everywhere (D756)', () => {
       [undefined, 'North side parking'],
       ['Church lot', 'Church lot'],
     ]);
+    // The bay's page has the one of them, by the same name.
+    const inTheBay = await access(t, lake, bay);
+    expect(inTheBay.parking.map((lot) => lot.called)).toEqual(['Alton Bay parking']);
+  });
+
+  test('a lot named “Parking lot” and one with no name aren’t called the same', async () => {
+    const t = convexTest(schema, modules);
+    const lake = await seedLake(t);
+    await seedLot(t, lake, from(180, 5_600), 'Parking Lot');
+    await seedLot(t, lake, from(0, 5_600));
+    const called = (await access(t, lake)).parking.map((lot) => lot.called.toLowerCase());
+    expect(new Set(called).size).toBe(2);
+  });
+
+  test('one query that names two launches of a lake reads the lake once', async () => {
+    const t = convexTest(schema, modules);
+    const lake = await seedLake(t);
+    const ids = [
+      await seedLaunch(t, lake, from(180, 5_500)),
+      await seedLaunch(t, lake, from(0, 5_500)),
+    ];
+    await t.run(async (ctx) => {
+      let reads = 0;
+      const query = ctx.db.query.bind(ctx.db);
+      ctx.db.query = ((table: 'putIns') => {
+        if (table === 'putIns') reads++;
+        return query(table);
+      }) as typeof ctx.db.query;
+      const names: (string | undefined)[] = [];
+      for (const id of ids) {
+        const row = await ctx.db.get(id);
+        if (row !== null) names.push(await launchNameOf(ctx, row, MIDDLE));
+      }
+      expect(names).toEqual(['South side launch', 'North side launch']);
+      expect(reads).toBe(1);
+    });
   });
 
   test('a launch a moderator hid names nothing and stands for nothing', async () => {

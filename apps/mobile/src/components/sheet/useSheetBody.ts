@@ -99,13 +99,13 @@ function useStillWaiting(on: boolean, waterBodyId: string | undefined): boolean 
  * fills on every view), the bays, the launches and lots, the live hazards, the recent cards. A
  * body-less sheet (a capture the cache could not name) gets `null`.
  *
- * `editing` is a report that's up: the spot its author placed is marked on the lake's map by now, and to them
- * it's no launch with a name (`unlistedPutIns`).
+ * On an edit the spot its author placed is marked on the lake's map by now, and to them it's no launch with a
+ * name (`placedAt`).
  */
-export function useSheetBody(report: SheetReport | undefined, editing: boolean): SheetBody | null {
+export function useSheetBody(report: SheetReport | undefined): SheetBody | null {
   const { waterBodyId, scalars } = report?.sheet ?? {};
   const putInId = scalars?.putInId;
-  const own = editing && putInId === undefined ? scalars?.point : undefined;
+  const own = report?.placedAt;
   const skip = waterBodyId === undefined;
   const bodyResult = useQuery(
     api.waterBodies.get,

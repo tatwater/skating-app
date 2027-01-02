@@ -12,17 +12,15 @@ import { middleOf } from './instrumentFeatures';
 import { type SheetBody, UNNAMED_LAUNCH, useSheetBody } from './useSheetBody';
 
 /**
- * A report's lake, as the report has it: with the bay it was found by, and where it says they got on. `editing`
- * is a report that's up, whose own spot the lake's map marks by now.
+ * A report's lake, as the report has it: with the bay it was found by, and where it says they got on.
  */
 export function useReportLake(
-  report: Pick<SheetReport, 'sheet' | 'bayId'> | undefined,
-  editing: boolean,
+  report: Pick<SheetReport, 'sheet' | 'bayId' | 'placedAt'> | undefined,
 ): SheetBody | null {
   const { waterBodyId, scalars } = report?.sheet ?? {};
   const body = useSheetBody(waterBodyId, undefined, {
     putInId: scalars?.putInId,
-    ...(editing && scalars?.putInId === undefined ? { own: scalars?.point } : {}),
+    own: report?.placedAt,
   });
   const bayId = report?.bayId;
   return useMemo(

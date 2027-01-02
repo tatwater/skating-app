@@ -261,6 +261,8 @@ export type AccessInput = {
     coord: LatLng;
     name?: string | undefined;
     source: string;
+    /** The lot and the walk are those of a dock beside it, which the skater's page goes by: none is on this row. */
+    lotFromBeside?: true | undefined;
     parkingAreaId?: string | undefined;
     approachMeters?: number | undefined;
     /** `false`: `approachMeters` is a straight line, a floor. */
@@ -287,6 +289,11 @@ export function accessFrom(
   landmarks: Loadable<ReadonlyArray<{ name: string; point: LatLng }>>,
 ): AccessData {
   const putIns: PutInRow[] = input.putIns
+    .map((p) =>
+      p.lotFromBeside === true
+        ? { ...p, parkingAreaId: undefined, approachMeters: undefined, approachPath: undefined }
+        : p,
+    )
     .map((p): PutInRow => {
       const source: PutInRow['source'] =
         p.source === 'official' || p.source === 'osm' ? p.source : 'derived';
@@ -305,7 +312,7 @@ export function accessFrom(
             : null,
         approach: p.approachPath && p.approachPath.length > 1 ? p.approachPath : null,
         lotId: p.parkingAreaId ?? null,
-        hikeIn: p.approachKindOverride === 'hike_in',
+        hikeIn: p.lotFromBeside !== true && p.approachKindOverride === 'hike_in',
         where: source === 'official' ? null : whereOf(p.coord, landmarks),
       };
     })
