@@ -139,6 +139,8 @@ function DropdownMenuItem({
         'not-data-disabled:data-highlighted:bg-lift-08 not-data-disabled:data-highlighted:text-fg',
         'not-data-disabled:data-[variant=danger]:data-highlighted:text-bad',
         'data-disabled:cursor-default data-disabled:text-fg-disabled',
+        // Reached by the keyboard it's ringed instead, so nobody loses their place in the menu.
+        'data-disabled:focus-visible:shadow-[inset_0_0_0_var(--stroke-hair)_var(--fg)]',
         className,
       )}
       {...props}

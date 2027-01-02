@@ -271,6 +271,18 @@ export const DisabledItem: Story = {
     await userEvent.click(all, { pointerEventsCheck: 0 });
     await expect(chose).not.toHaveBeenCalled();
     await expect(popup()).not.toBeNull();
+    // The keyboard stops on it too, since a menu keeps its rows in order: it's ringed there, and not lit.
+    await userEvent.keyboard('{Home}{End}');
+    await highlighted('Copy all logs');
+    await waitFor(() => expect(all).toHaveFocus());
+    await settled(all);
+    const reached = getComputedStyle(all);
+    await expect(reached.boxShadow).toContain('inset');
+    await expect(reached.boxShadow).not.toMatch(/0px 0px 0px 0px inset$/);
+    await expect(reached.backgroundColor).toBe(unlit);
+    await expect(reached.color).toEqual(sameColor(dim));
+    await userEvent.keyboard('{Enter}');
+    await expect(chose).not.toHaveBeenCalled();
     await closeWithEscape(popup);
   },
 };
