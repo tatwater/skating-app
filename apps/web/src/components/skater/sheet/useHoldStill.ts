@@ -1,4 +1,5 @@
 import { type RefObject, useEffect } from 'react';
+import { notAgainAt } from './useComesIntoView';
 
 /** What a press or a typed letter is on. */
 const CONTROL = 'button, input, textarea, select, a, [role="slider"]';
@@ -7,6 +8,10 @@ const TYPED_IN =
   'textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"])';
 /** The way out of the question that's open, which a press on the map beside it leaves for next. */
 const OPEN_QUESTION = '[data-attr="sheet-question-done"]';
+/** What's asked, *Skip* and *Done*, up at the top of the column while the rest of the question goes by under it. */
+const QUESTION_HEAD = '[data-slot="question-head"]';
+/** One of the sheet's sections, which a question is in. */
+const SECTION = '[data-slot="sheet-section"]';
 /** The form over the whole sheet that a hazard is drawn in: nothing pressed there answers a question under it. */
 const FORM_OVER_IT = '[data-slot="hazard-sheet"]';
 /** On a control that opens something above it: the nearest box around it with `HOLD_BOX` stays put, not it. */
@@ -43,7 +48,9 @@ const lowest = (scroller: HTMLElement) => scroller.scrollHeight - scroller.clien
  *
  * What they pressed is held until they press something else or the column is scrolled by anything but this (a finger, a box
  * brought into view), however long the change takes to come: what an answer asks of the server lands a
- * second later. If what was pressed has gone, what it was in is held. The browser's own scroll anchoring
+ * second later. If what was pressed has gone, what it was in is held; and where that was a question's own head, up
+ * over a question they had gone down past the start of, what's been answered is brought back to (D766): holding
+ * what the question was in would leave them that far down among the ones after it. The browser's own scroll anchoring
  * is off meanwhile: it follows whichever row it picked, and took the form along with a list that re-sorted.
  *
  * **What's marked `STAYS_PUT` is held without being pressed**, for as long as any of it is on the screen: a
@@ -62,6 +69,8 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
       at: { node: Element; top: number }[];
       scroller: HTMLElement;
       known: number;
+      /** The question it's in the head of and where that starts, when that's off the top. */
+      past: { question: Element; start: number } | null;
     } | null = null;
     /** Room added under everything, where there wasn't enough left to scroll to, and what it's on top of. */
     let room = 0;
@@ -76,6 +85,7 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
     /** Whether their last press was outside this, with no answer in it for a question in here. */
     let away = false;
     let finger: { x: number; y: number; mouse: boolean } | null = null;
+    let taken = () => {};
 
     const drop = () => {
       if (held !== null) held.scroller.style.overflowAnchor = '';
@@ -98,7 +108,14 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
         at.push({ node, top: topOf(node) });
         if (node === el) break;
       }
-      held = { at, scroller, known: scroller.scrollTop };
+      const question = control.closest(QUESTION_HEAD)?.parentElement ?? null;
+      const start = question === null ? 0 : topOf(question);
+      held = {
+        at,
+        scroller,
+        known: scroller.scrollTop,
+        past: question !== null && start < topOf(scroller) - 1 ? { question, start } : null,
+      };
       scroller.style.overflowAnchor = 'none';
     };
     const look = () => {
@@ -200,6 +217,20 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
       if (elsewhere(held)) return drop();
       const still = held.at.find(({ node }) => node.isConnected);
       if (still === undefined) return drop();
+      if (held.past !== null && !held.past.question.isConnected) {
+        const { scroller, past } = held;
+        // Where the question was, under as much of its section as there's room for.
+        const was = topOf(still.node) + past.start - still.top;
+        const view = topOf(scroller);
+        const section = still.node.closest(SECTION)?.getBoundingClientRect();
+        const room = scroller.clientHeight;
+        const fits = section !== undefined && section.height <= room;
+        putBack(scroller, (fits ? section.top : was - room / 4) - view);
+        // *Done* pressed twice would fold the section it has come back to.
+        taken();
+        if (finger !== null) taken = notAgainAt(finger);
+        return drop();
+      }
       putBack(held.scroller, topOf(still.node) - still.top);
       held.known = held.scroller.scrollTop;
     };
@@ -258,6 +289,7 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
     document.addEventListener('input', answeredBeside, true);
     document.addEventListener('scroll', scrolled, true);
     return () => {
+      taken();
       drop();
       setRoom(0);
       settling.disconnect();

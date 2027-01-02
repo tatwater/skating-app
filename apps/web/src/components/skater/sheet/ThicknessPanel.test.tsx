@@ -3,6 +3,7 @@ import {
   emptySheet,
   hasUnreadThickness,
   inchesToCm,
+  MEASUREMENT_UNSAID_WORDS,
   markSpot,
   type ObservedFrom,
   ONE_NUMBER_EACH,
@@ -22,6 +23,7 @@ import {
   THICKNESS_METHOD_LABELS,
   type ThicknessReadingInput,
   thicknessBandKey,
+  toReportInput,
   type Units,
   unreadThicknessWords,
 } from '@skating/core';
@@ -1595,5 +1597,129 @@ describe('the box a new measurement is typed in', () => {
     click('+ A measurement');
     await frame();
     expect(screen.getByLabelText('Thickness in inches')).not.toHaveFocus();
+  });
+});
+
+describe('where the readings were taken is said of the ones there were (D765)', () => {
+  const EVERYWHERE = 'Everywhere I tested';
+  const lit = () =>
+    screen.getByRole('button', { name: EVERYWHERE }).getAttribute('aria-pressed') === 'true';
+  const sent = (p: ReturnType<typeof renderPanel>) => toReportInput(p.sheet()).iceThickness?.scope;
+
+  it.each([
+    ['a range', () => click(THICKNESS_BAND_LABELS.us['3_4'])],
+    [
+      'a measurement',
+      () => {
+        click('+ A measurement');
+        type('Thickness in inches', '3');
+      },
+    ],
+    [
+      'pokes',
+      () => {
+        click('+ A measurement');
+        click('Pokes');
+        type('Pokes to go through', '4');
+      },
+    ],
+  ])('never of %s given after the last of them was removed', (_name, give) => {
+    const p = renderPanel({ start: [{ method: 'measured', valueCm: inchesToCm(4) }] });
+    click(EVERYWHERE);
+    expect(sent(p)).toBe('everywhere_tested');
+    remove();
+    expect(p.scope()).toBeUndefined();
+    give();
+    expect(lit()).toBe(false);
+    expect(sent(p)).toBeUndefined();
+  });
+
+  it('nor of one added again after the one being typed went', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    click(EVERYWHERE);
+    expect(lit()).toBe(true);
+    type('Thickness in inches', '4');
+    // Put right, it's the same one.
+    type('Thickness in inches', '');
+    expect(lit()).toBe(true);
+    type('Thickness in inches', '5');
+    expect(sent(p)).toBe('everywhere_tested');
+    remove();
+    click('+ A measurement');
+    expect(lit()).toBe(false);
+    type('Thickness in inches', '3');
+    expect(sent(p)).toBeUndefined();
+  });
+
+  it('nor of the other kind, where the one it was said of had nothing in it', () => {
+    const p = renderPanel();
+    click(ADD_SPOT);
+    click(EVERYWHERE);
+    click('+ A measurement');
+    expect(lit()).toBe(false);
+    type('Thickness in inches', '3');
+    expect(sent(p)).toBeUndefined();
+  });
+
+  it('stays while one of them is left, and with a draft opened again', () => {
+    const start = [4, 5].map((inches) => ({
+      method: 'measured' as const,
+      valueCm: inchesToCm(inches),
+    }));
+    const p = renderPanel({ start });
+    click(EVERYWHERE);
+    remove();
+    expect(lit()).toBe(true);
+    const again = p.reopen();
+    expect(lit()).toBe(true);
+    remove();
+    click(THICKNESS_BAND_LABELS.us['3_4']);
+    expect(lit()).toBe(false);
+    expect(sent(again)).toBeUndefined();
+  });
+
+  it('isn’t asked about one that’s kept back while they weren’t out there', () => {
+    const p = renderPanel({ start: [{ method: 'estimated', supportable: true }] });
+    expect(screen.getByRole('button', { name: 'At this spot' })).toBeInTheDocument();
+    act(() =>
+      p.dispatch({ type: 'select', field: 'observedFrom', key: 'secondhand', value: 'secondhand' }),
+    );
+    expect(screen.queryByRole('button', { name: 'At this spot' })).toBeNull();
+    click(THICKNESS_BAND_LABELS.us['3_4']);
+    expect(screen.getByRole('button', { name: 'At this spot' })).toBeInTheDocument();
+  });
+});
+
+describe('a measurement with its place and no number (D766)', () => {
+  const said = () => screen.queryByText(MEASUREMENT_UNSAID_WORDS) !== null;
+
+  it('says in its card that it isn’t on the report, until there’s a number or something to put right', () => {
+    const p = renderPanel({ instrument: false });
+    click('+ A measurement');
+    expect(said()).toBe(false);
+    click('Choose on the lake');
+    click('Middle');
+    expect(placedUnsaid(p.sheet())).not.toBeNull();
+    expect(said()).toBe(true);
+    // What's in the box says for itself what's wrong with it.
+    type('Thickness in inches', 'thin');
+    expect(said()).toBe(false);
+    type('Thickness in inches', '');
+    expect(said()).toBe(true);
+    click('Held me');
+    expect(said()).toBe(false);
+    click('Held me');
+    type('Thickness in inches', '4');
+    expect(said()).toBe(false);
+  });
+
+  it('says it of one that was already on the sheet too', () => {
+    renderPanel({
+      start: [{ method: 'measured', valueCm: inchesToCm(4), where: { sector: 'N' } }],
+    });
+    expect(said()).toBe(false);
+    type('Thickness in inches', '');
+    expect(said()).toBe(true);
   });
 });

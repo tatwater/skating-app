@@ -22,6 +22,7 @@ import { isWholeLakeOpen, type Where, whereCoversBody } from './where';
 import {
   answersElsewhere,
   deselectEveryPlace,
+  nextAfterSkip,
   nextToAnswer,
   samePlaceAs,
   whereCardsFor,
@@ -989,6 +990,28 @@ describe('the card Done goes on to', () => {
     expect(on('aBC', 'b')).toBe('a');
     expect(on('ABC', 'a')).toBeNull();
     expect(on('A', 'a')).toBeNull();
+  });
+
+  it('Skip goes on from the card as it was found, never round to one that’s answered', () => {
+    /** The card skipped as its question found it: whatever was pressed on it since is put back. */
+    const skip = (ids: string, id: string, found: boolean) => {
+      const cards = [...ids].map((c) => card(c.toLowerCase(), c === c.toLowerCase()));
+      return nextAfterSkip(cards, id, [card(id, found)])?.id ?? null;
+    };
+    expect(skip('Abc', 'c', true)).toBeNull();
+    expect(skip('AbC', 'c', true)).toBeNull();
+    expect(skip('abc', 'b', true)).toBe('c');
+    expect(skip('aBc', 'a', true)).toBe('c');
+    expect(skip('aBC', 'b', false)).toBe('a');
+    // All of the lake set the other one aside, and it's back once that's taken back.
+    const at = (c: ReturnType<typeof card>, where?: Where) => ({ ...c, where });
+    const whole = at(card('a', false), { extent: 'whole' });
+    expect(nextAfterSkip([whole], 'a', [at(card('a', true)), at(card('b', true))])?.id).toBe('b');
+    // And the other way: put back to all of the lake, it takes the other one with it again.
+    const north = at(card('a', false), { sector: 'N' });
+    expect(nextAfterSkip([north, at(card('b', true))], 'a', [whole])).toBeNull();
+    // One that wasn't there when its question opened is the one in the list.
+    expect(nextAfterSkip([card('a', true), card('b', true)], 'a', [])?.id).toBe('b');
   });
 
   it('left unanswered it only goes on, so pressing Done over and over always ends', () => {

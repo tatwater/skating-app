@@ -337,6 +337,8 @@ export interface ReportSheetState {
   didntCheck?: true;
   /** By the reading's key: only the ones whose boxes hold what the reading doesn't (`TypedThickness`). */
   typedThickness?: Record<string, TypedThickness>;
+  /** The readings `thicknessScope` was said of, by key (D765). Without it, all there are: a draft from before. */
+  thicknessScopeOf?: readonly string[];
 }
 
 function emptyField<V>(multi: boolean): ChipField<V> {
@@ -534,6 +536,13 @@ export type SheetAction =
   | { type: 'typeThickness'; key: string; typed?: TypedThickness }
   /** Whether a reading's ice held them (D502), a band's included; absent takes the word back. */
   | { type: 'setHeld'; key: string; held?: boolean }
+  /**
+   * Where the readings there are were taken (`thicknessScope`), said of those alone; absent takes it back. `card`
+   * is the key of one that's open to be typed in.
+   */
+  | { type: 'sayThicknessScope'; scope?: ThicknessScope; card?: string }
+  /** A reading taken off for good, with what was typed in it and what was only said of it. */
+  | { type: 'removeReading'; key: string }
   | { type: 'setCollapsed'; section: SheetSection; collapsed: boolean };
 
 /** The floor for a field when none was configured: everything is a ghost until the eval sets one (§1.4). */
@@ -594,7 +603,8 @@ export function startForEnd(
   return value === startMs ? null : { type: 'setScalar', key: 'skateStartTime', value };
 }
 
-export function sheetReducer(state: ReportSheetState, action: SheetAction): ReportSheetState {
+export function sheetReducer(was: ReportSheetState, action: SheetAction): ReportSheetState {
+  const state = withScopeOf(was);
   const next = withDidntCheck(wholeLakeAlone(state, reduce(state, action), action), action);
   // An end time chosen, or taken back, has the last word on its day too. The sheet's own guess at one has not.
   const guess = action.type === 'select' && action.defaulted === true;
@@ -603,6 +613,74 @@ export function sheetReducer(state: ReportSheetState, action: SheetAction): Repo
     !guess
     ? withoutEndDay(next)
     : next;
+}
+
+/**
+ * *Everywhere I tested* and *At this spot* are said of the readings there when they're pressed, and of no others
+ * (D765): with the last of those gone it's gone too, so one given afterwards never goes out as if it had been
+ * said of that. Another reading beside one of them leaves it standing, as it's about their testing and not one hole.
+ */
+function saidOf(
+  state: ReportSheetState,
+  scope: ThicknessScope | undefined,
+  keys: readonly string[],
+): ReportSheetState {
+  const { thicknessScopeOf: _of, ...rest } = state;
+  const { thicknessScope: _scope, ...scalars } = state.scalars;
+  return scope === undefined || keys.length === 0
+    ? { ...rest, scalars }
+    : { ...rest, scalars: { ...scalars, thicknessScope: scope }, thicknessScopeOf: keys };
+}
+const readingKeys = (state: ReportSheetState): string[] =>
+  selectedChips(state, 'thickness').map((c) => c.key);
+
+/** A draft or a stored report doesn't say which of its readings it was said of: all of them, or with none, nothing. */
+const withScopeOf = (state: ReportSheetState): ReportSheetState =>
+  state.scalars.thicknessScope === undefined || state.thicknessScopeOf !== undefined
+    ? state
+    : saidOf(state, state.scalars.thicknessScope, readingKeys(state));
+
+/**
+ * With `key` taken off for good, or `now` in its place: a band put right is the same ice. The rest stay, one with
+ * nothing in it while it's typed again among them.
+ */
+function unsaidOf(state: ReportSheetState, key: string, now?: string): ReportSheetState {
+  const { thicknessScopeOf: of } = state;
+  if (of === undefined || !of.includes(key)) return state;
+  const left = of.flatMap((k) => (k === key ? (now ?? []) : k));
+  return saidOf(state, state.scalars.thicknessScope, left);
+}
+
+/** The readings there are, as said from where they were: one that's kept back isn't on the screen or the report. */
+const readingsSaid = (state: ReportSheetState): SheetChip<ThicknessReadingInput>[] => {
+  const [from] = selectedValues(state, 'observedFrom');
+  return selectedChips(state, 'thickness').filter((c) => saidFrom(from, c.value));
+};
+
+/** What may be said of where they were taken. */
+export const sheetScopeChoices = (state: ReportSheetState): readonly ThicknessScope[] =>
+  scopeChoices(
+    selectedValues(state, 'observedFrom')[0],
+    readingsSaid(state).map((c) => c.value),
+  );
+
+/**
+ * What they said of where the readings were taken, while one it was said of is still there: what the report says.
+ * `card` is the one open to be typed in, which it may have been said of with nothing in it yet and no other there.
+ */
+export function sheetThicknessScope(
+  state: ReportSheetState,
+  card?: string,
+): ThicknessScope | undefined {
+  const { thicknessScopeOf: of } = state;
+  const { thicknessScope: scope } = state.scalars;
+  const there = readingsSaid(state).map((c) => c.key);
+  const keys = there.length === 0 && card !== undefined && of !== undefined ? [card] : there;
+  return scope !== undefined &&
+    sheetScopeChoices(state).includes(scope) &&
+    keys.some((key) => of?.includes(key) ?? true)
+    ? scope
+    : undefined;
 }
 
 /** *Didn't check* stands until they give a thickness some way, or take a band off. */
@@ -864,6 +942,11 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
       });
 
     case 'setScalar': {
+      if (action.key === 'thicknessScope')
+        return reduce(state, {
+          type: 'sayThicknessScope',
+          scope: action.value as ThicknessScope | undefined,
+        });
       // A start of its own ends the length, even one put back on the very minute the length came to.
       const { givenLength, ...rest } = state;
       return {
@@ -1021,8 +1104,25 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
       return { ...state, scalars: { ...state.scalars, sameAs: left } };
     }
 
-    case 'selectThicknessBand':
-      return withField(state, 'thickness', (field) => {
+    case 'sayThicknessScope': {
+      // Not of one that's out of sight while they weren't on the ice: they'd never know they had.
+      const keys = readingsSaid(state).map((c) => c.key);
+      const { card } = action;
+      const blank = card !== undefined && !readingKeys(state).includes(card) ? [card] : [];
+      const said = saidOf(state, action.scope, [...keys, ...blank]);
+      return { ...said, touchedScalars: { ...state.touchedScalars, thicknessScope: true } };
+    }
+
+    case 'removeReading': {
+      const { key } = action;
+      const there = selectedChips(state, 'thickness').some((c) => c.key === key);
+      const off = there ? reduce(state, { type: 'deselect', field: 'thickness', key }) : state;
+      return unsaidOf(reduce(off, { type: 'typeThickness', key }), key);
+    }
+
+    case 'selectThicknessBand': {
+      const now = action.band === null ? undefined : thicknessBandKey(action.band);
+      const picked = withField(state, 'thickness', (field) => {
         const kept = field.chips.filter((c) => thicknessBandOfKey(c.key) === null);
         const chips =
           action.band === null
@@ -1037,6 +1137,11 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
               ];
         return { ...field, chips, touched: true };
       });
+      return state.fields.thickness.chips.reduce(
+        (so, { key }) => (thicknessBandOfKey(key) === null ? so : unsaidOf(so, key, now)),
+        picked,
+      );
+    }
 
     case 'pickEndDay':
       return action.ms === undefined ? withoutEndDay(state) : { ...state, endDayMs: action.ms };
@@ -1441,14 +1546,16 @@ export function nextPlaceKey(
  * How thick they say it was, as it will be posted. What they picked stays in the state as they left it, so *From
  * shore* back to *On the ice* gives a *Held me* back, as it does how it was (D728).
  */
-export const sheetThickness = (state: ReportSheetState): ReportInput['iceThickness'] =>
-  shownThickness({
+export const sheetThickness = (state: ReportSheetState): ReportInput['iceThickness'] => {
+  const scope = sheetThicknessScope(state);
+  return shownThickness({
     iceThickness: {
       readings: selectedValues(state, 'thickness'),
-      ...(state.scalars.thicknessScope ? { scope: state.scalars.thicknessScope } : {}),
+      ...(scope !== undefined ? { scope } : {}),
     },
     observedFrom: selectedValues(state, 'observedFrom')[0],
   });
+};
 
 const sheetReadings = (state: ReportSheetState): ThicknessReadingInput[] =>
   sheetThickness(state)?.readings ?? [];
@@ -1535,10 +1642,13 @@ export function sheetTakenOffByVantage(state: ReportSheetState): string | null {
   const held = seenOffIce(from) ? readings.find((r) => r.supportable === true) : undefined;
   // As they said it, which was before they said they weren't there: of a figure somebody gave them, *them*.
   const whose = heldTheirs(undefined, held?.method) ? 'theirs' : 'mine';
+  const { thicknessScope: scope } = state.scalars;
+  const { thicknessScopeOf: of } = state;
   const tested =
-    readings.length > 0 &&
-    state.scalars.thicknessScope !== undefined &&
-    !scopeChoices(from).includes(state.scalars.thicknessScope);
+    scope !== undefined &&
+    readingKeys(state).some((key) => of?.includes(key) ?? true) &&
+    scopeChoices(undefined, readings).includes(scope) &&
+    !scopeChoices(from).includes(scope);
   const gone = [
     ...(quality !== undefined && sheetQuality(state) === undefined
       ? [`How was it? no longer says ${SKATE_QUALITY_LABELS[quality]}`]
