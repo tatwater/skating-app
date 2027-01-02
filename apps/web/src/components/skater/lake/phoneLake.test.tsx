@@ -240,6 +240,29 @@ describe('Back to a lake', () => {
     rerender(page());
     expect(snap()).toBe('half');
   });
+
+  it('keeps its height into a bay of it and out again, and Back to the bay does too', () => {
+    fakes.queries.set('subAreas:listForBody', [
+      { _id: 'bay1', name: 'Mascoma North', centroid: { lat: 43.64, lng: -72.15 }, removed: false },
+    ]);
+    at('bays-lake');
+    const first = render(page());
+    fireEvent.click(screen.getByRole('button', { name: 'Show more of Mascoma Lake' }));
+    at('bays-bay', '?sub=bay1');
+    first.rerender(page('sub=bay1'));
+    expect(screen.getByRole('button', { name: 'Show less of Mascoma North' })).toBeInTheDocument();
+    expect(snap()).toBe('full');
+    // The "part of" link, which is a page more.
+    at('bays-lake-again');
+    first.rerender(page());
+    expect(screen.getByRole('button', { name: 'Show less of Mascoma Lake' })).toBeInTheDocument();
+    expect(snap()).toBe('full');
+    first.unmount();
+    act(() => useChromeStore.getState().setPhoneDrawerSnap('half'));
+    at('bays-bay', '?sub=bay1');
+    render(page('sub=bay1'));
+    expect(snap()).toBe('full');
+  });
 });
 
 describe('a lake by the link of one that was merged into it', () => {
