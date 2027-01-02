@@ -1002,10 +1002,10 @@ describe('a new report opened over a page', () => {
   const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
   const pause = () => act(() => new Promise((r) => setTimeout(r, 50)));
   /** Latest, a page opened from it that knows its own way back, and *New report* pressed there. */
-  async function opened(kind: 'memory' | 'browser') {
+  async function opened(kind: 'memory' | 'browser', phone?: boolean) {
     h.openWebDoor.mockImplementation(async () => freshSheet('b1'));
     if (kind === 'browser') await pause();
-    const router = renderAt('/latest', kind);
+    const router = renderAt('/latest', kind, phone);
     await screen.findByText('Latest');
     const state = { ...panelLinkState('latest'), ...reportRowState() };
     await act(async () => router.history.push('/latest?report=r1', state));
@@ -1053,19 +1053,98 @@ describe('a new report opened over a page', () => {
     expect(window.location.search).toBe('?report=r1');
   });
 
-  it('a Post that lands while it asks is its own report, with the page it was over behind', async () => {
-    const { router } = await opened('browser');
+  it.each(['memory', 'browser'] as const)(
+    'posted, it’s the report, and Back is that page as it was, never an empty New report (%s)',
+    async (kind) => {
+      const { router, page } = await opened(kind);
+      act(() => updateSheet((p) => ({ ...p, title: 'Typed', dirty: true })));
+      press('Done');
+      await waitFor(() => expect(router.state.location.href).toBe('/report/rep-9'));
+      await pause();
+      expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
+      await act(async () => router.history.back());
+      await waitFor(() => expect(router.state.location.href).toBe('/latest?report=r1'));
+      expect(router.state.location.state).toEqual(page);
+      await pause();
+      expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
+      // And the next is the page that one was opened from.
+      await act(async () => router.history.back());
+      await waitFor(() => expect(router.state.location.href).toBe('/latest'));
+    },
+  );
+
+  describe.each([
+    ['on a laptop', undefined],
+    ['with a phone’s Back', true],
+  ])('a Post that lands while it asks, %s', (_, phone) => {
+    it.each([
+      ['Close', () => press('Close')],
+      ['the browser’s Back', () => window.history.back()],
+      ['a link', (router: Router) => void router.navigate({ to: '/' } as never)],
+    ] as const)(
+      'with %s held, is its own report, with the page it was over behind',
+      async (_, leave) => {
+        const { router, page } = await opened('browser', phone);
+        act(() => updateSheet((p) => ({ ...p, title: 'Typed', dirty: true })));
+        await act(async () => leave(router));
+        expect(await screen.findByText('Keep this draft?')).toBeInTheDocument();
+        await pause();
+        fireEvent.click(screen.getByRole('button', { name: 'Done', hidden: true }));
+        await waitFor(() => expect(router.state.location.pathname).toBe('/report/rep-9'));
+        await pause();
+        expect(window.location.pathname).toBe('/report/rep-9');
+        expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
+        await act(async () => window.history.back());
+        await waitFor(() => expect(router.state.location.href).toBe('/latest?report=r1'));
+        expect(router.state.location.state).toEqual(page);
+        await pause();
+        expect(window.location.search).toBe('?report=r1');
+      },
+    );
+  });
+});
+
+describe('a sheet landed on by its own address', () => {
+  const pause = () => act(() => new Promise((r) => setTimeout(r, 50)));
+  const done = async (url: string, kind: 'memory' | 'browser', edit: boolean) => {
+    h.openWebDoor.mockImplementation(async () =>
+      edit ? { ...freshSheet('b1'), mode: { kind: 'edit', reportId: 'rep-9' } } : freshSheet('b1'),
+    );
+    if (kind === 'browser') await pause();
+    const router = renderAt(url, kind);
+    await screen.findByTestId('sheet');
     act(() => updateSheet((p) => ({ ...p, title: 'Typed', dirty: true })));
-    press('Close');
-    expect(await screen.findByText('Keep this draft?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(router.state.location.href).toBe('/report/rep-9'));
     await pause();
-    fireEvent.click(screen.getByRole('button', { name: 'Done', hidden: true }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/report/rep-9'));
-    await pause();
-    expect(window.location.pathname).toBe('/report/rep-9');
     expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
-    await act(async () => router.history.back());
-    await waitFor(() => expect(router.state.location.href).toBe('/latest?report=r1'));
+    return router;
+  };
+
+  it.each([
+    ['memory', '/latest?report=r1&post=new&postBody=b1', '/latest?report=r1', false],
+    ['browser', '/latest?report=r1&post=new&postBody=b1', '/latest?report=r1', false],
+    ['browser', '/?post=new', '/', false],
+    ['browser', '/latest?post=rep-9', '/latest', true],
+  ] as const)(
+    'posted or saved, leaves that page under the report (%s, %s)',
+    async (kind, url, page, edit) => {
+      const router = await done(url, kind, edit);
+      await act(async () => router.history.back());
+      await waitFor(() => expect(router.state.location.href).toBe(page));
+      await pause();
+      expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
+      if (kind === 'browser') {
+        expect(`${window.location.pathname}${window.location.search}`).toBe(page);
+      }
+    },
+  );
+
+  it('saved over the report’s own page, is that page, and not it twice', async () => {
+    const router = await done('/report/rep-9?post=rep-9', 'browser', true);
+    expect(router.history.canGoBack()).toBe(false);
+    expect(window.location.pathname).toBe('/report/rep-9');
+    expect(window.location.search).toBe('');
   });
 });
 
