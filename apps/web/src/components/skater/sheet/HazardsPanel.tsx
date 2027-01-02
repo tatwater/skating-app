@@ -3,6 +3,7 @@ import {
   bundledIds,
   drawnHazardOf,
   earlierAnswerLine,
+  emptyHazardList,
   givenAnswerNote,
   type HazardVerdict,
   hazardAnswers,
@@ -10,7 +11,6 @@ import {
   hazardTags,
   hazardTypeLabel,
   howFarOff,
-  NO_KNOWN_HAZARDS,
   PASSED_VERDICTS,
   type PassedHazard,
   type PassedTrackPoint,
@@ -360,10 +360,18 @@ export function HazardsPanel({
         // There are some, and on a slow connection a report could be posted before they're asked about.
         <SheetHint>Looking up the hazards here…</SheetHint>
       ) : body && body.hazards.length === 0 && body.loading !== true ? (
-        // An empty list is where silence would read as an all-clear (D3): the shared sentence says
-        // what it means — nobody has reported one — and what it doesn't.
+        // An empty list is where silence would read as an all-clear (D3): the shared words say what it means, and what
+        // it doesn't. Of an accident, a sheet knows only what its own report says.
         <SheetHint>
-          <KeptWhole>{unbroken(NO_KNOWN_HAZARDS)}</KeptWhole>
+          <KeptWhole>
+            {unbroken(
+              emptyHazardList({
+                hazards: 0,
+                features: 0,
+                wentThrough: sheet.scalars.accident !== undefined,
+              }) ?? '',
+            )}
+          </KeptWhole>
         </SheetHint>
       ) : null}
       {/* Outside the list, so a second press on it lands on none of the rows it brings in. */}

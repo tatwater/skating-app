@@ -20,7 +20,7 @@ import {
 import { pairQuads, SkaterPair } from '../storySupport';
 import { InsetCard, PanelColumn } from './InsetCard';
 import { REPORT_PAT } from './panelFixtures';
-import { wordsOver } from './pictureFixtures';
+import { whereSomeoneWentThrough, wordsOver } from './pictureFixtures';
 import { NOT_ON_THE_MAP } from './pictureModel';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
 import { trackKeyTitle } from './reportMap';
@@ -272,6 +272,32 @@ export const NoKnownHazards: Story = withNoneOnIt(
 
 /** The report lists a ridge that the map doesn't have: it says so, and never that none is known. */
 export const OnlyInTheReport: Story = withNoneOnIt(REPORT_PAT, NOT_ON_THE_MAP);
+
+/** Someone went through there lately: the card says so at its head, and the key never says that none is known. */
+export const SomeoneWentThrough: Story = {
+  render: () => (
+    <SkaterPair columns="one">
+      {(mode) => (
+        <ReportPage
+          mode={mode}
+          credit="Garmin fēnix 8"
+          data={whereSomeoneWentThrough(REPORT_PAT)}
+          onMap={[]}
+        />
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const map = one(quad, '[data-slot="story-map"]');
+      await expect(one(map, '[data-slot="track-key"]')).toBeVisible();
+      await expect(map.querySelector('[data-slot="map-hazard-words"]')).toBeNull();
+      await expect(within(quad).getByText(/^Someone went through the ice/)).toBeVisible();
+      await expect(quad).not.toHaveTextContent(/No known hazards/);
+      await expectClear(map);
+    }
+  },
+};
 
 /** A track from a phone or a GPX file: the key names the track alone. */
 export const NoDevice: Story = {

@@ -453,6 +453,17 @@ describe('HazardsPanel', () => {
     expect(document.body.textContent).not.toMatch(/all clear|no open hazards/i);
   });
 
+  it('never says none is known in a report that someone went through the ice', () => {
+    renderPanel(bodyWith([]), {
+      pre: [{ type: 'setScalar', key: 'accident', value: { who: ['me'] } }],
+    });
+    // Not "see above": over it is the author's own section, and no notice.
+    expect(
+      screen.getByText('No hazards are marked on this lake now, but someone went through the ice.'),
+    ).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/No known hazards/);
+  });
+
   it('asks about others’ hazards nearest the put-in first, never the author’s own', () => {
     renderPanel(
       bodyWith([

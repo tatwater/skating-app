@@ -18,6 +18,7 @@ import { CARD_KATE_BLOCKED, CARD_PAT, CARD_SARAH } from '../panels/panelFixtures
 import { restoreFocus } from '../panels/panelNavigation';
 import { type Mode, SkaterPair } from '../storySupport';
 import { IceHistoryView, LinksView, PublicAccessView, TermList } from './AboutTab';
+import { AccidentHereView } from './AccidentHere';
 import { ActionPane } from './ActionPane';
 import { AlertStripView } from './AlertStrip';
 import { HazardListView } from './HazardList';
@@ -212,15 +213,18 @@ function LakeFrame({
 function ReportsBody({
   container,
   empty = false,
+  wentThrough = false,
 }: {
   container: HTMLElement | null;
   empty?: boolean;
+  wentThrough?: boolean;
 }) {
   return (
     <TabStack>
       <HazardListView
         hazards={empty ? [] : [NARROWS]}
         features={[]}
+        wentThrough={wentThrough}
         now={NOW}
         hrefFor={(id) => `/hazard/${id}`}
         onOpen={(_, e) => e.preventDefault()}
@@ -394,6 +398,44 @@ export const NoKnownHazards: Story = {
       await expectNotBySafe(words);
     }
     await expect(q.queryByRole('button', { name: 'About known hazards' })).toBeNull();
+  },
+};
+
+/** With none up where someone went through the ice, it says both, and where to read of it: right over the list. */
+export const NoHazardsButSomeoneWentThrough: Story = {
+  render: () => (
+    <SkaterPair height="38rem">
+      {(_, c) => (
+        <LakeFrame
+          header={<LakeHeader {...MASCOMA_HEADER} />}
+          alert={
+            <AccidentHereView
+              accident={{
+                reportId: 'r-accident' as never,
+                at: NOW - DAY,
+                skateEndTime: NOW - DAY,
+                timeZone: 'America/New_York',
+              }}
+              now={NOW}
+              link={{ href: '/report/r-accident', onClick: (e) => e.preventDefault() }}
+            />
+          }
+        >
+          <ReportsBody container={c} empty wentThrough />
+        </LakeFrame>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const quad = darkQuad(canvasElement);
+    const words = within(quad).getByText(
+      'No hazards are marked on this lake now, but someone went through the ice. See above.',
+    );
+    const notice = must(quad.querySelector('[data-slot="lake-accident"]'));
+    await expect(notice.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      words.getBoundingClientRect().top,
+    );
+    await expect(quad.textContent).not.toContain('No known hazards');
   },
 };
 

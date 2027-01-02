@@ -94,6 +94,11 @@ export interface ReportTold {
   listed: readonly unknown[];
   /** Its author marked thin ice there that day. */
   thinIceMarked: boolean;
+  /**
+   * That someone went through the ice on the lake lately, as another report tells: the page's own line on it, over its
+   * map. It isn't this report's to tell of, but with it none is never what's known.
+   */
+  accidentHere: string | null;
 }
 
 /**
@@ -102,7 +107,11 @@ export interface ReportTold {
  * accident nobody placed. Over a lake with no hazard up, a report with any of these must not be followed by
  * *No known hazards*.
  */
-export const tellsOfHazards = ({ report, listed, thinIceMarked }: ReportTold): boolean =>
+export const tellsOfHazards = ({
+  report,
+  listed,
+  thinIceMarked,
+}: Omit<ReportTold, 'accidentHere'>): boolean =>
   listed.length > 0 ||
   thinIceMarked ||
   report.accident !== undefined ||

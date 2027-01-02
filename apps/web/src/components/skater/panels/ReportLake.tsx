@@ -5,6 +5,7 @@ import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
+import { KeptWhole, Sentences } from '../../kit/sentences';
 
 import { ACCIDENT_LINK, AccidentLine } from '../accident/AccidentLine';
 import { LAKE_TAB_LABELS, type LakeTab } from '../lake/lakeSearch';
@@ -18,6 +19,11 @@ export interface ReportLakeData {
   subAreaId?: string;
   /** "4 more known hazards on Lake Morey", or `null` with none: which is never said (D3). */
   others: string | null;
+  /**
+   * What's said with no hazard on the lake's map, where nothing else on the screen says it (`noneLine`): on a
+   * phone, whose full map has no words over it. Never beside hazards the report lists, or a count of the lake's.
+   */
+  none?: string | null;
   /** Someone went through the ice on it lately, as another report tells. Names nobody. */
   accident: { line: string; reportId: string } | null;
 }
@@ -86,8 +92,19 @@ export function ReportLakeAccident({ accident }: { accident: ReportLakeData['acc
 }
 
 /** What else is known on the lake now: Gli's to say and not the author's, so never among their own hazards. */
-export function ReportLakeHazards({ lake: { bodyId, others } }: { lake: ReportLakeData }) {
-  if (others === null) return null;
+export function ReportLakeHazards({ lake: { bodyId, others, none } }: { lake: ReportLakeData }) {
+  if (others === null)
+    return none == null ? null : (
+      <section
+        data-slot="report-lake"
+        aria-label="This lake now"
+        className="text-assist leading-snug text-fg2"
+      >
+        <KeptWhole>
+          <Sentences>{none}</Sentences>
+        </KeptWhole>
+      </section>
+    );
   return (
     <section data-slot="report-lake" aria-label="This lake now" className="flex text-assist">
       {/* The whole lake's, as they were counted. */}
