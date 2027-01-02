@@ -180,13 +180,15 @@ describe('an edit', () => {
 
   it('never sends a field nobody touched', () => {
     fc.assert(
-      fc.property(fc.string({ maxLength: 40 }), fc.boolean(), (notes, weakView) => {
+      fc.property(fc.string({ maxLength: 40 }), fc.boolean(), fc.boolean(), (...changed) => {
+        const [notes, weakView, newestOnly] = changed;
         const edits = editsOf(
           BEACH.camera,
-          { ...draftOf(BEACH.camera, CAM_NOW), notes, weakView },
+          { ...draftOf(BEACH.camera, CAM_NOW), notes, weakView, newestOnly },
           CAM_NOW,
         );
-        expect(Object.keys(edits).every((k) => ['notes', 'weakView'].includes(k))).toBe(true);
+        const may = ['notes', 'weakView', 'newestOnly'];
+        expect(Object.keys(edits).every((k) => may.includes(k))).toBe(true);
       }),
     );
   });

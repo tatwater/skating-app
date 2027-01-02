@@ -75,6 +75,7 @@ export function staffCam(
       _id,
       name,
     },
+    earlierPictures: 31,
     recent: [],
     troubles: [],
     usualIntervalMs: HOUR / 6,

@@ -260,6 +260,14 @@ export function CamForm({
                 onChange={(e) => set({ lookedOn: e.currentTarget.value })}
               />
             </Field>
+            {(kind === 'still' || kind === 'feed') && (
+              <CheckboxRow
+                label="Show only its newest picture"
+                description="Skaters can’t look back through its last day. Saving this deletes the earlier pictures we have."
+                checked={draft.newestOnly}
+                onCheckedChange={(newestOnly) => set({ newestOnly })}
+              />
+            )}
           </div>
         </Section>
         <Section title="Staff only">

@@ -21,6 +21,7 @@ import { CamPicture } from '../../../cams/CamPicture';
 import { standingOf } from '../../../cams/camStanding';
 import type { StaffCam } from '../../../cams/camTypes';
 import {
+  dayWords,
   HIDDEN_WORDS,
   OWNER_NO_WORDS,
   PERMISSION_WORDS,
@@ -73,6 +74,7 @@ export function CamCard({
 }) {
   const { camera } = cam;
   const at = useCameraClock(now, cam.servedAt);
+  const day = dayWords(cam);
   const { ownerNo, hidden, saidOff, permission, pin, direction, privateHome } = camera;
   const [asking, setAsking] = useState<'yes' | 'remove' | null>(null);
   const [sending, setSending] = useState(false);
@@ -158,6 +160,7 @@ export function CamCard({
         <FactList
           rows={[
             { label: 'Showing', value: seesWords(cam, at) },
+            ...(day === null ? [] : [{ label: 'Day back', value: day }]),
             ...(wrong.length > 0
               ? [
                   {

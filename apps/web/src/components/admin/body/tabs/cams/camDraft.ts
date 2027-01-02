@@ -41,6 +41,8 @@ export interface CamDraft {
   lookedOn: string;
   privateHome: boolean;
   weakView: boolean;
+  /** No day back: only the picture that's up now. */
+  newestOnly: boolean;
   /** Why we don't link to its page. Cleared, skaters get the link. */
   noLink: string;
   toConfirm: string;
@@ -64,6 +66,7 @@ export const emptyDraft = (now: number): CamDraft => ({
   lookedOn: isoDay(now),
   privateHome: false,
   weakView: false,
+  newestOnly: false,
   noLink: '',
   toConfirm: '',
   notes: '',
@@ -102,6 +105,7 @@ export function draftOf(camera: Camera, now: number): CamDraft {
     lookedOn: isoDay(permission?.lookedAt ?? now),
     privateHome: camera.privateHome === true,
     weakView: camera.weakView === true,
+    newestOnly: camera.newestOnly === true,
     noLink: camera.noLink ?? '',
     toConfirm: camera.toConfirm ?? '',
     notes: camera.notes ?? '',
@@ -234,6 +238,7 @@ export function fieldsOf(draft: CamDraft, now: number): CamFields {
     }),
     ...(draft.privateHome && { privateHome: true }),
     ...(draft.weakView && { weakView: true }),
+    ...(draft.newestOnly && { newestOnly: true }),
   };
 }
 
