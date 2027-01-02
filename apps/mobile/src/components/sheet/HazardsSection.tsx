@@ -1,10 +1,10 @@
 import { api } from '@skating/convex/api';
 import {
   bundledIds,
+  emptyHazardList,
   givenAnswerNote,
   hazardTypeLabel,
   type LatLng,
-  NO_KNOWN_HAZARDS,
   NOTHING_OFFERED,
   type OfferedList,
   offeredHazards,
@@ -233,7 +233,16 @@ export function HazardsSection({
           <SheetHint>Only what you answer is sent. Not answering is not a vote.</SheetHint>
         </YStack>
       ) : body && body.hazards.length === 0 ? (
-        <SheetHint>{unbroken(NO_KNOWN_HAZARDS)}</SheetHint>
+        // Of an accident, a sheet knows only what its own report says.
+        <SheetHint>
+          {unbroken(
+            emptyHazardList({
+              hazards: 0,
+              features: 0,
+              wentThrough: sheet.scalars.accident !== undefined,
+            }) ?? '',
+          )}
+        </SheetHint>
       ) : null}
     </SheetSection>
   );

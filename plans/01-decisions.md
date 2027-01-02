@@ -7708,7 +7708,10 @@ read as all-clear. The string lives in `packages/core/src/hazardCopy.ts` beside 
 so web, mobile and the console render the same words — one rule, one home. Mobile's lists adopt
 the tooltip form when they are next touched; the copy module is shared from day one.
 
-**Related:** D3, D240; B03 §1.1.
+**Amended 2027-01-01:** the empty state doesn't say that none is known where someone went through the ice lately (D503). Its words
+there are in D690.
+
+**Related:** D3, D240, D503, D690; B03 §1.1.
 
 ## D238 — The web at launch: signed in only, and what the web never does (B03)
 **Decided** 2026-11-07 (founder). Two calls that bound the skater web rebuild:
@@ -17733,10 +17736,24 @@ report's track with its credit, and its photos by number.
   report under put-ins. On a lake the picture shows whole, it's framed as the lake's own page is, and opening a report from there
   doesn't move it. On a phone it always goes to what the report drew, and to the hazards it lists. Beside a column, a hazard opened
   from it keeps that frame, and closing the report goes back to the view its lake was left at.
-- **The full map says the same words on hazards**, in its key, and over the report's sheet on a phone: with none known, or with some
-  that only the report tells of. One rule words both (`noneLine`), from everything the report lists under *Hazards*, whatever has
-  become of it since. Gone in to a part with none of the lake's hazards in view, it counts them: *4 known hazards are outside this
-  view*, until one is. Until the lake is drawn it says *Loading the map and its hazards…*, and nothing of any hazard.
+- **Beside a column, the full map's key says the same words on hazards**: with none known, or with some that only the report tells
+  of. One rule words both (`noneLine`), from everything the report lists under *Hazards*, whatever has become of it since. Gone in to
+  a part with none of the lake's hazards in view, it counts them: *4 known hazards are outside this view*, until one is. Until the
+  lake is drawn and all of that is read it says *Loading the map and its hazards…*, and nothing of any hazard.
+- **On a phone no words lie over the full map** (the founder, 2027-01-01, on seeing them there: people get the idea, and a warning in
+  that place is intrusive). The same line is in the report's card instead, quietly, under its author's words and where its hazards
+  would be. It's there once, and only where nothing else on the screen says it: not under the small map over Latest, which has it, nor
+  with hazards listed, or the lake's others counted. Those out of view aren't counted on a phone. The map still says
+  that it's loading, or it would look clear (D3), until the lake is drawn and its hazards, its spots weak every season and the
+  report's own list are read.
+- **Nor does any of them say none is known where someone went through the ice lately**, as another report tells (D655). The page says
+  so right over the small map, and at the head of the card beside or over the full one, so nothing more is said under it. The small
+  map's name has that line for somebody who can't see it. What the lake is known for, and hazards only the report has, are still said.
+  **The lake's own page can't be silent**, since its list has *Known hazards* for a title. With none up, under that notice, it says *No
+  hazards are marked on this lake now, but someone went through the ice. See above.* A bay's page says where each was: *in this bay*, and
+  *on this lake*. The report form says it of an accident in the report being written, without *See above*. With no accident a bay's page
+  speaks only for the bay: *No known hazards in this bay. That does not mean the ice is safe — only that nobody has reported one here.*
+  The founder approved these words on 2027-01-01. One rule decides them all (`knownHere`).
 - **Back from the full map**, the report is where it was read to, and a key goes on from the picture.
 - **Not on it:** put-ins, depth and place names. The full map has them.
 

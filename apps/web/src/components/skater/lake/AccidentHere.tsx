@@ -1,7 +1,7 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { ACCIDENT_READ, accidentHereLine } from '@skating/core';
-import { useQuery } from 'convex/react';
+import { useConvexAuth, useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 import { useMemo } from 'react';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
@@ -45,6 +45,19 @@ export function AccidentHereView({
   );
 }
 
+/**
+ * The accident this page tells of: `null` with none, and `undefined` until that's known. Nobody signed out is told of
+ * one (B07), so for them it's none, and nothing waits for it.
+ */
+export function useAccidentHere(waterBodyId: string): AccidentHereData | null | undefined {
+  const { isAuthenticated, isLoading } = useConvexAuth();
+  const accident = useQuery(
+    api.accidents.forBody,
+    useSignedInArgs({ waterBodyId: waterBodyId as Id<'waterBodies'> }),
+  );
+  return isAuthenticated || isLoading ? accident : null;
+}
+
 export function AccidentHere({
   waterBodyId,
   linkTo,
@@ -53,10 +66,7 @@ export function AccidentHere({
   linkTo: (reportId: string) => HeaderLink;
 }) {
   const now = useMemo(() => Date.now(), []);
-  const accident = useQuery(
-    api.accidents.forBody,
-    useSignedInArgs({ waterBodyId: waterBodyId as Id<'waterBodies'> }),
-  );
+  const accident = useAccidentHere(waterBodyId);
   if (accident === undefined || accident === null) return null;
   return <AccidentHereView accident={accident} now={now} link={linkTo(accident.reportId)} />;
 }

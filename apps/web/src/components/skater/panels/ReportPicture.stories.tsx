@@ -31,6 +31,7 @@ import {
   pictureHazard,
   spotAt,
   toldBy,
+  whereSomeoneWentThrough,
 } from './pictureFixtures';
 import { LOADING_MAP, NOT_ON_THE_MAP, PART_OF_LAKE } from './pictureModel';
 import { RatingsRowView } from './RatingsRow';
@@ -384,6 +385,58 @@ export const NoneKnownOnAPhone: Story = {
         'That does not mean the ice is safe.',
       ]);
       await expectNotBySafe(line, true);
+    }
+  },
+};
+
+/** The page's line on it is right over the map, and never with *No known hazards* under that. */
+async function expectSaidOver(page: HTMLElement) {
+  const picture = await pictureIn(page);
+  const line = must(page.querySelector('[data-attr="accident-line"]')).getBoundingClientRect();
+  await expect(line.height).toBeGreaterThan(0);
+  const gap = picture.getBoundingClientRect().top - line.bottom;
+  await expect(gap).toBeGreaterThanOrEqual(0);
+  await expect(gap).toBeLessThanOrEqual(8);
+  await expect(picture.querySelector('[data-slot="report-picture-none"]')).toBeNull();
+  await expect(page).not.toHaveTextContent(/No known hazards/);
+  return line;
+}
+
+/** No hazard is up, but someone went through there lately: what's said of it is over the map, and nothing under. */
+export const SomeoneWentThrough: Story = {
+  render: () => (
+    <SkaterPair height="48rem">
+      {() => <Open data={whereSomeoneWentThrough(PAT)} hazards={[]} />}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) await expectSaidOver(quad);
+  },
+};
+
+/** On a phone, before anybody scrolls, it's in view with as much of the map as is. */
+export const SomeoneWentThroughOnAPhone: Story = {
+  tags: ['!dev'],
+  render: () => (
+    <div className="h-dvh w-full">
+      <Open data={whereSomeoneWentThrough(PAT)} hazards={[]} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const page = canvasElement.ownerDocument.body;
+    for (const [width, height] of [
+      [320, 568],
+      [360, 640],
+      [390, 844],
+    ] as const) {
+      await phoneScreen(width, height);
+      await settled(must(page.querySelector<HTMLElement>('[data-slot="panel-drawer"]')));
+      const line = await expectSaidOver(page);
+      const body = must(page.querySelector('[data-slot="panel-drawer-body"]'));
+      const view = body.getBoundingClientRect();
+      await expect(body.scrollTop).toBe(0);
+      await expect(line.top).toBeGreaterThanOrEqual(view.top);
+      await expect(line.bottom).toBeLessThanOrEqual(view.bottom);
     }
   },
 };

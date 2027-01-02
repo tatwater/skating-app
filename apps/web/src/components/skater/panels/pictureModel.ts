@@ -5,6 +5,7 @@ import {
   bboxIntersects,
   clipFootprintToBody,
   type HazardFreshness,
+  knownHere,
   type LatLng,
   type LngLat,
   lineToPath,
@@ -418,7 +419,8 @@ export function featuresLine(types: readonly string[]): string | null {
 /**
  * Under a picture with no hazard on it: an empty one under *Good* would look like a clear lake. Never where some
  * are outside it or there may be more, which the line on the picture says ({@link footLine}), nor beside a plate in
- * the warning's color, which says what was found.
+ * the warning's color, which says what was found, nor on a page that says someone went through the ice there: that's
+ * right over the small map, and it's the last thing to follow with *No known hazards*.
  *
  * Both of a report's maps say this, its small one and its full one. What the report tells of and what the lake is
  * known for aren't optional: a caller without them can't say that none is known.
@@ -439,15 +441,28 @@ export const noneLine = ({
   if (tellsOfHazards(told)) return NOT_ON_THE_MAP;
   const known = featuresLine(features.types);
   if (known !== null) return known;
-  return readings.dots.some(({ thin }) => thin) ? null : NO_KNOWN_HAZARDS_SHORT;
+  const here = knownHere({
+    hazards: shown,
+    features: features.types.length,
+    wentThrough: told.accidentHere !== null,
+  });
+  return here !== 'none' || readings.dots.some(({ thin }) => thin) ? null : NO_KNOWN_HAZARDS_SHORT;
 };
+
+/**
+ * The same words in a report's card, with a full map that has none over it: a phone's (D690). Not what it says while
+ * it's loading, nor beside hazards the report lists, which say it all.
+ */
+export const noneInCard = (words: string | null, told: ReportTold | null): string | null =>
+  told === null || told.listed.length > 0 || words === LOADING_MAP ? null : words;
 
 /** Said of a picture that goes in to what was drawn: without it, its edge could pass for the lake's. */
 export const PART_OF_LAKE = 'Part of the lake';
 
 /**
  * What the picture shows, for somebody who can't see it: "Map of Lake Morey: 6 hazards known now, 3 photos". With
- * no hazard known it says the line under it, and never that there are none and no more (D3).
+ * no hazard known it says the line under it, or that someone went through there, which is drawn over it: never that
+ * there are none and no more (D3).
  */
 export function pictureWords(
   lake: string,
@@ -468,7 +483,11 @@ export function pictureWords(
       ? [`${counted(picture.features.types.length, 'spot', 'spots')} weak every season`]
       : []),
   ];
-  const foot = footLine(picture) ?? noneLine(picture)?.replace(/\.$/, '');
+  const foot = (
+    footLine(picture) ??
+    noneLine(picture) ??
+    (picture.shown === 0 ? picture.told.accidentHere : null)
+  )?.replace(/\.$/, '');
   return [
     `Map of ${picture.partOfLake ? 'part of ' : ''}${lake}${parts.length > 0 ? `: ${parts.join(', ')}` : ''}`,
     ...(foot ? [foot] : []),
