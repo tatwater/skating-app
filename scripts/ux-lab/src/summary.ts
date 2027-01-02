@@ -25,6 +25,10 @@ export interface StepRecord {
   timing: StepTiming | null;
   consoleErrors: string[];
   failedRequests: string[];
+  /** What the app's crash screen said, when it was the lab that crashed the page (`lab RUN crash`). */
+  crashedByTheLab?: string;
+  /** The signal was off when the step ended (`lab RUN offline on`). */
+  network?: 'off';
   error?: string;
 }
 
@@ -46,8 +50,8 @@ function slowest(steps: readonly StepRecord[], of: (t: StepTiming) => number | n
     .slice(0, n);
 }
 
-/** The step kinds that touch nothing: the lab opening or being told something, a tester looking or waiting. */
-const NOT_INPUTS = new Set(['start', 'look', 'wait', 'dialogs']);
+/** The step kinds that aren't the person's: the lab opening, or told or made to do something, a tester looking or waiting. */
+const NOT_INPUTS = new Set(['start', 'look', 'wait', 'dialogs', 'offline', 'block', 'crash']);
 
 /**
  * What the person did: every step that pressed, moved, typed or handed something over, and wasn't
@@ -62,6 +66,19 @@ export function userInputsOf(steps: readonly Pick<StepRecord, 'kind' | 'error'>[
     total += 1;
   }
   return { total, byKind };
+}
+
+/** Each time the lab had the signal off: the first and the last step that ended without it. */
+function signalOff(steps: readonly StepRecord[]) {
+  const times: { from: number; to: number }[] = [];
+  let off = false;
+  for (const { step, network } of steps) {
+    const now = times.at(-1);
+    if (network === 'off' && off && now) now.to = step;
+    else if (network === 'off') times.push({ from: step, to: step });
+    off = network === 'off';
+  }
+  return times;
 }
 
 export function summarize(
@@ -94,6 +111,11 @@ export function summarize(
     steps: steps.length,
     inputs,
     commandsRefused: steps.filter((s) => s.error !== undefined).length,
+    // None of these is a fault of the app's.
+    crashesByTheLab: steps.flatMap((s) =>
+      s.crashedByTheLab === undefined ? [] : [{ step: s.step, screen: s.crashedByTheLab }],
+    ),
+    signalOffByTheLab: signalOff(steps),
     consoleErrors: steps.flatMap((s) => s.consoleErrors.map((text) => ({ step: s.step, text }))),
     failedRequests: steps.flatMap((s) => s.failedRequests.map((text) => ({ step: s.step, text }))),
     timing: {
