@@ -2,9 +2,9 @@ import {
   openPostSheet,
   POST_MAX_REPORTS,
   type PostSheet,
-  postRefusals,
   type SheetReport,
   sheetReducer,
+  sheetRefusals,
   timelineModel,
   updateReport,
 } from '@skating/core';
@@ -140,7 +140,7 @@ function Frame({
   const [active, setActive] = useState(open);
   const [asked, setAsked] = useState<PostSheet['reports'][number] | null>(null);
   const [gone, setGone] = useState<string[]>([]);
-  const standing = postRefusals(post(lakes), NOW);
+  const standing = sheetRefusals(post(lakes), NOW);
   return (
     <SheetSlotsProvider value={{ anotherReport: (p) => <AnotherReport {...p} /> }}>
       <div data-phone={phone ? '' : undefined} className="flex h-svh flex-col bg-bg">
@@ -610,7 +610,7 @@ export const RefusedWithTenLakes: Story = {
       lakes={10}
       phone={false}
       refused
-      foot={{ message: refusalMessage(postRefusals(post(10), NOW), 10), onMessage: goThere }}
+      foot={{ message: refusalMessage(sheetRefusals(post(10), NOW), 10), onMessage: goThere }}
     />
   ),
   play: async () => {

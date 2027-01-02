@@ -194,9 +194,12 @@ export const OnAPhone: StoryObj = {
   },
 };
 
+/** Somewhere they got on: without one there's nothing for the switch to show or hide. */
+const SOMEWHERE: SheetAction[] = [{ type: 'setScalar', key: 'parkingAreaId', value: 'parking-3' }];
+
 /** The switch over where they got on, and all that's printed under it, in one look at the narrowest phone. */
 export const TheSwitchOnANarrowPhone: StoryObj = {
-  render: () => <Sheet phone />,
+  render: () => <Sheet phone said={SOMEWHERE} />,
   play: async ({ canvasElement }) => {
     await phoneScreen(320, 568);
     const c = within(canvasElement);
@@ -219,7 +222,7 @@ export const TheSwitchOnANarrowPhone: StoryObj = {
 
 /** The same beside a map, where the words are a tip: off, one line of it is printed and the switch stays put. */
 export const TheSwitchBesideAMap: StoryObj = {
-  render: () => <Sheet phone={false} />,
+  render: () => <Sheet phone={false} said={SOMEWHERE} />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     const box = c.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL });
@@ -238,6 +241,33 @@ export const TheSwitchBesideAMap: StoryObj = {
     );
   },
 };
+
+/** *Where did you get on?* and the chip that answers it sit on one line of type, whatever their sizes (D784). */
+const onOneLine = (phone: boolean): StoryObj => ({
+  render: () => <Sheet phone={phone} body={SMALL} said={AT_STATE} />,
+  play: async ({ canvasElement }) => {
+    if (phone) await phoneScreen(390, 844);
+    await document.fonts.ready;
+    const c = within(canvasElement);
+    /** Where its line of type stands: a box with no height, put in beside the words. */
+    const baseline = (el: Element) => {
+      const words = must([...el.childNodes].find((node) => node instanceof Text));
+      const line = document.createElement('span');
+      const mark = document.createElement('span');
+      mark.style.cssText = 'display: inline-block; width: 0; height: 0';
+      words.replaceWith(line);
+      line.append(mark, words);
+      const { bottom } = mark.getBoundingClientRect();
+      line.replaceWith(words);
+      return bottom;
+    };
+    const question = c.getByText('Where did you get on?');
+    const chosen = must(c.getByText('State launch'));
+    await expect(Math.abs(baseline(question) - baseline(chosen))).toBeLessThan(1);
+  },
+});
+export const TheSpotOnItsQuestionsLine = onOneLine(false);
+export const TheSpotOnItsQuestionsLineOnAPhone = onOneLine(true);
 
 /** A launch pressed on the map: *Done* is still where it was for the next press. */
 export const ChosenOnTheMapBeside: StoryObj = {

@@ -44,6 +44,7 @@ import {
   sectionsFilled,
   sendPhotoToAccess,
   sheetLabel,
+  sheetRefusals,
   toPostDraft,
   unassignedPhotos,
   unplacePhotoByHand,
@@ -558,6 +559,84 @@ describe('postSheetForEdit', () => {
       sheet: sheetFromReport({ ...seed, iceTypes: [{ type: 'black_ice', note: `${long}y` }] }, NOW),
     }));
     expect(postRefusals(grown, NOW)[0]?.message).toContain(`shorten it to ${long.length} or fewer`);
+  });
+});
+
+describe('sheetRefusals: the website’s three questions (D783)', () => {
+  const answered = (actions: SheetAction[], mode?: PostSheet['mode']): PostSheet => {
+    const post = openPostSheet('page', { waterBodyId: 'wb1', bodyName: 'Lake Morey' }, NOW, mint);
+    return {
+      ...post,
+      ...(mode ? { mode } : {}),
+      reports: post.reports.map((r) => ({
+        ...r,
+        sheet: [
+          {
+            type: 'select',
+            field: 'endTime',
+            key: 'chosen',
+            value: { ms: NOW - 3600e3, precision: 'minute' },
+          } as SheetAction,
+          {
+            type: 'select',
+            field: 'iceTypes',
+            key: 'black_ice',
+            value: { type: 'black_ice' },
+          } as SheetAction,
+          ...actions,
+        ].reduce(sheetReducer, r.sheet),
+      })),
+    };
+  };
+  const good = { type: 'select', field: 'quality', key: 'good', value: 'good' } as SheetAction;
+  const from = (value: string) =>
+    ({ type: 'select', field: 'observedFrom', key: value, value }) as SheetAction;
+
+  it('asks the website for what the phone posts without', () => {
+    const post = answered([good]);
+    expect(postRefusals(post, NOW)).toEqual([]);
+    expect(sheetRefusals(post, NOW)).toMatchObject([
+      {
+        gaps: ['howSeen', 'audience'],
+        message: 'Before this can post, add how you saw it and who it’s for.',
+      },
+    ]);
+  });
+
+  it('asks nothing more from shore, and nothing of an edit', () => {
+    expect(sheetRefusals(answered([from('shore')]), NOW)).toEqual([]);
+    expect(sheetRefusals(answered([], { kind: 'edit', reportId: 'r' }), NOW)).toEqual([]);
+  });
+
+  it('refuses for everything the phone’s does, whatever they’ve said', () => {
+    fc.assert(
+      fc.property(
+        fc.subarray([
+          good,
+          from('on_ice'),
+          from('secondhand'),
+          {
+            type: 'select',
+            field: 'suitability',
+            key: 'dont_go',
+            value: 'dont_go',
+          } as SheetAction,
+          { type: 'setScalar', key: 'accident', value: { who: [] } } as SheetAction,
+          { type: 'deselect', field: 'endTime', key: 'chosen' } as SheetAction,
+          { type: 'deselect', field: 'iceTypes', key: 'black_ice' } as SheetAction,
+        ]),
+        (actions) => {
+          const post = answered(actions);
+          const web = sheetRefusals(post, NOW).flatMap((r) => r.gaps);
+          for (const gap of postRefusals(post, NOW).flatMap((r) => r.gaps))
+            expect(
+              gap === 'howWasIt'
+                ? web.includes('quality') && web.includes('audience')
+                : web.includes(gap),
+            ).toBe(true);
+        },
+      ),
+    );
   });
 });
 

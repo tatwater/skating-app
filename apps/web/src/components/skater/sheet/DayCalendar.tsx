@@ -9,7 +9,7 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 /**
  * *When*'s day (5.6/5.7): a chip naming the day the end time is on, opening the report calendar —
  * last week and this one, with only the days a report can still be about live (D199,
- * `reportCalendar`). Today is the default; nothing older than the window can be picked.
+ * `reportCalendar`). The last day there was daylight on is the default; nothing older than the window can be picked.
  */
 export function DayCalendar({
   dayStartMs,

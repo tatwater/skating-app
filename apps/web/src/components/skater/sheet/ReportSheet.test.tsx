@@ -838,6 +838,12 @@ describe('Which lake? (5.2)', () => {
   });
 });
 
+/** The three somebody who was on the ice has to answer, by their chips (D783). */
+function answerTheTop() {
+  for (const name of ['On the ice', 'Good', /^Experienced only/])
+    fireEvent.click(screen.getByRole('button', { name }));
+}
+
 describe('the sheet (5.1)', () => {
   it('draws the lake, the words first, then the questions in their fixed order', () => {
     setSheet(withLake(openSheet()));
@@ -849,23 +855,35 @@ describe('the sheet (5.1)', () => {
       .map((b) => b.getAttribute('data-attr'))
       .filter((a) => a?.startsWith('section-'));
     expect(sections).toEqual(
-      expect.arrayContaining(['section-how', 'section-ice', 'section-note']),
+      expect.arrayContaining(['section-when', 'section-ice', 'section-note']),
     );
     const order = Array.from(document.querySelectorAll('[data-slot="sheet-section"]')).map(
       (el) =>
         el.querySelector('[data-slot="sheet-section-trigger"] span:nth-child(2)')?.textContent,
     );
     expect(order).toEqual([
-      'How was it?',
-      'How did you see it?',
       'When',
-      'Ice and surface',
-      'Snow',
       'Thickness',
       'Hazards',
+      'Ice and surface',
+      'Snow',
       'Access',
       'Anything else',
     ]);
+    // Over them, and always open: how it was seen first, since it changes what the other two offer.
+    const top = screen.getAllByRole('group', { name: /^(How|Who) .*\?/ });
+    expect(top.map((q) => q.querySelector('span:nth-child(2)')?.textContent)).toEqual([
+      'How did you see it?',
+      'How was it?',
+      'Who is it for?',
+    ]);
+    const firstSection = document.querySelector('[data-slot="sheet-section"]') as Element;
+    for (const question of top) {
+      expect(question.querySelector('[aria-expanded]')).toBeNull();
+      expect(
+        question.compareDocumentPosition(firstSection) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
     // The meter counts; it never says "ready".
     expect(screen.getByRole('img', { name: /of 10 questions answered/ })).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/ready/i);
@@ -905,6 +923,22 @@ describe('posting (5.23–5.27)', () => {
     expect(document.querySelectorAll('[data-cell="need"]').length).toBeGreaterThan(0);
   });
 
+  it('says which it needs before anybody posts, and from shore needs only the first (D783)', () => {
+    setSheet(withLake(openSheet()));
+    render(<Connected />);
+    const wanted = () => screen.queryAllByText('Needed to post').length;
+    expect(wanted()).toBe(3);
+    fireEvent.click(screen.getByRole('button', { name: 'On the ice' }));
+    expect(wanted()).toBe(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Experienced only/ }));
+    expect(wanted()).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    expect(wanted()).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: OBSERVED_FROM_LABELS.shore }));
+    expect(wanted()).toBe(0);
+  });
+
   it('says only what it still needs as each is answered, and nothing once they all are', async () => {
     setSheet(withEnd(withLake(openSheet())));
     render(<Connected />);
@@ -914,10 +948,9 @@ describe('posting (5.23–5.27)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Snow' }));
     expect(screen.getByRole('alert')).toHaveTextContent(all as string);
     const needed = screen.getAllByText('Needed').length;
-    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
-    fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    answerTheTop();
     expect(screen.getByRole('alert').textContent).not.toBe(all);
-    expect(screen.getAllByText('Needed')).toHaveLength(needed - 1);
+    expect(screen.getAllByText('Needed')).toHaveLength(needed - 3);
     fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByText('Needed')).toBeNull();
@@ -928,8 +961,7 @@ describe('posting (5.23–5.27)', () => {
     h.post.mockResolvedValue({ kind: 'posted', postId: 'p1', reportId: 'rep-1' });
     setSheet(withEnd(withLake(openSheet())));
     render(<Connected />);
-    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
-    fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    answerTheTop();
     fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: /^Thickness/ }));
     fireEvent.click(screen.getByRole('button', { name: '+ A measurement' }));
@@ -960,7 +992,6 @@ describe('posting (5.23–5.27)', () => {
     h.post.mockResolvedValue({ kind: 'posted', postId: 'p1', reportId: 'rep-1' });
     setSheet(withEnd(withLake(openSheet())));
     render(<Connected />);
-    fireEvent.click(screen.getByRole('button', { name: /^How did you see it/ }));
     fireEvent.click(screen.getByRole('button', { name: OBSERVED_FROM_LABELS[from] }));
     if (from === 'on_ice') {
       fireEvent.click(screen.getByRole('button', { name: 'Good' }));
@@ -1038,6 +1069,18 @@ describe('posting (5.23–5.27)', () => {
     const [first] = post.reports as [SheetReport];
     const sheet = [
       { type: 'select' as const, field: 'quality' as const, key: 'good', value: 'good' },
+      {
+        type: 'select' as const,
+        field: 'observedFrom' as const,
+        key: 'on_ice',
+        value: 'on_ice',
+      },
+      {
+        type: 'select' as const,
+        field: 'suitability' as const,
+        key: 'not_for_beginners',
+        value: 'not_for_beginners',
+      },
       {
         type: 'select' as const,
         field: 'iceTypes' as const,
@@ -1165,14 +1208,34 @@ describe('posting (5.23–5.27)', () => {
         }
         post();
         await screen.findByRole('alert');
-        const first = document.querySelector('[data-gap] [data-slot="sheet-section-trigger"]');
+        // The first of the three at the top: its first answer has the keyboard, and it's all in view.
+        const question = document.getElementById('section-seen') as HTMLElement;
+        const first = within(question).getByRole('button', { name: 'On the ice' });
+        expect(question).toHaveAttribute('data-gap');
+        expect(question).toHaveAccessibleName('How did you see it? Needed');
         expect(first).toHaveFocus();
-        expect(first).toHaveAttribute('aria-expanded', 'true');
-        expect(seen).toContain(first);
+        expect(seen).toContain(question);
         screen.getByRole('textbox', { name: 'Title' }).focus();
         seen.length = 0;
         post();
         await waitFor(() => expect(first).toHaveFocus());
+        expect(seen).toContain(question);
+      });
+      it(`goes on down to a folded one once those are answered (${phone ? 'phone' : 'laptop'})`, async () => {
+        h.phone = phone;
+        const seen = watchScrolls();
+        setSheet(withLake(openSheet()));
+        render(<Connected />);
+        for (const name of ['On the ice', 'Good', /^Experienced only/])
+          fireEvent.click(screen.getByRole('button', { name }));
+        if (needed('section-when').getAttribute('aria-expanded') === 'true') {
+          fireEvent.click(needed('section-when'));
+        }
+        post();
+        await screen.findByRole('alert');
+        const first = needed('section-when');
+        expect(first).toHaveFocus();
+        expect(first).toHaveAttribute('aria-expanded', 'true');
         expect(seen).toContain(first);
       });
     }
@@ -1218,12 +1281,12 @@ describe('posting (5.23–5.27)', () => {
       seen.length = 0;
       fireEvent.click(within(said).getByRole('button'));
       await waitFor(() => expect(tabs()[0]).toHaveAttribute('aria-selected', 'true'));
-      const at = document.activeElement as HTMLElement;
-      expect(at.closest('[data-gap]')).not.toBeNull();
+      const at = document.activeElement?.closest('[data-gap]');
+      expect(at).toHaveAttribute('id', 'section-seen');
       expect(seen).toContain(at);
     });
 
-    it('goes to the first of two things to put right, and opens the section it’s in', async () => {
+    it('goes to the first of two things to put right, in the questions that are always open', async () => {
       const bare = withEnd(withLake(openSheet()));
       const [first] = bare.reports as [SheetReport];
       const sheet = [
@@ -1245,10 +1308,8 @@ describe('posting (5.23–5.27)', () => {
       ].reduce(sheetReducer, first.sheet);
       setSheet({ ...bare, reports: [{ ...first, sheet }] });
       render(<Connected />);
-      expect(needed('section-seen')).toHaveAttribute('aria-expanded', 'false');
       post();
       await screen.findByRole('alert');
-      expect(needed('section-seen')).toHaveAttribute('aria-expanded', 'true');
       expect(document.activeElement).toHaveTextContent('On the ice');
       expect(document.activeElement).toBeVisible();
     });
@@ -1311,8 +1372,7 @@ describe('posting (5.23–5.27)', () => {
     // A minimum set, so the Post goes out.
     setSheet(post);
     render(<Connected />);
-    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
-    fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    answerTheTop();
     const ice = screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement;
     fireEvent.click(ice);
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
@@ -1331,8 +1391,7 @@ describe('posting (5.23–5.27)', () => {
     h.post.mockImplementation(() => new Promise((r) => (land = r)));
     setSheet(withEnd(withLake(openSheet())));
     render(<Connected />);
-    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
-    fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    answerTheTop();
     fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
     await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
@@ -1368,8 +1427,7 @@ describe('posting (5.23–5.27)', () => {
     const post = withEnd(withLake(openSheet()));
     setSheet(post);
     const view = render(<Connected />);
-    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
-    fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    answerTheTop();
     fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
     await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
@@ -1430,8 +1488,7 @@ describe('sharing to a skating group (9.7, 9.8)', () => {
   };
 
   function fillMinimum() {
-    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
-    fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    answerTheTop();
     fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
   }
 
@@ -1804,12 +1861,17 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     onTestFinished(() => void vi.useRealTimers());
     const post = withEnd(withLake(openSheet()), Date.now() + 15.5 * 60_000);
     const answered = (sheet: SheetReport['sheet']) =>
-      sheetReducer(sheetReducer(sheet, { type: 'selectThicknessBand', band: '3_4' }), {
-        type: 'select',
-        field: 'suitability',
-        key: 'experienced_only',
-        value: 'experienced_only',
-      });
+      [
+        { type: 'selectThicknessBand' as const, band: '3_4' as const },
+        { type: 'select' as const, field: 'observedFrom' as const, key: 'on_ice', value: 'on_ice' },
+        { type: 'select' as const, field: 'quality' as const, key: 'good', value: 'good' },
+        {
+          type: 'select' as const,
+          field: 'suitability' as const,
+          key: 'experienced_only',
+          value: 'experienced_only',
+        },
+      ].reduce(sheetReducer, sheet);
     setSheet({ ...post, reports: post.reports.map((r) => ({ ...r, sheet: answered(r.sheet) })) });
     render(<Connected />);
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
@@ -2035,6 +2097,16 @@ describe('the restore’s notices and the edit (5.28–5.30)', () => {
     expect(save()).toBeEnabled();
   });
 
+  it('is never held to the three at the top: one posted without them can still be changed (D783)', async () => {
+    h.save.mockResolvedValue('r1');
+    setSheet({ ...withEnd(withLake(openSheet())), mode: { kind: 'edit', reportId: 'r1' } });
+    render(<Connected />);
+    expect(screen.queryByText('Needed to post')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Glass' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(exits.onDone).toHaveBeenCalledWith('r1'));
+  });
+
   it('has nothing to save, or to ask about, once a change is taken back', () => {
     setSheet({ ...withEnd(withLake(openSheet())), mode: { kind: 'edit', reportId: 'r1' } });
     render(<Connected />);
@@ -2217,7 +2289,7 @@ describe('the rest of the paths', () => {
     setSheet(post);
     setSheetAttempt(failed(post));
     render(<Connected />);
-    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    answerTheTop();
     fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The server said no.');
@@ -2243,7 +2315,7 @@ describe('the rest of the paths', () => {
     h.post.mockResolvedValue({ kind: 'posted', postId: 'p1', reportId: 'rep-1' });
     setSheet(post);
     const view = render(<Connected />);
-    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    answerTheTop();
     fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: /^Thickness/ }));
     fireEvent.click(screen.getByRole('button', { name: '+ A measurement' }));
@@ -2276,7 +2348,7 @@ describe('the rest of the paths', () => {
     });
     setSheet(post);
     render(<Connected />);
-    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    answerTheTop();
     fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
     await waitFor(() =>
@@ -2300,7 +2372,7 @@ describe('the rest of the paths', () => {
     });
     setSheet(post);
     render(<Connected />);
-    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    answerTheTop();
     fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
     await waitFor(() => expect(toasts.toast).toHaveBeenCalledWith({ title: closed, tone: 'warn' }));
@@ -2322,7 +2394,7 @@ describe('the rest of the paths', () => {
     ] as const) {
       setSheet({ ...post, mode });
       const { unmount } = render(<Connected />);
-      fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+      answerTheTop();
       fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
       fireEvent.click(screen.getByRole('button', { name }));
       await waitFor(() => expect(toasts.toast).toHaveBeenCalledWith({ title: words, tone: 'bad' }));
@@ -2342,7 +2414,7 @@ describe('the rest of the paths', () => {
     });
     setSheet(post);
     render(<Connected />);
-    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    answerTheTop();
     fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
     await waitFor(() =>
@@ -2432,8 +2504,7 @@ describe('the rest of the paths', () => {
           <Connected />
         </SheetSlotsProvider>,
       );
-      press('Good');
-      fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+      answerTheTop();
       fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
     }
     beforeEach(() => {
@@ -2834,7 +2905,7 @@ describe('someone went through the ice (D503)', () => {
     const { unmount } = render(<Connected />);
     const words = (name: string) => screen.getByRole('textbox', { name });
     fireEvent.click(
-      screen.getByRole('button', { name: `${ACCIDENT_QUESTIONS.add}: ${ACCIDENT_QUESTIONS.row}` }),
+      screen.getByRole('button', { name: `${ACCIDENT_WEB_WORDS.add}: ${ACCIDENT_WEB_WORDS.row}` }),
     );
     // Before anything that is needed: words nobody has finished are the ones to lose.
     fireEvent.change(words(ACCIDENT_QUESTIONS.whyNote), { target: { value: 'thin by the inl' } });
@@ -2859,12 +2930,12 @@ describe('someone went through the ice (D503)', () => {
   });
 
   it('is asked in the form alone: Quick start has no row of its own, with the section on or off', () => {
-    const addName = `${ACCIDENT_QUESTIONS.add}: ${ACCIDENT_QUESTIONS.row}`;
+    const addName = `${ACCIDENT_WEB_WORDS.add}: ${ACCIDENT_WEB_WORDS.row}`;
     for (const start of [blank(), wentIn({ who: [] }, blank())]) {
       setSheet(start);
       const { unmount } = render(<Connected />);
       const pane = screen.getByRole('region', { name: 'Quick start' });
-      expect(within(pane).queryByText(ACCIDENT_QUESTIONS.row)).toBeNull();
+      expect(within(pane).queryByText(ACCIDENT_WEB_WORDS.row)).toBeNull();
       expect(within(pane).queryByText(ACCIDENT_QUESTIONS.emergency)).toBeNull();
       // Out of reach with the rest of the form until there's a lake.
       expect(screen.queryByRole('button', { name: addName })).toBeNull();
@@ -3207,8 +3278,7 @@ describe('photos dropped on the sheet', () => {
     h.post.mockReturnValue(new Promise(() => {}));
     setSheet(withEnd(withLake(openSheet())));
     render(<Connected />);
-    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
-    fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    answerTheTop();
     fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
     await waitFor(() => expect(root()).toHaveAttribute('data-posting'));

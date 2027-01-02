@@ -13,13 +13,12 @@ import {
   type PostSheet,
   polygonBBox,
   postCreateSent,
-  postRefusals,
-  type ReportRefusal,
   reassignPool,
   reportsInTimeOrder,
   type SheetReport,
   sectionsFilled,
   sentWithNoAnswer,
+  sheetRefusals,
   unassignedPhotos,
   updateReport,
 } from '@skating/core';
@@ -120,11 +119,13 @@ import {
   openGaps,
   refusalMessage,
   removeLake,
+  type SheetRefusal,
   savedState,
   sectionsToOpen,
   setReportBody,
   standingRefusals,
   stillRefused,
+  topGapsFor,
   withoutNoLake,
 } from './sheetModel';
 import { useSheetContainer, useSheetSlots } from './sheetSlots';
@@ -245,7 +246,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   const goesWithout = useRef(new Set<string>());
   /** The Report whose hazard they went back to finish. */
   const [finishingOn, setFinishingOn] = useState<string | null>(null);
-  const [refusals, setRefusals] = useState<ReportRefusal[]>([]);
+  const [refusals, setRefusals] = useState<SheetRefusal[]>([]);
   /** What the last *Post* or photo came to, beside what `refusals` says; over once `overWhen` is. */
   const [message, setMessage] = useState<FootMessage | null>(null);
   const minute = useMinuteNow();
@@ -257,7 +258,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     setRefusals((said) =>
       said.length === 0
         ? said
-        : inTabOrder(stillRefused(said, postRefusals(post, Date.now())), reportsInTimeOrder(post)),
+        : inTabOrder(stillRefused(said, sheetRefusals(post, Date.now())), reportsInTimeOrder(post)),
     );
     setMessage((said) => {
       if (said === null) return said;
@@ -492,7 +493,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   }, afterSend);
 
   /** To the first thing refused: its lake's tab, with the questions every lake was refused for open. */
-  const goToRefused = (found: readonly ReportRefusal[]) => {
+  const goToRefused = (found: readonly SheetRefusal[]) => {
     for (const r of post.reports) {
       const gaps = sectionsToOpen(found, r.id);
       updateSheet((p) =>
@@ -541,7 +542,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
       return;
     }
     // A sent Post is not asked the create-only rules again: it may be live (flushPost skips them too).
-    const found = sent ? [] : inTabOrder(postRefusals(post, now), ordered);
+    const found = sent ? [] : inTabOrder(sheetRefusals(post, now), ordered);
     setRefusals(found);
     if (found.length > 0) {
       capture('report_sheet_refused', { missing_count: missingCount(found) });
@@ -778,7 +779,8 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
               </div>
               <div
                 inert={posting || sent}
-                className={cn('flex flex-col gap-(--space-5_5)', (posting || sent) && 'opacity-50')}
+                // Nothing between the line under the words and the first question but the question's own row.
+                className={cn('flex flex-col', (posting || sent) && 'opacity-50')}
               >
                 <SheetWords
                   post={post}
@@ -800,6 +802,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
                     report={active}
                     body={body}
                     gaps={gapsFor(refusals, active.id)}
+                    topGaps={topGapsFor(refusals, active.id)}
                     editing={editing}
                     accessKept={post.mode.kind === 'edit' && post.mode.access === undefined}
                     keptLine={post.mode.kind === 'edit' ? post.mode.gettingOnNote : undefined}
@@ -1083,9 +1086,9 @@ export function SheetTop({
   phone: boolean;
   ordered: SheetReport[];
   activeId: string;
-  refusals: readonly ReportRefusal[];
+  refusals: readonly SheetRefusal[];
   /** What a *Post* would be refused for now, whether or not one has been pressed. */
-  standing?: readonly ReportRefusal[];
+  standing?: readonly SheetRefusal[];
   editing: boolean;
   inert: boolean;
   saved: ReturnType<typeof savedState>;

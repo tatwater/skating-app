@@ -39,6 +39,7 @@ import {
   RING_LABEL_OFFSET_PX,
 } from './instrumentPick';
 import { mapProjection, type ProjectingMap } from './instrumentProjection';
+import { useMapAim } from './mapAim';
 import { usePlaceFraming } from './placeFraming';
 
 /** What the overlay listens to on the map: the camera and the frame. */
@@ -364,6 +365,8 @@ function InstrumentMarks({
   mode: ConsoleMode | null;
   pointed: string | null;
 }) {
+  // A press on one places what a press beside it would, so it has the map's own crosshair then (D787).
+  const aim = useMapAim();
   const putIn = mode?.kind === 'putIn' || mode?.kind === 'lot';
   const quiet = mode?.kind === 'where';
   const hazards = all.flatMap((m) =>
@@ -408,7 +411,8 @@ function InstrumentMarks({
             data-chosen={mark.chosen ? '' : undefined}
             data-pointed={isPointed ? '' : undefined}
             className={cn(
-              'pointer-events-auto absolute top-0 left-0 cursor-grab active:cursor-grabbing',
+              'pointer-events-auto absolute top-0 left-0',
+              aim ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing',
               FINGER_ROOM,
             )}
             style={{

@@ -10,6 +10,7 @@ import { MAP_FOOT_ROOM, MapKey } from '../../kit/map-key';
 import { MapBoundary, type WithoutMap } from '../map/MapBoundary';
 import { mapMarkVars } from '../map/mapPalette';
 import { type InstrumentInput, instrumentKeyKinds } from './instrumentFeatures';
+import { MapAimProvider } from './mapAim';
 
 const InstrumentMapCanvas = lazyAgain(() => import('./InstrumentMapCanvas'));
 
@@ -37,7 +38,7 @@ export function InstrumentMap({
   onPick?: (coord: LatLng) => void;
   /** The live map, for what draws over it (the sub-modes' overlay). */
   onMap?: (map: maplibregl.Map | null) => void;
-  /** The map wants a spot: Enter on it marks its middle, for someone with no pointer. */
+  /** The map wants a spot: the cursor is a crosshair, and Enter on it marks its middle, for no pointer. */
   aim?: boolean;
   /** A stacked sheet holds the GL slot (`instrumentLease`): no canvas until it gives it back. */
   suspended?: boolean;
@@ -85,7 +86,7 @@ export function InstrumentMap({
             >
               {/* One finger slides it along itself where it's longer than the map (`leaveControls`). */}
               <MapKey kinds={instrumentKeyKinds(input)} className="touch-pan-x" />
-              {children}
+              <MapAimProvider value={aim}>{children}</MapAimProvider>
             </InstrumentMapCanvas>
           </Suspense>
         </MapBoundary>

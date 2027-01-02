@@ -1,5 +1,5 @@
 import { Collapsible as CollapsiblePrimitive } from '@base-ui/react/collapsible';
-import { createContext, type MouseEvent, type ReactNode, type Ref, use } from 'react';
+import { createContext, type MouseEvent, type ReactNode, type Ref, use, useId } from 'react';
 import { Collapsible, CollapsibleChevron, CollapsibleContent } from '@/components/kit/collapsible';
 import { InfoTip } from '@/components/kit/info-tip';
 import { cn } from '@/lib/utils';
@@ -84,6 +84,62 @@ export function SheetPanel({
         </div>
       </CollapsibleContent>
     </Collapsible>
+  );
+}
+
+/**
+ * One of the three at the top of the sheet (D784), which never fold: the same square and title as a section's
+ * own line, and its answers under it. The three are one group, so there's no rule between them.
+ *
+ * Said to be needed before anybody presses *Post* (`wanted`), quietly; in amber once one was refused for it.
+ */
+export function SheetQuestion({
+  id,
+  label,
+  filled,
+  wanted = false,
+  gap = false,
+  children,
+}: {
+  id: string;
+  label: string;
+  filled: boolean;
+  /** It has to be answered to post, and isn't yet. */
+  wanted?: boolean;
+  /** A refused *Post* needs it. */
+  gap?: boolean;
+  children: ReactNode;
+}) {
+  const labelId = useId();
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset's legend won't sit in the row with the square.
+    <div
+      id={id}
+      role="group"
+      aria-labelledby={labelId}
+      data-slot="sheet-question"
+      data-gap={gap ? '' : undefined}
+      className="flex flex-col pb-(--space-2) last:pb-(--space-4_5)"
+    >
+      <div id={labelId} className="flex h-11 items-center gap-(--space-2_5)">
+        <StatusSquare state={gap ? 'needed' : filled ? 'filled' : 'empty'} />
+        <span className="text-kick leading-none font-semibold tracking-head text-fg uppercase">
+          {label}
+        </span>{' '}
+        {gap || wanted ? (
+          <span
+            data-slot="sheet-question-needed"
+            className={cn(
+              'ml-auto font-(family-name:--family-mono) text-mono-sm leading-snug whitespace-nowrap',
+              gap ? 'text-warn' : 'text-fg2',
+            )}
+          >
+            {gap ? 'Needed' : 'Needed to post'}
+          </span>
+        ) : null}
+      </div>
+      <div className="flex flex-col gap-(--space-2_5) pt-0.5">{children}</div>
+    </div>
   );
 }
 

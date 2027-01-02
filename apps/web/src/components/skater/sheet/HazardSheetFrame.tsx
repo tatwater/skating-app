@@ -327,7 +327,7 @@ export function HazardMapSheet({
                 headRoom={HEAD_ROOM_PX}
                 label={`${name}: ${mapLabel}`}
                 without={without ?? hazardWithoutMap(mapState, stacked)}
-                className={cn('absolute inset-0', mapState?.capturing && 'cursor-crosshair')}
+                className="absolute inset-0"
               >
                 <InstrumentOverlay
                   map={glMap}

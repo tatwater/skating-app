@@ -14,10 +14,12 @@ import {
   isUnlistedPutIn,
   type LatLng,
   launchesNotOfferedWords,
+  ownLocation,
   roomLeft,
   SHOW_PUT_IN_LABEL,
   SHOW_PUT_IN_OFF_LINE,
   SHOW_PUT_IN_OFF_NOTE,
+  type SheetReport,
   sectionSummary,
   selectedValues,
   settleLine,
@@ -223,6 +225,11 @@ export function AccessPanel({
         ? 'Somewhere else'
         : undefined;
 
+  // Only where there's a place for it to be about. Off and in force it's always there, and stays once they've
+  // turned it on again, or it would go from under the press that did.
+  const wasOff = useRef(false);
+  wasOff.current ||= sheet.scalars.showPutIn === false;
+  const offersShowPutIn = wasOff.current || hasPlace(report);
   const showPutIn = (
     <CheckboxRow
       label={
@@ -317,7 +324,7 @@ export function AccessPanel({
           {notOffered !== undefined ? <SheetHint>{notOffered}</SheetHint> : null}
         </QuestionBlock>
       ) : (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-baseline gap-1.5 [&>p]:mt-0">
           <SubLabel>Where did you get on?</SubLabel>
           <SheetChip
             compact
@@ -415,7 +422,7 @@ export function AccessPanel({
 
       {/* A checkbox, not a chip: a filled chip reads as primary and an empty one as secondary, never
         as on and off (founder, 2026-11-07). What it does is the tip on the whole row. */}
-      {instrument ? (
+      {!offersShowPutIn ? null : instrument ? (
         <Tooltip>
           <TooltipTrigger render={<div data-slot="show-put-in" className="flex w-fit" />}>
             {showPutIn}
@@ -440,6 +447,25 @@ export function AccessPanel({
     </SheetPanel>
   );
 }
+
+/**
+ * Whether anything on the report says where they were: a track, a put-in, a lot, a photo with a spot. One that's
+ * up already may have a spot on it that the sheet isn't told of.
+ */
+const hasPlace = ({
+  sheet,
+  photos,
+  keptPhotoIds,
+  activityId,
+  trackDraftId,
+}: SheetReport): boolean =>
+  activityId !== undefined ||
+  trackDraftId !== undefined ||
+  sheet.scalars.putInId !== undefined ||
+  sheet.scalars.point !== undefined ||
+  sheet.scalars.parkingAreaId !== undefined ||
+  keptPhotoIds.length > 0 ||
+  photos.some((photo) => photo.coord !== undefined || ownLocation(photo) !== undefined);
 
 const spotKey = (at: LatLng | undefined) => (at === undefined ? '' : `${at.lat},${at.lng}`);
 

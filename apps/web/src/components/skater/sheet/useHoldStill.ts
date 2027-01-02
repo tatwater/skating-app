@@ -10,8 +10,8 @@ const TYPED_IN =
 const OPEN_QUESTION = '[data-attr="sheet-question-done"]';
 /** What's asked, *Skip* and *Done*, up at the top of the column while the rest of the question goes by under it. */
 const QUESTION_HEAD = '[data-slot="question-head"]';
-/** One of the sheet's sections, which a question is in. */
-const SECTION = '[data-slot="sheet-section"]';
+/** One of the sheet's sections, or of the three questions at its top, which a question of where is in. */
+const SECTION = '[data-slot="sheet-section"], [data-slot="sheet-question"]';
 /** The form over the whole sheet that a hazard is drawn in: nothing pressed there answers a question under it. */
 const FORM_OVER_IT = '[data-slot="hazard-sheet"]';
 /** On a control that opens something above it: the nearest box around it with `HOLD_BOX` stays put, not it. */
@@ -25,7 +25,7 @@ const AGAIN_MS = 1000;
 const WHATS_IN_IT = { childList: true, subtree: true };
 
 /** What scrolls this: what does now, or what would once there's more in it. */
-function scrollerOf(el: HTMLElement): HTMLElement | null {
+export function scrollerOf(el: HTMLElement): HTMLElement | null {
   let first: HTMLElement | null = null;
   for (let at: HTMLElement | null = el; at !== null; at = at.parentElement) {
     const { overflowY } = getComputedStyle(at);

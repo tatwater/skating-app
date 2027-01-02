@@ -14,6 +14,7 @@ import {
   selectedValues,
   sheetReducer,
   startTimeChips,
+  sunTimes,
 } from '@skating/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -1272,8 +1273,11 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     photoEnd,
     startsOn,
     editing = false,
+    sunAt,
   }: {
     sunset?: number;
+    /** The lake's own sun, for the small hours. */
+    sunAt?: (ms: number) => { sunriseMs: number; sunsetMs: number } | null;
     wentIn?: boolean;
     lake?: string | null;
     photoEnd?: number | null;
@@ -1303,7 +1307,13 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     return (
       <EndTimePanel
         report={report}
-        body={sunset === undefined ? null : ({ sunAt: () => sunAround(sunset) } as never)}
+        body={
+          sunAt !== undefined
+            ? ({ sunAt } as never)
+            : sunset === undefined
+              ? null
+              : ({ sunAt: () => sunAround(sunset) } as never)
+        }
         dispatch={dispatch}
         setReport={(u) => setReport(u)}
         gaps={new Set()}
@@ -1508,6 +1518,66 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(ends()).toHaveLength(1);
     rerender(<Panel sunset={NOW - 3 * 3_600_000} />);
     expect(ends()).toEqual([]);
+  });
+
+  describe('in the small hours, before the sun is up at the lake (D785)', () => {
+    const MORNING = Date.parse('2027-01-02T00:30:00-05:00');
+    const lakeSun = (ms: number) => sunTimes(ms, 43.65, -72.15, NH);
+    const dayChip = () => document.querySelector('[data-attr="sheet-day"]')?.textContent;
+
+    it('shows yesterday and its times, and chooses nothing', () => {
+      vi.setSystemTime(MORNING);
+      render(<Panel sunAt={lakeSun} />);
+      expect(dayChip()).toContain('Fri, Jan 1');
+      expect(ends()).toEqual([]);
+      expect((latest as SheetReport).sheet.endDayMs).toBeUndefined();
+      const [first] = screen.getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M$/ });
+      fireEvent.click(first as HTMLElement);
+      expect(dayStartOf(ends()[0] as number, NH)).toBe(Date.parse('2027-01-01T00:00:00-05:00'));
+    });
+
+    it('is today’s once the sun is up, unless they picked the day it showed', async () => {
+      vi.setSystemTime(MORNING);
+      const { unmount } = render(<Panel sunAt={lakeSun} />);
+      backAfter(9 * 3_600_000);
+      expect(dayChip()).toContain('Today · Sat, Jan 2');
+      unmount();
+      vi.setSystemTime(MORNING);
+      render(<Panel sunAt={lakeSun} />);
+      // The day after the one that's shown is there to pick too; the one it shows is the last but one.
+      fireEvent.click((await openDays()).at(-2) as HTMLElement);
+      expect(dayStartOf((latest as SheetReport).sheet.endDayMs as number, NH)).toBe(
+        Date.parse('2027-01-01T00:00:00-05:00'),
+      );
+      backAfter(9 * 3_600_000);
+      expect(dayChip()).toContain('Fri, Jan 1');
+    });
+
+    it('is today when they pick it', async () => {
+      vi.setSystemTime(MORNING);
+      render(<Panel sunAt={lakeSun} />);
+      fireEvent.click((await openDays()).at(-1) as HTMLElement);
+      expect(dayChip()).toContain('Today · Sat, Jan 2');
+      expect(ends()).toEqual([]);
+    });
+
+    it('keeps the day when a time on it is taken off', () => {
+      vi.setSystemTime(MORNING);
+      render(<Panel sunAt={lakeSun} />);
+      act(() =>
+        panelDispatch?.({
+          type: 'select',
+          field: 'endTime',
+          key: 'chosen',
+          value: { ms: Date.parse('2027-01-01T13:07:00-05:00'), precision: 'minute' },
+        }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+      expect(ends()).toEqual([]);
+      expect(screen.getByText(/The day is still Friday, Jan 1/)).toBeInTheDocument();
+      backAfter(9 * 3_600_000);
+      expect(dayChip()).toContain('Fri, Jan 1');
+    });
   });
 
   it('on a desk, a photo’s time is left to the author', () => {

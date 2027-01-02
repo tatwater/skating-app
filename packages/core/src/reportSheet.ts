@@ -4,8 +4,8 @@
  *
  * ## Sections, in an order that never changes
  *
- * `SHEET_SECTIONS` is the fixed order (D187): *How was it?* pinned at the top, then how it was seen,
- * when, the ice, snow, thickness, hazards, access, photos, and the writing. A skater who wants to
+ * `SHEET_SECTIONS` is the fixed order (D187, as D784 has it): how it was seen and *How was it?* at the
+ * top, then when, thickness, hazards, the ice, snow, access, photos, and the writing. A skater who wants to
  * put the thickness first scrolls to thickness; nothing reorders around a suggestion, an
  * extraction, or a fill. Each section reports whether it is filled and a one-line summary, and the
  * sheet collapses filled sections to that line.
@@ -124,15 +124,15 @@ import type { PlacesTooLong } from './wherePick';
 
 // ── Sections ────────────────────────────────────────────────────────────────────────────────────
 
-/** The fixed section order (D187). *How was it?* is pinned; nothing ever moves. */
+/** The fixed section order (D187, D784). Nothing ever moves. The phone lays its own out, as it was. */
 export const SHEET_SECTIONS = [
-  'howWasIt',
   'observedFrom',
+  'howWasIt',
   'endTime',
-  'iceAndSurface',
-  'snow',
   'thickness',
   'hazards',
+  'iceAndSurface',
+  'snow',
   'access',
   'photos',
   'writing',

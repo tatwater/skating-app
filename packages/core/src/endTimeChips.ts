@@ -254,6 +254,22 @@ export function dayStartOf(ms: number, timeZone: string): number {
   return zonedInstantOnDayOf(ms, 0, timeZone);
 }
 
+/**
+ * The latest day there has been any daylight on, as its first instant: before the sun is up at the lake,
+ * yesterday's. It's the day a sheet with no day or time on it shows, and it's nobody's answer.
+ * With no sun to go by it's today.
+ */
+export function latestDaylightDay(
+  nowMs: number,
+  timeZone: string,
+  sunAt: (ms: number) => SunTimes | null,
+): number {
+  const today = dayStartOf(nowMs, timeZone);
+  const sun = sunAt(nowMs);
+  // The instant before midnight, and not a day's hours before: a day the clocks change on isn't 24 long.
+  return sun !== null && nowMs < sun.sunriseMs ? dayStartOf(today - 1, timeZone) : today;
+}
+
 /** The middle of the day `ms` falls on: a day to be told as a day, whichever hour of it was meant. */
 export const noonOf = (ms: number, timeZone: string): number =>
   zonedInstantOnDayOf(ms, 12 * 60, timeZone);

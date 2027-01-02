@@ -7,12 +7,13 @@ import {
   selectedValues,
   sheetReducer,
   sheetSightingKey,
+  sunTimes,
   type Where,
 } from '@skating/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { getSheet, setSheet, useSheet } from '@/lib/sheetStore';
 import { installFakeStore, openSheet, reloadPage, stubObjectUrls } from '@/lib/sheetStore.fixtures';
 import { recordSheetTrack, resetSheetTracksForTests } from '@/lib/sheetTracks';
@@ -283,6 +284,38 @@ describe('InstrumentPane (5.1)', () => {
     );
     expect(getSheet()?.reports[0]?.sheet.endDayMs).toBeUndefined();
     vi.useRealTimers();
+  });
+
+  it('is the last day there was daylight on, until they say a time or a day (D785)', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2027-01-02T00:30:00-05:00') });
+    onTestFinished(() => void vi.useRealTimers());
+    setSheet(openSheet());
+    const lake = {
+      ...body,
+      sunAt: (ms: number) => sunTimes(ms, 43.65, -72.15, body.timeZone),
+    };
+    const { unmount } = renderPane(true, lake);
+    // January 1's own day: its sun, no *now*, and a time tapped on it is on it.
+    expect(screen.getByText(/^SUNRISE 7:/)).toBeInTheDocument();
+    expect(screen.queryByText(/^NOW /)).toBeNull();
+    expect(getSheet()?.reports[0]?.sheet.endDayMs).toBeUndefined();
+    fireEvent.click(screen.getAllByRole('button', { name: /^End about/ })[0] as HTMLElement);
+    const [end] = selectedValues(getSheet()?.reports[0]?.sheet as ReportSheetState, 'endTime');
+    expect(dayStartOf(end?.ms as number, body.timeZone)).toBe(
+      Date.parse('2027-01-01T00:00:00-05:00'),
+    );
+    unmount();
+    // Theirs wins: January 2, with *now* on it.
+    const post = openSheet();
+    setSheet({
+      ...post,
+      reports: post.reports.map((r) => ({
+        ...r,
+        sheet: { ...r.sheet, endDayMs: Date.parse('2027-01-02T12:00:00-05:00') },
+      })),
+    });
+    renderPane(true, lake);
+    expect(screen.getByText('NOW 12:30')).toBeInTheDocument();
   });
 
   it('an end moved on the ruler takes along a length they gave, and leaves a start they gave', () => {

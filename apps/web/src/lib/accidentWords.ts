@@ -6,6 +6,9 @@ import { ACCIDENT_MARK } from '@skating/core';
  * toast, a line about where something went.
  */
 export const ACCIDENT_WEB_WORDS = {
+  /** The report sheet's row before anything is added, and its button (D784). The phone app has core's. */
+  row: 'Did someone fall through the ice?',
+  add: 'Incident debrief',
   /** On the spot's own small map, and the button that opens it. */
   pickSpot: 'Pick the spot',
   moveSpot: 'Move it',

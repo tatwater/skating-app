@@ -249,6 +249,17 @@ export default function InstrumentMapCanvas({
     };
   }, [liveMap]);
 
+  // A click places something (D787): the crosshair, never MapLibre's grab hand, as on the staff maps.
+  // On the canvas itself, since the library's own rule for its container outranks a class on ours.
+  useEffect(() => {
+    const canvas = aim ? liveMap()?.getCanvas() : undefined;
+    if (canvas === undefined) return;
+    canvas.style.cursor = 'crosshair';
+    return () => {
+      canvas.style.cursor = '';
+    };
+  }, [liveMap, aim]);
+
   // The pane says so in its place (`MapBoundary`).
   if (stopped) throw stopped;
 

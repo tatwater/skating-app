@@ -104,6 +104,7 @@ function renderPanel(
     instrument?: boolean;
     body?: SheetBody;
     point?: typeof LAUNCH;
+    report?: Partial<SheetReport>;
     keptLine?: string;
   } = {},
 ) {
@@ -124,6 +125,7 @@ function renderPanel(
       keptPhotoIds: [],
       bundleCandidateIds: [],
       unbundledHazardIds: [],
+      ...opts.report,
     }));
     latest = report;
     return (
@@ -413,7 +415,7 @@ describe('the put-in on a phone, with no map beside the sheet (row 9)', () => {
   });
 
   it('says what the put-in checkbox does without a hover', () => {
-    renderPanel({ instrument: false });
+    renderPanel({ instrument: false, point: LAUNCH });
     expect(screen.getByText(showPutInExplainer(false))).toBeInTheDocument();
   });
 
@@ -756,7 +758,7 @@ describe('somewhere people get on that the lake has no launch at (D745)', () => 
 
 describe('the put-in opt-out (Phase 04 #7)', () => {
   it('is a checkbox, checked by default, that turns the put-in off and back on', () => {
-    const { get } = renderPanel();
+    const { get } = renderPanel({ point: LAUNCH });
     // Not a pressed chip: a filled chip reads as primary, never as on.
     expect(screen.queryByRole('button', { name: SHOW_PUT_IN_LABEL })).not.toBeInTheDocument();
     const box = screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL });
@@ -772,13 +774,13 @@ describe('the put-in opt-out (Phase 04 #7)', () => {
   });
 
   it('says what it does as the row’s tip, to the keyboard too', async () => {
-    renderPanel();
+    renderPanel({ point: LAUNCH });
     act(() => screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }).focus());
     expect(await screen.findByText(showPutInExplainer(false))).toBeInTheDocument();
   });
 
   it('prints one line of it while it’s off, where the rest is only a tip', () => {
-    renderPanel();
+    renderPanel({ point: LAUNCH });
     expect(screen.queryByText(SHOW_PUT_IN_OFF_LINE)).toBeNull();
     fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));
     expect(screen.getByText(SHOW_PUT_IN_OFF_LINE)).toBeInTheDocument();
@@ -787,18 +789,57 @@ describe('the put-in opt-out (Phase 04 #7)', () => {
   });
 
   it('says it once on a phone, where all of it is printed', () => {
-    renderPanel({ instrument: false });
+    renderPanel({ instrument: false, point: LAUNCH });
     fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));
     expect(screen.getByText(showPutInExplainer(false))).toBeInTheDocument();
     expect(screen.queryByText(SHOW_PUT_IN_OFF_LINE)).toBeNull();
   });
 });
 
+describe('when there’s a place for the checkbox to be about', () => {
+  const box = () => screen.queryByRole('checkbox', { name: SHOW_PUT_IN_LABEL });
+  const photo = { id: 'p', fullUri: '', thumbUri: '', placeOnMap: false };
+  const scalar = (key: 'putInId' | 'parkingAreaId', value: string) =>
+    sheetReducer(emptySheet(NOW, 'wb1'), { type: 'setScalar', key, value });
+
+  it('isn’t there on a report that says nowhere, nor with a photo that doesn’t', () => {
+    renderPanel({ report: { photos: [photo] } });
+    expect(box()).toBeNull();
+  });
+
+  it.each<[string, Partial<SheetReport>]>([
+    ['a track from a watch or a file', { activityId: 'a1' }],
+    ['a track recorded here', { trackDraftId: 't1' }],
+    ['a put-in', { sheet: scalar('putInId', 'put-1') }],
+    ['a parking spot', { sheet: scalar('parkingAreaId', 'lot-1') }],
+    ['a photo with a location', { photos: [{ ...photo, coord: LAUNCH }] }],
+    ['photos that are up already, whose places aren’t read here', { keptPhotoIds: ['k1'] }],
+  ])('is there with %s', (_, report) => {
+    renderPanel({ report });
+    expect(box()).toBeInTheDocument();
+  });
+
+  it('is never hidden while a remembered off is in force, nor from under the press that ends it', () => {
+    const { get } = renderPanel({
+      report: { sheet: emptySheet(NOW, 'wb1', { showPutIn: false }) },
+    });
+    expect(box()).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(box() as HTMLElement);
+    expect(get().sheet.scalars.showPutIn).toBe(true);
+    expect(box()).toHaveAttribute('aria-checked', 'true');
+  });
+});
+
 describe('a put-in kept off the report', () => {
+  const atLot = sheetReducer(emptySheet(NOW, 'wb1'), {
+    type: 'setScalar',
+    key: 'parkingAreaId',
+    value: 'lot-1',
+  });
   it.each([true, false])(
     'says what still goes on the lake’s page (map beside it: %s)',
     (instrument) => {
-      renderPanel({ instrument });
+      renderPanel({ instrument, report: { sheet: atLot } });
       expect(screen.queryByText(SHOW_PUT_IN_OFF_NOTE)).toBeNull();
       fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));
       expect(screen.getByText(SHOW_PUT_IN_OFF_NOTE)).toBeInTheDocument();

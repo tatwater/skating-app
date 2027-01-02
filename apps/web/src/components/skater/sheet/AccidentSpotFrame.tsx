@@ -175,7 +175,7 @@ function AccidentSpotSheet({ report, body, container, onPlace, onClose }: Accide
               headRoom={HEAD_ROOM_PX}
               label={`${name}: where someone went through`}
               without={accidentWithoutMap(spot !== undefined)}
-              className="absolute inset-0 cursor-crosshair"
+              className="absolute inset-0"
             >
               <InstrumentOverlay
                 map={glMap}
