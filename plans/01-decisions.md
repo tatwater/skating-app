@@ -17739,8 +17739,9 @@ report's track with its credit, and its photos by number.
   map's name has that line for somebody who can't see it. What the lake is known for, and hazards only the report has, are still said.
   **The lake's own page can't be silent**, since its list has *Known hazards* for a title. With none up, under that notice, it says *No
   hazards are marked on this lake now, but someone went through the ice. See above.* A bay's page says where each was: *in this bay*, and
-  *on this lake*. The report form says it of an accident in the report being written, without *See above*. One rule decides them all
-  (`knownHere`).
+  *on this lake*. The report form says it of an accident in the report being written, without *See above*. With no accident a bay's page
+  speaks only for the bay: *No known hazards in this bay. That does not mean the ice is safe — only that nobody has reported one here.*
+  The founder approved these words on 2027-01-01. One rule decides them all (`knownHere`).
 - **Back from the full map**, the report is where it was read to, and a key goes on from the picture.
 - **Not on it:** put-ins, depth and place names. The full map has them.
 
