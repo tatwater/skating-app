@@ -86,7 +86,7 @@ export function SheetWords({
           rows={3}
           // 128px to begin with, so it asks for a story and not a line (D786).
           className="block min-h-32 in-data-phone:resize-none"
-          placeholder="How was it? Write it the way you'd tell a friend — the chips below are for the hard numbers."
+          placeholder="How was it? Write the way you'd tell a friend — the questions below are for the hard data."
           value={post.body}
           onChange={(e) => updateSheet((p) => ({ ...p, body: e.target.value, dirty: true }))}
         />

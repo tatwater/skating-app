@@ -19117,6 +19117,8 @@ of the sheet before *Post*. Each says "Needed to post" until it's answered, so n
 **Decided (founder, 2027-01-01, after the demo).** The box asks for a story and not a line. The space from it to the photos is the space from them
 to the line under them, and the first question is close under that line.
 
+The box's hint is "How was it? Write the way you'd tell a friend — the questions below are for the hard data." (founder, 2027-01-02).
+
 **Related:** D206, D784, [`phase-B03`](./phases/B03-skater-web.md) §8.75.
 
 ---
