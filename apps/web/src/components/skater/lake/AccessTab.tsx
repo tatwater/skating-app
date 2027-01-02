@@ -327,6 +327,7 @@ function ConnectedAlert({
           <TakeBackAccess
             reason={alert.reason}
             over={alert.answers.over}
+            note={alert.note === null ? undefined : noteBelow ? 'shared' : 'alone'}
             onTakeBack={async () => {
               try {
                 await retract({ accessAlertId: id });

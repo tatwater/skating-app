@@ -18859,7 +18859,7 @@ to "Still true / Not any more", as cautions and notes ask. "Gate locked", "Road 
 
 ---
 
-## D759 — Back from a report just posted is the page it was posted from, and a photo's number is never under another mark (B03; extends D690, D754)
+## D759 — Back from a report just posted is the page it was posted from, and a photo's number on the small map can be read (B03; extends D690, D754)
 
 **Decided (2027-01-02, the builder's call, with the founder to confirm):** four faults that were left over from D754, or seen
 beside it.
@@ -18873,10 +18873,34 @@ beside it.
   *New report* does from there.
 - **On a report's small map, every photo's number can be read.** Photos that would hide one another share a pin with each
   number on it ("2, 3", "1–3"). One whose spot is under a hazard or a reading has its number beside it, on a stem from a dot
-  on the very spot. Hazards and readings stay put and on top: a number moves for them, and never the other way. It's what D691 has for the
-  readings' letters.
+  on the very spot. Hazards and readings stay put and on top: a number moves for them, and never the other way. With no clear
+  place near it, a number is on its spot as before. It's what D691 has for the readings' letters.
 
 **The other way for the photos:** one number on top with the rest behind it, as it was. It's quieter, and the report then has photos
 whose place nobody can find.
 
 **Related:** D652, D690, D691, D754, [`phase-B03`](./phases/B03-skater-web.md) §8.67.
+
+---
+
+## D770 — What was found at a hidden launch is for its author and staff (B03; extends D742, D757)
+
+**Decided (founder, 2027-01-01, "B").** What a reader is told of getting on the ice is made from the launches and lots they may see. A finding
+at one a moderator has hidden is told to whoever wrote it and to staff, as a put-in somebody keeps off the map is, and to nobody else. A typed
+line can name the place, and a finding nobody can locate isn't useful.
+
+- **It holds in every answer**: a lake's page and a bay's, a report's page, and what's in the way at a launch. The lot's own findings from
+  the same report stay, with the line that went with them: a report says its one line of everything it found (D742).
+- **Somebody who isn't told of it can't answer it.** The server says it isn't there, as it says of one that never was.
+- **For its author and staff it stands in nobody's way in**, so which launch comes first is the same for everybody.
+- **Its author is told who sees it**: "A moderator has hidden this spot. Only you and our moderators see what you found there." Staff read:
+  "A moderator has hidden this spot. Only the skater who found this and staff see it."
+- **A launch put back has its findings back**, where they're still live. Nothing is stored.
+
+**Taking one back (*R400*).** The question before it now says what becomes of the line: "What you wrote stays with the other things you found,
+and goes with the last of them.", or for one that stands by itself, "What you wrote goes too, unless something else on your report
+still has it." With nothing written, it says nothing of it.
+
+**Not chosen:** taking them down for good, which a hide that's undone couldn't give back.
+
+**Related:** D217, D248, D742, D745, D756, D757, [`phase-B03`](./phases/B03-skater-web.md) §8.70.

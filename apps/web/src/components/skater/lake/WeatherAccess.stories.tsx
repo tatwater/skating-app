@@ -504,6 +504,7 @@ export const YourOwnFindingOnAPhone: Story = {
                     <TakeBackAccess
                       reason={alert.reason}
                       over={alert.answers.over}
+                      note={alert.note === null ? undefined : 'shared'}
                       onTakeBack={() => Promise.resolve(true)}
                     />
                   }
