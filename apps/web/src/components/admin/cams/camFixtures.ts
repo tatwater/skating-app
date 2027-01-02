@@ -85,6 +85,7 @@ export function staffCam(
     movedTo: null,
     certificateEndsAt: null,
     nextAt: null,
+    turnedAway: null,
     uptime: 0.98,
     people: [{ userId: STAFF_ID, displayName: 'Jo Marsh' }],
     servedAt: CAM_NOW,

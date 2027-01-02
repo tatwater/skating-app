@@ -31,7 +31,9 @@ type Figure = {
   tone?: 'warn' | 'dim';
 };
 
-const HOUR = 3_600_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 const YEAR = 365 * 24 * HOUR;
 
 // ── Across the top ──────────────────────────────────────────────────────────────────────────────
@@ -239,10 +241,26 @@ function agingWords(
     : `Skaters see it with its age. If nothing new comes, it ${old}, and ${gone}.`;
 }
 
+/** "every 40 minutes", "every 3 hours", "once a day". */
+function howOften(ms: number): string {
+  if (ms < 2 * HOUR) return `every ${Math.round(ms / MINUTE)} minutes`;
+  return ms < DAY ? `every ${Math.round(ms / HOUR)} hours` : 'once a day';
+}
+
 /** What's the matter with it now, if anything is. */
 export function matterWords(cam: StaffCam, at: number, timeZone?: string): string[] {
   const shows = cameraShowsNow(cam.shows, at);
   const found = openTroubles(cam).map((t) => matterOf(cam, t.trouble, at, timeZone));
+  const slowed =
+    cam.turnedAway == null
+      ? []
+      : [
+          `Its server has turned us away, so we’ve slowed down and ask about ${howOften(cam.turnedAway.everyMs)} until it sends a picture. ${
+            cam.turnedAway.asksAt === null
+              ? 'Here, only Check now asks.'
+              : `We ask again ${whenAhead(Math.max(cam.turnedAway.asksAt, at), at, timeZone)}, or when you press Check now.`
+          }`,
+        ];
   const stuck =
     cam.pace === 'late' && found.length === 0 ? ['Its picture is late by its own clock.'] : [];
   const unchecked =
@@ -253,7 +271,7 @@ export function matterWords(cam: StaffCam, at: number, timeZone?: string): strin
     shows.as === 'picture' && (cam.pace === 'late' || shows.age !== 'fresh')
       ? [agingWords(shows.changedAt, shows.age, at, timeZone)]
       : [];
-  return [...found, ...stuck, ...unchecked, ...aging];
+  return [...found, ...slowed, ...stuck, ...unchecked, ...aging];
 }
 
 /** Where it stands by opens, among every camera. */

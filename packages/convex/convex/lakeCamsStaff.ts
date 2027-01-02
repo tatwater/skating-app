@@ -15,6 +15,7 @@ import {
   cameraShows,
   cameraStanding,
   cameraUptime,
+  checkEveryMs,
   hasUncheckedPlacement,
   isBeingChecked,
   isChecked,
@@ -25,10 +26,12 @@ import {
   OWNER_NO_SOURCES,
   SCOPE_ALL,
   shakiestGuess,
+  visitEveryMs,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { mutation, type QueryCtx, query } from './_generated/server';
+import { cronJobRunsHere } from './cronJobs';
 import { requireCapability } from './lib/auth';
 import {
   allCams,
@@ -446,6 +449,11 @@ export interface StaffCam extends StaffCamRow {
   canCheck: boolean;
   /** When it may next be checked; `null` is now, where `canCheck`. */
   nextAt: number | null;
+  /**
+   * Its server keeps telling us no, so the schedule asks it only now and then: how
+   * often now, and when next (`null` where the schedule doesn't run). `null` at its own pace.
+   */
+  turnedAway: { everyMs: number; asksAt: number | null } | null;
   /** The share of the last 30 days it was up. Always `null` for YouTube, and for one nobody checks. */
   uptime: number | null;
   /** The staff its row names: who added it, placed it, took it down. */
@@ -497,7 +505,8 @@ export const get = query({
       movedTo: checks?.movedTo ?? null,
       certificateEndsAt: checks?.certificateEndsAt ?? null,
       canCheck,
-      nextAt: canCheck ? (await visitTogether(ctx, camera, now)).nextAt : null,
+      nextAt: canCheck ? (await visitTogether(ctx, camera, now, 'staff')).nextAt : null,
+      turnedAway: canCheck ? await slowedFor(ctx, camera, now) : null,
       uptime:
         canCheck && spells.length < SPELLS_READ
           ? cameraUptime(
@@ -511,6 +520,20 @@ export const get = query({
     };
   },
 });
+
+async function slowedFor(
+  ctx: QueryCtx,
+  camera: Doc<'lakeCams'>,
+  now: number,
+): Promise<StaffCam['turnedAway']> {
+  const { rows, turnedAway: times, nextAt } = await visitTogether(ctx, camera, now, 'schedule');
+  // A shared visit is made at the pace of whichever camera in it is looked at most often.
+  const visited = rows.flatMap(({ c }) => (mayVisit(c) ? [c] : []));
+  const everyMs = Math.min(...visited.map((c) => visitEveryMs(c, times)));
+  // One looked at once a day anyway can't be slowed down.
+  if (everyMs <= Math.min(...visited.map(checkEveryMs))) return null;
+  return { everyMs, asksAt: cronJobRunsHere('check lake cams') ? (nextAt ?? now) : null };
+}
 
 async function storedPicture(
   ctx: QueryCtx,

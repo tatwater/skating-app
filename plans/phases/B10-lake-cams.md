@@ -229,6 +229,7 @@ to write. A name or shape that has to change, changes here in the same commit.
 - An open page ages what it was given: `cameraShowsNow(cam.shows, cameraClock(Date.now(), servedAt, receivedAt))`,
   where `receivedAt` is the page's own clock when the answer came.
 - `onlyALink` says all it can ever show is its owner's page, whether or not it's off: what an owner is offered depends on it.
+- `checked` says we look at it ourselves. Only then may the page say we keep checking, or that it comes back by itself.
 - An `off` with `newUntil` is a camera **just added**: we hold its first picture, and can't say how old that is until it
   changes. It's said to be new and never to be off, on the map's mark and in the console too, for a day from that picture at most. `cameraShowsNow` drops it.
 - `pin` and `facing` are `null` while they're a guess (D739). A wedge needs the direction and the width both
@@ -247,7 +248,7 @@ to write. A name or shape that has to change, changes here in the same commit.
   first: staff's list reads it there, and doesn't re-run at every look.
 - **Staff's writes:** `lib/lakeCams/staffWrites.ts`. `addCamera(ctx, actor, fields, placement?)` is what `add` and
   `approveSuggestion` both call.
-- **Whether a camera is ever checked, and when next:** `mayVisit(camera)` and `visitTogether(ctx, camera, now)`, which
+- **Whether a camera is ever checked, and when next:** `mayVisit(camera)` and `visitTogether(ctx, camera, now, who)`, which
   `claimVisit` goes by.
 
 #### `lakeCamsChecker.ts`
@@ -266,12 +267,17 @@ to write. A name or shape that has to change, changes here in the same commit.
 
   Presses may come one after another. The look is over when `get`'s `checking` turns `false`, a stream's search
   and all. If YouTube gave no answer, `get`'s `noAnswerAt` says when, and the row shows what it did before.
-- **Both call `claimVisit(ctx, cameraId, now)` first**, which writes the visit down before it's made, so an
+- **Both call `claimVisit(ctx, cameraId, now, who)` first**, which writes the visit down before it's made, so an
   owner hears from us once an interval whoever asks. It answers with every camera that visit serves: a road
   feed's whole network, else one. It refuses a camera we may not show, a link, a picture `robots.txt` rules
   out, and a stream we have no words for. A road feed is due when any of its cameras is. The pace is `checkEveryMs`: staff's number, or else no faster than the
   picture changes or ten minutes. A road feed's is never under thirty, staff's number or not. **Two visits to one
   server are 10 seconds apart,** whoever asks: it gives `at`, when to go, and writes that as `visitedAt`.
+- **A server that turns us away is left alone longer each time.** The camera's usual wait doubles after each `turned_away`, up to a
+  day (`MAX_TURNED_AWAY_WAIT_MS`; `lakeCamChecks.turnedAway` counts): 10 minutes become 20, 40, 80, and a day after the eighth. The first
+  picture puts it back to its own pace. A timeout or an error neither adds to the wait nor ends it, and by itself never slows a camera. A road feed isn't
+  slowed while any of its cameras gets a picture, and otherwise goes by the longest run of noes since one did. *Check now* ignores the added wait, and comes no sooner than the usual interval after
+  the last look. Machinery says it's slowed down, why, and when we ask next (`get`'s `turnedAway`).
 - **`internal.lakeCamsChecker.eraseOldYouTube({})`**, daily and **on both deployments**, since dev holds YouTube's
   data too. It clears `lakeCamStates.video` and `lakeCamChannels`' `title`, `lastList` and `lastSearch` once `youTubeDataIsDue`, at 28 days. It also does
   the schedule's tidying: marks that lapse by time alone, files owed, and files a cut-off run left. Both go 100

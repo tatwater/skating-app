@@ -4789,6 +4789,8 @@ export default defineSchema({
     visitedAt: v.optional(v.number()),
     lastCheckedAt: v.optional(v.number()),
     failuresInARow: v.number(),
+    /** How often its server has turned us away since its last picture (core's `turnedAwayAfter`). Absent: not once. */
+    turnedAway: v.optional(v.number()),
     /** The newest looks, newest last. */
     recent: v.array(cameraCheck),
     /** When the picture changed, newest last, and the usual time between (core's `usualIntervalMs`). */

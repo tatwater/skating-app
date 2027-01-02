@@ -1,5 +1,6 @@
 import {
   LIMITS,
+  type LookFailure,
   MAX_LAKE_CAMS,
   MAX_LAKE_CAMS_PER_BODY,
   MIN_CHECK_EVERY_MS,
@@ -16,6 +17,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import {
   camRoomRefusal,
+  checksOf,
   claimSearch,
   claimVisit,
   dropPicture,
@@ -555,7 +557,7 @@ describe('a visit to an owner', () => {
   test('is one an interval, whoever asks, by the camera’s own interval', async () => {
     const t = harness();
     const id = await add(t, camera(await lake(t), { checkEveryMs: MIN_CHECK_EVERY_MS }));
-    const claim = (now: number) => t.run((ctx) => claimVisit(ctx, id, now));
+    const claim = (now: number) => t.run((ctx) => claimVisit(ctx, id, now, 'staff'));
     const next = NOW + MIN_CHECK_EVERY_MS;
     expect(await claim(NOW)).toEqual({ go: true, cameraIds: [id], at: NOW });
     expect(await claim(next - 1)).toEqual({ go: false, nextAt: next });
@@ -570,14 +572,23 @@ describe('a visit to an owner', () => {
       t,
       camera(await lake(t), { ownerNo: { how: 'terms', at: NOW, recordedByUserId: who } }),
     );
-    expect(await t.run((ctx) => claimVisit(ctx, id, NOW))).toEqual({ go: false, nextAt: null });
+    expect(await t.run((ctx) => claimVisit(ctx, id, NOW, 'staff'))).toEqual({
+      go: false,
+      nextAt: null,
+    });
     const robots = await add(
       t,
       camera(await lake(t), { source: { ...STILL, robotsDisallowed: true } as Row['source'] }),
     );
-    expect(await t.run((ctx) => claimVisit(ctx, robots, NOW))).toEqual({ go: false, nextAt: null });
+    expect(await t.run((ctx) => claimVisit(ctx, robots, NOW, 'staff'))).toEqual({
+      go: false,
+      nextAt: null,
+    });
     await t.run((ctx) => ctx.db.delete(id));
-    expect(await t.run((ctx) => claimVisit(ctx, id, NOW))).toEqual({ go: false, nextAt: null });
+    expect(await t.run((ctx) => claimVisit(ctx, id, NOW, 'staff'))).toEqual({
+      go: false,
+      nextAt: null,
+    });
   });
 });
 
@@ -598,11 +609,37 @@ describe('a road feed', () => {
     const b = await road('VT-78');
     await road('VT-14', { ownerNo: { how: 'asked', at: NOW, recordedByUserId: who } });
     await add(t, camera(waterBodyId));
-    const claim = (id: Id<'lakeCams'>, now: number) => t.run((ctx) => claimVisit(ctx, id, now));
+    const claim = (id: Id<'lakeCams'>, now: number) =>
+      t.run((ctx) => claimVisit(ctx, id, now, 'staff'));
     expect(await claim(a, NOW)).toEqual({ go: true, cameraIds: [a, b], at: NOW });
     expect(await claim(b, NOW + 1)).toEqual({ go: false, nextAt: NOW + ROAD_FEED_EVERY_MS });
+    // Slowed by the longest run of noes, unless any of its cameras gets a picture.
+    const noes = (id: Id<'lakeCams'>, turnedAway: number, why?: LookFailure) =>
+      t.run(async (ctx) => {
+        const row = (await checksOf(ctx, id)) as Doc<'lakeCamChecks'>;
+        const look = why === undefined ? { at: NOW, ok: true } : { at: NOW, ok: false, why };
+        await ctx.db.patch(row._id, { turnedAway, recent: [look] });
+      });
+    const next = async (who: 'schedule' | 'staff') => {
+      const visit = await t.run((ctx) => claimVisit(ctx, a, NOW + 1, who));
+      return visit.go ? null : visit.nextAt;
+    };
+    await noes(a, 3, 'turned_away');
+    await noes(b, 0);
+    expect(await next('schedule')).toBe(NOW + ROAD_FEED_EVERY_MS);
+    for (const [times, why] of [
+      [1, 'turned_away'],
+      [0, 'feed_says_off'],
+      [0, 'timed_out'],
+    ] as const) {
+      await noes(b, times, why);
+      expect(await next('schedule'), why).toBe(NOW + 8 * ROAD_FEED_EVERY_MS);
+    }
+    expect(await next('staff')).toBe(NOW + ROAD_FEED_EVERY_MS);
     // One added since was never visited, but its feed was.
     const c = await road('VT-127');
+    // Nor has its server told it anything, so the feed is left alone as long as before.
+    expect(await next('schedule')).toBe(NOW + 8 * ROAD_FEED_EVERY_MS);
     expect(await claim(c, NOW + 1)).toMatchObject({ go: false });
     expect(await claim(c, NOW + ROAD_FEED_EVERY_MS)).toEqual({
       go: true,

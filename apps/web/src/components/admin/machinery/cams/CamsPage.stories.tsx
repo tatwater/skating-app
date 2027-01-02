@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test';
 
 import { expectNoSidewaysScroll, must } from '@/components/kit/storyKit';
+import { CAM_NOW } from '../../cams/camFixtures';
 import { CamsBoard } from './camsBoard';
 import { DOWN, FLAGGED, LATE, LINK, LIVE, NEW, OFF, UNCLEAR } from './camsPageFixtures';
 
@@ -47,6 +48,26 @@ export const Live: Story = { args: { open: LIVE._id } };
 export const CantTellWhichStream: Story = { args: { open: UNCLEAR._id } };
 export const Link: Story = { args: { open: LINK._id } };
 export const Off: Story = { args: { open: OFF._id } };
+export const TurnedAway: Story = {
+  args: {
+    open: OFF._id,
+    cams: [
+      {
+        ...OFF,
+        recent: [{ at: CAM_NOW - 60 * 60_000, ok: false, why: 'turned_away' }],
+        turnedAway: {
+          everyMs: 160 * 60_000,
+          asksAt: CAM_NOW + 100 * 60_000,
+        },
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    await expect(detail(canvasElement)).toHaveTextContent(
+      'we’ve slowed down and ask about every 3 hours',
+    );
+  },
+};
 export const TakenDown: Story = { args: { open: DOWN._id } };
 export const New: Story = { args: { open: NEW._id, checking: true } };
 export const LooksOnly: Story = { args: { looksOnly: true } };

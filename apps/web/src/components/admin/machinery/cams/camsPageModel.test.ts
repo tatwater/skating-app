@@ -225,6 +225,24 @@ describe('what’s the matter', () => {
     expect(open('certificate')).toContain('runs out soon');
   });
 
+  it('says that we’ve slowed down for a server that turns us away, why, and when we ask again', () => {
+    const cam = { ...SHOWING, turnedAway: { everyMs: 6 * HOUR, asksAt: NOW + 5 * HOUR } };
+    expect(matter(cam)).toBe(
+      'Its server has turned us away, so we’ve slowed down and ask about every 6 hours until it sends a picture. We ask again today at 17:20, or when you press Check now.',
+    );
+    expect(matter({ ...cam, turnedAway: { everyMs: 6 * HOUR, asksAt: NOW - HOUR } })).toContain(
+      'today at 12:20',
+    );
+    expect(matter({ ...cam, turnedAway: { everyMs: 6 * HOUR, asksAt: null } })).toContain(
+      'sends a picture. Here, only Check now asks.',
+    );
+    const pace = (everyMs: number) => matter({ ...cam, turnedAway: { everyMs, asksAt: null } });
+    expect(pace(20 * 60_000)).toContain('ask about every 20 minutes until');
+    expect(pace(160 * 60_000)).toContain('ask about every 3 hours until');
+    expect(pace(24 * HOUR)).toContain('ask about once a day until');
+    expect(matter(SHOWING)).toBe('');
+  });
+
   it('has a sentence for a stream we can’t pick out', () => {
     expect(matter(UNCLEAR)).toContain('More than one of their streams');
   });

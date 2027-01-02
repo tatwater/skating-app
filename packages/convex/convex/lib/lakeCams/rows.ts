@@ -211,7 +211,7 @@ export function checksOf(
 
 /**
  * **Leave to visit a camera's owner, taken before the visit**, so the schedule and a staff press can't
- * both go: one visit an interval, whoever asks. `cameraIds` are the cameras the one visit answers for,
+ * both go: one visit an interval, whoever asks (`who` only matters to a server that turns us away). `cameraIds` are the cameras the one visit answers for,
  * which is a road feed's whole network and otherwise just this one. `at` is when to go: later than now
  * when its server was asked moments ago, or is promised to another camera first; more than `patience` from
  * now, it's refused and stays due. Refused for a camera we may not show or may not fetch, whose address is
@@ -221,13 +221,14 @@ export async function claimVisit(
   ctx: MutationCtx,
   cameraId: Id<'lakeCams'>,
   now: number,
+  who: 'schedule' | 'staff',
   patience = Number.POSITIVE_INFINITY,
 ): Promise<
   { go: true; cameraIds: Id<'lakeCams'>[]; at: number } | { go: false; nextAt: number | null }
 > {
   const camera = await ctx.db.get(cameraId);
   if (camera === null || !mayVisit(camera)) return { go: false, nextAt: null };
-  const { rows, nextAt } = await visitTogether(ctx, camera, now);
+  const { rows, nextAt } = await visitTogether(ctx, camera, now, who);
   if (nextAt !== null) return { go: false, nextAt };
   const at = await serverTurn(ctx, camera, now);
   if (at - now > patience) return { go: false, nextAt: at };
@@ -282,8 +283,40 @@ async function serverTurn(ctx: QueryCtx, camera: Doc<'lakeCams'>, now: number): 
 export const mayVisit = (camera: Doc<'lakeCams'>): boolean =>
   cameraStanding(rightsOf(camera)) === 'play' && isChecked(camera.source);
 
-/** The cameras one visit answers for, and when it may next be made: `null` for now. */
-export async function visitTogether(ctx: QueryCtx, camera: Doc<'lakeCams'>, now: number) {
+/**
+ * How often the server of these cameras, which share a visit, has turned us away since it last sent a picture.
+ * It sends them while any of them gets one. Otherwise it's the longest run of noes: one added since, or that
+ * failed some other way, says nothing of them. A picture of one ends the run of all (`endNoesTogether`).
+ */
+function timesTurnedAway(rows: readonly (Doc<'lakeCamChecks'> | null)[]): number {
+  if (rows.some((checks) => checks?.recent.at(-1)?.ok === true)) return 0;
+  return Math.max(0, ...rows.map((checks) => checks?.turnedAway ?? 0));
+}
+
+/**
+ * A picture of one camera says its server lets us in, for every camera that shares its visit. One that's
+ * offline gets none of its own, and would keep an old count for the next "no" to add to.
+ */
+export async function endNoesTogether(ctx: MutationCtx, camera: Doc<'lakeCams'>): Promise<void> {
+  const shared = sharedVisitKey(camera.source);
+  if (shared === null) return;
+  for (const c of await allCams(ctx)) {
+    if (sharedVisitKey(c.source) !== shared) continue;
+    const checks = await checksOf(ctx, c._id);
+    if (checks?.turnedAway) await ctx.db.patch(checks._id, { turnedAway: undefined });
+  }
+}
+
+/**
+ * The cameras one visit answers for, and when it may next be made: `null` for now. The schedule leaves a
+ * server that turns us away alone for longer (core's `visitEveryMs`), and a staff press doesn't.
+ */
+export async function visitTogether(
+  ctx: QueryCtx,
+  camera: Doc<'lakeCams'>,
+  now: number,
+  who: 'schedule' | 'staff',
+) {
   const shared = sharedVisitKey(camera.source);
   const together =
     shared === null
@@ -296,9 +329,14 @@ export async function visitTogether(ctx: QueryCtx, camera: Doc<'lakeCams'>, now:
   const visits = rows.flatMap(({ checks }) => checks?.visitedAt ?? []);
   const last = visits.length > 0 ? Math.max(...visits) : undefined;
   // Due when any of them is: one that staff look at daily mustn't hold back the rest.
-  const nexts = rows.flatMap(({ c }) => (mayVisit(c) ? [nextVisitAt(last, c, now) ?? 0] : []));
+  const turnedAway = timesTurnedAway(
+    rows.flatMap(({ c, checks }) => (mayVisit(c) ? [checks] : [])),
+  );
+  const nexts = rows.flatMap(({ c }) =>
+    mayVisit(c) ? [nextVisitAt(last, c, now, who === 'staff' ? 0 : turnedAway) ?? 0] : [],
+  );
   const nextAt = Math.min(...nexts);
-  return { rows, nextAt: nextAt > now && nexts.length > 0 ? nextAt : null };
+  return { rows, turnedAway, nextAt: nextAt > now && nexts.length > 0 ? nextAt : null };
 }
 
 const DAY_MS = 86_400_000;

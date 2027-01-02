@@ -18394,6 +18394,12 @@ sends it again.
 
 - **The same goes for one that was already dark when we found it,** as long as it looks at a lake.
 - **The checker keeps trying,** and it comes back by itself. Only staff remove one for good.
+- **Only where we check it** (2027-01-02, the governor). A camera we link to, or can't check, comes back when staff say so, and
+  nothing a skater reads promises more.
+- **A camera with no lake in view is kept for staff only,** with the reason, so a suggestion of it is
+  recognized.
+- **A camera with no lake in view is kept for staff only,** with the reason, so a suggestion of it is
+  recognized.
 - **A camera with no lake in view is kept for staff only,** with the reason, so a suggestion of it is
   recognized.
 
@@ -18982,6 +18988,20 @@ form's words on 2027-01-02.**
   said that none was known in both.
 
 **Related:** D3, D53, D175, D503, D690, D695, [`phase-B03`](./phases/B03-skater-web.md) §8.69.
+
+---
+
+## D761 — A server that turns us away is asked half as often each time, down to once a day (B10)
+
+**Decided (2027-01-02, the governor).** Asking a server that has said no again and again, at the same pace, is what its
+filters are there to stop.
+
+- **A camera's usual wait doubles after each time we're turned away,** up to a day. Any picture puts it back to its own pace.
+- **A timeout or an error doesn't count,** so an ordinary bad day keeps today's pace.
+- **Cameras that share one visit share the wait,** and a picture of any of them ends it for all.
+- ***Check now* ignores the added wait,** and staff see in Machinery that we've slowed down, and why.
+
+**Related:** D732, D741, [`phase-B10`](./phases/B10-lake-cams.md) §1.4.
 
 ---
 
