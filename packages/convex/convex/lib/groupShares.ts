@@ -70,6 +70,7 @@ import { ridgeGone } from './crossingTies';
 import { isProduction } from './deployment';
 import { type BodyInfo, bodyInfoFor } from './feedCards';
 import { allGroups, groupMemberAddress } from './groupMail';
+import { spotHidden } from './hiddenSpot';
 import { lakeClock } from './lakeTimeZone';
 import { OPEN_FLAG_STATUSES } from './openFlags';
 import { photoNamesFile } from './photoFiles';
@@ -574,8 +575,12 @@ async function sectionFor(
   const input: Omit<ShareMapInput, 'outline'> = {
     subArea: await subAreaRing(ctx, report.subAreaId),
     track,
-    // A put-in only where the skater put one: a pinless report's point is the lake's default.
-    putIn: shown && report.pointPlaced === true ? [report.point.lng, report.point.lat] : null,
+    // A put-in only where the skater put one: a pinless report's point is the lake's default. Never one that
+    // staff have hidden.
+    putIn:
+      shown && report.pointPlaced === true && !(await spotHidden(ctx, report, body.doc))
+        ? [report.point.lng, report.point.lat]
+        : null,
     hazards: hazards.map((h) => h.at),
     photos: pins,
     ...(credit !== null && track !== null ? { credit } : {}),

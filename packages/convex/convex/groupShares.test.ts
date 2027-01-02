@@ -1208,6 +1208,24 @@ describe('the claim’s map and facts', () => {
     expect(await pinsOf(false, { placedByHand: true })).toEqual(pin);
   });
 
+  test('a put-in staff have hidden is neither drawn nor named', async () => {
+    const w = await world();
+    const at = { lat: 43.62, lng: -72.18 };
+    expect((await full(w, true)).map?.input.putIn).toEqual([at.lng, at.lat]);
+    await w.t.run((ctx) =>
+      ctx.db.insert('putIns', {
+        waterBodyId: w.mascoma,
+        coord: at,
+        source: 'derived',
+        status: 'hidden',
+        createdAt: NOW,
+      }),
+    );
+    const section = await full(w, true);
+    expect(section.map?.input.putIn).toBeNull();
+    expect(section.facts.map((f) => f.label)).not.toContain('Put-in');
+  });
+
   test('a watch’s skate names its device on the byline, in the map’s plate and in its alt text', async () => {
     const w = await world();
     const plain = await full(w, true);

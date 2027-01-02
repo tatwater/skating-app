@@ -3785,6 +3785,7 @@ nothing to run. Decision: D746.
 | **The words by *Show where I got on the ice*, and the privacy notice** | cover a photo taken near either. On a desk, where they're a tip, one line of it is printed while it's off |
 | **Moving a photo that carries its own location** | nobody can: it's on the map at the one spot it has, or off it |
 | **The same photo once a watch's track has gone with its author's account** | no spot, for anybody: it came off as the track was erased. The report's other photos keep theirs |
+| **The spot, the launch and the line of a report whose place staff have hidden** | its author's and staff's alone, until the hide is taken back |
 | **The line about a spot they placed** | with the switch off, the form keeps it on the report while the spot is there, and doesn't send it to the lake's page. Turned off later, a line that was filed comes off that page and stays on the report (the founder, 2027-01-01) |
 
 **One way out.** `servedReportPhotos` (`lib/reportVisibility.ts`) is how a report's photos leave the server, for the report's page and
@@ -3867,6 +3868,12 @@ edited, so one that doesn't say is read the same way once its report has been ed
 **Hiding the launch later takes the line back** (`takeLinesBack`, in the same edit). Alone, it's taken back as its author could from the
 lake's page. With a chip, or pinned or already over, the entry is marked `lineTakenBack`: nobody is served the words there again, staff can still read
 them, and any pin or answer stays. Showing the launch again changes none of that, and the form leaves the line on the report (`spotLine.had`).
+
+**A place staff have hidden** covers the reports of it too (`lib/hiddenSpot.ts`). `spotHidden` asks it of a report's spot, of where that
+spot's mark is on the shore, and of the launch its author picked. `redactPutIn` then hands everybody but the author and staff the report
+with no spot given, and the card, the group email's map, what the report says of getting on, the lake's page and the search of Latest ask the same
+thing. Search reads stored words, so hiding a place has `putIns.refreshLineSearch` put the lake's right; whatever takes a hide back has to schedule it
+too. `hiddenSpot.test.ts` holds all of them to the same report with no spot given, and to what it was once the hide is gone.
 
 **Not done:** with a line about the spot and words about a lot, taking the lot off drops the lot's words, and the form doesn't say so.
 

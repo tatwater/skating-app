@@ -22,6 +22,7 @@ import type { LineString } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { hasCapability } from './auth';
+import { lessHiddenSpot } from './hiddenSpot';
 import { type ResolvedPhoto, resolvePhotoUrls } from './photoAccess';
 import { defaultSampleAnchor } from './sampling';
 
@@ -155,15 +156,19 @@ export function canSeePutIn(
  * body" consumer uses, so a redacted report lands where the lake's own forecast does. A report whose
  * body is gone (a dangling ref) keeps its point: there is nothing to substitute, and the row is
  * unreachable from any surface anyway.
+ *
+ * A spot staff have hidden goes the same way, whatever its author chose (`lib/hiddenSpot`).
  */
 export async function redactPutIn(
   ctx: QueryCtx,
-  report: Doc<'reports'>,
+  row: Doc<'reports'>,
   viewer: Pick<Doc<'profiles'>, '_id' | 'role'> | null,
   /** The report's body when the caller already holds it, so the substitute costs no second read. */
   loadedBody?: Doc<'waterBodies'> | null,
 ): Promise<Doc<'reports'>> {
-  if (report.showPutIn !== false || canSeePutIn(viewer, report)) return report;
+  if (canSeePutIn(viewer, row)) return row;
+  const report = await lessHiddenSpot(ctx, row, loadedBody);
+  if (report.showPutIn !== false) return report;
   // The launch's id is its place to anyone who looks it up, and the lot says where as plainly. So does what
   // they wrote of a spot they placed: "the pull-off north of the bridge".
   const { putInId: _launch, parkingAreaId: _lot, gettingOnNote: _line, ...rest } = report;

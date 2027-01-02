@@ -91,6 +91,7 @@ import {
   ACCESS_REASONS,
 } from './lib/enums';
 import { authorRetracted, refreshClockOf, refreshEraseClock } from './lib/eraseClock';
+import { spotHidden } from './lib/hiddenSpot';
 import { lakeClock } from './lib/lakeTimeZone';
 import { lotServesBody } from './lib/lots';
 import { enqueueModeratorDecision } from './lib/notificationQueue';
@@ -862,8 +863,37 @@ async function viewsOf(
   });
 }
 
-const viewOf = async (ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<AccessAlertView> =>
-  (await viewsOf(ctx, [alert], alert.waterBodyId))[0] as AccessAlertView;
+const viewOf = async (ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<AccessAlertView> => {
+  const [held = { ...alert, note: undefined }] = await lessHiddenSpotLines(ctx, [alert]);
+  return (await viewsOf(ctx, [held], alert.waterBodyId))[0] as AccessAlertView;
+};
+
+/**
+ * These alerts without a line about a spot staff have hidden, which only its author and staff read then. What
+ * else was found stands, and one that was the line and nothing more isn't there. Who is asking is read only
+ * where there's such a line: the lake's answer is one copy for everybody until then.
+ */
+async function lessHiddenSpotLines(
+  ctx: QueryCtx,
+  alerts: readonly Doc<'accessAlerts'>[],
+): Promise<Doc<'accessAlerts'>[]> {
+  const shown: Doc<'accessAlerts'>[] = [];
+  let viewer: Doc<'profiles'> | null | undefined;
+  for (const alert of alerts) {
+    const about =
+      alert.noteOfSpot === true && alert.note !== undefined && alert.reportId !== undefined
+        ? await ctx.db.get(alert.reportId)
+        : null;
+    if (about === null || !(await spotHidden(ctx, about))) {
+      shown.push(alert);
+      continue;
+    }
+    viewer ??= await getCurrentProfile(ctx);
+    if (canSeePutIn(viewer, about)) shown.push(alert);
+    else shown.push(...lessLineTakenBack({ ...alert, lineTakenBack: true }));
+  }
+  return shown;
+}
 
 function toView(alert: Doc<'accessAlerts'>): AccessAlertView {
   return {
@@ -1086,7 +1116,7 @@ export async function loadLiveAlertsForBody(
           : 1
         : b.createdAt - a.createdAt || a._creationTime - b._creationTime,
     );
-  return viewsOf(ctx, live, waterBodyId);
+  return viewsOf(ctx, await lessHiddenSpotLines(ctx, live), waterBodyId);
 }
 
 /** Public: live access alerts for a body. Returns `[]` for an unknown body. */
@@ -1130,9 +1160,9 @@ export const forReport = query({
     if (await signedOut(ctx)) return null;
     const report = await getViewableReport(ctx, reportId);
     if (report === null) return null;
-    if (report.showPutIn === false && !canSeePutIn(await getCurrentProfile(ctx), report))
-      return null;
-    const alerts = await alertsOfReport(ctx, reportId);
+    const sees = canSeePutIn(await getCurrentProfile(ctx), report);
+    if (report.showPutIn === false && !sees) return null;
+    const alerts = await lessHiddenSpotLines(ctx, await alertsOfReport(ctx, reportId));
     const lot =
       report.parkingAreaId === undefined ||
       alerts.some((alert) => alert.parkingAreaId === report.parkingAreaId)
@@ -1145,7 +1175,8 @@ export const forReport = query({
       launch?.status === 'visible' &&
       !(await (await namesOfLake(ctx, launch.waterBodyId, names)).hides(launch.coord));
     // What they wrote of a spot they placed by hand, which no alert holds (D742).
-    const line = report.gettingOnNote?.trim();
+    const line =
+      sees || !(await spotHidden(ctx, report)) ? report.gettingOnNote?.trim() : undefined;
     if (alerts.length === 0 && !parked && !gotOn && !line) return null;
     // A lot by the name its lake's page has for it. One the lake no longer lists goes by its own.
     const lake = (await resolveSurvivor(ctx, report.waterBodyId))?._id;

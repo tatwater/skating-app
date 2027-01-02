@@ -65,6 +65,7 @@ import { subAreaDriveCoordFor } from '../subAreas';
 import { loadFavorites, type ViewerFavorites } from '../waterBodyFavorites';
 import { getCurrentProfile } from './auth';
 import { publicAuthor } from './authorView';
+import { spotHidden } from './hiddenSpot';
 import { photoVisible } from './photoAccess';
 import { type LaunchNamesRead, launchNameOf, launchNamesRead } from './putInNames';
 import { type MarksCache, marksCache, rowMarks } from './reportMarks';
@@ -403,8 +404,8 @@ async function silhouetteFieldFor(
 
 /**
  * The per-report half of the silhouette (A10 §12.3): the put-in, when there is one and the viewer may see
- * it (Phase 04 #7 — the author and moderators always, everyone else unless withheld), the recorded
- * skate with its ends trimmed when the put-in is withheld (D58, the same clip the map applies), the
+ * it (Phase 04 #7 — the author and moderators always, everyone else unless withheld or hidden by staff), the
+ * recorded skate with its ends trimmed when the put-in is withheld (D58, the same clip the map applies), the
  * chips' sector, and the named bay's ring. One activity read per report that has one; one bay read
  * per distinct bay on the page.
  */
@@ -419,7 +420,8 @@ async function silhouetteFor(
   const withheld = r.showPutIn === false && !privileged;
   const out: SilhouetteData = { ...base };
   // With none picked, `point` is the lake's own middle, where nobody got on.
-  if (!withheld && r.pointPlaced === true) out.putIn = r.point;
+  if (!withheld && r.pointPlaced === true && (privileged || !(await spotHidden(ctx, r))))
+    out.putIn = r.point;
   if (r.activityId !== undefined) {
     const activity = await ctx.db.get(r.activityId);
     if (activity?.path?.type === 'LineString') {

@@ -1094,7 +1094,7 @@ export async function createPost(
     reportIds,
     photoIds: postPhotoIds(members),
     latestSkateEndTime: Math.max(...members.map((m) => m.skateEndTime)),
-    searchText: postSearchText(post.normalized, members),
+    searchText: await postSearchText(ctx, post.normalized, members),
   });
   return { postId, reportIds };
 }
