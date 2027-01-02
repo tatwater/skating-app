@@ -10,6 +10,7 @@ import {
   PRIVACY_NOTICE_SHA256,
   PRIVACY_NOTICE_VERSION,
   TERMS,
+  TERMS_CHANGES,
   TERMS_HASHES,
   TERMS_OPEN_RETRY_GAP_MS,
   TERMS_SHA256,
@@ -381,7 +382,7 @@ describe('/terms', () => {
     render(<TermsPage />);
     const note = screen.getByText(CHANGED);
     expect(note).toHaveTextContent(
-      'The terms have changed since you agreed to them. What’s new: lake camera video comes from YouTube, so YouTube’s terms apply too.',
+      `The terms have changed since you agreed to them. What’s new: ${TERMS_CHANGES[TERMS.version]}`,
     );
     const reader = document.querySelector('[data-slot="terms-reader"]') as HTMLElement;
     expect(note.compareDocumentPosition(reader)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);

@@ -74,10 +74,13 @@ export const ONBOARDING_COPY = {
     lede: 'The checkbox below unlocks once you’ve read the full terms.',
     /**
      * Above the lede for somebody who accepted an earlier version (`termsChangeNote`): `changed`, then
-     * `whatsNew` and each version's line from `TERMS_CHANGES`.
+     * `whatsNew` and the one version's line from `TERMS_CHANGES`, or `whatsNewList` above a list of
+     * them for somebody who skipped versions.
      */
     changed: 'The terms have changed since you agreed to them.',
     whatsNew: 'What’s new:',
+    /** Draft: with the founder, who may want "The main changes:" here. */
+    whatsNewList: 'What’s new:',
     /** Appended to the meta line's version once the end has been on screen. */
     readToEnd: 'Read to the end',
     openFullScreen: 'Open in full-screen',
@@ -297,12 +300,12 @@ export function termsChangeNote(
 ): TermsChangeNote | null {
   if (!profile || needsProfileSetup(profile)) return null;
   const changes = termsChangesSince(profile.termsVersion);
-  const { changed, whatsNew } = ONBOARDING_COPY.terms;
+  const { changed, whatsNew, whatsNewList } = ONBOARDING_COPY.terms;
   if (changes.length === 0) return null;
   if (changes.length === 1) return { changed, whatsNew: `${whatsNew} ${changes[0]}`, items: [] };
   // A line starts small, to follow "What's new:"; on its own in the list it starts a sentence.
   const items = changes.map((line) => line.charAt(0).toUpperCase() + line.slice(1));
-  return { changed, whatsNew, items };
+  return { changed, whatsNew: whatsNewList, items };
 }
 
 /** What the receipt knows about the emailed copy (`consent.latestTermsReceipt`). */

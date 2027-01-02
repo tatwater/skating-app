@@ -73,9 +73,7 @@ describe('what each version changed', () => {
 
   it('gives one for each version since the one accepted, newest first', () => {
     expect(termsChangesSince(first)).toEqual([...later].reverse().map((v) => TERMS_CHANGES[v]));
-    expect(termsChangesSince('2026-12-21').at(-1)).toBe(
-      'lake camera video comes from YouTube, so YouTube’s terms apply too.',
-    );
+    expect(termsChangesSince('2026-12-21').at(-1)).toBe(TERMS_CHANGES['2027-01-01']);
   });
 
   it('gives none for the current version, none at all, or one this build doesn’t know', () => {

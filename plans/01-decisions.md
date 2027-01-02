@@ -18597,7 +18597,8 @@ like a newcomer's first visit. Somebody who agreed to an earlier version now rea
 - **A line isn't part of the terms.** Their text, version and hash don't change for it, nor what's recorded as accepted, nor that all of
   it is read first. So a line can be corrected without asking everybody again.
 
-**The builder's calls, which the founder can change:** the words of the two older lines; and that the line for 2026-12-21 doesn't name
+**The builder's calls, which the founder can change:** the words of the two older lines; what the list starts with
+(`whatsNewList`, "What's new:" for now); and that the line for 2026-12-21 doesn't name
 Garmin, which that version added to the services a skater can connect. Connecting it is by invitation for now, so most skaters have
 no such choice to look for.
 

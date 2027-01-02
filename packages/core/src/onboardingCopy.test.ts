@@ -127,12 +127,16 @@ describe('termsChangeNote', () => {
 
   it('lists what changed for somebody who skipped versions, newest first', () => {
     const note = termsChangeNote({ displayName: 'Kate Donovan', termsVersion: versions[0] });
-    expect(note?.whatsNew).toBe('What’s new:');
+    expect(note?.whatsNew).toBe(ONBOARDING_COPY.terms.whatsNewList);
     expect(note?.items).toHaveLength(versions.length - 1);
-    expect(note?.items[0]).toBe(
-      'Lake camera video comes from YouTube, so YouTube’s terms apply too.',
-    );
-    for (const item of note?.items ?? []) expect(item).toMatch(/^[A-Z]/);
+    // The newest first, each line whole, starting a sentence where it started small.
+    versions
+      .slice(1)
+      .reverse()
+      .forEach((version, i) => {
+        const line = TERMS_CHANGES[version] as string;
+        expect(note?.items[i]).toBe(`${line[0]?.toUpperCase()}${line.slice(1)}`);
+      });
   });
 
   it('says nothing to anybody not known to have accepted an earlier version', () => {

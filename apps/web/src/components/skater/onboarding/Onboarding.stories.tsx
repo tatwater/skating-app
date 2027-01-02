@@ -6,6 +6,7 @@ import {
   receiptLine,
   TERMS_HASHES,
   termsChangeNote,
+  termsChangesSince,
 } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ReactNode, useState } from 'react';
@@ -392,9 +393,7 @@ const LAST_ONE = VERSIONS.at(-2);
 async function expectWhatChanged(canvasElement: HTMLElement) {
   const c = within(canvasElement);
   const note = c.getByRole('note');
-  await expect(note).toHaveTextContent(
-    /^The terms have changed since you agreed to them\. What’s new:/,
-  );
+  await expect(note.textContent?.startsWith(ONBOARDING_COPY.terms.changed)).toBe(true);
   const lede = c.getByText(ONBOARDING_COPY.terms.lede).getBoundingClientRect();
   const box = note.getBoundingClientRect();
   const frame = must(
@@ -423,6 +422,7 @@ export const TermsChanged: Story = {
   play: async ({ canvasElement }) => {
     const note = await expectWhatChanged(canvasElement);
     await expect(within(note).queryByRole('list')).toBeNull();
+    await expect(note).toHaveTextContent(termsChangesSince(LAST_ONE)[0] as string);
     // The card still fits the window, its button and its foot with it.
     const card = must(
       canvasElement.querySelector<HTMLElement>('[data-slot="entry-card"]'),
@@ -442,8 +442,11 @@ export const TermsChangedTwice: Story = {
   render: () => <Terms accepted={VERSIONS[0]} />,
   play: async ({ canvasElement }) => {
     const note = await expectWhatChanged(canvasElement);
-    await expect(within(note).getAllByRole('listitem')).toHaveLength(VERSIONS.length - 1);
-    await expect(within(note).getAllByRole('listitem')[0]).toHaveTextContent(/^Lake camera video/);
+    await expect(note).toHaveTextContent(ONBOARDING_COPY.terms.whatsNewList);
+    // Each line but its first letter, which is a capital in the list.
+    const lines = within(note).getAllByRole('listitem');
+    const said = termsChangesSince(VERSIONS[0]);
+    await expect(lines.map((li) => li.textContent?.slice(1))).toEqual(said.map((s) => s.slice(1)));
   },
 };
 
