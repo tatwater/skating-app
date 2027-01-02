@@ -17773,6 +17773,7 @@ report's track with its credit, and its photos by number.
   *on this lake*. The report form says it of an accident in the report being written, without *See above*. With no accident a bay's page
   speaks only for the bay: *No known hazards in this bay. That does not mean the ice is safe — only that nobody has reported one here.*
   The founder approved these words on 2027-01-01. One rule decides them all (`knownHere`).
+  The report form knows of another report's accident, and of the weak spots, since [D760](#d760--a-hazard-is-in-every-bay-its-in-and-the-report-form-knows-what-the-lakes-page-does-b03-extends-d175-amends-d690).
 - **Back from the full map**, the report is where it was read to, and a key goes on from the picture.
 - **Not on it:** put-ins, depth and place names. The full map has them.
 
@@ -18890,6 +18891,9 @@ lost both places.
 
 ## D756 — One name for a launch, the same everywhere, by the bay it's in (B03; amends D744)
 
+> **Amended by [D775](#d775--no-two-launches-on-a-lake-have-one-name-b03-amends-d756) (2027-01-02).** No two share a name now. What nothing
+> near tells apart is counted from a place with a name, and a side of the lake never takes a second compass word.
+
 **Decided (2027-01-01, from the scouts' *R382*, *R383* and *R387*; the order of names is for the founder to look over).** 53 of
 Winnipesaukee's 71 launches shared a name with another. The list told them apart with a count or a second place ("Southeast side
 launch, 2 of 3", "Northeast side launch · toward the east"), and the map, which added nothing, had three alike.
@@ -18946,6 +18950,9 @@ to "Still true / Not any more", as cautions and notes ask. "Gate locked", "Road 
 
 ## D758 — Under a mouse a put-in from reports says so too, and a mark's name sits on solid ground (B03; amends D745)
 
+> **Extended by [D777](#d777--a-mark-answers-where-its-drawn-and-the-forms-map-names-one-on-solid-ground-b03-extends-d758) (2027-01-02).** The
+> report's own map does it too.
+
 **Decided (2027-01-01, from two faults seen while #427 was looked over; the founder can change it).**
 
 - **Under a mouse, a put-in from skaters' reports says "From skaters' reports"**, as it does on a phone. #431 left it out on purpose, since a
@@ -18954,6 +18961,30 @@ to "Still true / Not any more", as cautions and notes ask. "Gate locked", "Road 
   the map, hazards too.
 
 **Related:** D745, [`phase-B03`](./phases/B03-skater-web.md) §8.65.
+
+---
+
+## D760 — A hazard is in every bay it's in, and the report form knows what the lake's page does (B03; extends D175, amends D690)
+
+**Decided (2027-01-02, from two faults found while D690's words were looked over; the founder can change it). The founder approved the
+form's words on 2027-01-02.**
+
+- **A bay's list has every hazard with any of it in the bay.** It had the ones whose middle was in it, so a ridge across the mouth was
+  missing from it, and the bay could say that no hazard was known in it. A ridge from one bay into the next is in both lists. The
+  count over the list and the line for an empty one go by the same rule, and so do the spots that are weak every season (D53).
+- **What a hazard is called by is as it was**: one bay, the one its middle is in. That's a name for where it is, in its row, its page, an
+  email and the console, and it was never a list of where it reaches.
+- **What can't be measured is in the list.** One too many is the mistake to make (D3). For the same reason a bay that has been taken off
+  the lake narrows nothing.
+- **The report form says none is known only where the lake's page would.** With no hazard up to ask about, it asks for the lake's weak
+  spots and its accident, on the web and the phone, and `knownHere` decides. It has no row for a weak spot and no notice for an
+  accident, so both are in the words: *No hazards are marked on this lake now, but someone went through the ice. Weak every season:
+  spring / current.* Over a weak spot with no accident it's *No hazards are marked on this lake now. Weak every season: spring / current.*
+- **What hasn't been read is never none.** The form says *Looking up the hazards here…* until all of it is in, and where it can't be, with no
+  signal or a lake that won't load, *We couldn't look up the hazards on this lake, so there may be some that aren't listed here.* The phone
+  said that none was known in both.
+
+**Related:** D3, D53, D175, D503, D690, D695, [`phase-B03`](./phases/B03-skater-web.md) §8.69.
 
 ---
 
@@ -19020,6 +19051,70 @@ still has it." With nothing written, it says nothing of it.
 **Not chosen:** taking them down for good, which a hide that's undone couldn't give back.
 
 **Related:** D217, D248, D742, D745, D756, D757, [`phase-B03`](./phases/B03-skater-web.md) §8.70.
+
+---
+
+## D775 — No two launches on a lake have one name (B03; amends D756)
+
+**Decided (2027-01-02, from the scouts' *R382*, *R401* and *R403*; the founder can change it).** D756 left 30 launches sharing a name, eight
+of them Bow Lake's "Southeast side launch", and told others apart with words nobody would find a launch by: "South side launch, north".
+
+- **The bay, the landmark, the town and the side still come first, in that order**, and so do the lot and the place it's by.
+- **A side of the lake never takes a second compass word.** A bay, a town or a name still can: "Roberts Cove launch, northwest". "Far east"
+  is gone, and so is a way for the one in the middle of the others.
+- **Else it's counted from a place with a name**: "Second launch west of Treasure Island". That's how somebody standing there would say it.
+  It counts every launch that way, those with names too, or it would send somebody past one they can see. D756's rule against a number
+  was about "2 of 5", which has nowhere to count from.
+- **It counts from the nearest place it's one of the first three from**, and from an island only where nothing ashore will do. A name that two
+  places far apart share is no place to count from, and a launch named for a landmark is counted from before the landmark. A lake with no named place at all counts from an end: "First launch from the north".
+- **Names that differ only in capitals are one name**, and are told apart.
+- **One with a name of its own keeps it in front**: "Town Dock, second launch south of Doe Point".
+- **Lots go by the same rule**: "Second lot west of Doe Point". A spot known only from reports is a "spot", and takes no launch's name.
+- **In a sentence it has its "the"**: "put in at the south side launch".
+- **Under "Where did you get on?" a spot beside a lot says that it's beside it**: "By the Bay Point parking, near Surfside Burger Bar". It was
+  named as if it were the parking.
+
+**Not chosen.** **A distance** ("0.4 mi west of Doe Point"): every number a skater reads is in the units they chose (D558), and one name can't be
+in both. **Sharing the name and leaving it to the map**: a list, a card and an email have no map beside them.
+
+**Related:** D72, D558, D744, D745, D756, [`phase-B03`](./phases/B03-skater-web.md) §8.73.
+
+---
+
+## D776 — A list of launches says what it leaves out, and a name says how many launches it stands for (B03; extends D745, D756)
+
+**Decided (2027-01-02, from the scouts' *R402* and from D756's own gap; the words are for the founder to look over).** Champlain's map marks 139
+launches, its page listed 64 and the report's form 78, and neither said it was short.
+
+- **The page says it over the cards**: "75 more launches are on the map."
+- **The form says it under the list, and what to do**: "12 more launches aren’t in this list. If you got on at one, choose “Somewhere else”,
+  then its spot on the map." The phone lists the nearest few and lights the rest, so there it's "aren’t lit here", and "tap its spot". Once somebody has
+  said it's somewhere else, a tap near a lit launch is the shore's, unless it's on the dot.
+- **A report keeps the launch it was filed at**, whether or not the answer holds it.
+- **The 64 are the ones of most use**: those staff set, posted a rule at or said how to reach, then those with a name, then those with a lot, then the rest. It was the order they
+  were imported in, which left out 13 with names and 23 with a lot and kept 13 with neither. Within each, it's still that order.
+- **What's been found at one doesn't count**, since an answer would take a card away from under whoever gave it (D757).
+- **The cap stays at 64.**
+- **Launches within 150 m that go by one name say how many they are**: "3 launches here", on the card and under the mark's name. A dock with a
+  card of its own says "One of 3 launches here".
+
+**Related:** D612, D745, D756, D757, [`phase-B03`](./phases/B03-skater-web.md) §8.73.
+
+---
+
+## D777 — A mark answers where it's drawn, and the form's map names one on solid ground (B03; extends D758)
+
+**Decided (2027-01-02, from the scouts' *R385*, *R404*, *R405* and *R406*; the founder can change it).**
+
+- **Under a mouse a put-in is named only where its square is.** The box around it is wider, and where two overlap it lay over the middle of the
+  one below. A finger keeps the wider box.
+- **The name of the put-in picked on the report's map is on solid ground**, as a pressed mark's is on the lake's.
+- **The answer somebody pressed keeps its outline under the mouse that pressed it.** A button loses its own there, so it looked unpressed until the
+  mouse moved off.
+- **Three answers stand on one line at a desk too**, as they do on a phone.
+- **The staff console's map calls a launch or a lot what skaters' maps do.** One nobody named had an empty plate.
+
+**Related:** D757, D758, [`phase-B03`](./phases/B03-skater-web.md) §8.73.
 
 ---
 

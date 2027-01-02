@@ -42,6 +42,7 @@ import {
   isMinor,
   type LatLng,
   LOT_AT_SHORE_M,
+  launchRank,
   MAX_ACCESS_PHOTOS,
   nameTooLong,
   ONE_LOT,
@@ -93,7 +94,7 @@ import {
   resolvePhotoUrls,
   shownPhotoIds,
 } from './lib/photoAccess';
-import { LakeNames, walkedFrom } from './lib/putInNames';
+import { LakeNames, launchToName, walkedFrom } from './lib/putInNames';
 import { DOC_MAX, readInWaves } from './lib/readBudget';
 import { activateOnEvidence } from './lib/standing';
 import { latLng, literals } from './lib/validators';
@@ -1155,7 +1156,7 @@ export const accessForBody = query({
     const body = await ctx.db.get(waterBodyId);
     // `alerts` included even here, so the shape is total: a caller that reads `access.alerts` on the
     // unknown-body branch shouldn't have to know it is sometimes absent.
-    if (!body) return { putIns: [], parking: [], blockedIds: [], alerts: [] };
+    if (!body) return { putIns: [], leftOut: 0, parking: [], blockedIds: [], alerts: [] };
     const bay = subAreaId === undefined ? null : await ctx.db.get(subAreaId);
     // A stale or foreign bay id answers for the lake rather than for nothing — the same posture as
     // `getWeatherDaysForBody`: the clients only ever hand over ids from a live `listForBody` row.
@@ -1179,15 +1180,35 @@ export const accessForBody = query({
     // first, so a marina's twenty docks don't crowd the rest of the lake's launches out of the answer.
     const lake = new LakeNames(ctx, waterBodyId, body.interiorPoint ?? body.centroid);
     const { names, places } = await lake.launches(rows);
-    const shownIds = new Set<string>(visible.map((r) => r._id));
+    // On a bay's page the one that stands for a few docks can be outside it. One of those inside does, then.
+    const standing = new Map<string, string>();
+    for (const { _id } of visible) {
+      const at = places.get(_id) ?? _id;
+      if (at === _id || !standing.has(at)) standing.set(at, _id);
+    }
     const standsFor = (r: Doc<'putIns'>) => {
-      const id = places.get(r._id);
-      return id === undefined || id === r._id || !shownIds.has(id) ? undefined : id;
+      const id = standing.get(places.get(r._id) ?? r._id);
+      return id === r._id ? undefined : id;
     };
-    const listed = [
-      ...visible.filter((r) => standsFor(r) === undefined),
-      ...visible.filter((r) => standsFor(r) !== undefined),
-    ];
+    // Then those of most use to somebody looking for one, since the import's own order left out Champlain's named
+    // launches for bare ones. One staff posted a rule at, or said how to reach, is as good as set by them: the rule
+    // is read nowhere else, and taken down from this list. Not those blocked: an answer to that would take a card
+    // out from under its reader.
+    const use = (r: Doc<'putIns'>) =>
+      launchRank({
+        ...launchToName(r),
+        official:
+          r.source === 'official' ||
+          r.postedAccess !== undefined ||
+          r.approachKindOverride !== undefined,
+        hasLot: walkedFrom(r, visible, places).parkingAreaId !== undefined,
+      });
+    const stand = visible
+      .filter((r) => standsFor(r) === undefined)
+      .map((r) => ({ r, use: use(r) }))
+      .sort((a, b) => a.use - b.use)
+      .map(({ r }) => r);
+    const listed = [...stand, ...visible.filter((r) => standsFor(r) !== undefined)];
     const live = listed.slice(0, MAX_ACCESS_ROWS_PER_BODY);
     // ── The lots our put-ins actually reference, resolved BY ID before anything else ──────────────
     //
@@ -1276,6 +1297,8 @@ export const accessForBody = query({
     // What's found at a dock with no place of its own is found at the one that stands for it: a gate locked at
     // one of them is locked at the launch people read about.
     const byId = new Map(visible.map((r) => [r._id, r]));
+    const together = new Map<string, number>();
+    for (const at of places.values()) together.set(at, (together.get(at) ?? 0) + 1);
     const alerts = onFile.map((a): typeof a & { shownAt?: string } => {
       const row = a.putInId === undefined ? undefined : byId.get(a.putInId);
       const shownAt = row === undefined || ownThings.has(row._id) ? undefined : standsFor(row);
@@ -1284,6 +1307,7 @@ export const accessForBody = query({
     const putIns = live.map((r) => {
       // The one that stands for them has the lot and the walk of one that has them, where it has none itself.
       const walked = walkedFrom(r, visible, places);
+      const launchesHere = together.get(places.get(r._id) ?? '') ?? 1;
       return {
         id: r._id,
         coord: r.coord,
@@ -1292,6 +1316,8 @@ export const accessForBody = query({
         // The launch this one is a few steps from and is listed with, and whether it's shown by itself even so.
         ...(standsFor(r) === undefined ? {} : { sameAs: standsFor(r) }),
         ...(ownThings.has(r._id) ? { ownThings: true as const } : {}),
+        // How many launches a few steps apart this one is or stands for, where that's more than itself.
+        ...(launchesHere > 1 ? { launchesHere } : {}),
         source: r.source,
         // The lot and the walk below are a dock's beside it, and not on this row: the console doesn't edit them.
         ...(walked === r ? {} : { lotFromBeside: true as const }),
@@ -1312,6 +1338,8 @@ export const accessForBody = query({
 
     return {
       putIns,
+      // How many places to get on aren't in this answer. The map marks them all (`putIns.listForBody`).
+      leftOut: Math.max(0, stand.length - MAX_ACCESS_ROWS_PER_BODY),
       parking,
       // Flattened to the ids the resolver tests against, so the client does not re-derive "is this
       // launch blocked" from two shapes and get it subtly different from the server. **Blockers

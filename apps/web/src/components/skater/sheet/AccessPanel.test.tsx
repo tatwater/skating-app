@@ -170,6 +170,25 @@ describe('the put-in (§7.1 / D198)', () => {
     expect(get().sheet.scalars.point).toEqual(LAUNCH);
   });
 
+  it('says how many launches the list leaves out, and how to say you got on at one', () => {
+    renderPanel({ body: { ...body, leftOut: 12 } });
+    expect(screen.queryByText(/aren’t in this list/)).toBeNull();
+    openPutIn();
+    expect(
+      screen.getByText(
+        '12 more launches aren’t in this list. If you got on at one, choose “Somewhere else”, then its spot on the map.',
+      ),
+    ).toBeInTheDocument();
+    // The words it sends them to are the chip's own.
+    expect(screen.getByRole('button', { name: /^Somewhere else/ })).toBeInTheDocument();
+  });
+
+  it('says nothing of it where the list has them all', () => {
+    renderPanel({ body: { ...body, leftOut: 0 } });
+    openPutIn();
+    expect(screen.queryByText(/in this list/)).toBeNull();
+  });
+
   /**
    * The point *was* the launch's coordinate. Left behind when the launch is un-chosen it reads as
    * *Somewhere else · set* and posts as a nameless proposal for a launch the corpus already has.

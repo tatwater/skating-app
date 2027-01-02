@@ -21,6 +21,7 @@ import truncate from '@turf/truncate';
 import type { Feature, LineString, MultiPolygon, Point, Polygon, Position } from 'geojson';
 import {
   type BBox,
+  bboxIntersects,
   distanceToPolygonMeters,
   haversineMeters,
   isValidCoord,
@@ -29,6 +30,7 @@ import {
   polygonBBox,
   representativePoint,
   ringSelfIntersects,
+  withinMeters,
 } from './geometry';
 import { isStrictlyInside } from './lakeGeometry';
 import { paddedBoxOf, shoreNear } from './outlineCrop';
@@ -246,6 +248,38 @@ export function meetsBody(
     // The whole answer has its own way to fail.
   }
   return footprintOnBody(footprint, body).meets;
+}
+
+/**
+ * Whether any of a hazard is in a named bay, by what's drawn of it: **a ridge across the mouth is in the bay
+ * and out on the lake both**, so it belongs in the bay's list wherever its middle is. Its stored box settles
+ * most of them, and the rest are measured from what somebody drew, out to its width, which needs no footprint
+ * grown. A clipped footprint is asked as well, as a pin that others are folded into is drawn as all of them.
+ * What can't be measured is in it: a list one too long is the mistake to make (D3).
+ */
+export function touchesBay(
+  hazard: {
+    shape: HazardShape;
+    /** As stored: round what's drawn of it ({@link hazardBbox}). */
+    bbox: BBox;
+    clippedFootprint?: Polygon | MultiPolygon;
+  },
+  bay: { polygon: Polygon | MultiPolygon; bbox: BBox },
+): boolean {
+  if (!bboxIntersects(hazard.bbox, bay.bbox)) return false;
+  const { shape, clippedFootprint } = hazard;
+  const { geometry } = shape;
+  const areal = geometry.type === 'Polygon' || geometry.type === 'MultiPolygon';
+  // The width it's drawn at (`hazardFootprint`).
+  const width = Math.max(footprintBufferMeters(shape), areal ? 0 : MIN_FOOTPRINT_M);
+  try {
+    return (
+      withinMeters(geometry, width, bay.polygon) ||
+      (clippedFootprint !== undefined && withinMeters(clippedFootprint, 0, bay.polygon))
+    );
+  } catch {
+    return true;
+  }
 }
 
 /** The earth's mean radius as Turf has it, which grows a spot's circle ({@link hazardFootprint}). */

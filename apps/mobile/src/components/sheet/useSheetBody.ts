@@ -6,6 +6,7 @@ import {
   type HazardType,
   type LatLng,
   launchesToOffer,
+  launchOffTheList,
   type PassableHazard,
   type SectorFrame,
   type SheetLandmark,
@@ -60,8 +61,12 @@ export interface SheetBody {
    * (`unlistedPutIns`). Apart from the launches because none is one: an id here never goes on a report.
    */
   spots: SheetAccessPoint[];
+  /** How many more launches the lake has than `putIns` does (`accessForBody`). */
+  leftOut: number;
   parking: SheetAccessPoint[];
   hazards: SheetHazard[];
+  /** Its hazards haven't been read, as with no signal: an empty list of them is no list. */
+  hazardsUnread?: true;
   /** The body's recent cards — the peer lines' input (§4.4). The offline cache when the query is not back. */
   recentCards: FeedCardData[];
   /** Civil sunrise/sunset at the body for `atMs`, for the end-time row's daylight gate (D192). */
@@ -185,6 +190,7 @@ export function useSheetBody(report: SheetReport | undefined): SheetBody | null 
           }
         : null;
     const anchor = frame?.origin ?? (body?.centroid as LatLng | undefined);
+    const offList = access && launchOffTheList(markers, access.putIns, putInId);
     const hazards: SheetHazard[] = (hazardRows ?? [])
       .filter((h) => h.status === 'active')
       .map((h) => ({
@@ -219,13 +225,17 @@ export function useSheetBody(report: SheetReport | undefined): SheetBody | null 
           polygon: b.polygon as unknown as Polygon | MultiPolygon,
         })),
       landmarks: landmarkRows ?? [],
-      putIns: launchesToOffer(access?.putIns ?? [], putInId).map((p) => ({
+      putIns: [
+        ...launchesToOffer(access?.putIns ?? [], putInId),
+        ...(offList ? [{ id: offList.id, coord: offList.coord, name: offList.called }] : []),
+      ].map((p) => ({
         id: p.id,
         coord: p.coord,
         name: p.name ?? 'Launch',
         kind: 'putIn' as const,
       })),
       spots,
+      leftOut: Math.max(0, (access?.leftOut ?? 0) - (offList ? 1 : 0)),
       parking: (access?.parking ?? []).map((lot) => ({
         id: lot.id,
         coord: lot.coord,
@@ -233,6 +243,7 @@ export function useSheetBody(report: SheetReport | undefined): SheetBody | null 
         kind: 'parking' as const,
       })),
       hazards,
+      ...(hazardRows === undefined ? { hazardsUnread: true as const } : {}),
       recentCards: recent ?? loadCachedReportsForBody(waterBodyId),
       sunAt: (atMs) => (anchor ? sunTimes(atMs, anchor.lat, anchor.lng, timeZone) : null),
       timeZone,
@@ -245,6 +256,7 @@ export function useSheetBody(report: SheetReport | undefined): SheetBody | null 
     bays,
     landmarkRows,
     access,
+    markers,
     putInId,
     spots,
     hazardRows,

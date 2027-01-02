@@ -9,6 +9,7 @@ import {
   type LatLng,
   lakePlace,
   launchesToOffer,
+  launchOffTheList,
   orderAccessPutIns,
   type PassableHazard,
   type SectorFrame,
@@ -56,6 +57,8 @@ export interface SheetBody {
   waterBodyId: string;
   /** Its launches, bays, landmarks or hazards are still on their way: an empty list of one says nothing yet. */
   loading?: true;
+  /** Its hazards haven't been read, whether or not they will be: an empty list of them is no list. */
+  hazardsUnread?: true;
   /** Its outline is, so nothing that hangs on its shape can be said (core `WhereLake`). */
   outlinePending?: true;
   name: string;
@@ -78,6 +81,8 @@ export interface SheetBody {
    * (`unlistedPutIns`). Apart from the launches because none is one: an id here never goes on a report.
    */
   spots?: SheetAccessPoint[];
+  /** How many more launches the lake has than `putIns` does (`accessForBody`). */
+  leftOut?: number;
   parking: SheetAccessPoint[];
   hazards: SheetHazard[];
   /** What those hazards cover, as the lake's page draws it. */
@@ -227,6 +232,7 @@ export function useSheetBody(
     if (waterBodyId === undefined) return null;
     const anchor = frame?.origin ?? (body?.centroid as LatLng | undefined);
     const lots = new Set((access?.parking ?? []).map((lot) => lot.id as string));
+    const offList = access && launchOffTheList(markers, access.putIns, putInId);
     const hazards: SheetHazard[] = (hazardRows ?? [])
       .filter((h) => h.status === 'active')
       .map((h) => ({
@@ -252,6 +258,7 @@ export function useSheetBody(
     return {
       waterBodyId,
       ...(loading ? { loading } : {}),
+      ...(hazardRows === undefined ? { hazardsUnread: true as const } : {}),
       ...(outlinePending ? { outlinePending } : {}),
       name: body?.name ?? '',
       ...(body !== null && where !== undefined
@@ -272,17 +279,17 @@ export function useSheetBody(
       landmarks: landmarkRows ?? [],
       places,
       // As the lake's page lists them, whatever is said of a launch today: they've been, and got on.
-      putIns: orderAccessPutIns(
-        launchesToOffer(access?.putIns ?? [], putInId),
-        undefined,
-        lots,
-      ).map((p) => ({
+      putIns: [
+        ...orderAccessPutIns(launchesToOffer(access?.putIns ?? [], putInId), undefined, lots),
+        ...(offList ? [{ id: offList.id, coord: offList.coord, name: offList.called }] : []),
+      ].map((p) => ({
         id: p.id,
         coord: p.coord,
         name: p.name ?? UNNAMED_LAUNCH,
         kind: 'putIn' as const,
       })),
       spots,
+      leftOut: Math.max(0, (access?.leftOut ?? 0) - (offList ? 1 : 0)),
       parking: (access?.parking ?? []).map((lot) => ({
         id: lot.id,
         coord: lot.coord,
@@ -307,6 +314,7 @@ export function useSheetBody(
     bays,
     landmarkRows,
     access,
+    markers,
     putInId,
     spots,
     hazardRows,

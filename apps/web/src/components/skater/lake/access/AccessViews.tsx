@@ -16,7 +16,9 @@ import {
   describePostedAccess,
   describePostedAccessNow,
   groupFindings,
+  launchesOnMapWords,
   MAX_ACCESS_PHOTOS,
+  midSentence,
   POSTED_ACCESS_TIMEZONE,
   postedAccessStateAt,
 } from '@skating/core';
@@ -181,7 +183,8 @@ export function AccessAlertBox({
   const plain = alert.finding === 'note';
   const answer = (verdict: AccessAlertVerdict) => ({
     'aria-pressed': said === verdict,
-    className: cn(said === verdict && 'text-fg inset-ring-fg'),
+    // Under the mouse that pressed it too, where a button has no outline.
+    className: cn(said === verdict && 'text-fg inset-ring-fg lit:inset-ring-fg'),
     // It keeps the focus while it's sent, so what it became is read out.
     disabled: busy,
     focusableWhenDisabled: true,
@@ -205,9 +208,9 @@ export function AccessAlertBox({
         <div
           className={cn(
             'flex flex-wrap gap-(--space-2)',
-            // Three of them, on a phone: closer, as its tabs are, so the third isn't left on a line by itself.
+            // Three of them: closer, as a phone's tabs are, so the third isn't left on a line by itself.
             takeBack != null &&
-              'max-md:[&_button]:px-(--space-1_5) max-md:[&_button]:tracking-normal max-[24rem]:[&_button]:px-(--space-1)',
+              '[&_button]:px-(--space-1_5) [&_button]:tracking-normal max-[24rem]:[&_button]:px-(--space-1)',
           )}
         >
           {onVote && votes.stillBlocked && (
@@ -257,6 +260,16 @@ export function AccessAlertBox({
 const AccessNote = ({ children }: { children: ReactNode }) => (
   <p className="m-0 text-assist text-fg2 [text-wrap:pretty]">{children}</p>
 );
+
+/** Over the cards, where the lake has more launches than one answer holds: the count above is of these. */
+export function PutInsOnMap({ leftOut }: { leftOut: number | undefined }) {
+  const words = launchesOnMapWords(leftOut);
+  return words === undefined ? null : (
+    <p data-slot="put-ins-on-map" className="m-0 text-assist text-fg2">
+      {words}
+    </p>
+  );
+}
 
 /**
  * What's been found at one launch and its lot, or at a lot by itself. What one report found together stands
@@ -599,7 +612,7 @@ export function AccessProblemPopover({
               render={
                 <Button
                   size="icon-sm"
-                  aria-label={`Report an access problem at ${putInName}`}
+                  aria-label={`Report an access problem at ${midSentence(putInName)}`}
                   data-attr="access-problem-open"
                   disabled={onPost === null}
                   className={cn('shrink-0', open && 'inset-ring-fg text-fg')}

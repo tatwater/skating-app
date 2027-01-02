@@ -87,3 +87,29 @@ describe('the frame’s Bathy offer', () => {
     expect(scene.notes).toEqual({ bathy: null });
   });
 });
+
+describe('the frame’s launches and lots', () => {
+  it('calls one nobody named what skaters’ maps do, so its plate is never empty', () => {
+    const at = { lat: 43.63, lng: -72.15 };
+    set(api.putIns.listForBody, [
+      { id: 'p1', coord: at, source: 'osm', called: 'South side launch' },
+      {
+        id: 'p2',
+        coord: at,
+        source: 'osm',
+        name: 'Town Dock',
+        called: 'Town Dock, by Main St lot',
+      },
+      { coord: at, source: 'derived' },
+    ]);
+    set(api.accessPoints.accessForBody, {
+      putIns: [],
+      parking: [{ id: 'l1', coord: at, called: 'South side parking' }],
+    });
+    const { items } = sceneOf();
+    const names = (mark: 'putIn' | 'lot') =>
+      items.flatMap((i) => (i.kind === 'point' && i.mark === mark ? [i.name] : []));
+    expect(names('putIn')).toEqual(['South side launch', 'Town Dock, by Main St lot', undefined]);
+    expect(names('lot')).toEqual(['South side parking']);
+  });
+});

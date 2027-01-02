@@ -14,7 +14,7 @@ import {
   type WherePoint,
 } from '@skating/core';
 import type { Feature, FeatureCollection, Geometry, Position } from 'geojson';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { MAP_KEY_PX } from '../../kit/map-key';
 import { HazardMark, LotMark, MARK_BOX, PhotoMark, PutInMark } from '../../kit/map-marks';
@@ -721,7 +721,8 @@ function PlacedPoint({
  * every name would collide. A pin a chip is pointing at takes it instead, in any mode, so a lot
  * named only "Parking" reads on the map as the one the chip means. It sits right of the mark, or
  * left of it when the right would run off the frame and the left has more room. A name too long for
- * that side takes more lines: cut off at the frame it named nothing, and a phone's is narrow.
+ * that side takes more lines: cut off at the frame it named nothing, and a phone's is narrow. It's on solid
+ * ground, or the hazards and the lake's own names under it show through its words.
  */
 function PinLockup({
   projection,
@@ -735,6 +736,20 @@ function PinLockup({
   chosenPinId: string | undefined;
 }) {
   const pin = pins.find((p) => p.id === pinId);
+  const words = useRef<SVGTextElement | null>(null);
+  const [ground, setGround] = useState<Pick<DOMRect, 'x' | 'y' | 'width' | 'height'> | null>(null);
+  // Measured once it's drawn and before it's seen: a guess from its letters stops short of a wide name.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: as often as the words or where they are change.
+  useLayoutEffect(() => {
+    const box = words.current?.getBBox?.();
+    if (box === undefined) return;
+    const { x, y, width, height } = box;
+    setGround((was) =>
+      was?.x === x && was.y === y && was.width === width && was.height === height
+        ? was
+        : { x, y, width, height },
+    );
+  }, [pin?.name, pin?.coord, chosenPinId, projection]);
   if (pin === undefined) return null;
   const [x, y] = projection.toXY([pin.coord.lng, pin.coord.lat]);
   const yours = pin.id === chosenPinId;
@@ -757,30 +772,46 @@ function PinLockup({
   // Its last line is kept on the map too.
   const top = Math.min(y - 4, projection.height - LOCKUP_EDGE - NAME_LINE * lines.length);
   return (
-    <text
-      data-slot="instrument-lockup"
-      data-flip={flip ? '' : undefined}
-      x={lx}
-      y={top}
-      textAnchor={flip ? 'end' : 'start'}
-      fontFamily="var(--family-sans)"
-      paintOrder="stroke"
-      stroke="var(--bg)"
-      strokeWidth={3}
-    >
-      <tspan fontSize={10} fontWeight={600} letterSpacing="0.12em" fill="var(--acc)">
-        {kicker}
-      </tspan>
-      {lines.map((line, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a name's lines have no other identity.
-        <tspan key={i} x={lx} dy={NAME_LINE} fontSize={12} fontWeight={600} fill="var(--fg)">
-          {/* The space a break took, for whoever copies the name: on the ragged side, where it moves nothing. */}
-          {flip ? `${i > 0 ? ' ' : ''}${line}` : `${line}${i < lines.length - 1 ? ' ' : ''}`}
+    <>
+      {ground === null ? null : (
+        <rect
+          data-slot="instrument-lockup-ground"
+          x={ground.x - LOCKUP_PAD}
+          y={ground.y - LOCKUP_PAD}
+          width={ground.width + 2 * LOCKUP_PAD}
+          height={ground.height + 2 * LOCKUP_PAD}
+          fill="var(--panel)"
+        />
+      )}
+      <text
+        ref={words}
+        data-slot="instrument-lockup"
+        data-flip={flip ? '' : undefined}
+        x={lx}
+        y={top}
+        textAnchor={flip ? 'end' : 'start'}
+        fontFamily="var(--family-sans)"
+        paintOrder="stroke"
+        stroke="var(--bg)"
+        strokeWidth={3}
+      >
+        <tspan fontSize={10} fontWeight={600} letterSpacing="0.12em" fill="var(--acc)">
+          {kicker}
         </tspan>
-      ))}
-    </text>
+        {lines.map((line, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a name's lines have no other identity.
+          <tspan key={i} x={lx} dy={NAME_LINE} fontSize={12} fontWeight={600} fill="var(--fg)">
+            {/* The space a break took, for whoever copies the name: on the ragged side, where it moves nothing. */}
+            {flip ? `${i > 0 ? ' ' : ''}${line}` : `${line}${i < lines.length - 1 ? ' ' : ''}`}
+          </tspan>
+        ))}
+      </text>
+    </>
   );
 }
+
+/** What the ground under a lockup has around its words, px. */
+const LOCKUP_PAD = 4;
 
 /** A letter of a lockup's name, px, and a line of it; what's kept clear at the frame's edge. */
 const NAME_GLYPH = 6.8;

@@ -226,6 +226,21 @@ export const WhereMode: Story = {
   },
 };
 
+/** A hazard beside the put-in that's picked, where its name goes. */
+const PICKED = must(PINS.find(({ id }) => id === 'p1')).coord;
+const UNDER_THE_NAME: InstrumentHazard[] = [
+  {
+    id: 'under',
+    tone: 'danger',
+    bbox: {
+      minLat: PICKED.lat - 0.0008,
+      maxLat: PICKED.lat - 0.0008,
+      minLng: PICKED.lng + 0.006,
+      maxLng: PICKED.lng + 0.006,
+    },
+  },
+];
+
 function PutInDemo() {
   const { setMode } = useConsoleMode();
   useEffect(() => {
@@ -234,7 +249,7 @@ function PutInDemo() {
   }, [setMode]);
   return (
     <div className="p-(--space-6)">
-      <Instrument chosenPinId="p1" />
+      <Instrument chosenPinId="p1" hazards={UNDER_THE_NAME} />
     </div>
   );
 }
@@ -256,6 +271,14 @@ export const PutInMode: Story = {
       expect(quad.querySelector('[data-slot="instrument-marks"][data-lit]')).not.toBeNull(),
     );
     await expect(quad.querySelector('[data-pin="p1"]')).toHaveAttribute('data-chosen');
+    // Its name is on solid ground, all of it, and nothing under that shows through.
+    const words = must(quad.querySelector<SVGElement>('[data-slot="instrument-lockup"]'));
+    const ground = must(quad.querySelector<SVGElement>('[data-slot="instrument-lockup-ground"]'));
+    const [inner, outer] = [words.getBoundingClientRect(), ground.getBoundingClientRect()];
+    await expect(outer.left).toBeLessThan(inner.left);
+    await expect(outer.right).toBeGreaterThan(inner.right);
+    await expect(outer.top).toBeLessThan(inner.top);
+    await expect(outer.bottom).toBeGreaterThan(inner.bottom);
     await expect(quad.querySelector('[data-pin="p1"] [data-slot="put-in-mark"]')).toHaveAttribute(
       'data-highlight',
     );

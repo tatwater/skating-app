@@ -173,8 +173,12 @@ vi.mock('convex/react', () => ({
     Object.fromEntries(
       Object.entries(spec).map(([id, { query, args }]) => [
         id,
-        getFunctionName(query as never) === 'hazardAnswers:mine'
-          ? []
+        // And what its lake is known for, and an accident there, which are read beside them.
+        ['bodyFeatures:listForBody', 'accidents:forBody', 'hazardAnswers:mine'].includes(
+          getFunctionName(query as never),
+        )
+          ? (h.queries.get(getFunctionName(query as never)) ??
+            (getFunctionName(query as never) === 'accidents:forBody' ? null : []))
           : getFunctionName(query as never) === 'hazards:listOwn'
             ? (h.queries.get('hazards:listOwn') as (args: unknown) => unknown)(args)
             : h.lakes.has(id)

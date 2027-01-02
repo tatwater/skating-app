@@ -13,6 +13,7 @@ import {
   gotOnByHand,
   isUnlistedPutIn,
   type LatLng,
+  launchesNotOfferedWords,
   ownLocation,
   roomLeft,
   SHOW_PUT_IN_LABEL,
@@ -199,6 +200,8 @@ export function AccessPanel({
   // Asked near the foot of the column, all there was to see of the launches was the question's name.
   const question = useRef<HTMLDivElement>(null);
   const notYet = useComesIntoView(question, asking ? 'open' : null);
+  // A big lake has more than the list and the map beside it hold.
+  const notOffered = launchesNotOfferedWords(body?.leftOut);
   const elsewhereSet = chosenPutIn === undefined && point !== undefined;
 
   // An edit that couldn't read what was filed leaves it alone: it shows it, or the author would take
@@ -318,6 +321,7 @@ export function AccessPanel({
               />
             )}
           </PinChoices>
+          {notOffered !== undefined ? <SheetHint>{notOffered}</SheetHint> : null}
         </QuestionBlock>
       ) : (
         <div className="flex flex-wrap items-baseline gap-1.5 [&>p]:mt-0">

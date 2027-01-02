@@ -133,6 +133,17 @@ describe('AccessTab', () => {
     });
   });
 
+  it('says how many launches are only on the map, over the cards, and nothing where there are none', () => {
+    fakes.queries.set('accessPoints:accessForBody', { ...MASCOMA_ACCESS, leftOut: 75 });
+    const { unmount } = tab();
+    const said = screen.getByText('75 more launches are on the map.');
+    expect(said.closest('[data-slot="put-ins"]')).not.toBeNull();
+    unmount();
+    fakes.queries.set('accessPoints:accessForBody', { ...MASCOMA_ACCESS, leftOut: 0 });
+    tab();
+    expect(screen.queryByText(/on the map\./)).toBeNull();
+  });
+
   it('calls each launch and lot what the server does, and lists one of a row of docks', () => {
     const [first] = MASCOMA_ACCESS.putIns;
     const launch = (id: string, name: string, over: object = {}) => ({

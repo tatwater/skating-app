@@ -229,13 +229,20 @@ export function useBodyConsole(bodyId: string, timeZone?: string): BodyConsoleDa
         })),
       putIns: (putIns ?? []).flatMap((p, i) =>
         p.coord
-          ? [{ id: p.id ?? `derived-${i}`, coord: p.coord, ...(p.name ? { name: p.name } : {}) }]
+          ? [
+              {
+                id: p.id ?? `derived-${i}`,
+                coord: p.coord,
+                // As skaters' maps call it: most have no name of their own, and the plate was empty.
+                ...((p.called ?? p.name) ? { name: p.called ?? p.name } : {}),
+              },
+            ]
           : [],
       ),
       lots: (access?.parking ?? []).map((lot) => ({
         id: lot.id,
         coord: lot.coord,
-        ...(lot.name ? { name: lot.name } : {}),
+        name: lot.called,
       })),
       samplePoints: body.weatherSamplePoints ?? [],
       neighbors: neighborList ?? [],
