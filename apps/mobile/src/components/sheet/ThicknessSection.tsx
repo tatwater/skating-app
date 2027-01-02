@@ -15,9 +15,9 @@ import {
   readingLabel,
   saidFrom,
   samePlaceAs,
-  scopeChoices,
   sectionSummary,
   selectedValues,
+  sheetScopeChoices,
   sheetThicknessScope,
   spotSaysFirst,
   spotUnsaidWords,
@@ -105,8 +105,8 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
       adding !== null && addingAs === 'spot' && onlySaysFirst(from, adding.value)
         ? adding.key
         : null;
-    // The same button again adds no second one.
-    if (blank !== null && as === 'spot') return;
+    // The same button again adds no second one, nor takes anything off one being typed again.
+    if (as === addingAs && (blank !== null || (addingKey !== null && adding === null))) return;
     const key = blank ?? nextKey();
     // Another under a key one had before, or the one that's open as the other kind: nothing's been said of it.
     remove(key);
@@ -188,7 +188,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
       </XStack>
       {band !== null || precise.some((c) => saidFrom(from, c.value)) ? (
         <XStack gap={6} flexWrap="wrap" alignItems="center">
-          {scopeChoices(from).map((s) => (
+          {sheetScopeChoices(sheet).map((s) => (
             <SheetChip
               key={s}
               compact
@@ -198,6 +198,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
                 dispatch({
                   type: 'sayThicknessScope',
                   ...(scope === s ? {} : { scope: s }),
+                  ...(addingKey !== null ? { card: addingKey } : {}),
                 })
               }
             />

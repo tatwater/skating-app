@@ -23,9 +23,9 @@ import {
   readingLabel,
   readThicknessEntry,
   saidFrom,
-  scopeChoices,
   sectionSummary,
   selectedValues,
+  sheetScopeChoices,
   sheetThicknessScope,
   spotSaysFirst,
   spotUnsaidWords,
@@ -130,7 +130,9 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   const addingOpen = addingKey !== null && (adding === null || saidFrom(from, adding.value));
   /** The one the last press on either *+* opened: it comes in over that, which stays where it is. */
   const [came, setCame] = useState<string | null>(null);
-  useComesIntoView(addingRef, addingOpen ? came : null, { top: addingTop });
+  // Out of sight and back again, it isn't what they've just opened.
+  if (came !== null && !addingOpen) setCame(null);
+  useComesIntoView(addingRef, came, { top: addingTop });
   const phone = useCoarsePointer();
   /** They asked for another with one still to put right or to answer, and are told that's why there isn't one. */
   const [firstThis, setFirstThis] = useState(false);
@@ -341,7 +343,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
           one that's kept back while they weren't out on the ice. */}
       {band !== null || precise.some((c) => saidFrom(from, c.value)) || addingOpen ? (
         <div className="flex flex-wrap items-center gap-2">
-          {scopeChoices(from).map((s) => (
+          {sheetScopeChoices(sheet).map((s) => (
             <SheetChip
               key={s}
               compact

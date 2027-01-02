@@ -1,4 +1,5 @@
 import { type RefObject, useEffect } from 'react';
+import { notAgainAt } from './useComesIntoView';
 
 /** What a press or a typed letter is on. */
 const CONTROL = 'button, input, textarea, select, a, [role="slider"]';
@@ -84,6 +85,7 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
     /** Whether their last press was outside this, with no answer in it for a question in here. */
     let away = false;
     let finger: { x: number; y: number; mouse: boolean } | null = null;
+    let taken = () => {};
 
     const drop = () => {
       if (held !== null) held.scroller.style.overflowAnchor = '';
@@ -224,6 +226,9 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
         const room = scroller.clientHeight;
         const fits = section !== undefined && section.height <= room;
         putBack(scroller, (fits ? section.top : was - room / 4) - view);
+        // *Done* pressed twice would fold the section it has come back to.
+        taken();
+        if (finger !== null) taken = notAgainAt(finger);
         return drop();
       }
       putBack(held.scroller, topOf(still.node) - still.top);
@@ -284,6 +289,7 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
     document.addEventListener('input', answeredBeside, true);
     document.addEventListener('scroll', scrolled, true);
     return () => {
+      taken();
       drop();
       setRoom(0);
       settling.disconnect();

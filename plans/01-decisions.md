@@ -18846,8 +18846,9 @@ only out of sight while there was no reading, and the next one had it already ch
 - **Putting a reading right isn't removing it.** A number cleared and typed again keeps the answer, and so does a range changed for another.
   A range taken off, and *Didn't check*, are removals.
 - **A draft from before, or a report opened to change, has it of all its readings.** With none, it has nothing.
-- **Nobody is said to have tested everywhere on a figure they were told, or a spot that only held or didn't.** With nothing else there, the
-  server drops the answer and no reader shows it.
+- **Nobody is said to have tested everywhere on a figure they were told, or a spot that only held or didn't.** With nothing else there, it
+  isn't offered, the server drops it and no reader shows it. Said before, it waits, and is back with a reading of their own.
+- **What's lit is what goes out.**
 
 **Why:** how widely somebody tested is the one thing that says how far a figure can be trusted. Said of the wrong reading, it makes one
 guess sound like a survey (D3).

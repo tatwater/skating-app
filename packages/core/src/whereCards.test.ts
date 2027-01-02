@@ -996,15 +996,19 @@ describe('the card Done goes on to', () => {
     /** The card skipped as its question found it: whatever was pressed on it since is put back. */
     const skip = (ids: string, id: string, found: boolean) => {
       const cards = [...ids].map((c) => card(c.toLowerCase(), c === c.toLowerCase()));
-      return nextAfterSkip(cards, id, card(id, found))?.id ?? null;
+      return nextAfterSkip(cards, id, [card(id, found)])?.id ?? null;
     };
     expect(skip('Abc', 'c', true)).toBeNull();
     expect(skip('AbC', 'c', true)).toBeNull();
     expect(skip('abc', 'b', true)).toBe('c');
     expect(skip('aBc', 'a', true)).toBe('c');
     expect(skip('aBC', 'b', false)).toBe('a');
+    // All of the lake set the other one aside, and it's back once that's taken back.
+    const at = (c: ReturnType<typeof card>, where?: Where) => ({ ...c, where });
+    const whole = at(card('a', false), { extent: 'whole' });
+    expect(nextAfterSkip([whole], 'a', [at(card('a', true)), at(card('b', true))])?.id).toBe('b');
     // One that wasn't there when its question opened is the one in the list.
-    expect(nextAfterSkip([card('a', true), card('b', true)], 'a', null)?.id).toBe('b');
+    expect(nextAfterSkip([card('a', true), card('b', true)], 'a', [])?.id).toBe('b');
   });
 
   it('left unanswered it only goes on, so pressing Done over and over always ends', () => {

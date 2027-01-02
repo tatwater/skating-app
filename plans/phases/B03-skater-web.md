@@ -3966,6 +3966,7 @@ shape, and there's nothing to run. Decisions: D765, D766.
 | --- | --- | --- |
 | **A measurement, *Everywhere I tested*, *Remove*, then a range, *Post*** | "1 estimate, everywhere they tested" | "Estimated" |
 | **The same, then pokes** | "1 poke test, everywhere they tested" | "One poke test" |
+| **Only a figure they were told, or a spot with no figure** | *Everywhere I tested* could be pressed, and no reader saw it | not offered |
 | **A measurement with a place and no number** | nothing in its card; *Post* stopped for it | the card says it isn't on the report yet |
 | **Told of a spot, its place given and the answer taken off** | "Now say if it held them", over *Didn't hold them* alone | "If it didn't hold them, say so. Otherwise give it a number, or remove it." |
 | **A spot that held, kept back once they say they were only told** | *At this spot* by itself under *Thickness* | nothing |

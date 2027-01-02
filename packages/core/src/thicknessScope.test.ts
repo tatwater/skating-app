@@ -7,6 +7,7 @@ import {
   type SheetAction,
   sheetFromReport,
   sheetReducer,
+  sheetScopeChoices,
   sheetTakenOffByVantage,
   sheetThicknessScope,
   toReportInput,
@@ -208,6 +209,39 @@ describe('what was said of where the readings were taken (D765)', () => {
     expect(sent(more(open, { type: 'selectThicknessBand', band: '3_4' }))?.scope).toBeUndefined();
   });
 
+  it('stays with one being typed again while the others change', () => {
+    const both = run(
+      { type: 'selectThicknessBand', band: '3_4' },
+      say('everywhere_tested', 'reading:1'),
+      { type: 'selectThicknessBand', band: '2_3' },
+      reading('reading:1', MEASURED),
+      { type: 'selectThicknessBand', band: null },
+    );
+    expect(sent(both)).toEqual({ readings: [MEASURED], scope: 'everywhere_tested' });
+  });
+
+  it('isn’t offered, or lit, with nothing they tested themselves, and is back with something', () => {
+    const told = run(
+      reading('reading:1', MEASURED),
+      say('everywhere_tested'),
+      reading('reading:1', TOLD),
+    );
+    expect(sheetScopeChoices(told)).toEqual(['at_spot']);
+    expect(sheetThicknessScope(told)).toBeUndefined();
+    expect(sheetTakenOffByVantage(more(told, from('shore')))).toBeNull();
+    const again = more(told, reading('reading:1', GUESS));
+    expect(sheetScopeChoices(again)).toEqual(['everywhere_tested', 'at_spot']);
+    expect(sent(again)?.scope).toBe('everywhere_tested');
+  });
+
+  it('isn’t lit for a blank card beside a reading it wasn’t said of', () => {
+    const open = run(say('everywhere_tested', 'reading:1'), {
+      type: 'selectThicknessBand',
+      band: '3_4',
+    });
+    expect(sheetThicknessScope(open, 'reading:1')).toBeUndefined();
+  });
+
   it('said of nothing is nothing', () => {
     expect(run(say('at_spot')).scalars.thicknessScope).toBeUndefined();
   });
@@ -358,11 +392,8 @@ describe('whatever they press', () => {
         let said: ThicknessScope | undefined;
         let of = new Set<string>();
         const gone = (key: string) => {
-          of.delete(key);
-          if (![...of].some((k) => there.has(k) || (k === 'band' && band))) {
-            said = undefined;
-            of = new Set();
-          }
+          // One with nothing in it for now is still one of them.
+          if (of.delete(key) && of.size === 0) said = undefined;
         };
         let state = emptySheet(0, 'wb1');
         for (const p of presses) {
@@ -372,13 +403,12 @@ describe('whatever they press', () => {
           if (p.do === 'empty') there.delete(p.key);
           if (p.do === 'from') vantage = p.from;
           if (p.do === 'remove') {
-            const was = of.has(p.key);
             there.delete(p.key);
-            if (was) gone(p.key);
+            gone(p.key);
           }
           if (p.do === 'band') {
             band = p.band !== null;
-            if (!band && of.has('band')) gone('band');
+            if (!band) gone('band');
           }
           if (p.do === 'say') {
             of = new Set([...there].filter(([, v]) => shows(v)).map(([k]) => k));
@@ -389,6 +419,10 @@ describe('whatever they press', () => {
           }
           const { iceThickness } = toReportInput(state);
           const scope = iceThickness?.scope;
+          // What's lit is what goes out.
+          if (iceThickness !== undefined)
+            for (const card of [undefined, ...KEYS])
+              expect(sheetThicknessScope(state, card)).toBe(scope);
           const stands =
             (band && of.has('band')) || [...there].some(([k, v]) => of.has(k) && shows(v));
           if (scope !== undefined) {
@@ -406,7 +440,7 @@ describe('whatever they press', () => {
           }
         }
       }),
-      { numRuns: 1000 },
+      { numRuns: 2000 },
     );
   });
 });

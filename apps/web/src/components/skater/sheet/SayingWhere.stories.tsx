@@ -215,6 +215,43 @@ function Thickness({ body, said }: { body: SheetBody; said: readonly SheetAction
   );
 }
 
+/** How they saw it, by itself over the thickness that goes by it. */
+function FromAndThickness() {
+  const [sheet, dispatch] = useReducer(sheetReducer, emptySheet(NOW, 'mascoma'));
+  const report: SheetReport = {
+    id: 'r1',
+    idempotencyKey: 'k1',
+    sheet,
+    photos: [],
+    keptPhotoIds: [],
+    bundleCandidateIds: [],
+    unbundledHazardIds: [],
+  };
+  const saw = (value: ObservedFrom, words: string) => (
+    <button
+      type="button"
+      onClick={() => dispatch({ type: 'select', field: 'observedFrom', key: value, value })}
+    >
+      {words}
+    </button>
+  );
+  return (
+    <>
+      <ThicknessPanel
+        report={report}
+        body={ORDINARY}
+        dispatch={dispatch}
+        setReport={() => {}}
+        gaps={new Set()}
+        editing={false}
+        timeZone="America/New_York"
+      />
+      {saw('shore', 'From shore')}
+      {saw('on_ice', 'On the ice')}
+    </>
+  );
+}
+
 const offline = new ConvexReactClient('https://example.invalid', {
   skipConvexDeploymentUrlCheck: true,
 });
@@ -655,12 +692,31 @@ const doneFromTheEnd =
         question.getBoundingClientRect().bottom - head.getBoundingClientRect().height - 70;
       await expect(Math.abs(overTheHead(canvasElement))).toBeLessThan(1.5);
     });
-    await userEvent.click(within(head).getByRole('button', { name: 'Done' }));
+    const { left, top } = within(head)
+      .getByRole('button', { name: 'Done' })
+      .getBoundingClientRect();
+    const tap = () => {
+      const at = { bubbles: true, clientX: left + 8, clientY: top + 8 };
+      const under = document.elementFromPoint(at.clientX, at.clientY);
+      under?.dispatchEvent(new PointerEvent('pointerdown', at));
+      under?.dispatchEvent(new PointerEvent('pointerup', at));
+      under?.dispatchEvent(new MouseEvent('click', { ...at, cancelable: true, detail: 1 }));
+    };
+    // Once whatever came into view has settled, as a press before that is nobody's.
+    await new Promise((done) => setTimeout(done, 600));
+    tap();
     await waitFor(() => expect(question).not.toBeInTheDocument());
+    // Pressed twice, the second is nobody's: the section it was in is there now, and would fold.
+    await new Promise((done) => setTimeout(done, 100));
+    tap();
     await new Promise((done) => setTimeout(done, 700));
     await expect(
       startShows(canvasElement, canvasElement.querySelector('[data-slot="reading"]')),
     ).toBe(true);
+    await expect(q.getByRole('button', { name: /^Thickness/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
   };
 export const DoneFromTheEnd = inTheSheet(true, doneFromTheEnd(1440, 700), {
   field: 'thickness',
@@ -732,6 +788,27 @@ const newCard =
     await expect(within(card as HTMLElement).getByRole('button', { name: 'Remove' })).toBeVisible();
     await expect(startShows(canvasElement, q.getByRole('button', { name: 'A number' }))).toBe(true);
   };
+/** Kept back while they weren't out there and shown again, it isn't new, and the column stays where they are. */
+export const ACardThatIsBackStaysPut = inTheSheet(
+  false,
+  async ({ canvasElement }) => {
+    await phoneScreen(390, 560);
+    const q = within(canvasElement);
+    await userEvent.click(q.getByRole('button', { name: addSpotWords('on_ice') as string }));
+    await press(canvasElement, 'Held me', () =>
+      q.getByRole('button', { name: 'Held me' }).matches('[aria-pressed="true"]'),
+    );
+    for (const name of ['From shore', 'On the ice']) {
+      await userEvent.click(q.getByRole('button', { name }));
+      columnOf(canvasElement).scrollTop = 0;
+      await new Promise((done) => setTimeout(done, 800));
+      await expect(columnOf(canvasElement).scrollTop).toBe(0);
+    }
+    await expect(q.getByRole('button', { name: 'Held me' })).toBeInTheDocument();
+  },
+  { said: [], panel: <FromAndThickness /> },
+);
+
 const SPOT = addSpotWords('on_ice') as string;
 const OUT_THERE: Scene = {
   field: 'thickness',

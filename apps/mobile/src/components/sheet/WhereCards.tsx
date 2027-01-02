@@ -95,13 +95,15 @@ export function WhereCards({
     () => cards.find((c) => c.id === activeId) ?? cards[0] ?? null,
     [cards, activeId],
   );
-  /** The card as it stood when its question opened, for *Skip* to go back to. */
+  /** The card as it stood when its question opened, for *Skip* to go back to, and the others with it. */
   const [opened, setOpened] = useState<WhereCard | null>(null);
+  const [openedWith, setOpenedWith] = useState(cards);
   /** The place this card had before the last press, for as long as the one that took it stands. */
   const [took, setTook] = useState<Where | null>(null);
   const asked = open ? active : null;
   if (opened?.id !== asked?.id) {
     setOpened(asked);
+    setOpenedWith(cards);
     setTook(null);
     setPlacing(false);
   }
@@ -133,7 +135,7 @@ export function WhereCards({
   };
   const skip = () => {
     opened?.putBack();
-    goTo(nextAfterSkip(cards, active.id, opened));
+    goTo(nextAfterSkip(cards, active.id, openedWith));
   };
   const { onAnotherPlace } = active;
   const another = (kept?: Where) => {

@@ -119,12 +119,6 @@ export const MEASUREMENT_UNSAID_WORDS =
 export const PLACED_UNSAID_POST =
   'One of your spots has a place, but doesn’t say how the ice was there. Finish it or remove it, then try again.';
 
-/** What the readings may be said of: off the ice, never everywhere they tested. */
-export const scopeChoices = (observedFrom: ObservedFrom | undefined): readonly ThicknessScope[] =>
-  seenOffIce(observedFrom)
-    ? THICKNESS_SCOPES.filter((scope) => scope !== 'everywhere_tested')
-    : THICKNESS_SCOPES;
-
 type HeldOnly = Pick<
   ThicknessReading,
   'supportable' | 'valueCm' | 'minCm' | 'maxCm' | 'pokeCount'
@@ -140,6 +134,19 @@ export const onlyHeld = (r: HeldOnly): boolean =>
   r.maxCm === undefined &&
   r.pokeCount === undefined;
 
+/**
+ * What the readings may be said of: off the ice, never everywhere they tested. Nor with nothing among them that
+ * they tested themselves for how thick it was: a figure they were told, and a spot that held or didn't (D765).
+ */
+export const scopeChoices = (
+  observedFrom: ObservedFrom | undefined,
+  readings: readonly HeldOnly[] = [],
+): readonly ThicknessScope[] =>
+  seenOffIce(observedFrom) ||
+  (readings.length > 0 && readings.every((r) => r.method === 'told' || onlyHeld(r)))
+    ? THICKNESS_SCOPES.filter((scope) => scope !== 'everywhere_tested')
+    : THICKNESS_SCOPES;
+
 /** Does this reading say something from where its author was? A spot that only held them doesn't, off the ice. */
 export const saidFrom = (observedFrom: ObservedFrom | undefined, r: HeldOnly): boolean =>
   !(seenOffIce(observedFrom) && r.supportable === true && onlyHeld(r));
@@ -147,8 +154,8 @@ export const saidFrom = (observedFrom: ObservedFrom | undefined, r: HeldOnly): b
 /**
  * How thick it was, as a report may say it: what it's kept with when it's posted, and what every reader is
  * shown. Its figures stay as they were given; only who stood on it goes. A report kept before the rule is shown
- * by it and isn't rewritten. `undefined` with no reading left. *Everywhere I tested* goes too with nothing here
- * they tested themselves for how thick it was (D765): a figure they were told, and a spot that held or didn't.
+ * by it and isn't rewritten. `undefined` with no reading left. *Everywhere I tested* goes too where
+ * these readings couldn't have been given it (`scopeChoices`).
  */
 export function shownThickness<R extends HeldOnly>(report: {
   iceThickness?: { readings: readonly R[]; scope?: ThicknessScope } | undefined;
@@ -166,9 +173,10 @@ export function shownThickness<R extends HeldOnly>(report: {
     });
   if (readings.length === 0) return undefined;
   const { scope } = iceThickness;
-  const carried =
-    scope !== undefined &&
-    scopeChoices(observedFrom).includes(scope) &&
-    (scope !== 'everywhere_tested' || readings.some((r) => r.method !== 'told' && !onlyHeld(r)));
-  return { readings, ...(carried ? { scope } : {}) };
+  return {
+    readings,
+    ...(scope !== undefined && scopeChoices(observedFrom, readings).includes(scope)
+      ? { scope }
+      : {}),
+  };
 }

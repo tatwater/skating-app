@@ -640,37 +640,46 @@ const withScopeOf = (state: ReportSheetState): ReportSheetState =>
     ? state
     : saidOf(state, state.scalars.thicknessScope, readingKeys(state));
 
-/** With `key` taken off for good, or `now` in its place: a band put right is the same ice. */
+/**
+ * With `key` taken off for good, or `now` in its place: a band put right is the same ice. The rest stay, one with
+ * nothing in it while it's typed again among them.
+ */
 function unsaidOf(state: ReportSheetState, key: string, now?: string): ReportSheetState {
   const { thicknessScopeOf: of } = state;
   if (of === undefined || !of.includes(key)) return state;
-  const there = new Set(readingKeys(state));
-  const left = of.flatMap((k) => (k === key ? (now ?? []) : k)).filter((k) => there.has(k));
+  const left = of.flatMap((k) => (k === key ? (now ?? []) : k));
   return saidOf(state, state.scalars.thicknessScope, left);
 }
 
-/** The readings there are that it was said of. */
-const scopeReadings = (state: ReportSheetState): ThicknessReadingInput[] => {
-  const { thicknessScopeOf: of } = state;
-  const all = selectedChips(state, 'thickness');
-  return (of === undefined ? all : all.filter((c) => of.includes(c.key))).map((c) => c.value);
+/** The readings there are, as said from where they were: one that's kept back isn't on the screen or the report. */
+const readingsSaid = (state: ReportSheetState): SheetChip<ThicknessReadingInput>[] => {
+  const [from] = selectedValues(state, 'observedFrom');
+  return selectedChips(state, 'thickness').filter((c) => saidFrom(from, c.value));
 };
 
+/** What may be said of where they were taken. */
+export const sheetScopeChoices = (state: ReportSheetState): readonly ThicknessScope[] =>
+  scopeChoices(
+    selectedValues(state, 'observedFrom')[0],
+    readingsSaid(state).map((c) => c.value),
+  );
+
 /**
- * What they said of where the readings were taken, while one it was said of is still there and goes out with the
- * report. `card` is the one open to be typed in, which it may have been said of with nothing in it yet.
+ * What they said of where the readings were taken, while one it was said of is still there: what the report says.
+ * `card` is the one open to be typed in, which it may have been said of with nothing in it yet and no other there.
  */
 export function sheetThicknessScope(
   state: ReportSheetState,
   card?: string,
 ): ThicknessScope | undefined {
-  const [from] = selectedValues(state, 'observedFrom');
-  const blank =
-    card !== undefined &&
-    state.thicknessScopeOf?.includes(card) === true &&
-    !readingKeys(state).includes(card);
-  return blank || scopeReadings(state).some((r) => saidFrom(from, r))
-    ? state.scalars.thicknessScope
+  const { thicknessScopeOf: of } = state;
+  const { thicknessScope: scope } = state.scalars;
+  const there = readingsSaid(state).map((c) => c.key);
+  const keys = there.length === 0 && card !== undefined && of !== undefined ? [card] : there;
+  return scope !== undefined &&
+    sheetScopeChoices(state).includes(scope) &&
+    keys.some((key) => of?.includes(key) ?? true)
+    ? scope
     : undefined;
 }
 
@@ -1097,11 +1106,9 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
 
     case 'sayThicknessScope': {
       // Not of one that's out of sight while they weren't on the ice: they'd never know they had.
-      const [from] = selectedValues(state, 'observedFrom');
-      const there = selectedChips(state, 'thickness');
-      const keys = there.filter((c) => saidFrom(from, c.value)).map((c) => c.key);
+      const keys = readingsSaid(state).map((c) => c.key);
       const { card } = action;
-      const blank = card !== undefined && !there.some((c) => c.key === card) ? [card] : [];
+      const blank = card !== undefined && !readingKeys(state).includes(card) ? [card] : [];
       const said = saidOf(state, action.scope, [...keys, ...blank]);
       return { ...said, touchedScalars: { ...state.touchedScalars, thicknessScope: true } };
     }
@@ -1635,10 +1642,13 @@ export function sheetTakenOffByVantage(state: ReportSheetState): string | null {
   const held = seenOffIce(from) ? readings.find((r) => r.supportable === true) : undefined;
   // As they said it, which was before they said they weren't there: of a figure somebody gave them, *them*.
   const whose = heldTheirs(undefined, held?.method) ? 'theirs' : 'mine';
+  const { thicknessScope: scope } = state.scalars;
+  const { thicknessScopeOf: of } = state;
   const tested =
-    scopeReadings(state).length > 0 &&
-    state.scalars.thicknessScope !== undefined &&
-    !scopeChoices(from).includes(state.scalars.thicknessScope);
+    scope !== undefined &&
+    readingKeys(state).some((key) => of?.includes(key) ?? true) &&
+    scopeChoices(undefined, readings).includes(scope) &&
+    !scopeChoices(from).includes(scope);
   const gone = [
     ...(quality !== undefined && sheetQuality(state) === undefined
       ? [`How was it? no longer says ${SKATE_QUALITY_LABELS[quality]}`]
