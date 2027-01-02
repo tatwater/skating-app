@@ -552,6 +552,14 @@ Two rules, and breaking either gives a picture that looks almost right:
 taken off, and its items still list it. Until 2027-01-01 the NDSI step took it off again, and pinned most
 snowy lakes at the top of the scale: 701 of 885 on `S2C_18TXP_20260215_0_L2A`. An NDSI cut before then is wrong.
 
+**One picture is finished before the next is started**, and both wait for true color and SCL. The tiler is only
+fast while its input is still in memory, and a 2 GB Machine holds about one full-size raster of the largest
+granule. The first version composed both before tiling anything, and took `S2B_18TXP_20261217_0_L2A` (Champlain)
+from 170 s to 646; in this order it takes 149.
+
+**`ndsiSnowPixels` is the snow count, not the NDSI mean.** Over dark water the ratio lands anywhere: on that same
+pass open Champlain averaged 0.93. Snow has to score 0.4 *and* be bright (`zonal-ndsi.py`).
+
 ### Two failure directions, and which one this takes
 
 `revealShape` returns `null` when a union collapses, and core is explicit that this means *"do not
