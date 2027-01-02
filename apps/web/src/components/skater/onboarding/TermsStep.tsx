@@ -1,4 +1,4 @@
-import { ONBOARDING_COPY, type ReceiptLine } from '@skating/core';
+import { ONBOARDING_COPY, type ReceiptLine, type TermsChangeNote } from '@skating/core';
 import { useState } from 'react';
 
 import { DOC_URLS } from '@/lib/links';
@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 
 import { Button } from '../../kit/button';
 import { CheckboxRow } from '../../kit/checkbox';
+import { Note } from '../../kit/note';
 import { ENTRY_PRIMARY, EntryHead, EntryScreen, WIDE } from './EntryScreen';
 import { TermsReader, type TermsReaderVia } from './TermsReader';
 
@@ -61,12 +62,34 @@ export function AgreeLine({
 }
 
 /**
+ * Why the terms are asking again (D753), for somebody who accepted an earlier version: above the
+ * lede, so it's read, and read out, before the terms.
+ */
+function WhatChanged({ note }: { note: TermsChangeNote }) {
+  return (
+    <Note data-slot="terms-changed" className="text-fg1">
+      <p className="m-0">
+        {note.changed} {note.whatsNew}
+      </p>
+      {note.items.length > 0 && (
+        <ul className="m-0 mt-1.5 flex list-disc flex-col gap-1.5 pl-4">
+          {note.items.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      )}
+    </Note>
+  );
+}
+
+/**
  * **Read the terms** (boards 10.3, 10.4, 11.2–11.4): the reader, the agreement, *Record
  * acceptance*. Props only: whether the end has been reached (`read`) and whether reaching it counts
  * now (`armed`) are the page's, which records them; the box is this screen's until it is sent.
  */
 export function TermsStep({
   step,
+  changed = null,
   read,
   waiting = false,
   armed,
@@ -84,6 +107,8 @@ export function TermsStep({
 }: {
   /** "2 of 5" for an account new this session, else `null`. */
   step: number | null;
+  /** What changed since the version they accepted; `null` for anyone who hasn't accepted one. */
+  changed?: TermsChangeNote | null;
   read: boolean;
   /** A reached end has waited a while on the server: a quiet line says it is still connecting. */
   waiting?: boolean;
@@ -124,7 +149,14 @@ export function TermsStep({
       progress={read ? 1 : progress}
       head={
         <EntryHead kicker={copy.kicker} step={step} title={copy.heading}>
-          {copy.lede}
+          {changed === null ? (
+            copy.lede
+          ) : (
+            <div className="flex flex-col gap-3">
+              <WhatChanged note={changed} />
+              <p className="m-0">{copy.lede}</p>
+            </div>
+          )}
         </EntryHead>
       }
       actions={

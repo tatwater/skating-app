@@ -4,6 +4,10 @@ import {
   type NameParts,
   ONBOARDING_COPY,
   receiptLine,
+  TERMS,
+  TERMS_HASHES,
+  termsChangeNote,
+  termsChangesSince,
 } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ReactNode, useState } from 'react';
@@ -55,10 +59,20 @@ const twoFrames = () =>
   new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 
 /** A board's frame: a containing block at the board's size. */
-function Board({ phone = false, children }: { phone?: boolean; children: ReactNode }) {
+function Board({
+  phone = false,
+  narrow = false,
+  children,
+}: {
+  phone?: boolean;
+  /** With `phone`: 320 px across, the narrowest a phone gets. */
+  narrow?: boolean;
+  children: ReactNode;
+}) {
   return (
     <div
       data-slot="board"
+      style={narrow ? { width: 320 } : undefined}
       className={
         phone
           ? 'relative h-[52.75rem] w-[24.375rem] overflow-hidden [transform:translateZ(0)]'
@@ -312,11 +326,16 @@ const onEndSpy = fn();
 /** The Terms step with the page's half stood in: an end reached is recorded at once. */
 function Terms({
   phone: onPhone = false,
+  narrow = false,
+  accepted,
   read: initiallyRead = false,
   checked = false,
   waiting = false,
 }: {
   phone?: boolean;
+  narrow?: boolean;
+  /** An existing account's: the version it accepted before. A newcomer's has none, and a step count. */
+  accepted?: string;
   read?: boolean;
   checked?: boolean;
   /** The end was reached and is still waiting on the server (offline): it is never recorded. */
@@ -324,10 +343,11 @@ function Terms({
 }) {
   const [read, setRead] = useState(initiallyRead);
   return (
-    <Board phone={onPhone}>
+    <Board phone={onPhone} narrow={narrow}>
       <TermsStep
         className={FILL}
-        step={2}
+        step={accepted === undefined ? 2 : null}
+        changed={termsChangeNote({ displayName: 'Kate Donovan', termsVersion: accepted })}
         read={read}
         waiting={waiting}
         armed={!read && !waiting}
@@ -366,6 +386,127 @@ export const TermsLocked: Story = {
 };
 
 export const TermsLockedLight: Story = { ...TermsLocked, ...desk('light') };
+
+const VERSIONS = Object.keys(TERMS_HASHES).sort();
+const LAST_ONE = VERSIONS.at(-2);
+
+/** What changed is on the screen, whole and above the lede, which is above the terms. */
+async function expectWhatChanged(canvasElement: HTMLElement) {
+  const c = within(canvasElement);
+  const note = c.getByRole('note');
+  await expect(note.textContent?.startsWith(ONBOARDING_COPY.terms.changed)).toBe(true);
+  const lede = c.getByText(ONBOARDING_COPY.terms.lede).getBoundingClientRect();
+  const box = note.getBoundingClientRect();
+  const frame = must(
+    canvasElement.querySelector<HTMLElement>('[data-slot="board"]'),
+  ).getBoundingClientRect();
+  const terms = must(
+    canvasElement.querySelector<HTMLElement>('[data-slot="terms-text"]'),
+  ).getBoundingClientRect();
+  await expect(box.top).toBeGreaterThanOrEqual(
+    c.getByRole('heading', { level: 1 }).getBoundingClientRect().bottom,
+  );
+  await expect(box.bottom).toBeLessThanOrEqual(lede.top);
+  await expect(lede.bottom).toBeLessThanOrEqual(terms.top);
+  await expect(box.left).toBeGreaterThanOrEqual(frame.left);
+  await expect(box.right).toBeLessThanOrEqual(frame.right);
+  await expect(note.scrollWidth).toBeLessThanOrEqual(note.clientWidth);
+  // Nothing about the reading changes: the box is locked until the end has been on screen.
+  await expect(c.getByRole('checkbox')).toHaveAttribute('aria-disabled', 'true');
+  return note;
+}
+
+/** Somebody who accepted the version before this one: what changed, in a sentence. */
+export const TermsChanged: Story = {
+  ...desk(),
+  render: () => <Terms accepted={LAST_ONE} />,
+  play: async ({ canvasElement }) => {
+    const note = await expectWhatChanged(canvasElement);
+    await expect(within(note).queryByRole('list')).toBeNull();
+    await expect(note).toHaveTextContent(termsChangesSince(LAST_ONE)[0] as string);
+    // The card still fits the window, its button and its foot with it.
+    const card = must(
+      canvasElement.querySelector<HTMLElement>('[data-slot="entry-card"]'),
+    ).getBoundingClientRect();
+    const frame = must(
+      canvasElement.querySelector<HTMLElement>('[data-slot="board"]'),
+    ).getBoundingClientRect();
+    await expect(card.bottom).toBeLessThanOrEqual(frame.bottom);
+  },
+};
+
+export const TermsChangedLight: Story = { ...TermsChanged, ...desk('light') };
+
+/** Somebody who skipped versions: a line for each, newest first. */
+export const TermsChangedTwice: Story = {
+  ...desk(),
+  render: () => <Terms accepted={VERSIONS[0]} />,
+  play: async ({ canvasElement }) => {
+    const note = await expectWhatChanged(canvasElement);
+    await expect(note).toHaveTextContent(ONBOARDING_COPY.terms.whatsNewList);
+    // Each line but its first letter, which is a capital in the list.
+    const lines = within(note).getAllByRole('listitem');
+    const said = termsChangesSince(VERSIONS[0]);
+    await expect(lines.map((li) => li.textContent?.slice(1))).toEqual(said.map((s) => s.slice(1)));
+  },
+};
+
+/** On a phone it's the top of the page, and scrolls off with it. */
+export const TermsChangedPhone: Story = {
+  ...phone,
+  render: () => <Terms phone accepted={LAST_ONE} />,
+  play: async ({ canvasElement }) => {
+    await expectWhatChanged(canvasElement);
+  },
+};
+
+export const TermsChangedPhoneLight: Story = { ...TermsChangedPhone, ...desk('light') };
+
+/** The narrowest phone, every version's line, and the text at twice its size: it wraps, whole. */
+export const TermsChangedNarrowPhone: Story = {
+  ...phone,
+  render: () => <Terms phone narrow accepted={VERSIONS[0]} />,
+  play: async ({ canvasElement }) => {
+    const note = await expectWhatChanged(canvasElement);
+    const size = () => Number.parseFloat(getComputedStyle(note).fontSize);
+    const before = size();
+    const root = document.documentElement;
+    try {
+      root.style.fontSize = '200%';
+      await expect(size()).toBeCloseTo(before * 2, 1);
+      await expectWhatChanged(canvasElement);
+    } finally {
+      root.style.removeProperty('font-size');
+    }
+  },
+};
+
+/**
+ * The terms hold an address longer than a narrow phone's line at larger text. It breaks, so the page
+ * never scrolls sideways; its words are the terms' own.
+ */
+export const TermsLargerTextNarrowPhone: Story = {
+  ...phone,
+  render: () => <Terms phone narrow />,
+  play: async ({ canvasElement }) => {
+    const body = must(canvasElement.querySelector<HTMLElement>('[data-slot="entry-body"]'));
+    const text = must(body.querySelector<HTMLElement>('[data-slot="terms-text"]'));
+    const address = TERMS.sections
+      .flatMap((s) => s.blocks.map((b) => b.text))
+      .find((words) => words.includes('https://')) as string;
+    await expect(text).toHaveTextContent(address);
+    const root = document.documentElement;
+    try {
+      for (const size of ['100%', '150%', '200%']) {
+        root.style.fontSize = size;
+        await expect(body.scrollWidth, size).toBeLessThanOrEqual(body.clientWidth);
+        await expect(text.scrollWidth, size).toBeLessThanOrEqual(text.clientWidth);
+      }
+    } finally {
+      root.style.removeProperty('font-size');
+    }
+  },
+};
 
 /** An end reached offline: after a few seconds, a quiet line says why the box is still locked. */
 export const TermsWaiting: Story = {

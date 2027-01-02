@@ -18560,7 +18560,7 @@ somebody found at a pull-off nobody has mapped went unsaid.
 ## D744 — A launch nobody named is called by the place it stands at, or its side of the lake in words (B03; amends D72)
 
 > **Amended by [D756](#d756--one-name-for-a-launch-the-same-everywhere-by-the-bay-its-in-b03-amends-d744) (2027-01-01).** The bay it's in comes
-> first, and a town before the side of the lake. The server tells two of one name apart, and `pinNames` is gone.
+> first, and a town before the side of the lake. The server tells two of one name apart, in one thing and not two, and `pinNames` is gone.
 
 **Decided (2027-01-01, from the scouts' *R86*; the founder can change it).** One with no name was "SSE launch", to the letter of a
 sixteen-point compass.
@@ -18710,11 +18710,38 @@ a live camera is asking to see it, so its YouTube player now starts on its own, 
 
 ---
 
+## D753 — New terms say what changed, to somebody who agreed to earlier ones (B03; extends D295)
+
+**Decided 2027-01-01 (founder).** A new version of the terms asks every skater to read them again, and nothing said why: it looked
+like a newcomer's first visit. Somebody who agreed to an earlier version now reads, above the terms, that they've changed and what's new.
+
+- **Only when we know they agreed before.** A newcomer, an emptied account that came back, an account with no version on it or one the
+  app doesn't know, and a profile still loading see the page as it was.
+- **A line for each version since theirs, newest first** (`TERMS_CHANGES`, beside `TERMS_HASHES`). One is a sentence; more are a list. A
+  test fails for a version with no line, and says what to add. The first version has none: nobody can have agreed to anything before it.
+- **A line isn't part of the terms.** Their text, version and hash don't change for it, nor what's recorded as accepted, nor that all of
+  it is read first. So a line can be corrected without asking everybody again.
+
+**The words (founder, 2027-01-01).** They start "The terms have changed since you agreed to them."
+- **Missed only the newest version:** "What's new: lake camera video comes from YouTube, so by using Gli you also agree to YouTube's
+  terms." It says what the terms themselves do.
+- **Missed more than one:** "The main changes:", then the list. December's two versions changed smaller things as well, which their lines
+  leave out, so the list doesn't claim to be all of it.
+- **2026-12-21:** "As far as the law allows, the companies whose services Gli uses, like maps and weather, aren't liable for any injury or
+  loss, and they give no warranty." It doesn't name Garmin, which that version added to the services a skater can connect: connecting
+  it is by invitation for now.
+- **2026-12-13:** "As far as the law allows, nobody who runs Gli or posts on it is liable for any injury or loss, even from their own
+  negligence, and a launch on the map isn't permission to use it."
+
+**Related:** D295, D298, [`phase-B03`](./phases/B03-skater-web.md) §8.64.
+
+---
+
 ## D756 — One name for a launch, the same everywhere, by the bay it's in (B03; amends D744)
 
-**Decided (2027-01-01, from the scouts' *R382*, *R383* and *R387*; the order of names is for the founder to look over).** Winnipesaukee's
-list had "East side launch" thirteen times, told apart as "East side launch (2)". Two that had a name had it with a second one
-in brackets, and the map, the list and the report could each say something else.
+**Decided (2027-01-01, from the scouts' *R382*, *R383* and *R387*; the order of names is for the founder to look over).** 53 of
+Winnipesaukee's 71 launches shared a name with another. The list told them apart by adding to it, sometimes twice over ("Southeast side
+launch · near Clay Point, the north one"), and the map, which added nothing, had three alike.
 
 - **Its own name first.** Else, in this order: **the bay it's in, the landmark it stands at, its town, its side of the lake**.
   "Alton Bay launch", "Cummings Beach launch", "Swanton launch", "South side launch".
