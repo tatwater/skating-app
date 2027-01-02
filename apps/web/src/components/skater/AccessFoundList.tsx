@@ -21,10 +21,11 @@ export function AccessFoundList({
     <div data-slot="access-found" className="flex flex-col gap-(--space-1_5)">
       <ul className="m-0 flex list-none flex-col gap-(--space-1) p-0">
         {gotOn !== null && <li className="text-assist text-fg1">{gotOn}</li>}
-        {found.map(({ place, found: words }, i) => (
+        {found.map(({ place, found: words, onlySeenBy }, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, and two lots can share a name.
           <li key={i} className="text-assist text-fg1">
             <span className="text-fg2">{place}:</span> {words}
+            {onlySeenBy !== undefined && <p className="m-0 text-fg2">{onlySeenBy}</p>}
           </li>
         ))}
         {parked !== null && <li className="text-assist text-fg1">{parked}</li>}

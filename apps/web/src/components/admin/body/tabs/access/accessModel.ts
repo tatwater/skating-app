@@ -277,6 +277,8 @@ export type AccessInput = {
     putInId?: string | undefined;
     parkingAreaId?: string | undefined;
     official: boolean;
+    /** Its launch or lot is hidden: its author and staff alone are told of it. */
+    hidden?: true | undefined;
   }>;
 };
 
@@ -331,7 +333,9 @@ export function accessFrom(
     alerts: input.alerts.map((a) => ({
       id: a.id,
       label: ACCESS_REASON_LABELS[a.reason as AccessReason] ?? a.reason,
-      on: names.get(a.putInId ?? a.parkingAreaId ?? '') ?? null,
+      on:
+        names.get(a.putInId ?? a.parkingAreaId ?? '') ??
+        (a.hidden ? 'A hidden spot: only its author and staff see this' : null),
       official: a.official,
     })),
     failures: [
