@@ -59,7 +59,10 @@ function CopyMenu({
   modal,
   container,
   onOpenChangeComplete,
+  allKey,
 }: {
+  /** A key for the row that can't be pressed, where its cap is what's looked at. */
+  allKey?: string;
   /** Only a four-up quad controls it (`useQuadOpen`); every other story leaves it to the trigger. */
   open?: boolean;
   onOpenChange?: (open: boolean, details: { reason: string; event?: Event }) => void;
@@ -99,7 +102,7 @@ function CopyMenu({
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <DropdownMenuLabel>Every run</DropdownMenuLabel>
-          <DropdownMenuItem disabled onClick={() => chose('all')}>
+          <DropdownMenuItem disabled kbd={allKey} onClick={() => chose('all')}>
             Copy all logs
           </DropdownMenuItem>
         </DropdownMenuGroup>
@@ -244,7 +247,7 @@ export const Danger: Story = {
 
 /** A disabled item keeps its place, dimmed, under the pointer too; choosing it does nothing and the menu stays. */
 export const DisabledItem: Story = {
-  render: () => <CopyMenu />,
+  render: () => <CopyMenu allKey="A" />,
   beforeEach: () => chose.mockClear(),
   play: async ({ canvasElement }) => {
     await openWith(canvasElement, 'Copy log');
@@ -276,6 +279,10 @@ export const DisabledItem: Story = {
     await highlighted('Copy all logs');
     await waitFor(() => expect(all).toHaveFocus());
     await settled(all);
+    const cap = (row: HTMLElement) =>
+      getComputedStyle(must(row.querySelector('[data-slot="dropdown-menu-kbd"] > *')))
+        .backgroundColor;
+    await expect(cap(all)).toEqual(cap(item('Copy the whole log')));
     const reached = getComputedStyle(all);
     await expect(reached.boxShadow).toContain('inset');
     await expect(reached.boxShadow).not.toMatch(/0px 0px 0px 0px inset$/);
@@ -283,6 +290,10 @@ export const DisabledItem: Story = {
     await expect(reached.color).toEqual(sameColor(dim));
     await userEvent.keyboard('{Enter}');
     await expect(chose).not.toHaveBeenCalled();
+    // The cap of a row that can be pressed lights with it.
+    await userEvent.keyboard('{Home}');
+    await highlighted('Copy the whole log');
+    await waitFor(() => expect(cap(item('Copy the whole log'))).not.toEqual(cap(all)));
     await closeWithEscape(popup);
   },
 };

@@ -160,7 +160,7 @@ function DropdownMenuItem({
           <Kbd
             aria-hidden="true"
             variant="dim"
-            className="ml-(--space-4) in-data-highlighted:bg-fg2 in-data-highlighted:text-panel"
+            className="ml-(--space-4) in-[[data-highlighted]:not([data-disabled])]:bg-fg2 in-[[data-highlighted]:not([data-disabled])]:text-panel"
           >
             {kbd}
           </Kbd>
