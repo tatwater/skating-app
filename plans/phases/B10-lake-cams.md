@@ -57,7 +57,8 @@ requests (§12), the tests (§13), and what is still open (§14).
     its own (§8.2). (D737)
 13. **All 37 cameras show in full at launch,** including the nine pictures with no terms found against them,
     because the takedown ships at the same time. Legal advice comes later, in one batch with the other open
-    questions, and nothing waits on it. (D731)
+    questions, and nothing waits on it. (D731) Three of the nine became links when their servers wouldn't give us
+    the picture (ruling 23), so 34 show.
 14. **We make a first guess at every pin and direction, and the founder checks each one in the console.**
     (D739)
 15. **The phone is out of this phase.** The mobile build comes much later (§9).
@@ -90,13 +91,13 @@ requests (§12), the tests (§13), and what is still open (§14).
 | Mirror Lake, Lake Placid | Skyline's page wraps a YouTube stream that belongs to the Ausable Freshwater Center | **Yes.** Live, and its owner allows embedding. Use YouTube, not Skyline |
 | Memphremagog at Newport | WCAX's YouTube stream | **Yes.** Live, and embedding is allowed |
 | Moosehead at Rockwood | maine-webcams.com embeds four fixed YouTube videos | **Yes, but not from that page.** None of its four played. The same cameras were live on YouTube at newer addresses |
-| Lake Morey | One picture on the resort's page, replaced every five minutes | **Yes.** An ordinary picture, not a stream, and nothing forbids it |
+| Lake Morey | One picture on the resort's page, replaced every five minutes | **As a link.** An ordinary picture, and nothing forbids it, but its server mostly turned ours away (§2.6) |
 | Island Pond | A YouTube stream | **Yes.** Live, embedding is allowed, and the founder has looked at the view |
 
 **The Moosehead result shapes the design.** A YouTube stream gets a new address when it restarts, so a
 saved address goes dead. We have to follow the channel, not the video.
 
-**The launch list is §11:** 37 cameras to show, 6 that open their owner's site, and 13 that go in marked
+**The launch list is §11:** 34 cameras to show, 9 that open their owner's site, and 13 that go in marked
 off.
 
 ### Is there a national database?
@@ -594,19 +595,31 @@ first. The list as the API gives it is not yet seen.
 **We don't put stream ids in the launch data.** They're YouTube's, due for erasing by day 30, and a public repository's
 history never erases. The list makes them unneeded.
 
-**Three cameras answered only now and then,** and we don't know why yet. Each answers this Mac every time, asked by our own
-code under our own name.
+**Three cameras turned our server away most of the time,** with a page for browsers in place of the picture. It looks
+like their hosts' own filters, and nothing says their owners chose it.
 
-| Camera | On dev | What we know |
+| Camera | Looks without a picture, 2027-01-01 | What came instead, in the evening's four looks at each |
 | --- | --- | --- |
-| Lake Morey | 2 looks of 4 refused, in about 40 ms | A refusal that quick comes from the door, not the camera. `robots.txt` lets everybody in, 10 seconds apart, and no terms mention machines. Its replies look like SiteGround's, a host known for filtering by where a request comes from. Convex runs in a cloud and this Mac doesn't |
-| Ebeemee, Lake View Landing (one server) | 4 looks of 6 had no picture in them | The owner says you'll "get an occasional partial image", so a half-written file was the first guess. Against it: 48 looks at the files' sizes, across their rewrites, were all whole, and the bad answers came back quicker than good ones, as a short page would. Nothing there forbids us |
+| Lake Morey | 6 of 8 | Every time a 202 and a web page of 195 bytes, with a header that asks for a captcha. It looks like SiteGround's bot check |
+| West Pond (*Ebeemee*) | 6 of 8 | Three times a 200 and a 7 KB page titled "One moment, please...". It looks like a product called Imunify360, on a GoDaddy server |
+| Lake View Landing, on the same server | 4 of 6 | The same, in the same rounds |
 
-Both are **unclear** under ruling 23, most likely a host's general filter. Dev had written down only that they failed. Each look
-now keeps what came instead, so the next failed one says: a status of 202 or 403, or a page asking for
-proof, is a filter. `cut_off` is the half-written file, which the retry is for.
+- **It goes by the address we call from, not our name.** In the minutes after a round, this Mac asked for Lake Morey's picture and West
+  Pond's under the same name and got both, one of them just refused to Convex. Everyone on Convex in a region
+  [shares its outgoing addresses](https://docs.convex.dev/production/networking).
+- **It isn't a weak server or a half-written file.** Each refusal was a whole answer in under 0.3 seconds. A camera at
+  another host, looked at in the same rounds, answered every time.
+- **Nothing of the owners' is against us.** Both sites' `robots.txt` allow the pictures, and no terms were found.
+- **How sure:** that these are bot checks, very. Which products, and that nobody meant us in particular, less so: only the
+  hosts' own records would settle it.
 
-Not proven: a channel's list through the API.
+**So all three are links** (ruling 23). We don't solve a challenge or hide who we are, and the founder would rather not ask
+owners for work. Nothing of ours asks their servers for anything, and that goes for the two cameras marked off on Lake
+View Landing's server as well (§11.5). Their permission stays *nothing found against it*, because that's the truth. If a host or an owner lets
+our server in, each picture's address and pace are in its `notes`, and its pin and direction are still on its row.
+
+**A channel's list through the API has its running streams.** Boston and Maine Live's gave 426 videos, 80 of them live, and a
+camera that had lost its stream found it there without a search, for about 20 units. How soon a restarted stream joins the list isn't known.
 
 ## §3 — The lake page's viewer and the map mark
 
@@ -867,8 +880,8 @@ asks, and keep a link either way.
 | --- | --- |
 | Show: written terms allow it, and the picture shows the lake | **16,** two of them weak |
 | Show: the founder opened each one and it's good | **12** |
-| Show: ordinary pictures, with nothing found against it | **9.** Two wait on a lake row |
-| A link that opens the owner's site in a new tab | **6** |
+| Show: ordinary pictures, with nothing found against it | **6** |
+| A link that opens the owner's site in a new tab | **9.** Three are links only because their servers turned ours away |
 | On the list, marked off | **13** |
 
 ### §11.1 — Ready
@@ -924,27 +937,14 @@ covers more lakes than any other letter.
 
 ### §11.3 — Ready, with nothing found against it
 
-Terms were looked for on each owner's site, and none were found either way. All nine were working on 2027-01-01.
+Terms were looked for on each owner's site, and none were found either way. All were working on 2027-01-01. Lake Morey,
+Lake View Landing and Ebeemee were on this list until their servers turned ours away, and are in §11.4 now.
 
 | Water body | Camera | Notes |
 | --- | --- | --- |
-| **Lake Morey VT** | [Lake Morey Resort](https://www.lakemoreyresort.com/the-resort/webcam/) | See below |
 | Lake Champlain, Westport NY | [Westport Marina](http://live-cams.westportmarina.com/) (three) | Dirty lenses, useful views. The address isn't secure, so they need our server to fetch them |
-| Schoodic Lake ME | [Lake View Landing](https://maine-webcams.com/schoodic-lake-webcam/) | Excellent. From Three Rivers Community Webcams |
-| West Pond, Ebeemee ME | [Ebeemee](https://maine-webcams.com/ebeemee-maine-webcam/) | Excellent: new ice was plain to see. Same owner |
 | Stillwater Reservoir NY | [Stillwater](https://www.oldforge.net/stillwater/webcam.jpg) | A good view. From [oldforge.net](https://www.oldforge.net/) |
 | Old Forge Pond NY | [Lakefront](https://www.oldforge.net/lake/webcam.jpg), [Second lakefront camera](https://www.oldforge.net/lakeptz/webcam.jpg) | Both clear. The second one turns, and at times shows only a road. The pond had no row until we loaded one (§11.7) |
-
-#### Lake Morey
-
-**It isn't a stream.** The resort's page shows one ordinary picture,
-`https://www.lakemoreyresort.com/upload/webcam/image.jpg`, and replaces it every five minutes (12:30 and
-12:35 were both seen). The camera prints the time, temperature and wind along the bottom. It looks across the lake
-to the far shore. That day it showed the hills reflected in the lake. The picture doesn't say whether the
-near end was water or new ice.
-
-That's the simplest kind for us: our server fetches it every five minutes, and its age comes with it. The
-town of Fairlee links to the camera for its skating trail, so the resort is used to sharing it.
 
 ### §11.4 — Links
 
@@ -958,11 +958,24 @@ Each opens in a new tab.
 | Lake George NY | [Lake George Steamboat Company](https://lakegeorgesteamboat.com/webcam/) | The same |
 | Winnipesaukee, Wolfeboro NH | [Wolfeboro](https://www.skylinewebcams.com/webcam/united-states/new-hampshire/wolfeboro/lake-winnipesaukee.html) | Only on Skyline, which forbids copying. It refused my requests, so open it before it goes in |
 | Inlet NY (name the lake) | [Inlet](https://www.skylinewebcams.com/webcam/united-states/new-york/inlet/inlet.html) | The same |
+| Lake Morey VT | [Lake Morey Resort](https://www.lakemoreyresort.com/the-resort/webcam/) | **Not forbidden.** Its server mostly turned ours away (§2.6). One picture across the lake, every 5 minutes by day, with the time, temperature and wind printed on it |
+| Schoodic Lake ME | [Lake View Landing](https://maine-webcams.com/schoodic-lake-webcam/) | The same. An excellent view, from Three Rivers Community Webcams |
+| West Pond, Ebeemee ME | [Ebeemee](https://maine-webcams.com/ebeemee-maine-webcam/) | The same, and the same owner. New ice was plain to see |
+
+The last three would be pictures if their servers let ours in. What that needs, from `cameras.json`:
+
+| Camera | Its picture | How often we'd ask |
+| --- | --- | --- |
+| Lake Morey | `https://www.lakemoreyresort.com/upload/webcam/image.jpg` | Every 5 minutes, as often as it changes. Its `robots.txt` asks for 10 seconds between requests |
+| Lake View Landing | `https://trcwebcams.org/camera29/camera29.jpg` | Every 30 minutes, because each picture is 1.9 MB |
+| West Pond | `https://trcwebcams.org/camera25/camera25.jpg` | The usual 10 minutes |
 
 ### §11.5 — On the list, marked off
 
 **A camera that looks at a lake goes in even when it's dark** (the founder, 2027-01-01), so people see we
-know about it and nobody sends it again. The checker keeps trying each one.
+know about it and nobody sends it again. The checker keeps trying Moose Point, the one
+it may ask for. The rest wait for staff to say they're back. Schoodic's two are among them, since they're on Lake View
+Landing's server.
 
 | Water body | Camera | What it says | Why |
 | --- | --- | --- | --- |
@@ -1010,9 +1023,11 @@ been looked at.
   `robots.txt` asks for 10 seconds between requests.
 - **Westport's pictures differ on every request** and carry no time, so a changed picture there shows
   only that the camera answers.
+- **Three picture cameras turned our server away most of the time,** so they're links: Lake Morey, Lake View Landing and West
+  Pond. It looks like their hosts' filters and nothing their owners chose. The evidence is in §2.6.
 - **A new time isn't a new picture:** Schoodic's third camera sends empty files with fresh times.
 
-| Picture | Size | Changes |
+| Picture, as measured from this Mac | Size | Changes |
 | --- | --- | --- |
 | Vermont roads | 86 to 134 KB | Clocks ran 3 to 7 minutes behind the feed |
 | USGS, 720 wide | 82 KB, 37 KB | Hourly, every 15 minutes |
@@ -1085,11 +1100,8 @@ The launch list is loaded only once B10-3 is out. The phone (§9) is not among t
 
 ### §14.2 — Not checked
 
-- Whether `playlistItems.list` gives every live stream on a channel, as its public page does, and how soon after a
-  restart. Dev can say: press *Check now* on a missing camera, then read `lastList` and `lastSearch` in `lakeCamChannels`.
-  `search.list` was checked, and doesn't (§2.6).
-- What Lake Morey's server and Three Rivers' send our servers in place of a picture (§2.6). Dev can say: press *Check now* a
-  few times, then read `answer` in `lakeCamChecks.recent`.
+- How soon a stream that restarts is in its channel's list. The list does have running streams, and `search.list` leaves
+  some out (§2.6).
 - How many listed lakes Windy covers. Needs a free key, which is a founder sign-up.
 - New York's and Massachusetts's road cameras.
 - What the good cameras show at night.

@@ -18342,7 +18342,8 @@ somebody did. A report from shore was still asked *Did it hold you?*
 terms that forbid it. Silence doesn't.
 
 - **All 37 cameras on the launch list show in full at launch,** including the nine pictures with no terms found
-  against them, because the takedown ships at the same time.
+  against them, because the takedown ships at the same time. It came to 34: three of the
+  nine are links, because their servers mostly turned ours away (the rule below, and B10 §2.6).
 - **The lawyer isn't a gate.** Legal advice comes later, in one batch with the other open questions.
 - **A camera we may not show is still listed,** as a link that opens its owner's site in a new tab. That
   covers a "no" we found and one that comes later.

@@ -1,7 +1,8 @@
 import {
+  cameraShows,
   cameraSourceKey,
-  checkEveryMs,
   hasUncheckedPlacement,
+  isChecked,
   MAX_CAMERA_CREDIT_CHARS,
   MAX_CAMERA_NAME_CHARS,
   MAX_CAMERA_NOTE_CHARS,
@@ -20,17 +21,16 @@ const row = (key: string) =>
 const NOON = Date.UTC(2027, 0, 1, 12);
 
 test('a picture camera: its lake, its source, its terms, and every guess still a guess', () => {
-  expect(row('morey-resort')).toMatchObject({
-    key: 'morey-resort',
+  expect(row('stillwater-reservoir')).toMatchObject({
+    key: 'stillwater-reservoir',
     waterBodyId: 'lake',
     source: {
       kind: 'still',
       from: 'address',
-      url: 'https://www.lakemoreyresort.com/upload/webcam/image.jpg',
+      url: 'https://www.oldforge.net/stillwater/webcam.jpg',
     },
     permission: { basis: 'none_found_against', lookedAt: NOON },
-    expectedEveryMs: 300_000,
-    checkEveryMs: 300_000,
+    expectedEveryMs: 60_000,
     pin: { placed: { from: 'guess' } },
   });
   for (const camera of list.cameras) {
@@ -42,10 +42,30 @@ test('a picture camera: its lake, its source, its terms, and every guess still a
   }
 });
 
-test('the two paces we settled are the ones the checker keeps', () => {
-  expect(checkEveryMs(row('morey-resort'))).toBe(5 * 60_000);
-  expect(checkEveryMs(row('schoodic-lake-view-landing'))).toBe(30 * 60_000);
+test('a pace we settled is sent as it is', () => {
+  const camera = structuredClone(list.cameras.find((c) => c.key === 'stillwater-reservoir'));
+  if (camera?.source.type !== 'picture') throw new Error('the list has no such picture camera');
+  camera.source.checkEveryMinutes = 30;
+  expect(rowOf(camera, 'lake')).toHaveProperty('checkEveryMs', 30 * 60_000);
 });
+
+test.each(['morey-resort', 'west-pond-ebeemee', 'schoodic-lake-view-landing'])(
+  '%s opens its owner’s page, is never asked for, and nothing on it says they said no',
+  (key) => {
+    const sent = row(key);
+    expect(isChecked(sent.source)).toBe(false);
+    expect(sent).toHaveProperty('permission.basis', 'none_found_against');
+    expect(sent).not.toHaveProperty('ownerNo');
+    const { source, ...rest } = sent;
+    expect(cameraShows({ ...rest, kind: source.kind }, NOON)).toEqual({
+      as: 'link',
+      url: sent.pageUrl,
+    });
+    // Its page, never the bare picture; and its picture's address is kept, to show it again.
+    expect(sent.pageUrl).not.toMatch(/\.jpg$/);
+    expect(sent.notes).toMatch(/https:\S+\.jpg/);
+  },
+);
 
 test('each other source, as its row stores it', () => {
   expect(row('island-pond').source).toMatchObject({ kind: 'youtube' });
@@ -74,8 +94,9 @@ test('only a link says it is dark, and a day is sent only where there is one', (
   expect(row('winnipesaukee-echo-shores')).toMatchObject({ off: true, lastSeenOn: '2020-05-05' });
   expect(row('champlain-point-bay-marina-2')).toMatchObject({ off: true });
   expect(row('champlain-point-bay-marina-2')).not.toHaveProperty('lastSeenOn');
-  expect(row('schoodic-north-end')).not.toHaveProperty('off');
-  expect(row('schoodic-north-end')).toHaveProperty('lastSeenOn', '2026-06-23');
+  expect(row('schoodic-north-end')).toMatchObject({ off: true, lastSeenOn: '2026-06-23' });
+  // The checker finds this one dark for itself.
+  expect(row('wentworth-moose-point')).not.toHaveProperty('off');
 });
 
 test('a camera at a home sends no place', () => {

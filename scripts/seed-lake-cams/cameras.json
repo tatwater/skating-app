@@ -1382,7 +1382,7 @@
     },
     {
       "key": "morey-resort",
-      "standing": "show",
+      "standing": "link",
       "waterBody": {
         "name": "Lake Morey",
         "state": "VT",
@@ -1393,12 +1393,10 @@
       },
       "name": "Lake Morey Resort",
       "place": "Fairlee, VT",
-      "kind": "still",
+      "kind": "link",
       "source": {
-        "type": "picture",
-        "url": "https://www.lakemoreyresort.com/upload/webcam/image.jpg",
-        "expectedMinutes": 5,
-        "checkEveryMinutes": 5
+        "type": "page",
+        "url": "https://www.lakemoreyresort.com/the-resort/webcam/"
       },
       "owner": {
         "name": "Lake Morey Resort",
@@ -1407,7 +1405,7 @@
       "credit": "Lake Morey Resort",
       "permission": {
         "basis": "nothingForbids",
-        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "evidence": "Nothing of its owner's is against it. It's a link because most of our server's requests got a check page for robots in place of the picture, which looks like its host's own filter. We don't answer those checks.",
         "lookedOn": "2027-01-01"
       },
       "position": {
@@ -1428,7 +1426,8 @@
         "source": "guess",
         "confidence": "low",
         "reason": "Read off the picture."
-      }
+      },
+      "notes": "To show it again: its picture is https://www.lakemoreyresort.com/upload/webcam/image.jpg, new every 5 minutes by day. We asked every 5 minutes."
     },
     {
       "key": "champlain-westport-marina-1",
@@ -1579,7 +1578,7 @@
     },
     {
       "key": "schoodic-lake-view-landing",
-      "standing": "show",
+      "standing": "link",
       "waterBody": {
         "name": "Schoodic Lake",
         "state": "ME",
@@ -1590,12 +1589,10 @@
       },
       "name": "Lake View Landing",
       "place": "Schoodic Lake, ME",
-      "kind": "still",
+      "kind": "link",
       "source": {
-        "type": "picture",
-        "url": "https://trcwebcams.org/camera29/camera29.jpg",
-        "expectedMinutes": 1,
-        "checkEveryMinutes": 30
+        "type": "page",
+        "url": "https://maine-webcams.com/schoodic-lake-webcam/"
       },
       "owner": {
         "name": "Three Rivers Community Webcams",
@@ -1604,7 +1601,7 @@
       "credit": "Three Rivers Community Webcams",
       "permission": {
         "basis": "nothingForbids",
-        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "evidence": "Nothing of its owner's is against it. It's a link because most of our server's requests got a check page for robots in place of the picture, which looks like its host's own filter. We don't answer those checks.",
         "lookedOn": "2027-01-01"
       },
       "position": {
@@ -1625,11 +1622,12 @@
         "source": "guess",
         "confidence": "low",
         "reason": "Read off the picture."
-      }
+      },
+      "notes": "To show it again: its picture is https://trcwebcams.org/camera29/camera29.jpg, new each minute. We asked every 30 minutes, because each one is 1.9 MB."
     },
     {
       "key": "west-pond-ebeemee",
-      "standing": "show",
+      "standing": "link",
       "waterBody": {
         "name": "West Pond",
         "state": "ME",
@@ -1640,11 +1638,10 @@
       },
       "name": "Ebeemee",
       "place": "West Pond, Ebeemee, ME",
-      "kind": "still",
+      "kind": "link",
       "source": {
-        "type": "picture",
-        "url": "https://trcwebcams.org/camera25/camera25.jpg",
-        "expectedMinutes": 1
+        "type": "page",
+        "url": "https://maine-webcams.com/ebeemee-maine-webcam/"
       },
       "owner": {
         "name": "Three Rivers Community Webcams",
@@ -1653,7 +1650,7 @@
       "credit": "Three Rivers Community Webcams",
       "permission": {
         "basis": "nothingForbids",
-        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "evidence": "Nothing of its owner's is against it. It's a link because most of our server's requests got a check page for robots in place of the picture, which looks like its host's own filter. We don't answer those checks.",
         "lookedOn": "2027-01-01"
       },
       "position": null,
@@ -1661,7 +1658,8 @@
       "noPin": "It looks like somebody's home, so it gets no pin and no direction.",
       "noDirection": "It looks like somebody's home, so it gets no pin and no direction.",
       "width": null,
-      "privateHome": true
+      "privateHome": true,
+      "notes": "To show it again: its picture is https://trcwebcams.org/camera25/camera25.jpg, new each minute. We asked at our usual pace."
     },
     {
       "key": "stillwater-reservoir",
@@ -2160,10 +2158,10 @@
       },
       "name": "North End",
       "place": "Schoodic Lake, ME",
-      "kind": "still",
+      "kind": "link",
       "source": {
-        "type": "picture",
-        "url": "https://trcwebcams.org/camera28/camera28.jpg"
+        "type": "page",
+        "url": "https://maine-webcams.com/schoodic-lake-webcam/"
       },
       "owner": {
         "name": "Three Rivers Community Webcams",
@@ -2178,7 +2176,7 @@
       "position": null,
       "direction": null,
       "lastSeen": "2026-06-23",
-      "notes": "Frozen on that day's picture, which its page still shows.",
+      "notes": "Frozen on that day's picture, which its page still shows. Its picture is https://trcwebcams.org/camera28/camera28.jpg. We don't ask for it: see Lake View Landing, on the same server.",
       "noPin": "Only the end of the lake is known.",
       "noDirection": "Its last picture was not matched to the map.",
       "width": null
@@ -2196,10 +2194,10 @@
       },
       "name": "Third camera",
       "place": "Schoodic Lake, ME",
-      "kind": "still",
+      "kind": "link",
       "source": {
-        "type": "picture",
-        "url": "https://trcwebcams.org/camera27/camera27.jpg"
+        "type": "page",
+        "url": "https://maine-webcams.com/schoodic-lake-webcam/"
       },
       "owner": {
         "name": "Three Rivers Community Webcams",
@@ -2214,7 +2212,7 @@
       "position": null,
       "direction": null,
       "lastSeen": null,
-      "notes": "It sends empty files, each with a new time, so a new time alone does not mean a new picture.",
+      "notes": "It sends empty files, each with a new time, so a new time alone does not mean a new picture. Its picture is https://trcwebcams.org/camera27/camera27.jpg. We don't ask for it: see Lake View Landing, on the same server.",
       "noPin": "Nobody here has seen its picture.",
       "noDirection": "Nobody here has seen its picture.",
       "width": null
