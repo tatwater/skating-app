@@ -35,8 +35,11 @@ import {
 } from '@skating/core';
 import type { Feature, Geometry, MultiPolygon, Point, Polygon } from 'geojson';
 
-/** Why a candidate is no launch: nobody may use it, or it is the water itself. */
-export type LaunchRefusal = 'closed' | 'water';
+/**
+ * Why a candidate is no launch: nobody may use it, it is the water itself, or it is on an island no
+ * road leads to (`islandAccess`).
+ */
+export type LaunchRefusal = 'closed' | 'water' | 'island';
 
 /** What an extracted OSM feature turned out to be. */
 export type AccessFeatureKind = 'put_in' | 'parking' | 'toilets';
@@ -54,7 +57,10 @@ export interface AccessFeature {
   shape?: number[][][];
   /** Whether the map draws it as a shape. Said for every put-in ({@link PutInRecord.drawn}). */
   drawn?: boolean;
-  /** Why this is no launch, by its own tags ({@link refusalOf}). Kept so the loader can undo one. */
+  /**
+   * Why this is no launch: by its own tags ({@link refusalOf}), or by where it is (`refuseCutOff`).
+   * Kept so the loader can undo one.
+   */
   refused?: LaunchRefusal;
   capacity?: number;
   fee?: boolean;
@@ -319,7 +325,7 @@ export interface AccessPairing {
   stats: {
     putInsWithParking: number;
     putInsWithoutParking: number;
-    /** Candidates that are no launch by their own tags, sent only so an old one is taken off. */
+    /** Candidates that are no launch ({@link LaunchRefusal}), sent only so an old one is taken off. */
     putInsRefused: number;
     parkingWithoutPutIn: number;
     toiletsMatched: number;

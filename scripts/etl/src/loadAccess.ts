@@ -185,7 +185,7 @@ export function loadAccess(args: string[]): void {
       },
       { reason: "held by an operator's row (fields untouched)", count: totals.operatorHeld ?? 0 },
       {
-        reason: 'no launch by its own tags: private, closed, or the lake itself',
+        reason: 'no launch: private, closed, the lake itself, or on an island no road leads to',
         count: totals.refused ?? 0,
       },
       { reason: 'out on the water, reaching no shore', count: totals.adrift ?? 0 },

@@ -119,14 +119,19 @@ export function contourBodyKey(externalId: string | undefined, fallbackId: strin
 
 /**
  * The floor below which contours are not drawn, however open the drawer is: the archive's own
- * (`tile.sh --minimum-zoom`), since there is nothing to draw below it (D781).
+ * (`tile.sh`'s lowest `--minimum-zoom`), since there is nothing to draw below it (D781, D790).
  *
  * **A guard rail, not the mechanism.** D81 keeps contours off the browse map entirely, so there is
- * nothing here to fight `displayScore` for prominence. This exists only because a drawer can be open
- * while the camera is zoomed out, and a lake's isobaths at z6 are a smear that says nothing. It was 11,
- * and a big lake opens wider than that: it looked as if nobody had ever surveyed it.
+ * nothing here to fight `displayScore` for prominence. It was 11 and then 9, and Lake Champlain opens
+ * wider than either: it looked as if nobody had ever surveyed it.
  */
-export const CONTOUR_MIN_ZOOM = 9;
+export const CONTOUR_MIN_ZOOM = 6;
+
+/**
+ * Where every lake's contours are in the archive. Between `CONTOUR_MIN_ZOOM` and here only the lakes that open
+ * that wide are (`scripts/bathymetry`'s `wide.ts`), so a lake with none there may well have some closer in.
+ */
+export const CONTOUR_EVERY_LAKE_ZOOM = 9;
 
 /** Per-app colors. One hue; only lightness varies. See D82 above for why that is not a preference. */
 export interface ContourPalette {
@@ -181,8 +186,33 @@ export function contourColorExpression(palette: ContourPalette, maxDepthFt: numb
   ];
 }
 
-/** From here in, the lines are at the weight they're drawn to be read at. Wider, they thin to the floor's. */
+/** From here in, the lines are at the weight they're drawn to be read at. Wider, they thin. */
 export const CONTOUR_FULL_ZOOM = 11;
+
+/** Whether a line's depth is a multiple of `stepFt`. */
+function onStep(stepFt: number): unknown[] {
+  const depth = ['to-number', ['get', 'depthFt'], 0];
+  return ['all', ['>', depth, 0], ['==', ['%', depth, stepFt], 0]];
+}
+
+/**
+ * The stops of a line-width expression wider than `CONTOUR_EVERY_LAKE_ZOOM`, for lines `width` across there.
+ *
+ * Thinner isn't enough out here. Champlain drops 375 ft in a few miles and is charted every 25, so all its lines
+ * together are a smear over their own depth colors. They come in by the step instead: every 100 ft, then every 50
+ * from zoom 7 in, and the rest from zoom 8.
+ */
+export function contourWideStops(width: number): unknown[] {
+  const only = (hundreds: number, fifties: number) => [
+    'case',
+    onStep(100),
+    hundreds,
+    onStep(50),
+    fifties,
+    0,
+  ];
+  return [CONTOUR_MIN_ZOOM, only(width, 0), 7, only(width, 0), 8, only(width, width / 2)];
+}
 
 /**
  * Line width by zoom.
@@ -199,7 +229,8 @@ export function contourWidthExpression(): unknown[] {
     'interpolate',
     ['linear'],
     ['zoom'],
-    CONTOUR_MIN_ZOOM,
+    ...contourWideStops(0.3),
+    CONTOUR_EVERY_LAKE_ZOOM,
     0.3,
     CONTOUR_FULL_ZOOM,
     0.5,

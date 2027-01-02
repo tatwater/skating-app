@@ -18703,7 +18703,8 @@ track. Its photos go by the same rule.
   kept on the report, and what else was found goes up.
 - **While staff have a place hidden, a report of somebody who got on there has no spot, launch or line about it for anybody but its
   author and staff**, whatever its author chose. It's decided as the report is read, so taking the hide back brings all of it back.
-- **With no launch, lot or track known, every spot the app placed is held back.** The report's point is then the lake's own default,
+- **With no launch or track known, every spot the app placed is held back, a lot picked or not** (amended by [D762](#d762--near-a-hidden-launch-a-photo-stays-without-its-spot-until-the-report-says-where-they-got-on-and-through-every-edit-b03-amends-d746), 2027-01-02).
+  The report's point is then the lake's own default,
   where nobody got on, so no photo can be said to be far enough away. Somebody may have left the launch out to keep it private,
   too. D478 fails closed the same way. It goes too for a launch, a lot or a track the report names that has
   since been deleted, and for a launch its author took off in an edit: the old spot is off the report, not kept as where they got on.
@@ -18711,10 +18712,11 @@ track. Its photos go by the same rule.
 - **The words by the switch are the founder's ruling** (the same day): "Turn this off for private property, or a launch you'd rather not
   advertise. Your report still names the lake, but other people won't see where you got on or parked, the ends of your path, or where photos
   near those were taken. A spot you pick yourself for a photo still shows." They name each place that's measured from, so nobody who gave only
-  a lot takes the launch to be covered. They're short, and may hide more than they say but never less: that every photo goes with no launch, lot or path, and that an older photo
+  a lot takes the launch to be covered. They're short, and may hide more than they say but never less: that every photo goes with no launch or path, and that an older photo
   can't say its spot was picked, are in the privacy notice alone. Said by the switch, a tester had to read it three times, and took
   "from now on" to hide a spot picked earlier. Beside a map those words are only a tip, so with the switch off one line of it is printed.
-- **While the account stands it's decided when a report is read, and nothing is erased.** It goes for every report, whenever it was posted, and for a launch hidden in
+- **While the account stands it's decided when a report is read, and nothing is erased.** Since [D762](#d762--near-a-hidden-launch-a-photo-stays-without-its-spot-until-the-report-says-where-they-got-on-and-through-every-edit-b03-amends-d746) a photo also keeps a mark an
+  edit gave it. It goes for every report, whenever it was posted, and for a launch hidden in
   a later edit; showing the launch again brings the spots back. An email to a group already sent stays as it went.
 - **Thickness readings keep theirs** (D58), and a hazard its own place: somebody put each of those on the map to be seen.
 - **A photo on a hazard has no spot for any reader**, whoever placed it and whether or not a launch is hidden. That goes for a
@@ -18722,7 +18724,7 @@ track. Its photos go by the same rule.
   nobody can tell from the hazard that the report held one back. The hazard is on the map, and its
   photos are inside it. A launch's or a lot's photos are the same.
 
-**Related:** D42, D58, D478, D485, [`phase-B03`](./phases/B03-skater-web.md) §8.60.
+**Related:** D42, D58, D478, D485, D762, [`phase-B03`](./phases/B03-skater-web.md) §8.60.
 
 ---
 
@@ -18988,6 +18990,38 @@ form's words on 2027-01-02.**
 
 ---
 
+## D762 — Near a hidden launch, a photo stays without its spot until the report says where they got on, and through every edit (B03; amends D746)
+
+**Decided (2027-01-02; the founder can change it).** With *Show where I got on the ice* off, a photo the app placed
+has its spot for other people only when both hold:
+
+- **The report says where its author got on**: a spot they placed, a launch from the list, or a track. A lot is where they parked, so by
+  itself it isn't enough, and every photo the app placed is then without its spot for others. It goes for a new report and for one that's up.
+- **The photo is more than 150 m from that, from the lot, and from both ends of the track**, as in D746.
+
+**An edit that leaves the switch off never gives anybody a photo's spot they weren't sent before**, once the report says where its author got
+on. Taking off or changing the launch, the spot or the lot leaves a photo near the old one without its spot for others. So does
+leaving a photo out while others have no spot for it, if it's added again. The photo
+is marked so (`photos.keptBack`), and the mark says nothing of where or why.
+
+- **Saying where they got on for the first time does put photos far from there on the map.** That's what the switch says it does.
+- **If what the report named is gone from the lake's list**, nobody can tell what was near it, so taking it off marks every photo that the
+  report's other places don't cover.
+- **Nothing is erased.** The author and staff see every spot as before, and everybody does when the switch is on.
+- **A spot the author picked for the photo still shows**, whatever else changes.
+- **When an account's deletion erases a track**, what others saw stays as it was, a lot all the report has left or not, and a marked photo
+  loses its spot for good with the others held back.
+
+**What it costs:** somebody who picked the wrong launch and puts it right, with the switch off, leaves photos near the wrong one without a
+spot for other people.
+
+**Not chosen:** taking the spot off the photo for good in the edit, which the author and staff would lose too; and keeping the old place on
+the report, which its author has just taken off.
+
+**Related:** D42, D58, D485, D746, [`phase-B03`](./phases/B03-skater-web.md) §8.72.
+
+---
+
 ## D765 — *Everywhere I tested* is said of the readings there when it was pressed (B03; extends D525, D540, D728)
 
 **Decided (2027-01-01, from the lab's *R394*; the founder can change it).** Somebody gave a measurement, pressed *Everywhere I tested*,
@@ -19142,7 +19176,7 @@ founder to change).** A click, a tap, a wobble or what's left of a scroll doesn'
 They begin where the archive does. Between 11 and 9 the lines thin, the plain ones more than the 25 ft ones, and the bands stay as they
 are. It's one number for the web, the phone and the console (`CONTOUR_MIN_ZOOM`). D81 stands: nothing is drawn until a lake is open.
 
-**Not done:** Lake Champlain opens below 9 in every window, and the archive has nothing there. §8.74 has the lakes and the cost.
+**Since:** Lake Champlain opens below 9 in every window, and the archive had nothing there. D790 gives it tiles from 6.
 
 **Related:** D81, D82, [`phase-B03`](./phases/B03-skater-web.md) §8.74.
 
@@ -19226,3 +19260,52 @@ it can be dragged.
 **Related:** D784, [`phase-B03`](./phases/B03-skater-web.md) §8.75.
 
 ---
+
+## D788 — An imported launch on an island no road leads to is taken off (B03; extends D509)
+
+**Decided (founder, 2027-01-02).** A skater follows a launch's pin, and a dock on an island out in the lake can't be driven or walked to. The
+import refuses one, and takes off the ones already loaded, as it does a closed launch. It takes off 41 of 3,492.
+
+- **An island is a hole in a lake's water on OpenStreetMap.** It has access when a road, a track, a path, a bridge or a causeway leads to
+  shore, straight or by way of other islands. A private road counts: who may use it is a different question.
+- **What we can't tell stays, and is named in the run's output**: an island within 50 m of land that does have access, where the map may be
+  missing a bridge, and anywhere outside the states whose roads we read.
+- **Four are taken off by name**: two on Eighth Lake, two on Province Island in Lake Memphremagog. Each is in `CUT_OFF_BY_NAME` with what
+  was seen there.
+- **Islands in the sea aren't judged.** Martha's Vineyard, Nantucket and Isle au Haut keep their ponds' launches.
+- **Only the import's own launches.** One that came from a report or was placed by staff is never looked at. One of the import's with a
+  photo, a report, an alert or a staff change stays, and is listed for staff (D509).
+
+**Not chosen:** a moderator's hide, which also hides everything within 150 m; or a list of the 41, which the next import would outgrow.
+
+**Related:** D143, D509, D789, [`phase-B03`](./phases/B03-skater-web.md) §8.76.
+
+---
+
+## D789 — A ferry across the lake a launch is on isn't a way to it (B03; extends D788)
+
+**Decided (founder, 2027-01-02).** An island whose only link is a ferry across the same lake the launch is on counts as having no access:
+when there's ice to skate on, that ferry isn't crossing it. That's Frye Island on Sebago Lake, and 7 launches.
+
+- **A launch on a pond on the island keeps it, if a ferry lands there.** The pond can be frozen while the ferry still runs. One that only
+  passes the island doesn't land there, however close it comes.
+
+**Related:** D788, [`phase-B03`](./phases/B03-skater-web.md) §8.76.
+
+---
+
+## D790 — The biggest lakes have contour tiles from zoom 6 (B03; extends D781)
+
+**Decided (founder, 2027-01-02: build and upload them; the rest is the builder's pick).** Lake Champlain opens between zoom 6 and 8, and
+showed no depths until somebody zoomed in.
+
+- **Only the lakes that open wider than 9 are in the wide tiles**: eleven, counted on the smallest phone. One lake is drawn at a time (D81),
+  and all of them in one tile made it about twenty times as heavy.
+- **Zoom 9 to 14 is the archive's own, byte for byte.** The wide tiles are joined on below it.
+- **Out there the lines come in by the step**: every 100 ft, then every 50 from zoom 7, then the rest from 8. The bands carry the depth.
+  Index lines alone wouldn't thin Champlain, where every line is a multiple of 25.
+- **The console says to zoom in**, and not that a lake has no lines, where only the biggest have tiles.
+
+**Not chosen:** every lake in the wide tiles, which adds 3 MB for lakes nobody sees from there.
+
+**Related:** D81, D82, D781, [`phase-B03`](./phases/B03-skater-web.md) §8.77.

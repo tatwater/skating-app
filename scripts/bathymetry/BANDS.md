@@ -15,7 +15,7 @@ a client draws from it, says or implies that any depth is safe.
 | Archive | the existing bathymetry archive — same file, same URL env var (`VITE_BATHYMETRY_PMTILES_URL` / `EXPO_PUBLIC_BATHYMETRY_PMTILES_URL`) |
 | `source-layer` | **`bathymetry_bands`** (`BAND_SOURCE_LAYER` in `@skating/core`). The lines stay on `bathymetry`. |
 | Geometry | `MultiPolygon` (tiles carry polygons). One feature per band per body; bands are disjoint and together cover the body's water, with islands as holes. |
-| Zooms | z9–z14, the same as the lines, so a lake never has lines without its fill. Overzoom past 14. |
+| Zooms | z9–z14 for every lake, and z6–z8 for the few that open that wide (below), the same as the lines, so a lake never has lines without its fill. Overzoom past 14. |
 
 ### Attributes
 
@@ -114,6 +114,25 @@ half-right:
 
 Outputs: `.scratch/build/bands.geojsonl` (the features), `bands-dropped.json` (every body with no
 bands, and why), `bands-check.json` (every body's measurements).
+
+## The wide tiles, z6–z8
+
+A lake is drawn only while it's open (D81), so these hold only the lakes that open wider than zoom 9: `src/wide.ts` picks them by size, for
+the smallest phone, and `tile.sh` runs it. Nothing is dropped from them. Both ways, measured 2027-01-02:
+
+| | The eleven lakes it picks | Every lake |
+| --- | --- | --- |
+| Added to the archive | 0.25 MB | 3.0 MB |
+| Heaviest tile, unpacked | 65 KB | 982 KB |
+
+**To change only these**, join them onto the archive that's live, which keeps its z9–z14 byte for byte. It has to be one without wide
+tiles of its own, as `dev/bathymetry-20261109.pmtiles` is; `bands.geojsonl` need hold only the lakes picked (`build-bands --only=…`). If that archive
+has bands and `bands.geojsonl` is missing or empty, the run stops: those lakes would lose their depth colors from zoom 9 out.
+
+```bash
+curl -o live.pmtiles <that archive's URL>
+scripts/bathymetry/tile.sh --onto live.pmtiles
+```
 
 ## Rebuild
 

@@ -617,8 +617,13 @@ pnpm --filter @skating/etl load-access parking "$PWD/scripts/etl/.scratch/access
 pnpm --filter @skating/etl load-access put-ins "$PWD/scripts/etl/.scratch/access/put-ins.ndjson"
 ```
 
-**The put-in stage also takes launches off** (D509): one the transform marks `refused` (private, closed, or
-the lake itself), and one out on the water that reaches no shore. Each is printed by its OSM key as it
+**The transform needs the states' outlines**, the same `boundaries.ndjson` the merge reads, to say which
+launches are on an island no road leads to (D788). It looks in `scripts/basemap/.scratch/`, then in
+`.scratch/merge/`, and stops if it's in neither. The launches it couldn't be sure of are printed as `unsure`,
+and stay.
+
+**The put-in stage also takes launches off** (D509): one the transform marks `refused` (private, closed,
+the lake itself, or on such an island), and one out on the water that reaches no shore. Each is printed by its OSM key as it
 goes. One that a person has made something of stays, and is named on the run's row. A file from before
 launches carried their outlines is refused: run the transform again.
 
