@@ -290,7 +290,7 @@ export function InsetCard({
 }: InsetCardProps) {
   const column = useContext(ColumnContext);
   const phone = useIsPhone() && container == null;
-  const sheet = useCarriedSheet(phone, 'card');
+  const sheet = useCarriedSheet(phone);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [titleId, setTitleId] = useState<string>();
   const place = phone ? sheet.content.to : slot;

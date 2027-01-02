@@ -38,6 +38,7 @@ import { withNewReport } from '../chrome';
 import { lakeMapSpec } from '../map/mapSpec';
 import { useMapSpec } from '../map/useMapSpec';
 import { toastSaveRefusal } from '../onboarding/consentRefusal';
+import { useOpeningName } from '../panels/openingName';
 import { panelLinkState } from '../panels/panelNavigation';
 import { PhoneLakeDrawer } from '../phone/PhoneLakeDrawer';
 import { useOpenNewReport } from '../sheet/newReportHere';
@@ -98,6 +99,16 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
     [tab, body, subAreas, liveSub],
   );
   const camsOn = act === 'cams';
+  // Imagery floats over the map it paints (boards 3.14/3.15), and so do the cameras that stand on it;
+  // every other action covers the tabs.
+  const floated = act === 'imagery' || camsOn;
+  // On a phone there's no map left to float over, so either is what the drawer holds until
+  // it's closed, with the lake framed above. Putting it away goes back to the lake.
+  const inDrawer = floated && phone;
+  // One drawer whatever the lake's state, or a phone's sheet would close and rise again as it loads. Another lake
+  // is somewhere new in it, as its imagery is, and opens at half with its map showing, however tall the last was
+  // left. Come back to, from a report or a camera, each is as tall as it was left itself.
+  const opening = useOpeningName('lake', inDrawer ? `${id}:${act}` : id);
   const [camLarge, setCamLarge] = useState(false);
   // Nobody can send one to a lake that's off the map, so its address is only the cameras'.
   const suggesting =
@@ -164,19 +175,16 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
     if (orphaned) closeAsk();
   }, [orphaned]);
 
-  // One drawer whatever the lake's state, or a phone's sheet would close and rise again as it loads. Another lake
-  // is somewhere new in it (`view`), and opens at half with its map showing, however tall the last was left.
-  const view = `lake:${id}`;
   if (result === undefined) {
     return inPage(
-      <PhoneLakeDrawer view={view} label="Loading the lake">
+      <PhoneLakeDrawer opening={opening} label="Loading the lake">
         <LakeSidebarSkeleton key="loading" />
       </PhoneLakeDrawer>,
     );
   }
   if (result === null || !result.available) {
     return inPage(
-      <PhoneLakeDrawer view={view} label="Lake unavailable">
+      <PhoneLakeDrawer opening={opening} label="Lake unavailable">
         <LakeUnavailable
           key="unavailable"
           kind={result === null ? 'not-found' : 'unavailable'}
@@ -216,12 +224,6 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
       onBack={closeAct}
     />
   ) : null;
-  // Imagery floats over the map it paints (boards 3.14/3.15), and so do the cameras that stand on it;
-  // every other action covers the tabs.
-  const floated = act === 'imagery' || camsOn;
-  // On a phone there's no map left to float over, so either is what the drawer holds until
-  // it's closed, with the lake framed above. Putting it away goes back to the lake.
-  const inDrawer = floated && phone;
   const drawerLabel = camsOn ? 'Lake cams' : 'Latest imagery';
   const camsMap = camsOn && !suggesting && (
     <CamsMap
@@ -255,7 +257,7 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
 
   return inPage(
     <PhoneLakeDrawer
-      view={inDrawer ? (camsOn ? 'cams' : 'imagery') : view}
+      opening={opening}
       label={inDrawer ? drawerLabel : bay ? bay.name : lakeName}
       escapes={act === undefined}
       {...(inDrawer ? { onClose: closeAct } : {})}

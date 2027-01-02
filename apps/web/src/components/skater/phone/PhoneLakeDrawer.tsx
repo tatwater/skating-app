@@ -45,18 +45,19 @@ import { Carried } from './Carried';
  *   a pull down from its top brings the sheet back to half. The content's scroller asks for that
  *   by carrying `data-sheet-scroller`; one that doesn't scrolls at either height.
  * - **One sheet from the first loading block to the lake**, and one lake either way up: the sheet
- *   stays while what it holds changes (`view` says when that's somewhere new, which opens at half),
- *   and the content stays when the phone is turned (`Carried`).
+ *   stays while what it holds changes (`opening` says when that's somewhere new, which opens at half,
+ *   and when it's somewhere come back to, which is as high as it was left), and the content stays when
+ *   the phone is turned (`Carried`).
  */
 export function PhoneLakeDrawer({
   label,
   escapes,
   onClose,
-  view = 'lake',
+  opening,
   children,
-}: Omit<PhoneLakeSheetProps, 'carriedRef' | 'titleId'> & { view?: string }) {
+}: Omit<PhoneLakeSheetProps, 'carriedRef' | 'titleId'>) {
   const phone = useIsPhone();
-  const sheet = useCarriedSheet(phone, view);
+  const sheet = useCarriedSheet(phone);
   return (
     <>
       <Carried {...sheet.content}>{children}</Carried>
@@ -65,6 +66,7 @@ export function PhoneLakeDrawer({
           label={label}
           {...(escapes !== undefined ? { escapes } : {})}
           {...(onClose !== undefined ? { onClose } : {})}
+          {...(opening !== undefined ? { opening } : {})}
           {...sheet.frame}
         />
       )}
@@ -76,17 +78,9 @@ export function PhoneLakeDrawer({
  * The two halves of a sheet whose content is carried into it: `content` for `Carried`, `frame` for
  * `PhoneLakeSheet`, which goes after it so that it measures what has already moved in.
  */
-export function useCarriedSheet(phone: boolean, view: string) {
+export function useCarriedSheet(phone: boolean) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const carriedRef = useRef<DrawerForward | null>(null);
-  // Somewhere new in the same sheet (the lake's imagery, and back): it opens again.
-  const was = useRef(view);
-  useLayoutEffect(() => {
-    if (was.current === view) return;
-    was.current = view;
-    useChromeStore.getState().setPhoneDrawerSnap('half');
-  }, [view]);
-
   const onHeard = useCallback((event: SyntheticEvent) => carriedRef.current?.(event), []);
   return {
     content: { to: phone ? slot : undefined, onHeard: phone ? onHeard : undefined },

@@ -28,7 +28,7 @@ vi.mock('@tanstack/react-router', () => ({
     },
   }),
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) =>
-    select({ location: fakes.location }),
+    select({ location: { state: {}, ...fakes.location } }),
 }));
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
