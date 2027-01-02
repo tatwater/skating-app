@@ -145,7 +145,7 @@ export interface DraftPhoto {
   /**
    * The lake whose map the author put this photo on at its own spot, one too near the shore for the app to
    * do it (D746). The press holds for that lake, so the photo is on its map again when it's back from
-   * another. Gone once they take it off, or the track places it. Never sent.
+   * another, and no track moves it. Gone once they take it off. Never sent.
    */
   pressedOn?: string;
   /**
