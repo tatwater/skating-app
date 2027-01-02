@@ -501,6 +501,7 @@ export const GettingThereFromReports: Story = {
                   coord: { lat: 43.61, lng: -72.12 },
                   source: 'derived',
                   cluster: true,
+                  called: 'Cummings Beach launch',
                   reportCount: 3,
                   lastUsedAt: ACCESS_NOW - 3 * 86_400_000,
                 },
@@ -517,7 +518,7 @@ export const GettingThereFromReports: Story = {
   ),
   play: async ({ canvasElement }) => {
     const q = within(darkQuad(canvasElement));
-    await expect(q.getByRole('article', { name: 'Where skaters put in' })).toBeVisible();
+    await expect(q.getByRole('article', { name: 'Cummings Beach launch' })).toBeVisible();
     await expect(q.getByText(/3 reports · last used/)).toBeVisible();
   },
 };

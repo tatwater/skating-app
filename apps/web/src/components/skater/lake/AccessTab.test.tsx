@@ -489,10 +489,15 @@ describe('AccessTab', () => {
       alerts: [],
     });
     fakes.queries.set('putIns:listForBody', [
-      { coord: { lat: 43.6, lng: -72.1 }, source: 'derived', reportCount: 3 },
+      {
+        coord: { lat: 43.6, lng: -72.1 },
+        source: 'derived',
+        reportCount: 3,
+        called: 'South side launch',
+      },
     ]);
     tab();
-    expect(screen.getByRole('article', { name: 'Where skaters put in' })).toBeTruthy();
+    expect(screen.getByRole('article', { name: 'South side launch' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Report an access problem' }));
     expect(report).toHaveBeenCalled();
     // No alert to mark as the viewer's, so nobody is asked which are theirs.

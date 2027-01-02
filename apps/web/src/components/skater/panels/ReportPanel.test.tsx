@@ -1096,7 +1096,7 @@ describe('ReportPanel', () => {
       /^Parked at Church lot$/,
     );
     parked.unmount();
-    // One with no name is told by where it is, once that's known.
+    // One with no name is called what the lake's list calls it, once that's known.
     fakes.queries.set('accessAlerts:forReport', {
       places: [],
       notes: [],
@@ -1106,23 +1106,18 @@ describe('ReportPanel', () => {
     await screen.findByText('Black ice to the islands');
     expect(screen.queryByText(/Parked/)).toBeNull();
     waiting.unmount();
-    fakes.queries.set('landmarks:listForBody', [
-      { id: 'l1', name: 'Shakoma Beach', point: { lat: 43.6, lng: -72.1 } },
-    ]);
-    fakes.queries.set('accessPoints:accessForBody', {
-      putIns: [],
-      parking: [{ id: 'lot1', coord: { lat: 43.6, lng: -72.1 } }],
-    });
-    // Nor before the lake's outline is in, which is what it's told by where no place is near.
-    const lake = fakes.queries.get('waterBodies:get');
-    fakes.queries.delete('waterBodies:get');
-    const outline = renderPanel();
-    await screen.findByText('Black ice to the islands');
-    expect(screen.queryByText(/Parked/)).toBeNull();
-    outline.unmount();
-    fakes.queries.set('waterBodies:get', lake);
-    const unnamed = renderPanel();
-    await screen.findByText('Parked at the lot near Shakoma Beach');
+    const lot = (called: string) => {
+      fakes.queries.set('accessPoints:accessForBody', {
+        putIns: [],
+        parking: [{ id: 'lot1', coord: { lat: 43.6, lng: -72.1 }, called }],
+      });
+      return renderPanel();
+    };
+    const only = lot('Parking lot');
+    await screen.findByText('Parked at the parking lot');
+    only.unmount();
+    const unnamed = lot('Shakoma Beach parking');
+    await screen.findByText('Parked at Shakoma Beach parking');
     unnamed.unmount();
     // Where they got on comes first; kept to themselves, it says who that leaves.
     fakes.queries.set('accessAlerts:forReport', {
