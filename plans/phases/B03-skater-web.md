@@ -3794,8 +3794,7 @@ rows, and past that a launch goes by its own name or its side.
 **A lake with no launches** and only spots from reports heads each card with the spot's name, and no longer with "Where skaters put in".
 
 **Not done.** **The group email adds the town after the name** ("Wolfeboro launch, Wolfeboro, NH"): `groupShares.ts` was open elsewhere.
-**A lot with findings on a report's page** goes by its own name or "The parking lot", and not by its bay. **Map data's own spelling shows**:
-"Wolfboro Bay launch". **Not tried:** a real phone.
+**Map data's own spelling shows**: "Wolfboro Bay launch". **Not tried:** a real phone.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

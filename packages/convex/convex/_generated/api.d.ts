@@ -240,6 +240,7 @@ import type * as lib_lakeCams_rows from "../lib/lakeCams/rows.js";
 import type * as lib_lakeCams_staffWrites from "../lib/lakeCams/staffWrites.js";
 import type * as lib_lakeCams_validators from "../lib/lakeCams/validators.js";
 import type * as lib_lakeCams_youtube from "../lib/lakeCams/youtube.js";
+import type * as lib_lakeLots from "../lib/lakeLots.js";
 import type * as lib_lakeTimeZone from "../lib/lakeTimeZone.js";
 import type * as lib_landmarkProposals from "../lib/landmarkProposals.js";
 import type * as lib_landmarkRows from "../lib/landmarkRows.js";
@@ -686,6 +687,7 @@ declare const fullApi: ApiFromModules<{
   "lib/lakeCams/staffWrites": typeof lib_lakeCams_staffWrites;
   "lib/lakeCams/validators": typeof lib_lakeCams_validators;
   "lib/lakeCams/youtube": typeof lib_lakeCams_youtube;
+  "lib/lakeLots": typeof lib_lakeLots;
   "lib/lakeTimeZone": typeof lib_lakeTimeZone;
   "lib/landmarkProposals": typeof lib_landmarkProposals;
   "lib/landmarkRows": typeof lib_landmarkRows;

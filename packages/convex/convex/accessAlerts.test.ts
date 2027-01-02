@@ -1472,7 +1472,8 @@ describe('what a report found at its lot (D197)', () => {
       await ctx.db.patch(icy, { status: 'retracted' });
       await ctx.db.patch(parkingAreaId, { name: ' ' });
     });
-    expect((await read())?.parkedAt).toEqual({ id: parkingAreaId, name: null });
+    // With no name it's the lake's only lot, by the name the lake's page has for it.
+    expect((await read())?.parkedAt).toEqual({ id: parkingAreaId, name: 'Parking lot' });
   });
 
   test('names the launch they got on at, whatever else they said of it', async () => {
@@ -1488,9 +1489,9 @@ describe('what a report found at its lot (D197)', () => {
       places: [{ name: 'State launch', reasons: ['plank_needed'] }],
       gotOnAt: { name: 'State launch' },
     });
-    // With no name, and no middle of the lake to say which side it's on, it's still a launch.
+    // With no name, it's said by its side of the lake.
     await t.run((ctx) => ctx.db.patch(putInId, { name: undefined }));
-    expect((await read())?.gotOnAt).toEqual({ name: null });
+    expect((await read())?.gotOnAt).toEqual({ name: 'North side launch' });
     // One a moderator has hidden since isn't named.
     await t.run((ctx) => ctx.db.patch(putInId, { status: 'hidden' }));
     expect(await read()).not.toHaveProperty('gotOnAt');

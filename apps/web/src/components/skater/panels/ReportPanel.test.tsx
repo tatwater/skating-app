@@ -1097,29 +1097,6 @@ describe('ReportPanel', () => {
       /^Parked at Church lot$/,
     );
     parked.unmount();
-    // One with no name is called what the lake's list calls it, once that's known.
-    fakes.queries.set('accessAlerts:forReport', {
-      places: [],
-      notes: [],
-      parkedAt: { id: 'lot1', name: null },
-    });
-    const waiting = renderPanel();
-    await screen.findByText('Black ice to the islands');
-    expect(screen.queryByText(/Parked/)).toBeNull();
-    waiting.unmount();
-    const lot = (called: string) => {
-      fakes.queries.set('accessPoints:accessForBody', {
-        putIns: [],
-        parking: [{ id: 'lot1', coord: { lat: 43.6, lng: -72.1 }, called }],
-      });
-      return renderPanel();
-    };
-    const only = lot('Parking lot');
-    await screen.findByText('Parked at the parking lot');
-    only.unmount();
-    const unnamed = lot('Shakoma Beach parking');
-    await screen.findByText('Parked at Shakoma Beach parking');
-    unnamed.unmount();
     // Where they got on comes first; kept to themselves, it says who that leaves.
     fakes.queries.set('accessAlerts:forReport', {
       places: [{ name: 'State launch', reasons: ['plank_needed'] }],
@@ -1147,22 +1124,14 @@ describe('ReportPanel', () => {
     expect(document.querySelector('[data-slot="access-found"]')).toBeNull();
   });
 
-  it.each([
-    ['its lake’s named places', 'landmarks:listForBody'],
-    ['its lake’s lots', 'accessPoints:accessForBody'],
-  ])('stays up, and says they parked, when %s can’t be read', async (_, query) => {
+  it('stays up, and says they parked, when its lake’s named places can’t be read', async () => {
     seed();
     fakes.queries.set('accessAlerts:forReport', {
       places: [],
       notes: [],
       parkedAt: { id: 'lot1', name: null },
     });
-    fakes.queries.set('landmarks:listForBody', []);
-    fakes.queries.set('accessPoints:accessForBody', {
-      putIns: [],
-      parking: [{ id: 'lot1', coord: { lat: 43.6, lng: -72.1 } }],
-    });
-    fakes.queries.set(query, new Error('Could not find public function'));
+    fakes.queries.set('landmarks:listForBody', new Error('Could not find public function'));
     renderPanel();
     expect(await screen.findByText(/^Parked at /)).toBeInTheDocument();
     expect(screen.getByText('Black ice to the islands')).toBeInTheDocument();

@@ -17,16 +17,12 @@ export interface AccessFound {
 
 /**
  * The lot they parked at, when they said nothing of how it was. Just that they parked there: a lot
- * with nothing said of it isn't one with nothing wrong (D3). One with no name of its own is `called` what the
- * lake's list and the report's form call it.
+ * with nothing said of it isn't one with nothing wrong (D3).
  */
-export function parkedLine(
-  view: Pick<ReportAccess, 'parkedAt'>,
-  called?: string | undefined,
-): string | null {
-  if (view.parkedAt === undefined) return null;
-  if (called === ONE_LOT) return 'Parked at the parking lot';
-  return `Parked at ${view.parkedAt.name ?? called ?? 'one of the lake’s lots'}`;
+export function parkedLine({ parkedAt }: Pick<ReportAccess, 'parkedAt'>): string | null {
+  if (parkedAt === undefined) return null;
+  if (parkedAt.name === ONE_LOT) return 'Parked at the parking lot';
+  return `Parked at ${parkedAt.name ?? 'one of the lake’s lots'}`;
 }
 
 /** The launch they got on at, by its name. */

@@ -28,6 +28,7 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { MAX_PUT_IN_ROWS_SCANNED } from './accessLimits';
+import { loadParkingForBody, type ParkingMarker } from './lakeLots';
 import { liveLandmarksForBody } from './liveLandmarks';
 import { HIDE_SUPPRESS_METERS } from './putInSuppression';
 
@@ -108,6 +109,8 @@ export function walkedFrom(
 const townsToNameBy = (
   facts: Doc<'bodyGeoFacts'> | null,
 ): { name: string; id: Id<'adminAreas'> }[] => (facts?.townEntries ?? []).slice(0, TOWNS_READ);
+
+type LotToName = Pick<ParkingMarker, 'id' | 'coord' | 'name'>;
 
 /** One lake's launches, and what it has to name them by, each read when it's first wanted. */
 export class LakeNames {
@@ -265,19 +268,48 @@ export class LakeNames {
     return spotNames(placed, launches, await this.placesToNameBy());
   }
 
-  /** The lots, each in the bay of a launch it serves (`bayId`), by what it's called. */
-  async parking(
-    lots: readonly (PinToName & { bayId?: Id<'waterBodySubAreas'> | undefined })[],
-  ): Promise<Map<string, string>> {
+  /**
+   * Every lot of the lake by what it's called: those that serve it, and those its launches are walked to from.
+   * A lot is in the bay of a launch it serves. `known` are the ones the caller has read.
+   */
+  async lotNames(known?: readonly LotToName[]): Promise<Map<string, string>> {
+    const launches = (await this.stored()).filter((r) => r.status === 'visible');
+    const first = known ?? (await loadParkingForBody(this.ctx, this.waterBodyId));
+    const byId = new Map<string, LotToName>(first.map((lot) => [lot.id, lot]));
+    for (const { parkingAreaId } of launches) {
+      if (parkingAreaId === undefined || byId.has(parkingAreaId)) continue;
+      const lot = await this.ctx.db.get(parkingAreaId);
+      if (lot?.status === 'visible')
+        byId.set(lot._id, { id: lot._id, coord: lot.coord, name: lot.name });
+    }
+    const lots = [...byId.values()];
+    this.read.rows += lots.length;
     const unnamed = lots.filter(({ name }) => !name?.trim()).length;
     const names = new Set(lots.map(({ name }) => (name?.trim() || ONE_LOT).toLowerCase()));
     if (unnamed < 2 && names.size === lots.length)
       return new Map(lots.map(({ id, name }) => [id, name?.trim() || ONE_LOT]));
     const placed: PinToName[] = [];
-    for (const { bayId, ...lot } of lots)
-      placed.push(lot.name?.trim() ? lot : await this.placed(lot, bayId));
+    for (const { id, coord, name } of lots) {
+      const lot = { id, coord, name };
+      const serves = launches.find((r) => r.parkingAreaId === id && r.subAreaId !== undefined);
+      placed.push(name?.trim() ? lot : await this.placed(lot, serves?.subAreaId));
+    }
     return parkingNames(placed, await this.placesToNameBy());
   }
+}
+
+/** The lake's names, read once for everything one query asks of it. */
+export async function namesOfLake(
+  ctx: QueryCtx,
+  waterBodyId: Id<'waterBodies'>,
+  read: LaunchNamesRead,
+): Promise<LakeNames> {
+  const held = read.lakes.get(waterBodyId);
+  if (held !== undefined) return held;
+  const body = await ctx.db.get(waterBodyId);
+  const lake = new LakeNames(ctx, waterBodyId, body?.interiorPoint ?? body?.centroid, read);
+  read.lakes.set(waterBodyId, lake);
+  return lake;
 }
 
 /** What one launch is called. `read` is shared by every call of one query. */
@@ -288,11 +320,12 @@ export async function launchNameOf(
   read: LaunchNamesRead = readOf(ctx),
 ): Promise<string | undefined> {
   const turn = read.turn.then(async () => {
+    // A lake imported before interior points has a point on it that does for which side is which.
+    const middle = interiorPoint ?? (await ctx.db.get(putIn.waterBodyId))?.centroid;
     let lake = read.lakes.get(putIn.waterBodyId);
     if (lake === undefined) {
-      if (read.rows >= LAUNCH_NAMES_READ)
-        return resolvePutInName(putIn.name, putIn.coord, interiorPoint);
-      lake = new LakeNames(ctx, putIn.waterBodyId, interiorPoint, read);
+      if (read.rows >= LAUNCH_NAMES_READ) return resolvePutInName(putIn.name, putIn.coord, middle);
+      lake = new LakeNames(ctx, putIn.waterBodyId, middle, read);
       read.lakes.set(putIn.waterBodyId, lake);
     }
     // One a moderator has hidden is none of the lake's launches any more, and is called by its own place.
@@ -301,7 +334,7 @@ export async function launchNameOf(
       resolvePutInName(
         putIn.name,
         putIn.coord,
-        interiorPoint,
+        middle,
         putIn.name?.trim() ? [] : await lake.landmarks(),
       )
     );

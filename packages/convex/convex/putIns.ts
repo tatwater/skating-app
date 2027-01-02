@@ -75,7 +75,7 @@ async function named(
   markers: PutInMarker[],
 ): Promise<PutInMarker[]> {
   if (markers.length === 0) return markers;
-  const lake = new LakeNames(ctx, body._id, body.interiorPoint);
+  const lake = new LakeNames(ctx, body._id, body.interiorPoint ?? body.centroid);
   const { names } = await lake.launches();
   const spots = markers.filter((m) => m.cluster === true);
   const bays = spots.length === 0 ? [] : await stampCandidates(ctx, body._id);

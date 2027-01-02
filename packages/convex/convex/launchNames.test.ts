@@ -404,6 +404,30 @@ describe('a launch is called one thing everywhere (D756)', () => {
       [undefined, 'North side parking'],
       ['Church lot', 'Church lot'],
     ]);
+    // A report says which of the two was full, by the name the lake's page has.
+    const reportId = await seedReport(t, lake, 'parker', { parkingAreaId: inBay });
+    const reader = t.withIdentity(READER);
+    const seen = () => reader.query(api.accessAlerts.forReport, { reportId });
+    expect((await seen())?.parkedAt?.name).toBe('Alton Bay parking');
+    await t.run(async (ctx) => {
+      const author = (await ctx.db.get(reportId))?.authorId as Id<'profiles'>;
+      await ctx.db.insert('accessAlerts', {
+        targetType: 'parking_area',
+        parkingAreaId: inBay,
+        waterBodyId: lake,
+        reportId,
+        reason: 'lot_full',
+        kind: 'blocker',
+        season: 2026,
+        confirmCount: 0,
+        denyCount: 0,
+        status: 'active',
+        createdByUserId: author,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 86_400_000,
+      });
+    });
+    expect((await seen())?.places).toEqual([{ name: 'Alton Bay parking', reasons: ['lot_full'] }]);
     // The bay's page has the one of them, by the same name.
     const inTheBay = await access(t, lake, bay);
     expect(inTheBay.parking.map((lot) => lot.called)).toEqual(['Alton Bay parking']);
@@ -439,6 +463,21 @@ describe('a launch is called one thing everywhere (D756)', () => {
       }
       expect(names).toEqual(['South side launch', 'North side launch']);
       expect(reads).toBe(1);
+    });
+  });
+
+  test('a lake with no interior point still says which side each is on', async () => {
+    const t = convexTest(schema, modules);
+    const lake = await seedLake(t);
+    await t.run((ctx) => ctx.db.patch(lake, { interiorPoint: undefined }));
+    const south = await seedLaunch(t, lake, from(180, 5_500));
+    await seedLaunch(t, lake, from(0, 5_500));
+    const names = ['South side launch', 'North side launch'];
+    expect((await access(t, lake)).putIns.map((p) => p.name)).toEqual(names);
+    expect((await marks(t, lake)).map((m) => m.called)).toEqual(names);
+    await t.run(async (ctx) => {
+      const row = await ctx.db.get(south);
+      expect(row && (await launchNameOf(ctx, row, undefined))).toBe('South side launch');
     });
   });
 

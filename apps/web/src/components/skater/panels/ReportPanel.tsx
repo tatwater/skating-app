@@ -170,13 +170,6 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // the report shows in full without it.
   const aroundRead = useSpareRead(api.hazards.aroundReport, useSignedInArgs({ reportId }));
   const around = answerOf(aroundRead);
-  const lotUnnamed = report !== undefined && report !== null && access?.parkedAt?.name === null;
-  // What that lot is called. Where that can't be read, they parked at one of the lake's.
-  const lotsRead = useSpareRead(
-    api.accessPoints.accessForBody,
-    lotUnnamed ? { waterBodyId: report.waterBodyId } : 'skip',
-  );
-  const lots = answerOf(lotsRead);
   // For what an open photo was taken near: each hazard comes with its place already said. The report is whole
   // without them too.
   const [photoOpened, setPhotoOpened] = useState(false);
@@ -695,14 +688,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
           found: accessFound(access),
           notes: access.notes,
           gotOn: gotOnLine(access),
-          // Said once it's known what it's called, so the words don't change as they're read.
-          parked:
-            lotUnnamed && lotsRead === undefined
-              ? null
-              : parkedLine(
-                  access,
-                  lots?.parking.find((lot) => lot.id === access.parkedAt?.id)?.called,
-                ),
+          parked: parkedLine(access),
           hidden: hiddenAccessLine(access, isOwn),
         }
       : null,
