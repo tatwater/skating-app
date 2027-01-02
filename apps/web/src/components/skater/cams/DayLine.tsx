@@ -41,6 +41,13 @@ export function DayLine({
     if (document.activeElement === document.body) range.current?.focus({ preventScroll: true });
   }, [shownId]);
 
+  // A phone turned mid-drag takes the line from under the finger, and nothing would ever let go.
+  const letGo = useRef(() => {});
+  letGo.current = () => {
+    if (finger.current !== null) back.move(shownId, 'now');
+  };
+  useEffect(() => () => letGo.current(), []);
+
   const along = (ms: number) =>
     Math.min(Math.max((ms - (now - DAY_KEEP_MS)) / DAY_KEEP_MS, 0), 1) * 100;
   const goTo = (index: number, how: DayMove) => {

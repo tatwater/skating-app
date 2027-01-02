@@ -74,8 +74,11 @@ export function daylightBetween(
 /**
  * The last picture from before the sun went down, for somebody looking once it's dark there
  * (`DARK_AFTER_SUNSET_MS`): `null` while it isn't, when the newest is itself from before sunset, or when that day left us none.
+ *
+ * We had to have it by sunset (`gotAt`). After looks that failed, a picture's `changedAt` is the last look
+ * that didn't, so one taken in the dark can carry a time from the afternoon.
  */
-export function beforeSunset<P extends { changedAt: number }>(
+export function beforeSunset<P extends { changedAt: number; gotAt: number }>(
   earlier: readonly P[],
   newestAt: number,
   lake: { lat: number; lng: number },
@@ -86,7 +89,7 @@ export function beforeSunset<P extends { changedAt: number }>(
   if (last === undefined || now < last.sunsetMs + DARK_AFTER_SUNSET_MS) return null;
   if (newestAt <= last.sunsetMs) return null;
   const lit = earlier.filter(
-    ({ changedAt }) => changedAt >= last.sunriseMs && changedAt <= last.sunsetMs,
+    ({ changedAt, gotAt }) => changedAt >= last.sunriseMs && gotAt <= last.sunsetMs,
   );
   return lit.reduce<P | null>(
     (best, p) => (best === null || p.changedAt > best.changedAt ? p : best),

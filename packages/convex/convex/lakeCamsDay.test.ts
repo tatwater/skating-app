@@ -233,7 +233,9 @@ describe('what a skater may get', () => {
     const w = await start();
     await looks(w.t, 5);
     const times = await earlier(w);
-    expect(times.map((p) => Object.keys(p).sort())).toEqual(times.map(() => ['_id', 'changedAt']));
+    expect(times.map((p) => Object.keys(p).sort())).toEqual(
+      times.map(() => ['_id', 'changedAt', 'gotAt']),
+    );
     const [first] = times;
     const pictureId = first?._id as Id<'lakeCamDay'>;
     expect(await open(w, pictureId)).toEqual({
@@ -244,6 +246,33 @@ describe('what a skater may get', () => {
       expect(await nobody.query(api.lakeCams.listEarlier, { cameraId: w.id })).toEqual([]);
       expect(await nobody.mutation(api.lakeCams.openEarlier, { pictureId })).toBeNull();
     }
+  });
+
+  test('after looks that failed, one says when it changed at the earliest and when we got it', async () => {
+    const w = await start();
+    await looks(w.t, 2);
+    const changed = Date.now();
+    later(HOUR);
+    await looks(w.t, 1);
+    const got = Date.now();
+    await looks(w.t, 1);
+    const last = (await earlier(w)).at(-1);
+    expect(Math.abs((last?.changedAt as number) - changed)).toBeLessThan(MIN);
+    expect(Math.abs((last?.gotAt as number) - got)).toBeLessThan(MIN);
+  });
+
+  test('staff read as many as skaters do: none on a lake that’s off the map', async () => {
+    const w = await start();
+    await looks(w.t, 4);
+    const count = async () => (await w.staff.query(f.get, { cameraId: w.id }))?.earlierPictures;
+    expect(await count()).toBe((await earlier(w)).length);
+    await w.t.run(async (ctx) => {
+      const by = (await ctx.db.query('profiles').first())?._id;
+      await ctx.db.patch(w.body, { removedAt: NOW, removedByUserId: by });
+      await syncMapRowOfBody(ctx, (await ctx.db.get(w.body)) as Doc<'waterBodies'>);
+    });
+    expect(await earlier(w)).toEqual([]);
+    expect(await count()).toBe(0);
   });
 
   test('nothing past 24 hours, with the cleanup late or never run', async () => {
@@ -411,6 +440,18 @@ describe('every way a camera comes down', () => {
     },
   );
 
+  test('a deleted camera’s newest picture, refused once, is tried again in minutes', async () => {
+    const w = await start();
+    await looks(w.t, 2);
+    const newest = (await w.t.run((ctx) => stateOf(ctx, w.id)))?.pictureFileId;
+    storage.refuses = [newest as string];
+    await w.staff.mutation(f.remove, { cameraId: w.id });
+    expect(await files(w.t)).toEqual([newest]);
+    storage.refuses = false;
+    await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await files(w.t)).toEqual([]);
+  });
+
   test('with one file that won’t go: the rest do, and putting the camera back shows none of them', async () => {
     const w = await start();
     await looks(w.t, 5);
@@ -457,7 +498,13 @@ describe('every way a camera comes down', () => {
         const fileId = await ctx.storage.store(new Blob([String(i)]));
         const changedAt = NOW - DAY_KEEP_MS - i * MIN;
         const goesAt = changedAt + DAY_KEEP_MS;
-        await ctx.db.insert('lakeCamDay', { cameraId: w.id, fileId, changedAt, goesAt });
+        await ctx.db.insert('lakeCamDay', {
+          cameraId: w.id,
+          fileId,
+          changedAt,
+          gotAt: changedAt,
+          goesAt,
+        });
         ids.push(fileId);
       }
       return ids;
@@ -561,7 +608,13 @@ describe('the cleanup', () => {
     await w.t.run(async (ctx) => {
       const checks = (await checksOf(ctx, w.id)) as Doc<'lakeCamChecks'>;
       await ctx.db.patch(checks._id, { storing: [at] });
-      const row = { cameraId: w.id, fileId: held, changedAt: at, goesAt: at + DAY_KEEP_MS };
+      const row = {
+        cameraId: w.id,
+        fileId: held,
+        changedAt: at,
+        gotAt: at,
+        goesAt: at + DAY_KEEP_MS,
+      };
       await ctx.db.insert('lakeCamDay', row);
     });
     askFor.mockResolvedValue({ ok: false, why: 'no_answer' });
@@ -586,7 +639,13 @@ describe('the cleanup', () => {
         const fileId = await ctx.storage.store(new Blob([String(i)]));
         const changedAt = NOW - DAY_KEEP_MS - i;
         const cameraId = i % 2 ? gone : w.id;
-        await ctx.db.insert('lakeCamDay', { cameraId, fileId, changedAt, goesAt: NOW - i });
+        await ctx.db.insert('lakeCamDay', {
+          cameraId,
+          fileId,
+          changedAt,
+          gotAt: changedAt,
+          goesAt: NOW - i,
+        });
         ids.push(fileId);
       }
       return ids;

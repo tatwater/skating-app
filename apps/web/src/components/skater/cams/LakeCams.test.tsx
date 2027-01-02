@@ -783,7 +783,9 @@ describe('full screen', () => {
       url: 'https://files.example/nine',
       changedAt: BOARD_NOON - 3 * HOUR,
     });
-    fakes.queries.set('lakeCams:listEarlier', [{ _id: 'nine', changedAt: BOARD_NOON - 3 * HOUR }]);
+    fakes.queries.set('lakeCams:listEarlier', [
+      { _id: 'nine', changedAt: BOARD_NOON - 3 * HOUR, gotAt: BOARD_NOON - 3 * HOUR },
+    ]);
     onAPhone();
     const { again } = open([STILL]);
     press('Earlier picture');

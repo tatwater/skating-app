@@ -29,6 +29,7 @@ export const EVENING = Date.UTC(2027, 0, 17, 0, 14);
 export const EARLIER: EarlierPicture[] = Array.from({ length: 23 }, (_, i) => ({
   _id: `hour${i}` as EarlierPicture['_id'],
   changedAt: EVENING - 14 * MINUTE - (23 - i) * HOUR,
+  gotAt: EVENING - 13 * MINUTE - (23 - i) * HOUR,
 })).filter((_, i) => i < 8 || i > 10);
 export const DARK = (): LakeCamView =>
   camera({

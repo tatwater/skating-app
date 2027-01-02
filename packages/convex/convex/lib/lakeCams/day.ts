@@ -1,7 +1,7 @@
 /**
  * **A picture camera's day back** (B10 §15): its earlier pictures, kept as each newer one replaces them
  * and gone after 24 hours. Every read asks for what hasn't gone by now, so nothing late to be erased is
- * ever served.
+ * ever listed or given out. An address somebody was given in time works until the cleanup deletes the file.
  */
 
 import { DAY_KEEP_MS, inTheDay, joinsTheDay, MAX_DAY_PICTURES } from '@skating/core';
@@ -59,7 +59,8 @@ export async function keepForTheDay(
   const held = (await heldDay(ctx, camera._id, now)).map((row) => row.changedAt);
   if (!joinsTheDay({ changedAt, bytes: file.size }, { newestAt, held }, now)) return false;
   const goesAt = changedAt + DAY_KEEP_MS;
-  await ctx.db.insert('lakeCamDay', { cameraId: camera._id, fileId, changedAt, goesAt });
+  const gotAt = file._creationTime;
+  await ctx.db.insert('lakeCamDay', { cameraId: camera._id, fileId, changedAt, gotAt, goesAt });
   return true;
 }
 

@@ -4786,6 +4786,8 @@ export default defineSchema({
     fileId: v.id('_storage'),
     /** When it changed, as `lakeCamStates.changedAt` said while it was the newest. */
     changedAt: v.number(),
+    /** When we first had it: later than `changedAt` by as long as the looks between them failed. */
+    gotAt: v.number(),
     /** When it's erased, and from when no reader serves it. `0`: storage wouldn't delete it, and it's owed. */
     goesAt: v.number(),
   })

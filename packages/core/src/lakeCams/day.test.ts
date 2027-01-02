@@ -103,7 +103,8 @@ describe('earlierPictures', () => {
 });
 
 describe('before sunset', () => {
-  const pictures = (...hoursAgo: number[]) => hoursAgo.map((h) => ({ changedAt: NOW - h * HOUR }));
+  const pictures = (...hoursAgo: number[]) =>
+    hoursAgo.map((h) => ({ changedAt: NOW - h * HOUR, gotAt: NOW - h * HOUR + MIN }));
 
   it('the sun’s day is the lake’s own', () => {
     const [today] = daylightBetween(CHAMPLAIN, NOW - 12 * HOUR, NOW);
@@ -121,8 +122,15 @@ describe('before sunset', () => {
   it('after dark it’s the last one from while it was light', () => {
     // 4:14 PM is before sunset; 5:14 PM isn't.
     const day = pictures(8, 4, 3, 2, 1);
-    expect(beforeSunset(day, NOW, CHAMPLAIN, NOW)).toEqual({ changedAt: NOW - 3 * HOUR });
+    expect(beforeSunset(day, NOW, CHAMPLAIN, NOW)).toEqual(day[2]);
     expect(beforeSunset([...day].reverse(), NOW, CHAMPLAIN, NOW)?.changedAt).toBe(NOW - 3 * HOUR);
+  });
+
+  it('one we only got in the dark isn’t it, though its time is from the afternoon', () => {
+    const [four] = pictures(3);
+    const dark = { changedAt: NOW - 2.9 * HOUR, gotAt: NOW - 1.7 * HOUR };
+    expect(beforeSunset([four, dark] as never, NOW, CHAMPLAIN, NOW)).toEqual(four);
+    expect(beforeSunset([dark], NOW, CHAMPLAIN, NOW)).toBeNull();
   });
 
   it('before dawn it’s yesterday’s', () => {
@@ -134,7 +142,7 @@ describe('before sunset', () => {
     const [, today] = daylightBetween(CHAMPLAIN, NOW - 30 * HOUR, NOW + 12 * HOUR);
     const set = today?.sunsetMs as number;
     const rise = (today?.sunriseMs as number) + 24 * HOUR;
-    const lit = [{ changedAt: set - 10 * MIN }];
+    const lit = [{ changedAt: set - 10 * MIN, gotAt: set - MIN }];
     const at = (now: number) => beforeSunset(lit, now - MIN, CHAMPLAIN, now);
     expect(at(set + 29 * MIN)).toBeNull();
     expect(at(set + 31 * MIN)).toEqual(lit[0]);

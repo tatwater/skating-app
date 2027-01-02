@@ -26,8 +26,17 @@ import type { Doc, Id } from './_generated/dataModel';
 import { mutation, type QueryCtx, query } from './_generated/server';
 import { getCurrentProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
-import { heldDay, isServed } from './lib/lakeCams/day';
-import { allCams, camsOfBody, factsOf, mayVisit, rightsOf, showsCams } from './lib/lakeCams/rows';
+import { isServed } from './lib/lakeCams/day';
+import {
+  allCams,
+  camsOfBody,
+  earlierOf,
+  factsOf,
+  hasADay,
+  mayVisit,
+  rightsOf,
+  showsCams,
+} from './lib/lakeCams/rows';
 import { tryTakeLimit } from './lib/limits';
 import { mapRowFor } from './lib/mapRows';
 
@@ -151,18 +160,8 @@ export interface EarlierPicture {
   _id: Id<'lakeCamDay'>;
   /** When it changed, as the newest one's time was said while it was up. */
   changedAt: number;
-}
-
-/** Whether skaters have a day back of this camera: a picture we may show, on a lake they see. */
-async function hasADay(ctx: QueryCtx, camera: Doc<'lakeCams'> | null): Promise<boolean> {
-  return (
-    camera !== null &&
-    camera.source.kind === 'still' &&
-    camera.newestOnly !== true &&
-    cameraStanding(rightsOf(camera)) === 'play' &&
-    camera.waterBodyId !== undefined &&
-    (await showsCams(ctx, camera.waterBodyId))
-  );
+  /** When we first had it, which tells whether it's from before dark. */
+  gotAt: number;
 }
 
 /**
@@ -175,12 +174,8 @@ export const listEarlier = query({
   args: { cameraId: v.id('lakeCams') },
   handler: async (ctx, { cameraId }): Promise<EarlierPicture[]> => {
     if ((await getCurrentProfile(ctx)) === null) return [];
-    if (!(await hasADay(ctx, await ctx.db.get(cameraId)))) return [];
-    const now = Date.now();
-    const held = await heldDay(ctx, cameraId, now);
-    return held
-      .filter((row) => isServed(row, now))
-      .map(({ _id, changedAt }) => ({ _id, changedAt }));
+    const held = await earlierOf(ctx, await ctx.db.get(cameraId), Date.now());
+    return held.map(({ _id, changedAt, gotAt }) => ({ _id, changedAt, gotAt }));
   },
 });
 

@@ -28,16 +28,39 @@ import {
   YOUTUBE_SEARCHES_WITH_STAFF,
   youTubeDataIsDue,
 } from '@skating/core';
+import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { apiCallDayMs } from '../apiMeter';
 import { closeFlagsUnder, openFlagsOn } from '../inboxFlags';
 import { mapRowFor } from '../mapRows';
 import { deleteStoredBlob } from '../storageBlobs';
-import { dropDay, keepForTheDay } from './day';
+import { dropDay, heldDay, isServed, keepForTheDay } from './day';
 
 /** The units spent on YouTube, in `externalApiCalls`. Searches are counted on their channels. */
 export const YOUTUBE_PROVIDER = 'youtube';
+
+/** Whether skaters have a day back of this camera: a picture we may show, on a lake they see. */
+export async function hasADay(ctx: QueryCtx, camera: Doc<'lakeCams'> | null): Promise<boolean> {
+  return (
+    camera !== null &&
+    camera.source.kind === 'still' &&
+    camera.newestOnly !== true &&
+    cameraStanding(rightsOf(camera)) === 'play' &&
+    camera.waterBodyId !== undefined &&
+    (await showsCams(ctx, camera.waterBodyId))
+  );
+}
+
+/** The earlier pictures skaters may go back to now, oldest first. */
+export async function earlierOf(
+  ctx: QueryCtx,
+  camera: Doc<'lakeCams'> | null,
+  now: number,
+): Promise<Doc<'lakeCamDay'>[]> {
+  if (camera === null || !(await hasADay(ctx, camera))) return [];
+  return (await heldDay(ctx, camera._id, now)).filter((row) => isServed(row, now));
+}
 
 /** What `cameraStanding` and `cameraMark` ask of a row. */
 export function rightsOf(
@@ -554,6 +577,9 @@ export async function dropPicture(ctx: MutationCtx, cameraId: Id<'lakeCams'>): P
   return owed.length === 0 && dayGone;
 }
 
+/** How long after a deletion storage refused we ask it again. */
+const OWED_AGAIN_MS = 10 * 60_000;
+
 /** Why {@link deleteCamera} kept a camera, in words for whoever asked: it’s being fetched. */
 export class PictureInTheWay extends Error {}
 
@@ -582,7 +608,10 @@ export async function deleteCamera(
       'Its picture is being fetched right now, so the camera is still here. Try again in a minute.',
     );
   }
-  await dropPicture(ctx, cameraId);
+  if (!(await dropPicture(ctx, cameraId))) {
+    // No row of it is left for a look to try again from, and the daily pass could be a day away.
+    await ctx.scheduler.runAfter(OWED_AGAIN_MS, internal.lakeCamsChecker.eraseGone, {});
+  }
   const left = await stateOf(ctx, cameraId);
   const state = left?.filesOwed === undefined ? left : null;
   // The day counts and old spells past these bounds are left: they name nobody, and no read finds them.

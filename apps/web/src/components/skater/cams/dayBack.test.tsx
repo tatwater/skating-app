@@ -21,7 +21,7 @@ vi.mock('@/components/kit/toast', async (load) => ({
 import { CamViewer } from './CamViewer';
 import { camera, changed, HOUR, LIVE, MINUTE, OUTLINE, PICTURE, STILL } from './camFixtures';
 import { agoWords, backWhen } from './camWords';
-import { SETTLE_MS, useDayBack } from './useDayBack';
+import { GIVE_UP_MS, SETTLE_MS, useDayBack } from './useDayBack';
 import type { LakeCamView } from './useLakeCams';
 
 const LAKE = { lat: 43.62, lng: -72.13 };
@@ -76,7 +76,7 @@ const id = (hours: number) => `p${hours}`;
 const hold = (hours: number[], now = BOARD_NOON) =>
   fakes.queries.set(
     'lakeCams:listEarlier',
-    hours.map((h) => ({ _id: id(h), changedAt: at(h, now) })),
+    hours.map((h) => ({ _id: id(h), changedAt: at(h, now), gotAt: at(h, now) })),
   );
 const opens = () => convexReact.useMutation(api.lakeCams.openEarlier);
 
@@ -315,6 +315,17 @@ describe('a finger on the line', () => {
     expect(opens()).not.toHaveBeenCalled();
   });
 
+  it('a line that goes from under it goes nowhere: a phone turned mid-drag', async () => {
+    hold([5, 3]);
+    open();
+    touch('Down', 5);
+    expect(slider().value).toBe('0');
+    set({ large: true });
+    await wait(0);
+    isNewest();
+    expect(slider()).toHaveAttribute('aria-valuetext', 'Newest, 11:56 AM');
+  });
+
   it('is the line’s own, and not the phone’s sheet’s', () => {
     hold([5]);
     open();
@@ -412,6 +423,31 @@ describe('a picture that can’t be had', () => {
     isNewest();
     expect(slider().value).toBe('2');
   });
+
+  it.each(['its address', 'the picture'])(
+    'no signal: %s never comes, and it says so',
+    async (what) => {
+      open();
+      const ask = opens();
+      if (what === 'its address') ask.mockImplementationOnce(() => new Promise(() => {}));
+      fireEvent.change(slider(), { target: { value: '1' } });
+      await wait(SETTLE_MS + GIVE_UP_MS - 1);
+      expect(screen.getByText(/^Getting/)).toBeInTheDocument();
+      await wait(1);
+      expect(m.toast).toHaveBeenCalledWith({
+        title: 'That picture didn’t load. Try again.',
+        tone: 'bad',
+      });
+      expect(slider().value).toBe('2');
+      await loaded();
+      isNewest();
+      // Nor does one that came have it said of it later.
+      await goTo(0);
+      await wait(2 * GIVE_UP_MS);
+      isBackTo(5);
+      expect(m.toast).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('lost after it was up: back to the newest, and asked for afresh next time', async () => {
     open();

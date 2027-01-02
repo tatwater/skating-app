@@ -33,11 +33,11 @@ import type { Doc, Id } from './_generated/dataModel';
 import { mutation, type QueryCtx, query } from './_generated/server';
 import { cronJobRunsHere } from './cronJobs';
 import { requireCapability } from './lib/auth';
-import { heldDay } from './lib/lakeCams/day';
 import {
   allCams,
   camsOfBody,
   checksOf,
+  earlierOf,
   factsFrom,
   mayVisit,
   rightsOf,
@@ -491,7 +491,7 @@ export const get = query({
       ...row,
       camera,
       storedPicture: await storedPicture(ctx, camera, state),
-      earlierPictures: canCheck ? (await heldDay(ctx, cameraId, now)).length : 0,
+      earlierPictures: (await earlierOf(ctx, camera, now)).length,
       recent: youTube ? [] : (checks?.recent ?? []),
       troubles: spells
         .filter((s) => !youTube || s.endedAt === undefined)

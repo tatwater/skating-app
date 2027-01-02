@@ -1365,6 +1365,9 @@ run is cut off halfway; a picture is never on screen under another's time; an ea
   rows stay behind to find the files by, and the cleanup keeps trying.
 - **The cleanup's later passes use the first one's time.** A cursor works only for the query it came from, so a pass with a new time
   would be refused, and nothing past the first 200 would go. `convex-test` doesn't check that; the review found it.
+- **Each row also keeps when we first had the picture** (`gotAt`). A picture's time is the last look before it that worked, so after failed
+  looks a dark one could be dated to the afternoon, and *See it before sunset* would have opened it. It goes by `gotAt` now.
+- **With no signal it gives up after 20 seconds** and says so. Convex keeps a request waiting for ever, with no error.
 - **The day is its own query and not part of the lake's list,** so a picture that joins it re-runs nothing for anyone who hasn't that
   camera open.
 - **The slider steps from picture to picture,** not through time, so the keyboard and a screen reader stop only where there's one. The

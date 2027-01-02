@@ -33,6 +33,9 @@ export type DayMove = 'held' | 'soon' | 'now';
 /** Presses closer together than this go past a picture without loading it. */
 export const SETTLE_MS = 300;
 
+/** With no signal nothing ever answers, and it isn't an error either: this long is long enough. */
+export const GIVE_UP_MS = 20_000;
+
 /** The open camera's last day of pictures, and which of them is up. `null` is always the newest. */
 export interface DayBack {
   /** Those there are to go back to, oldest first and without the newest. */
@@ -121,6 +124,11 @@ export function useDayBack(
       setAim(here);
       setGetting(false);
     };
+    mine.timer = setTimeout(() => {
+      drop();
+      toast({ title: NOT_LOADED, tone: 'bad' });
+      stay();
+    }, GIVE_UP_MS);
     try {
       const got = given.current.get(to) ?? (await openEarlier({ pictureId: to }));
       // Kept also when it's been gone past: it was counted, so going back to it isn't another look.
@@ -139,6 +147,8 @@ export function useDayBack(
       // A refusal is always said; a picture somebody has already gone past can fail unheard.
       if (!toastServerRefusal(error) && ours) toast({ title: NOT_LOADED, tone: 'bad' });
       if (ours) stay();
+    } finally {
+      clearTimeout(mine.timer);
     }
   };
 
