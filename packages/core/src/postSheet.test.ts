@@ -1033,7 +1033,7 @@ describe('photos placed along a track on a new Post (D478)', () => {
   it('one that says where it was taken has the spot a track gives it from then on, on the map or off it (D746)', () => {
     const post = sheet();
     const shore = { lat: 43.6302, lng: -72.13 };
-    const timed = { takenAtMs: T + 30_000, takenAtExact: true, coord: shore };
+    const timed = { takenAtMs: T + 30_000, takenAtExact: true as const, coord: shore };
     let next = addPostPhotos(
       post,
       [photo('shown', timed), photo('kept off', timed), photo('later', { coord: shore })],
