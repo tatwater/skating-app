@@ -17724,12 +17724,16 @@ report's track with its credit, and its photos by number.
 - **Beside a column, the full map's key says the same words on hazards**: with none known, or with some that only the report tells
   of. One rule words both (`noneLine`), from everything the report lists under *Hazards*, whatever has become of it since. Gone in to
   a part with none of the lake's hazards in view, it counts them: *4 known hazards are outside this view*, until one is. Until the
-  lake is drawn it says *Loading the map and its hazards…*, and nothing of any hazard.
+  lake is drawn and all of that is read it says *Loading the map and its hazards…*, and nothing of any hazard.
 - **On a phone no words lie over the full map** (the founder, 2027-01-01, on seeing them there: people get the idea, and a warning in
   that place is intrusive). The same line is in the report's card instead, quietly, under its author's words and where its hazards
   would be. It's there once, and only where nothing else on the screen says it: not under the small map over Latest, which has it, nor
-  with hazards listed, or the lake's others counted. Those out of view aren't counted on a phone. While it loads the map still
-  says so, or it would look clear (D3), and that goes once the lake is drawn.
+  with hazards listed, or the lake's others counted. Those out of view aren't counted on a phone. The map still says
+  that it's loading, or it would look clear (D3), until the lake is drawn and its hazards, its spots weak every season and the
+  report's own list are read.
+- **Nor does any of them say none is known where someone went through the ice lately**, as another report tells (D655). The page says
+  so right over the small map, and at the head of the card beside or over the full one, so nothing more is said under it. The small
+  map's name has that line for somebody who can't see it. What the lake is known for, and hazards only the report has, are still said.
 - **Back from the full map**, the report is where it was read to, and a key goes on from the picture.
 - **Not on it:** put-ins, depth and place names. The full map has them.
 

@@ -3249,6 +3249,9 @@ a made-up lake with a 12,000-point outline, 70 islands and 120 hazards. It opens
 - **The words on hazards lay over a phone's full map, with a launch's mark on top of them.** The founder had them taken off it. They're in
   the card, under the author's words, and the names on the map have that room back. The lake is framed as it was: no room had
   been kept for them.
+- ***No known hazards* could stand on the same page as *Someone went through the ice on Mascoma Lake*.** The maps' rule asked whether
+  this report tells of an accident, and never whether another one does. None of the three places says it now.
+- **Left: where a desktop's map can't start, there's no key, so nothing says that none is known**, or what that doesn't mean.
 - **Left: a tall lake is small in the picture.** In a phone's 168 px strip one twice as tall as it's wide is about 70 px across. Going in to
   what the report drew would make the one that was looked at only a fifth bigger, since it lists hazards at both ends, and would put
   some known hazards outside it. A strip half as tall again for a lake like that would make it half as big again.

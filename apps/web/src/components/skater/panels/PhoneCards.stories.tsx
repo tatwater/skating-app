@@ -20,7 +20,7 @@ import { HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelColumn } from './InsetCard';
 import { BOUNTY_NORTH, HAZARD_THIN, REPORT_PAT } from './panelFixtures';
 import { cardFit, overlaysBox } from './panelPhoneFit';
-import { pictureHazard, toldBy, wordsOver } from './pictureFixtures';
+import { pictureHazard, toldBy, whereSomeoneWentThrough, wordsOver } from './pictureFixtures';
 import { LOADING_MAP, noneInCard, withListed } from './pictureModel';
 import { RatingsRowView } from './RatingsRow';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
@@ -281,7 +281,7 @@ const overFullMap = (
               bodyId: 'w1',
               others,
               none: noneInCard(wordsOver(data, onMap.length), toldBy(data)),
-              accident: null,
+              accident: data.lake?.accident ?? null,
             },
           }}
         />
@@ -311,6 +311,19 @@ const noneKnown = (width: number, height: number) =>
 export const NoKnownHazards390: Story = noneKnown(390, 664);
 export const NoKnownHazards360: Story = noneKnown(360, 640);
 export const NoKnownHazards320: Story = noneKnown(320, 568);
+
+/** Where someone went through lately, the card says that at its head, and never that no hazard is known. */
+export const SomeoneWentThrough390: Story = overFullMap(
+  390,
+  664,
+  whereSomeoneWentThrough(WATCHED),
+  {},
+  async (sheet, lake) => {
+    await expect(within(sheet).getByText(/^Someone went through the ice/)).toBeInTheDocument();
+    await expect(lake).toBeNull();
+    await expect(sheet).not.toHaveTextContent(/No known hazards/);
+  },
+);
 
 /** One that only the report has is in its list, and nothing more is said of it. */
 export const OnlyInTheReport390: Story = overFullMap(390, 664, WATCHED, {}, async (sheet, lake) => {

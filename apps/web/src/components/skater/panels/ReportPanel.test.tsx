@@ -99,6 +99,13 @@ const REPORT = {
   point: { lat: 43.64, lng: -72.32 },
 };
 
+/** Someone went through on its lake, as another report tells. */
+const WENT_THROUGH = {
+  reportId: 'r8',
+  skateEndTime: end - 24 * HOUR,
+  timeZone: 'America/New_York',
+};
+
 beforeAll(polyfillAnimate);
 beforeEach(() => {
   resetFakes();
@@ -858,6 +865,17 @@ describe('ReportPanel', () => {
       ).toBeTruthy();
       expect(lake()).toHaveClass('text-fg2');
       expect(screen.queryByText('Hazards')).toBeNull();
+    });
+
+    it('doesn’t say it where someone went through the ice lately, which the page says at its head', async () => {
+      around({ accident: WENT_THROUGH });
+      renderPanel();
+      await screen.findByText(/^Someone went through the ice on Mascoma Lake/);
+      await waitFor(() =>
+        expect(useSkaterMapStore.getState().specs.view?.hazardWords ?? null).toBeNull(),
+      );
+      expect(lake()).toBeNull();
+      expect(screen.queryByText(/No known hazards/)).toBeNull();
     });
 
     it('says what the lake is known for, or that there may be some, by the same rule', async () => {
@@ -1887,6 +1905,58 @@ describe('the photos’ numbers', () => {
     );
     await screen.findByRole('button', { name: /^Open photo 1/ });
     expect(names()).toEqual(['Open photo 1 of 3', 'Open photo 2 of 3', 'Open photo 3 of 3']);
+  });
+});
+
+describe('with no hazard on the lake’s map, where someone went through the ice lately', () => {
+  const head = () => document.querySelector('[data-attr="accident-line"]');
+  const keyed = () => useSkaterMapStore.getState().specs.view?.hazardWords ?? null;
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(360);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(168);
+    seed({ sightings: [] });
+    fakes.queries.set('profiles:current', { _id: 'u2', status: 'active', displayName: 'Sam' });
+    fakes.queries.set('blocks:blockedUserIds', []);
+    fakes.queries.set('waterBodies:get', {
+      available: true,
+      body: { _id: 'w1', name: 'Mascoma Lake', polygon: PICTURE_WATER },
+    });
+    fakes.queries.set('hazards:listForBody', []);
+    fakes.queries.set('hazards:listForReport', []);
+    fakes.queries.set('hazards:aroundReport', {
+      also: [],
+      thinIceMarked: false,
+      markedToo: [],
+      onLake: [],
+      accident: WENT_THROUGH,
+    });
+  });
+
+  it('the key beside a column never says that none is known', async () => {
+    renderPanel();
+    await waitFor(() => expect(head()).not.toBeNull());
+    await waitFor(() => expect(keyed()).toBeNull());
+    expect(head()).toHaveTextContent(/^Someone went through the ice on Mascoma Lake/);
+  });
+
+  it('nor does the small map over Latest, which that’s right over, and whose name says it', async () => {
+    render(
+      <PanelDrawerHost
+        drawer={<ReportPanel reportId="r1" host={{ onClose: vi.fn(), backTo: 'Latest' }} />}
+      >
+        <p>Latest</p>
+      </PanelDrawerHost>,
+    );
+    await waitFor(() =>
+      expect(document.querySelector('[data-slot="picture-water"]')).not.toBeNull(),
+    );
+    expect(document.querySelector('[data-slot="report-picture-none"]')).toBeNull();
+    const picture = screen.getByRole('link', { name: /^Map of Mascoma Lake/ });
+    expect(picture).toHaveAccessibleName(
+      /\. Someone went through the ice on Mascoma Lake [^.]+\. Open the full map$/,
+    );
+    expect(head()?.nextElementSibling).toBe(picture);
+    expect(screen.queryByText(/No known hazards/)).toBeNull();
   });
 });
 
