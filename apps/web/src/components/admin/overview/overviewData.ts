@@ -786,7 +786,7 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   hide_accident_outcome: 'Stopped showing how everyone is',
   // T0 PLACEHOLDER (B01-5e): words for the copy pass; the photos slice's web builder settles it.
   purge_photo: 'Deleted photo file',
-  author_resolve_access_alert: 'Said “It’s open” on their pinned alert',
+  author_resolve_access_alert: 'Said their pinned alert has cleared',
   set_posted_access: 'Set posted rules',
   set_satellite_imagery: 'Set satellite link',
   set_public_access: 'Ruled public access',
@@ -901,7 +901,7 @@ const TARGET_WORDS: Record<AuditTarget, string> = {
 
 /**
  * Staff are named by first name (the boards' rule); a skater acting on their own — an
- * `author_delete`, or their "It's open" on their own pinned access alert — is named in full. The
+ * `author_delete`, or their word that their own pinned access alert has cleared — is named in full. The
  * rule is the audit's one (`actorWords`), shared with a body's history.
  */
 function actorName(row: ActionRow): string | null {

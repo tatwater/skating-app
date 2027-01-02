@@ -8,6 +8,7 @@ import {
   type LakePlace,
   type LatLng,
   lakePlace,
+  launchesToOffer,
   orderAccessPutIns,
   type PassableHazard,
   type SectorFrame,
@@ -89,7 +90,7 @@ export interface SheetBody {
   timeZone: string;
 }
 
-/** What one nobody has named is called on its chip. */
+/** What a launch is called on its chip, on the one lake in a thousand with nothing to name it by. */
 export const UNNAMED_LAUNCH = 'Launch';
 
 const NO_LAKE: string[] = [];
@@ -108,9 +109,15 @@ function useSame<T>(value: T): T {
  * same queries, minus the offline caches a browser has no equivalent of. A body-less sheet (a Post
  * whose lake has not been picked yet) gets `null`; an id that is no lake's, a lake with nothing on it.
  *
- * `without` is a hazard being drawn again, which is no mark on the lake while it is.
+ * `without` is a hazard being drawn again, which is no mark on the lake while it is. `said` is what the
+ * report says of where they got on, which settles what it's offered: the launch on it, and the spot on one
+ * that's being edited (`unlistedPutIns`).
  */
-export function useSheetBody(waterBodyId: string | undefined, without?: string): SheetBody | null {
+export function useSheetBody(
+  waterBodyId: string | undefined,
+  without?: string,
+  said: { putInId?: string | undefined; own?: LatLng | undefined } = {},
+): SheetBody | null {
   const reads = useLakeReads(waterBodyId === undefined ? NO_LAKE : [waterBodyId]);
   const bodyResult: LakeRead = waterBodyId === undefined ? undefined : reads[waterBodyId];
   const skip = !isLake(bodyResult);
@@ -200,20 +207,21 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
       polygon && frame ? { ...silhouetteRings(polygon), origin: frame.origin } : null;
     return { frame, silhouette };
   }, [shape]);
-  const { polygon, interior } = shape;
+  const { polygon } = shape;
+  const own = useSame(said.own);
+  const { putInId } = said;
   const spots = useMemo(
     () =>
-      access === undefined || markers === undefined || landmarkRows === undefined
+      access === undefined || markers === undefined
         ? []
         : unlistedPutIns({
             markers,
             putIns: access.putIns,
             parking: access.parking,
             outline: polygon,
-            interiorPoint: interior,
-            landmarks: landmarkRows,
+            own,
           }).map((spot) => ({ ...spot, kind: 'putIn' as const })),
-    [access, markers, landmarkRows, polygon, interior],
+    [access, markers, polygon, own],
   );
   const result = useMemo<SheetBody | null>(() => {
     if (waterBodyId === undefined) return null;
@@ -264,7 +272,11 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
       landmarks: landmarkRows ?? [],
       places,
       // As the lake's page lists them, whatever is said of a launch today: they've been, and got on.
-      putIns: orderAccessPutIns(access?.putIns ?? [], undefined, lots).map((p) => ({
+      putIns: orderAccessPutIns(
+        launchesToOffer(access?.putIns ?? [], putInId),
+        undefined,
+        lots,
+      ).map((p) => ({
         id: p.id,
         coord: p.coord,
         name: p.name ?? UNNAMED_LAUNCH,
@@ -274,7 +286,7 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
       parking: (access?.parking ?? []).map((lot) => ({
         id: lot.id,
         coord: lot.coord,
-        name: lot.name ?? 'Parking',
+        name: lot.called,
         kind: 'parking' as const,
       })),
       hazards,
@@ -295,6 +307,7 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
     bays,
     landmarkRows,
     access,
+    putInId,
     spots,
     hazardRows,
     recent,

@@ -59,6 +59,28 @@ describe('putInCards', () => {
     expect(byId('dam').here).toBeNull();
   });
 
+  it('names a lot nobody named as the report’s form does, and the only one is “the lot”', () => {
+    const cardWith = (called: string) =>
+      putInCards(
+        {
+          ...MASCOMA_ACCESS,
+          parking: MASCOMA_ACCESS.parking.map((lot) =>
+            lot.id === 'lot-launch' ? { ...lot, name: undefined, called } : lot,
+          ),
+        } as AccessData,
+        'web',
+        ACCESS_NOW,
+      ).find((c) => c.id === 'launch');
+    expect(cardWith('Alton Bay parking, north')).toMatchObject({
+      lede: 'Park at Alton Bay parking, north, then put in at Mascoma Lake Boat Launch.',
+      sub: 'Put-in with a lot · Alton Bay parking, north',
+    });
+    expect(cardWith('Parking lot')).toMatchObject({
+      lede: 'Park at the lot, then put in at Mascoma Lake Boat Launch.',
+      sub: 'Put-in with a lot',
+    });
+  });
+
   it('keeps the hike-in apart, in core’s words', () => {
     const ramp = byId('ramp');
     expect(ramp.hikeIn).toBe(true);
@@ -99,6 +121,25 @@ describe('putInCards', () => {
       },
     ]);
     expect(byId('launch').alerts).toEqual([]);
+  });
+
+  it('hangs what’s found at a dock on the launch that stands for it', () => {
+    const dock = { ...MASCOMA_ACCESS.putIns[0], id: 'dock', sameAs: 'dam' };
+    const out = putInCards(
+      {
+        ...MASCOMA_ACCESS,
+        putIns: [...MASCOMA_ACCESS.putIns, dock],
+        alerts: (MASCOMA_ACCESS.alerts ?? []).map(({ parkingAreaId: _, ...a }) => ({
+          ...a,
+          putInId: 'dock',
+          shownAt: 'dam',
+        })),
+      } as AccessData,
+      'web',
+      ACCESS_NOW,
+    );
+    expect(out.some((c) => c.id === 'dock')).toBe(false);
+    expect(out.find((c) => c.id === 'dam')?.alerts.map((a) => a.id)).toEqual(['alert-snow']);
   });
 
   it('says the day and the part of it for one from a report that keeps its put-in back', () => {

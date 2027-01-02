@@ -10,6 +10,7 @@ import {
   ACCESS_ALERT_REASONS,
   ACCESS_PROBLEM_CHOICE_LABELS,
   type AccessAlertReason,
+  type AccessAlertVerdict,
   accessAlertVoteControls,
   accessReasonNeedsNote,
   describePostedAccess,
@@ -157,6 +158,7 @@ export function AccessAlertBox({
   alert,
   busy,
   error,
+  said,
   onVote,
   onRetract,
   takeBack,
@@ -165,7 +167,9 @@ export function AccessAlertBox({
   alert: AccessAlertModel;
   busy: boolean;
   error: string | null;
-  onVote: ((verdict: 'still_blocked' | 'open') => void) | null;
+  /** The answer they've given while this is open: its button reads as pressed. The other changes it. */
+  said?: AccessAlertVerdict | undefined;
+  onVote: ((verdict: AccessAlertVerdict) => void) | null;
   /** A moderator's retract ("this never existed"); `null` for everyone else. */
   onRetract: (() => void) | null;
   /** *Take it back*, on its author's own. */
@@ -175,6 +179,13 @@ export function AccessAlertBox({
 }) {
   const votes = onVote ? accessAlertVoteControls(alert) : { stillBlocked: false, open: false };
   const plain = alert.finding === 'note';
+  const answer = (verdict: AccessAlertVerdict) => ({
+    'aria-pressed': said === verdict,
+    className: cn(said === verdict && 'text-fg inset-ring-fg'),
+    // It keeps the focus while it's sent, so what it became is read out.
+    disabled: busy,
+    focusableWhenDisabled: true,
+  });
   return (
     <div
       data-slot="access-alert"
@@ -191,11 +202,18 @@ export function AccessAlertBox({
       </p>
       {alert.note && !noteBelow && <AccessNote>{alert.note}</AccessNote>}
       {(votes.stillBlocked || votes.open || onRetract || takeBack) && (
-        <div className="flex flex-wrap gap-(--space-2)">
+        <div
+          className={cn(
+            'flex flex-wrap gap-(--space-2)',
+            // Three of them, on a phone: closer, as its tabs are, so the third isn't left on a line by itself.
+            takeBack != null &&
+              'max-md:[&_button]:px-(--space-1_5) max-md:[&_button]:tracking-normal max-[24rem]:[&_button]:px-(--space-1)',
+          )}
+        >
           {onVote && votes.stillBlocked && (
             <Button
               size="sm"
-              disabled={busy}
+              {...answer('still_blocked')}
               data-attr="access-alert-still-blocked"
               onClick={() => onVote('still_blocked')}
             >
@@ -206,7 +224,7 @@ export function AccessAlertBox({
           {onVote && votes.open && (
             <Button
               size="sm"
-              disabled={busy}
+              {...answer('open')}
               data-attr="access-alert-open"
               onClick={() => onVote('open')}
             >
@@ -770,8 +788,8 @@ export function DerivedPutInCard({
   onDirections: () => void;
 } & Container) {
   return (
-    <CardFrame label="Where skaters put in">
-      <CardHead name="Where skaters put in" sub={model.sub} />
+    <CardFrame label={model.name}>
+      <CardHead name={model.name} sub={model.sub} />
       <DirectionsLink directions={model.directions} onOpen={onDirections} container={container} />
     </CardFrame>
   );

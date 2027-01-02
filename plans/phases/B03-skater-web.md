@@ -3913,6 +3913,49 @@ the page.
 
 **Tried** signed in, on the web at a desk's size and a phone's, before the last of the words. **Not tried:** a real phone. The phone app has no tests that draw a screen; the rule it shares with the web is core's.
 
+### 8.65 Getting there, again (2027-01-01)
+
+From the scouts' *R268*, *R381* to *R390*, and two faults of the map's put-ins. Web, phone and server. Nothing stored changes, and there's
+nothing to run. Decisions: D756 to D758.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A launch nobody named** | "Southeast side launch, 2 of 3" | "Alton Bay launch"; "Meredith Bay launch, by Weirs Beach" |
+| **One launch in two places** | a name each on the map, in the list and in the report | the server's one name |
+| **An answer to a finding** | the box jumped, and nothing showed | it stays, and the answer shows as pressed |
+| **Mud, a lot not plowed, a full lot** | "Still blocked / It's open" | "Still true / Not any more" |
+| **Three buttons on your own finding, on a phone** | two rows | one |
+| **A finding's time** | "said Today · 11:40 AM" | "said today · 11:40 AM" |
+| **A report whose put-in is kept back** | its author read that where they got on is hidden | that, and what they wrote about it, where they wrote any |
+| **"Somewhere else"** | lit with nothing picked; on a phone, missing from the list | lit once a spot is down; always there |
+| **A chosen name on the small map** | cut off at the edge | on the side with room, on two lines if it's long |
+| **A put-in from reports, under a mouse** | its name | and "From skaters' reports" |
+| **A pressed mark's name** | see-through | on solid ground |
+
+**How many shared a name.** Measured on a copy of August's import, so the numbers are near and not exact: 3,539 launches on 1,412 lakes,
+2,769 of them with no name.
+
+| | Launches that share a name with another on their lake | Lakes |
+| --- | --- | --- |
+| **Before** | 1,442 | 189 |
+| **Before, with those standing together counted once** | 598 of 2,751 | 101 |
+| **Now** | 30 of 2,751 | 8 |
+
+The ten worst, by the second of those rules and now: Lake Champlain 84 to 0, Bow Lake 41 to 8, Lake George 37 to 0, Sebago 31 to 2,
+Schroon 27 to 0, Eel Pond 21 to 3, Fourth Machias 15 to 3, Winnipesaukee 14 to 0, Great Pond 14 to 5, Mooselookmeguntic 13 to 0. Those
+left are docks along one shore, with no bay, town or landmark between them.
+
+**Why the box jumped.** The findings of one report are made at one moment, and the sort left those in the order the index gave them, which is
+when they lapse. An answer moves that. The card could jump too: an answer can change which way in is the one to use.
+
+**What it reads.** A lake's launches, its landmarks, the bays they're in and its towns, once a query each. A page of cards stops at 3,000
+rows, and past that a launch goes by its own name or its side.
+
+**A lake with no launches** and only spots from reports heads each card with the spot's name, and no longer with "Where skaters put in".
+
+**Not done.** **The group email adds the town after the name** ("Wolfeboro launch, Wolfeboro, NH"): `groupShares.ts` was open elsewhere.
+**Map data's own spelling shows**: "Wolfboro Bay launch". **Not tried:** a real phone.
+
 ### 8.66 Back keeps your place (2027-01-01)
 
 From the scouts' *R361* and four fix checks. Web, and one read on the server. Nothing stored changes, and there's nothing to run.

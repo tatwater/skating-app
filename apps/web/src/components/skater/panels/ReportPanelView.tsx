@@ -2,6 +2,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCircleInfo } from '@fortawesome/sharp-light-svg-icons';
 import {
   ACCESS_KEPT_BACK,
+  ACCESS_KEPT_BACK_WITH_LINE,
   MOVED_THEN_TAKEN_BACK,
   type ThinIceWarning,
   type WordChip,
@@ -336,7 +337,11 @@ export function ReportPanelView({
           <CardSection label="Getting there">
             {data.access !== null && <AccessFoundList {...data.access} />}
             {data.accessKeptBack && (
-              <p className="m-0 text-assist leading-body text-fg2">{ACCESS_KEPT_BACK}</p>
+              <p className="m-0 text-assist leading-body text-fg2">
+                {(data.access?.notes.length ?? 0) > 0
+                  ? ACCESS_KEPT_BACK_WITH_LINE
+                  : ACCESS_KEPT_BACK}
+              </p>
             )}
           </CardSection>
         )}

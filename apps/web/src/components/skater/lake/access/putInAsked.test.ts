@@ -9,11 +9,15 @@ describe('hasPutInCard (D745)', () => {
   const spot = { coord: ELSEWHERE, source: 'derived' };
 
   it('is true of a launch the tab lists, and not of a spot from reports beside one', () => {
-    const access = { putIns: [{ coord: LAUNCH }] };
+    const access = { putIns: [{ id: 'l', coord: LAUNCH }] };
     expect(hasPutInCard(access, launch)).toBe(true);
     expect(hasPutInCard(access, spot)).toBe(false);
+    // A dock beside one the tab lists has no card of its own.
+    const dock = { id: 'd', sameAs: 'e', coord: LAUNCH };
+    const marina = { putIns: [{ id: 'e', coord: ELSEWHERE }, dock] };
+    expect(hasPutInCard(marina, launch)).toBe(false);
     // A bay is open and the launch is outside it.
-    expect(hasPutInCard({ putIns: [{ coord: ELSEWHERE }] }, launch)).toBe(false);
+    expect(hasPutInCard({ putIns: [{ id: 'e', coord: ELSEWHERE }] }, launch)).toBe(false);
   });
 
   it('is true of a spot from reports where the lake has no launch, since the tab lists those instead', () => {

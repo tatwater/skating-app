@@ -66,7 +66,7 @@ import { loadFavorites, type ViewerFavorites } from '../waterBodyFavorites';
 import { getCurrentProfile } from './auth';
 import { publicAuthor } from './authorView';
 import { photoVisible } from './photoAccess';
-import { type LaunchLandmarks, launchNameOf } from './putInNames';
+import { type LaunchNamesRead, launchNameOf, launchNamesRead } from './putInNames';
 import { type MarksCache, marksCache, rowMarks } from './reportMarks';
 import { type BlockSets, canSeePutIn, loadBlockSets, profileAccess } from './reportVisibility';
 import { bodyWeatherCell, subAreaWeatherCell } from './sampling';
@@ -197,8 +197,8 @@ export interface FeedCardCaches {
   viewer?: Doc<'profiles'> | null;
   /** A put-in's display name, per put-in id; `null` caches one that is gone or hidden (B03 §11). */
   putInNames?: Map<string, string | null>;
-  /** The landmarks read to name the unnamed ones, by lake. */
-  launchLandmarks?: LaunchLandmarks;
+  /** The launches named so far, by lake. */
+  launchNames?: LaunchNamesRead;
   /** Each lake and its clock, for what a report's author marked there that day (D655). */
   marks?: MarksCache;
 }
@@ -378,12 +378,12 @@ async function putInNameFor(
   if (!caches.putInNames) caches.putInNames = new Map();
   let name = caches.putInNames.get(r.putInId);
   if (name === undefined) {
-    caches.launchLandmarks ??= new Map();
-    const landmarks = caches.launchLandmarks;
+    caches.launchNames ??= launchNamesRead();
+    const names = caches.launchNames;
     const putIn = await ctx.db.get(r.putInId);
     name =
       putIn && putIn.status === 'visible'
-        ? ((await launchNameOf(ctx, putIn, body.doc?.interiorPoint, landmarks)) ?? null)
+        ? ((await launchNameOf(ctx, putIn, body.doc?.interiorPoint, names)) ?? null)
         : null;
     caches.putInNames.set(r.putInId, name);
   }

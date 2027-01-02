@@ -1,5 +1,5 @@
 import { Dialog } from '@base-ui/react/dialog';
-import { ACCESS_KEPT_BACK, ACCESS_KEPT_BACK_STAFF } from '@skating/core';
+import { ACCESS_KEPT_BACK_STAFF, ACCESS_KEPT_BACK_WITH_LINE } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, within } from 'storybook/test';
 
@@ -82,7 +82,9 @@ async function expectPlaced(root: HTMLElement) {
     await expect(report.scrollWidth).toBeLessThanOrEqual(report.clientWidth + 1);
   }
   await expect(within(at('A spot placed by hand')).getByText(LINE)).toBeVisible();
-  await expect(within(at('Kept back, to its author')).getByText(ACCESS_KEPT_BACK)).toBeVisible();
+  await expect(
+    within(at('Kept back, to its author')).getByText(ACCESS_KEPT_BACK_WITH_LINE),
+  ).toBeVisible();
   await expect(within(at('Kept back, to staff')).getByText(ACCESS_KEPT_BACK_STAFF)).toBeVisible();
 }
 

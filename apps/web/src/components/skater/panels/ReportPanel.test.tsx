@@ -1,5 +1,6 @@
 import {
   ACCESS_KEPT_BACK,
+  ACCESS_KEPT_BACK_WITH_LINE,
   ACCIDENT_COMMENT_NOTE,
   ACCIDENT_MARK,
   ACCIDENT_OUTCOME_LABELS,
@@ -1244,34 +1245,6 @@ describe('ReportPanel', () => {
       /^Parked at Church lot$/,
     );
     parked.unmount();
-    // One with no name is told by where it is, once that's known.
-    fakes.queries.set('accessAlerts:forReport', {
-      places: [],
-      notes: [],
-      parkedAt: { id: 'lot1', name: null },
-    });
-    const waiting = renderPanel();
-    await screen.findByText('Black ice to the islands');
-    expect(screen.queryByText(/Parked/)).toBeNull();
-    waiting.unmount();
-    fakes.queries.set('landmarks:listForBody', [
-      { id: 'l1', name: 'Shakoma Beach', point: { lat: 43.6, lng: -72.1 } },
-    ]);
-    fakes.queries.set('accessPoints:accessForBody', {
-      putIns: [],
-      parking: [{ id: 'lot1', coord: { lat: 43.6, lng: -72.1 } }],
-    });
-    // Nor before the lake's outline is in, which is what it's told by where no place is near.
-    const lake = fakes.queries.get('waterBodies:get');
-    fakes.queries.delete('waterBodies:get');
-    const outline = renderPanel();
-    await screen.findByText('Black ice to the islands');
-    expect(screen.queryByText(/Parked/)).toBeNull();
-    outline.unmount();
-    fakes.queries.set('waterBodies:get', lake);
-    const unnamed = renderPanel();
-    await screen.findByText('Parked at the lot near Shakoma Beach');
-    unnamed.unmount();
     // Where they got on comes first; kept to themselves, it says who that leaves.
     fakes.queries.set('accessAlerts:forReport', {
       places: [{ name: 'State launch', reasons: ['plank_needed'] }],
@@ -1299,22 +1272,14 @@ describe('ReportPanel', () => {
     expect(document.querySelector('[data-slot="access-found"]')).toBeNull();
   });
 
-  it.each([
-    ['its lake’s named places', 'landmarks:listForBody'],
-    ['its lake’s lots', 'accessPoints:accessForBody'],
-  ])('stays up, and says they parked, when %s can’t be read', async (_, query) => {
+  it('stays up, and says they parked, when its lake’s named places can’t be read', async () => {
     seed();
     fakes.queries.set('accessAlerts:forReport', {
       places: [],
       notes: [],
       parkedAt: { id: 'lot1', name: null },
     });
-    fakes.queries.set('landmarks:listForBody', []);
-    fakes.queries.set('accessPoints:accessForBody', {
-      putIns: [],
-      parking: [{ id: 'lot1', coord: { lat: 43.6, lng: -72.1 } }],
-    });
-    fakes.queries.set(query, new Error('Could not find public function'));
+    fakes.queries.set('landmarks:listForBody', new Error('Could not find public function'));
     renderPanel();
     expect(await screen.findByText(/^Parked at /)).toBeInTheDocument();
     expect(screen.getByText('Black ice to the islands')).toBeInTheDocument();
@@ -1334,6 +1299,20 @@ describe('ReportPanel', () => {
     expect(await view('u1')).toBe(false);
     expect(await view('mod', false)).toBe(false);
     expect(await view(null, false)).toBe(false);
+  });
+
+  it('tells its author that the line they wrote is kept back too', async () => {
+    seed({ showPutIn: false });
+    fakes.queries.set('profiles:current', { _id: 'u1' });
+    fakes.queries.set('accessAlerts:forReport', {
+      places: [],
+      notes: ['The pull-off past the bridge.'],
+      hidden: true,
+    });
+    renderPanel();
+    expect(await screen.findByText('The pull-off past the bridge.')).toBeInTheDocument();
+    expect(screen.getByText(ACCESS_KEPT_BACK_WITH_LINE)).toBeInTheDocument();
+    expect(screen.queryByText(ACCESS_KEPT_BACK)).toBeNull();
   });
 
   it('warns of one thin spot on a thicker lake, whoever its author says it is for', async () => {

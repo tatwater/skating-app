@@ -12,7 +12,6 @@ import {
   partsToOffer,
   patchPart,
   patchWhere,
-  pinWords,
   type SheetReport,
   sectorLabel,
   type Where,
@@ -43,9 +42,9 @@ import { SheetChip } from './SheetChip';
 import { SpotSize } from './SpotSize';
 import { SHEET_CLIP } from './sheetFrame';
 import { useSheetLayer } from './sheetLayers';
-import { useBayBehind, useFromBay } from './useBayBehind';
+import { useBayBehind, useReportLake } from './useBayBehind';
 import { useMovedSightings } from './useMovedSightings';
-import { type SheetBody, useSheetBody } from './useSheetBody';
+import type { SheetBody } from './useSheetBody';
 import { withoutMapWords } from './withoutMap';
 
 /** What the map is asked for, and how to answer it. */
@@ -146,7 +145,7 @@ function pickedWords(mode: ConsoleMode, pending: Pending, body: SheetBody | null
   if (placed === null || !('pinId' in placed) || body === null) return SPOT_PICKED;
   const among = mode.kind === 'lot' ? body.parking : putInPins(body);
   const pin = among.find((p) => p.id === placed.pinId);
-  return pin === undefined ? SPOT_PICKED : pinWords(pin, among, body);
+  return pin?.name ?? SPOT_PICKED;
 }
 
 /** The marks the frame's map draws for a question, with the pending answer among them. */
@@ -220,7 +219,7 @@ interface PlacingProps {
  * it is up, so there are the region map and this one, never a third.
  */
 export function PlacingFrame(props: PlacingProps) {
-  const body = useFromBay(useSheetBody(props.report.sheet.waterBodyId), props.report.bayId);
+  const body = useReportLake(props.report);
   const moved = useMovedSightings();
   return <PlacingFrameView {...props} body={body} moved={moved} />;
 }

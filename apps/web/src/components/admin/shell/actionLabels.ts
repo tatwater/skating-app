@@ -133,9 +133,9 @@ const VERB: Record<AuditAction, string> = {
   hide_accident_outcome: 'Stopped showing how everyone is on {t}',
   // T0 PLACEHOLDER (B01-5e): words for the copy pass; the photos slice's web builder settles it.
   purge_photo: 'Deleted the file of {t}',
-  // The skater's own button, quoted: "open" alone would read as the alert reopened, when their word
-  // closed it and released the pin.
-  author_resolve_access_alert: 'The reporter said “It’s open” on a pinned access alert',
+  // Not their button, quoted: it reads “It’s open” or “Not any more” by what the alert is of. “Open”
+  // alone would read as the alert reopened, when their word closed it and released the pin.
+  author_resolve_access_alert: 'The reporter said a pinned access alert has cleared',
   set_posted_access: 'Set the posted rules',
   set_satellite_imagery: 'Set the satellite link',
   set_public_access: 'Ruled on public access',

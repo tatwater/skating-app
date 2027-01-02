@@ -1070,6 +1070,32 @@ describe('MapMarksLayer', () => {
       expect(plate()).toBeNull();
     });
 
+    it('a mouse on one from skaters’ reports is told so, as a finger is (D758)', () => {
+      render(
+        <MapMarksLayer
+          map={fakeMap().map}
+          labels={[]}
+          putIns={[
+            { id: 'r', lng: 2, lat: 2, name: 'South side launch', fromReports: true },
+            { id: 's', lng: 1, lat: 1, name: 'Far ramp' },
+          ]}
+          hazards={[]}
+          onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
+        />,
+      );
+      const point = (name: string) =>
+        fireEvent.pointerEnter(screen.getByRole('img', { name }), { pointerType: 'mouse' });
+      point('Put-in: South side launch');
+      expect(document.querySelector('[data-slot="map-hover-plate"]')).toHaveTextContent(
+        /South side launch\s*From skaters’ reports$/,
+      );
+      point('Put-in: Far ramp');
+      expect(document.querySelector('[data-slot="map-hover-plate"]')).toHaveTextContent(
+        /^Put-in\s*Far ramp$/,
+      );
+    });
+
     describe('under a finger', () => {
       const wasMedia = window.matchMedia;
       beforeEach(() => {

@@ -196,8 +196,8 @@ export function isHikeIn(kind: ApproachKind | undefined): boolean {
  * gives a bearing that is noise.
  *
  * In the eight words people say. It had sixteen points, as letters, so that two launches on one side of a
- * narrow lake had different names; "SSE launch" told them apart for nobody who reads it out loud. Where two
- * are listed together and read alike, the list says which is which (`pinNames`).
+ * narrow lake had different names; "SSE launch" told them apart for nobody who reads it out loud. Two on
+ * one lake that would read alike are told apart where they're named (`launchNames`).
  */
 export function compassSideLabel(point: LatLng, interiorPoint: LatLng): string {
   const side = COMPASS_WORDS[compassSectorFor(bearingDegrees(interiorPoint, point))];
@@ -213,6 +213,16 @@ const NEVER_A_LAUNCH_AT: ReadonlySet<LandmarkKind> = new Set(['island']);
 /** What a launch's name asks of a landmark. */
 export type LaunchLandmark = Pick<SheetLandmark, 'name' | 'point' | 'kind'>;
 
+/** The landmark a launch or a lot stands at: as near as a tap takes one's name, and never an island. */
+export const nearLaunch = (
+  point: LatLng,
+  landmarks: readonly LaunchLandmark[],
+): LaunchLandmark | null =>
+  nearestLandmark(
+    point,
+    landmarks.filter(({ kind }) => !NEVER_A_LAUNCH_AT.has(kind)),
+  );
+
 /** A landmark that's named as the launch itself, so "launch" after it would say it twice. */
 const NAMED_AS_LAUNCH = /\b(?:launch|ramp|landing|access|put-?in)$/i;
 
@@ -224,10 +234,7 @@ export function landmarkLaunchLabel(
   point: LatLng,
   landmarks: readonly LaunchLandmark[],
 ): string | null {
-  const near = nearestLandmark(
-    point,
-    landmarks.filter(({ kind }) => !NEVER_A_LAUNCH_AT.has(kind)),
-  );
+  const near = nearLaunch(point, landmarks);
   if (near === null) return null;
   return NAMED_AS_LAUNCH.test(near.name.trim()) ? near.name.trim() : `${near.name.trim()} launch`;
 }
