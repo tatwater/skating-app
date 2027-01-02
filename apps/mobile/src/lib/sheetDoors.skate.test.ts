@@ -1,3 +1,4 @@
+import { type PostSheet, type ReportSheetState, toReportInput } from '@skating/core';
 import { getFunctionName } from 'convex/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -68,6 +69,34 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('the edit door', () => {
+  const point = { lat: 43.6, lng: -72.1 };
+  const opened = async (report: Record<string, unknown>) => {
+    wire.answers = {
+      'reports:get': async () => ({
+        _id: 'r1',
+        waterBodyId: 'lake1',
+        skateEndTime: NOW,
+        iceTypes: [],
+        surfaceTags: [],
+        photoIds: [],
+        hazardIdsCreated: [],
+        point,
+        ...report,
+      }),
+      'posts:getForReport': async () => null,
+      'waterBodies:get': async () => null,
+    };
+    const sheet = (await openDoor({ edit: 'r1', at: '1' }, undefined, NOW)) as PostSheet;
+    return toReportInput(sheet.reports[0]?.sheet as ReportSheetState);
+  };
+
+  it('opens with where they got on only when they said, and never the lake’s own middle (D746)', async () => {
+    expect((await opened({ pointPlaced: true })).point).toEqual(point);
+    expect(await opened({})).not.toHaveProperty('point');
+  });
 });
 
 describe('the skate door', () => {
