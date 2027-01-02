@@ -5,7 +5,7 @@ import type { CamAskProps } from './camAskWords';
 import { FlagCard } from './FlagCard';
 
 /**
- * *What's wrong?* with a camera (board 6.1): one of four things, with a note if they like, for a
+ * *What's wrong?* with a camera (board 6.1): one of a few things, with a note if they like, for a
  * moderator. *It's my camera* is no flag: it turns this card into the owner's own form.
  *
  * What they've already told us is said over the reasons, with the way to take it back (D671). Flagging

@@ -327,6 +327,9 @@ describe('its health', () => {
     });
     expect(marks(OFF).Answers).toBe('!no answer');
     expect(marks(FLAGGED)['Flags from skaters']).toBe('!2 open');
+    // News and no trouble: no mark of it.
+    expect(marks({ ...LINK, saysBack: true })['Flags from skaters']).toBe('says it’s back');
+    expect(camState({ ...LINK, saysBack: true }, NOW)).toEqual(camState(LINK, NOW));
     const open = (trouble: StaffCam['troubles'][number]['trouble']) => ({
       ...SHOWING,
       troubles: [{ trouble, startedAt: NOW - HOUR }],

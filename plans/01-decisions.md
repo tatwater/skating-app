@@ -18396,10 +18396,8 @@ sends it again.
 - **The checker keeps trying,** and it comes back by itself. Only staff remove one for good.
 - **Only where we check it** (2027-01-02, the governor). A camera we link to, or can't check, comes back when staff say so, and
   nothing a skater reads promises more.
-- **A camera with no lake in view is kept for staff only,** with the reason, so a suggestion of it is
-  recognized.
-- **A camera with no lake in view is kept for staff only,** with the reason, so a suggestion of it is
-  recognized.
+- **A skater can say one of those is back** (2027-01-02, the founder). "It's back" is in *Something's wrong* there, first. Staff get it in
+  the Inbox and decide, and it never counts as trouble with the camera.
 - **A camera with no lake in view is kept for staff only,** with the reason, so a suggestion of it is
   recognized.
 

@@ -360,7 +360,7 @@ export type HealthMark = { label: string; value: string; warn?: boolean };
 export function healthMarks(cam: StaffCam, at: number, timeZone?: string): HealthMark[] {
   const flags: HealthMark = {
     label: 'Flags from skaters',
-    value: cam.openFlags === 0 ? 'none' : `${cam.openFlags} open`,
+    value: cam.openFlags > 0 ? `${cam.openFlags} open` : cam.saysBack ? 'says it’s back' : 'none',
     ...(cam.openFlags > 0 && { warn: true }),
   };
   if (!cam.canCheck) return [flags];

@@ -18,7 +18,12 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { FLAGGING_RESTRICTED, NOT_A_REASON_FOR_IT, NOTHING_TO_FLAG } from './contentFlags';
+import {
+  CAMERA_NOT_OFF,
+  FLAGGING_RESTRICTED,
+  NOT_A_REASON_FOR_IT,
+  NOTHING_TO_FLAG,
+} from './contentFlags';
 import { CAMERA_ALREADY_GONE } from './lakeCamsAsks';
 import { bodiesOfTarget } from './lib/bodyLibrary';
 import { CAMERA_REASONS } from './lib/enums';
@@ -160,6 +165,75 @@ describe('a flag on a camera', () => {
     await expect(
       ana.as.mutation(api.lakeCamsAsks.flag, { cameraId, reason: 'my_camera' as never }),
     ).rejects.toThrow();
+  });
+
+  describe('“It’s back”', () => {
+    const LINK: Partial<Row> = { source: { kind: 'link' } };
+    const OFF: Partial<Row> = { saidOff: { at: NOW } };
+
+    test('only of one that’s off and that we don’t check', async () => {
+      const { t, ana, waterBodyId, cameraId } = await world();
+      const back = (id: Id<'lakeCams'>) =>
+        ana.as.mutation(api.lakeCamsAsks.flag, { cameraId: id, reason: 'its_back' });
+      // One we check, off or not, comes back by itself.
+      await expect(back(cameraId)).rejects.toThrow(CAMERA_NOT_OFF);
+      const upLink = await addCamera(t, waterBodyId, LINK);
+      await expect(back(upLink)).rejects.toThrow(CAMERA_NOT_OFF);
+      // By the door every flag uses, too.
+      await expect(
+        ana.as.mutation(api.contentFlags.flag, {
+          targetType: 'lakeCam',
+          targetId: upLink,
+          reason: 'its_back',
+        }),
+      ).rejects.toThrow(CAMERA_NOT_OFF);
+      await expect(
+        back(await addCamera(t, waterBodyId, { ...LINK, ...OFF, ...HIDE })),
+      ).rejects.toThrow('isn’t');
+      // Taken down to its link, and then said to be off: nobody checks that one either.
+      await back(await addCamera(t, waterBodyId, { ...REFUSED, ...OFF }));
+      await back(await addCamera(t, waterBodyId, { ...LINK, ...OFF }));
+      // A stream we have no words for never shows, and we never look.
+      await back(
+        await addCamera(t, waterBodyId, {
+          source: { kind: 'youtube', channelId: `UC${'a'.repeat(22)}`, matchWords: [] },
+        }),
+      );
+    });
+
+    test('goes to the Inbox once, changes nothing for skaters, and isn’t trouble', async () => {
+      const { t, ana, admin, waterBodyId, row } = await world();
+      const cameraId = await addCamera(t, waterBodyId, { ...LINK, ...OFF });
+      const back = () => ana.as.mutation(api.lakeCamsAsks.flag, { cameraId, reason: 'its_back' });
+      const flagId = await back();
+      expect(await back()).toBe(flagId);
+      const { rows } = await admin.as.query(api.inbox.listPage, {
+        lane: 'contentFlags',
+        pageSize: 10,
+      });
+      expect(rows).toMatchObject([{ kind: 'flag', reasons: ['its_back'], memberCount: 1 }]);
+      const seen = async () =>
+        (await ana.as.query(api.lakeCams.listForBody, { waterBodyId })).cams.find(
+          (c) => c._id === cameraId,
+        )?.shows.as;
+      expect(await seen()).toBe('off');
+      const staffs = async () =>
+        (await admin.as.query(api.lakeCamsStaff.list, { filter: 'all' })).cams.find(
+          (c) => c._id === cameraId,
+        );
+      expect(await staffs()).toMatchObject({ openFlags: 0, saysBack: true, needsALook: false });
+      // With a complaint beside it, the complaint is what counts.
+      await ana.as.mutation(api.lakeCamsAsks.flag, { cameraId, reason: 'wrong_place' });
+      expect(await staffs()).toMatchObject({ openFlags: 1, saysBack: true, needsALook: true });
+      // Staff turn it on, and close it like any other.
+      await admin.as.mutation(api.lakeCamsStaff.sayOn, { cameraId });
+      expect(await seen()).toBe('link');
+      const { item } = await admin.as.query(api.inbox.item, { ref: `flag:${flagId}` });
+      const { itemId } = item as { itemId: Id<'inboxItems'> };
+      await admin.as.mutation(api.inboxWrites.fixedFlags, { itemId });
+      expect(await row(flagId)).toMatchObject({ status: 'actioned' });
+      expect(await staffs()).toMatchObject({ openFlags: 0, saysBack: false, needsALook: false });
+    });
   });
 
   test('is a flag like any other: nobody’s content, in the Inbox with its lake, dismissed there', async () => {

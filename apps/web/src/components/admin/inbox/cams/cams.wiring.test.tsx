@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,10 +13,12 @@ import type { TicketItem } from '../handlers/Ticket/ticketModel';
 import { LANES } from '../list/inboxFixtures';
 import { harness as h, installInboxRouteMocks, must, resetHarness } from '../testing/routeHarness';
 import {
+  BACK_FLAG,
   HOME_FLAG,
   MOREY_CAM,
   MOREY_DOWN,
   MOREY_HIDDEN,
+  MOREY_OFF,
   OWNER_EMAILED,
   OWNER_EMAILED_PICKED,
   OWNER_IN_APP,
@@ -274,6 +276,27 @@ describe('a flag on a camera', () => {
     expect(within(pane()).getByRole('link', { name: 'Move its pin' })).toBeVisible();
     expect(within(pane()).queryByRole('link', { name: 'Turn it' })).toBeNull();
     expect(pane()).not.toHaveTextContent('press Fixed');
+  });
+
+  it('one that says it’s back leads to the camera, and says what to press there and after', () => {
+    h.answers['lakeCamsStaff:get'] = () => MOREY_OFF;
+    mount(BACK_FLAG);
+    expect(pane()).toHaveTextContent('A skater says it’s back');
+    const link = within(pane()).getByRole('link', { name: 'Open it to turn it on' });
+    expect(link.getAttribute('href')).toContain(`/admin/body/${MOREY_OFF.waterBodyId}`);
+    expect(link.getAttribute('href')).toContain(MOREY_OFF._id);
+    expect(pane()).toHaveTextContent('press It’s on again');
+    expect(pane()).not.toHaveTextContent('Once it’s right');
+  });
+
+  it('once it’s on again, says to press Fixed; hidden since, says neither', () => {
+    h.answers['lakeCamsStaff:get'] = () => MOREY_DOWN;
+    mount(BACK_FLAG);
+    expect(pane()).toHaveTextContent('It’s on again here. Press Fixed');
+    cleanup();
+    h.answers['lakeCamsStaff:get'] = () => MOREY_HIDDEN;
+    mount(BACK_FLAG);
+    expect(pane()).not.toHaveTextContent(/on again/);
   });
 
   it('a camera deleted while the flag was open says so', () => {

@@ -225,7 +225,10 @@ export interface StaffCamRow {
   /** Opens in the last seven days, today's so far among them. Never who. */
   opensThisWeek: number;
   openTroubles: number;
+  /** Of what skaters say is wrong with it. One that says it's back is `saysBack`. */
   openFlags: number;
+  /** A skater says it's on again, and staff haven't answered: news, and no trouble. */
+  saysBack: boolean;
   /** A guess at its place is still to check. */
   notCheckedYet: boolean;
   needsALook: boolean;
@@ -294,18 +297,26 @@ const openTroublesOf = (ctx: QueryCtx, id: Id<'lakeCams'>) =>
     .withIndex('by_camera_ended', (q) => q.eq('cameraId', id).eq('endedAt', undefined))
     .take(50);
 
-async function openFlagsOn(ctx: QueryCtx, id: Id<'lakeCams'>): Promise<number> {
-  let open = 0;
+async function openFlagsOn(
+  ctx: QueryCtx,
+  id: Id<'lakeCams'>,
+): Promise<Pick<StaffCamRow, 'openFlags' | 'saysBack'>> {
+  let openFlags = 0;
+  let saysBack = false;
   for (const status of OPEN_FLAG_STATUSES) {
     const rows = await ctx.db
       .query('contentFlags')
       .withIndex('by_target_status_reason', (q) =>
         q.eq('targetType', CAMERA_FLAG_TARGET).eq('targetId', id).eq('status', status),
       )
+      // From the last reason back: `its_back` is the first, so however many say that, a complaint is counted.
+      .order('desc')
       .take(FLAGS_COUNTED);
-    open += rows.length;
+    const wrong = rows.filter(({ reason }) => reason !== 'its_back').length;
+    openFlags += wrong;
+    saysBack ||= rows.length > wrong;
   }
-  return open;
+  return { openFlags, saysBack };
 }
 
 /**
@@ -330,7 +341,7 @@ async function staffRows(
       const state = await stateOf(ctx, _id);
       const shown = cameraStanding(rightsOf(camera)) === 'play';
       const troubles = await openTroublesOf(ctx, _id);
-      const openFlags = await openFlagsOn(ctx, _id);
+      const { openFlags, saysBack } = await openFlagsOn(ctx, _id);
       const pace: CameraPace =
         shown && source.kind === 'still'
           ? cameraPace(state?.changedAt, state?.usualIntervalMs, now)
@@ -347,6 +358,7 @@ async function staffRows(
         opensThisWeek: opens(_id),
         openTroubles: troubles.length,
         openFlags,
+        saysBack,
         notCheckedYet: hasUncheckedPlacement(camera),
         needsALook: needsALook({ openFlags, pace, unchecked, troubles }, now),
         stands:

@@ -176,6 +176,7 @@ export const REASON_CHIP: Readonly<Record<Doc<'contentFlags'>['reason'], string>
   no_public_access: 'no public access',
   not_their_photo: 'not their photo',
   other: 'other',
+  its_back: 'says it’s back',
   wrong_place: 'wrong place',
   points_another_way: 'points another way',
   not_this_lake: 'not this lake',

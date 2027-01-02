@@ -482,6 +482,10 @@ describe('down, hidden, off and gone', () => {
     cams = [{ ...LINK, camera: { ...LINK.camera, saidOff: { at: CAM_NOW } } }];
     draw();
     expect(screen.getByText(`${dayMonthYear(CAM_NOW)}, by staff`)).toBeInTheDocument();
+    expect(screen.queryByText('One says it’s back')).toBeNull();
+    cams = cams.map((cam) => ({ ...cam, saysBack: true }));
+    draw();
+    expect(screen.getByText('One says it’s back')).toBeInTheDocument();
     await waitFor(() => expect(button(/It’s on again/)).toBeEnabled());
     fireEvent.click(button(/It’s on again/));
     await waitFor(() => expect(sent('sayOn')).toHaveLength(1));

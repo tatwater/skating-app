@@ -363,6 +363,16 @@ describe('what’s pressed', () => {
     expect(pane()).toHaveTextContent('There are 2 open flags on it.');
     expect(within(pane()).queryByRole('link', { name: /Read what they said/ })).toBeNull();
   });
+
+  it('leads from “it’s back” to it too, and doesn’t call that a flag', () => {
+    h.answers['lakeCamsAsks:openFlag'] = () => 'fl_back';
+    Object.assign(h.answers, { 'lakeCamsStaff:get': () => ({ ...OFF, saysBack: true }) });
+    h.search = { cam: OFF._id };
+    mount();
+    expect(pane()).toHaveTextContent('A skater says it’s back.');
+    expect(pane()).not.toHaveTextContent('open flag');
+    expect(within(pane()).getByRole('link', { name: /Read what they said/ })).toBeVisible();
+  });
 });
 
 describe('the two jobs’ runs', () => {

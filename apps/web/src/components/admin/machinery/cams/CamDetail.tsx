@@ -167,11 +167,13 @@ export function CamDetail({
             sub={opensRank(cams, cam)}
           />
         </StatGrid>
-        {cam.openFlags > 0 && (
-          <Note data-slot="cam-flagged" tone="warn">
-            {cam.openFlags === 1
-              ? 'There’s an open flag on it. '
-              : `There are ${cam.openFlags} open flags on it. `}
+        {(cam.openFlags > 0 || cam.saysBack) && (
+          <Note data-slot="cam-flagged" {...(cam.openFlags > 0 && { tone: 'warn' })}>
+            {cam.openFlags > 0 &&
+              (cam.openFlags === 1
+                ? 'There’s an open flag on it. '
+                : `There are ${cam.openFlags} open flags on it. `)}
+            {cam.saysBack && 'A skater says it’s back. '}
             {flagsLink !== null && (
               <Button
                 variant="link"

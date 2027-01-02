@@ -258,6 +258,7 @@ export const FLAG_TARGET_TYPES = [
  * the two lists together.
  */
 export const CAMERA_REASONS = [
+  'its_back',
   'wrong_place',
   'points_another_way',
   'not_this_lake',

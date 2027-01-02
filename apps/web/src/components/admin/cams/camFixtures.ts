@@ -36,6 +36,7 @@ export function staffCam(
     openTroubles: 0,
     openFlags: 0,
     notCheckedYet: true,
+    saysBack: false,
     needsALook: false,
     stands: {
       point: { lat: 43.6241, lng: -72.1358 },

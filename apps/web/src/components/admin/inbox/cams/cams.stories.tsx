@@ -19,10 +19,12 @@ import { resetInboxScroll } from '../list/InboxList';
 import { SAFETY_ROW } from '../list/inboxFixtures';
 import type { InboxItemView, InboxRowView } from '../list/inboxTypes';
 import {
+  BACK_FLAG,
   HOME_FLAG,
   MOREY_CAM,
   MOREY_DOWN,
   MOREY_HIDDEN,
+  MOREY_OFF,
   OWNER_EMAILED,
   OWNER_EMAILED_PICKED,
   OWNER_IN_APP,
@@ -278,3 +280,22 @@ export const HomeHidden: Story = { args: flagPage(HOME_FLAG, MOREY_HIDDEN) };
 /** The other three, each beside its fix. */
 export const WrongPlace: Story = { args: flagPage(PLACE_FLAGS) };
 export const WrongPlaceAtPhone: Story = { args: { ...flagPage(PLACE_FLAGS), ...PHONE } };
+
+/** A skater says one we can't check is back. Staff look, and turn it on from its lake. */
+export const SaysItsBack: Story = {
+  args: flagPage(BACK_FLAG, MOREY_OFF),
+  play: async ({ canvasElement }) => {
+    const view = await slot(canvasElement, 'flag-camera');
+    await expect(view).toHaveTextContent('A skater says it’s back');
+    await expect(within(view).getByText('Open it to turn it on')).toBeVisible();
+  },
+};
+export const SaysItsBackAtPhone: Story = {
+  args: { ...flagPage(BACK_FLAG, MOREY_OFF), ...PHONE },
+  play: async ({ canvasElement }) => {
+    await slot(canvasElement, 'flag-camera');
+    await expectNoSidewaysScroll(
+      must(canvasElement.querySelector<HTMLElement>('[data-slot="inbox-page"]')),
+    );
+  },
+};

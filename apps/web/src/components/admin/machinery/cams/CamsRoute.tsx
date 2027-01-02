@@ -177,7 +177,7 @@ function LoadedCam({
   const may = can('body.cameras');
   const { flag } = useConsoleReadSet({
     flag:
-      cam.openFlags > 0 && can('inbox.read')
+      (cam.openFlags > 0 || cam.saysBack) && can('inbox.read')
         ? read(api.lakeCamsAsks.openFlag, { cameraId: cam._id })
         : null,
   }).reads;

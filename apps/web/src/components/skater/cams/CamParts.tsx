@@ -276,7 +276,7 @@ function SaysNow({ cam: { shows, ownerName, checked }, now, picture, live }: Ope
     case 'link':
       return (
         <p className={cn(line, 'text-fg1')}>
-          This one only plays on the owner’s own site, so it opens in a new tab.
+          You can see this one on the owner’s site. It opens in a new tab.
         </p>
       );
     case 'off': {

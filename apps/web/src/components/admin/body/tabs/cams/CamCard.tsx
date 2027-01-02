@@ -174,6 +174,7 @@ export function CamCard({
                   },
                 ]
               : []),
+            ...(cam.saysBack ? [{ label: 'From skaters', value: 'One says it’s back' }] : []),
             ...(ownerNo !== undefined
               ? [
                   {

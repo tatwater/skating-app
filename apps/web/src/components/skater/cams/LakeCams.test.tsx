@@ -469,6 +469,9 @@ describe('a camera we only link to', () => {
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     expect(link).toHaveAccessibleName(/opens in a new tab/);
+    expect(pane()).toHaveTextContent(
+      'You can see this one on the owner’s site. It opens in a new tab.',
+    );
   });
 
   it('has the owner’s site beside a picture too', () => {
@@ -491,9 +494,10 @@ describe('a camera that’s off', () => {
 
   it('that we never look at isn’t said to come back by itself', () => {
     open([{ ...OFF, kind: 'youtube', checked: false }]);
-    expect(pane()).toHaveTextContent('We can’t check this one ourselves.');
-    // No form of ours takes that it's back on.
-    expect(pane()).not.toHaveTextContent(/keep checking|by itself|let us know/);
+    expect(pane()).toHaveTextContent(
+      'We can’t check this one ourselves. If it’s back, let us know.',
+    );
+    expect(pane()).not.toHaveTextContent(/keep checking|by itself/);
   });
 
   it('only until its first picture can be dated is new, and nowhere called off', () => {

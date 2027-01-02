@@ -95,7 +95,7 @@ export function offWords(
         lastSeenAt === null
           ? 'This camera is off.'
           : `This camera is off. Last seen ${lastSeenDay(lastSeenAt, now)}.`,
-      next: 'We can’t check this one ourselves.',
+      next: 'We can’t check this one ourselves. If it’s back, let us know.',
     };
   }
   // Not off as far as we know: its first picture is here, and could be years old.

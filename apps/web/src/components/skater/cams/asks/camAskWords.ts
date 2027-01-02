@@ -24,11 +24,18 @@ export type CamFlagReason = Exclude<CameraFlagReason, 'my_camera'>;
 
 /** In the order the form lists them. */
 export const CAM_REASONS: Readonly<Record<CamFlagReason, string>> = {
+  its_back: 'It’s back',
   wrong_place: 'It’s in the wrong place',
   points_another_way: 'It points another way',
   not_this_lake: 'It doesn’t show this lake',
   shows_a_home: 'It shows somebody’s home',
 };
+
+/** What can be said of this one. Only a camera that's off, and that we don't check, can be back. */
+export const reasonsFor = (cam: Pick<LakeCamView, 'shows' | 'checked'>): CamFlagReason[] =>
+  (Object.keys(CAM_REASONS) as CamFlagReason[]).filter(
+    (reason) => reason !== 'its_back' || (cam.shows.as === 'off' && !cam.checked),
+  );
 
 export const FLAG_FORM = {
   title: 'What’s wrong?',
@@ -38,6 +45,7 @@ export const FLAG_FORM = {
   cancel: 'Cancel',
   send: 'Send',
   sent: 'Thanks. We’ll take a look.',
+  sentBack: 'Thanks. We’ll take a look, and mark it on again if it is.',
   sentBefore: 'You’ve told us',
   /** Under a reason they've sent already, which a note is added to. */
   addsToIt: 'You’ve told us this one. What you write is added to it.',

@@ -307,6 +307,14 @@ async function serverTurn(ctx: QueryCtx, camera: Doc<'lakeCams'>, now: number): 
 export const mayVisit = (camera: Doc<'lakeCams'>): boolean =>
   cameraStanding(rightsOf(camera)) === 'play' && isChecked(camera.source);
 
+/** Whether a camera is off until somebody tells us: shown as off, and one we never check. */
+export const offTillWeHear = (camera: Doc<'lakeCams'>): boolean => {
+  const standing = cameraStanding(rightsOf(camera));
+  return standing === 'link'
+    ? camera.saidOff !== undefined
+    : standing === 'play' && !mayVisit(camera);
+};
+
 /**
  * How often the server of these cameras, which share a visit, has turned us away since it last sent a picture.
  * It sends them while any of them gets one. Otherwise it's the longest run of noes: one added since, or that

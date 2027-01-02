@@ -30,6 +30,8 @@ export type OwnerNoSource = (typeof OWNER_NO_SOURCES)[number];
 
 /** What somebody may say is wrong with a camera. `my_camera` opens the owner's form, never a flag. */
 export const CAMERA_FLAG_REASONS = [
+  /** One that's off and that we can't check is on again. News and not a complaint. */
+  'its_back',
   'wrong_place',
   'points_another_way',
   'not_this_lake',

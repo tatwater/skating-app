@@ -1172,7 +1172,7 @@ one directory behind an interface any watch maker can use.
 - B09-7 (*Quick start* for everyone, and connecting a watch from the report sheet, #325): *Connect* pressed in the sheet and followed through a real maker sign-in, then the draft found again from *New report* → [plan §26](./phases/B09-garmin-connection.md)
 
 ## Phase B10 — Lake cams: see the lake before you drive to it
-🟡 **In progress** 2027-01-01 · [plan](./phases/B10-lake-cams.md) · D731 D732 D733 D734 D735 D736 D737 D738 D739 D740 D741 D752 D759 D760
+🟡 **In progress** 2027-01-01 · [plan](./phases/B10-lake-cams.md) · D731 D732 D733 D734 D735 D736 D737 D738 D739 D740 D741 D752 D759 D761
 
 Public cameras that look at a lake, shown on the lake's page in our own viewer and marked on the map with
 the way each one points. Live video plays in YouTube's own player. Still pictures come from USGS, Vermont's

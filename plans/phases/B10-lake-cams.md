@@ -155,7 +155,7 @@ reliable says which lake a camera is on. Every camera we show has an owner we ca
 | --- | --- | --- |
 | **Live video** (YouTube) | YouTube's own player, which starts by itself without sound (§3.1) | "It starts live." and the channel's name. Never "Live" beside an open player, which can be dragged hours back without telling us: the list and the menu say that. While it waits for a press, that it was live when we last checked |
 | **Still picture** (USGS, roads, any owner who hasn't said no) | Our viewer, refreshed while open | How old the picture is, always |
-| **Link** (an owner who says no, a player we can't use, or a server that turns ours away) | A card with the name and place, and a button that opens the owner's page in a new tab | That it only plays on the owner's site |
+| **Link** (an owner who says no, a player we can't use, or a server that turns ours away) | A card with the name and place, and a button that opens the owner's page in a new tab | "You can see this one on the owner's site. It opens in a new tab." (the founder, 2027-01-02) |
 
 Nobody's yes is needed for a link, so a "no" never makes a camera disappear.
 
@@ -356,7 +356,7 @@ the new target type `lakeCam`, and is undone through `undo.run`. A refusal is a 
 | `get` | `cameraId` | `StaffCam \| null` |
 
 - `not_checked_yet` is core's `hasUncheckedPlacement`, the shakiest guess first (`shakiestGuess`). `staff_only` is
-  every camera skaters see nothing of. `needs_a_look` is core's `needsALook`: an open flag, a late picture,
+  every camera skaters see nothing of. `needs_a_look` is core's `needsALook`: an open flag (but not one that says it's back, which is a row's `saysBack`), a late picture,
   trouble (dark only after a week, `DARK_FOR_STAFF_MS`), or one we may show and can't check.
 - The counts are of every camera, whatever the filter. `youTubeSearchesToday` is over the last 24 hours: searches
   are the budget that runs out, and the only one written down.
@@ -388,7 +388,7 @@ changes.
 
 | Function | Takes | Lands as |
 | --- | --- | --- |
-| `flag` | `cameraId`, `reason`: a `CAMERA_FLAG_REASONS` but `my_camera`, `note?` | `contentFlags`, new target type `lakeCam` |
+| `flag` | `cameraId`, `reason`: a `CAMERA_FLAG_REASONS` but `my_camera`, `note?`. `its_back` only of a camera that's off and that we don't check | `contentFlags`, new target type `lakeCam` |
 | `itsMyCamera` | `cameraId`, `message` (may be empty), `wants: 'link_only' \| 'nothing'`, `replyTo?` | `supportTickets`, with a new optional `lakeCamId` and `replyToEmail` |
 | `suggest` | `waterBodyId`, `address`, `name?`, `point?`, `bearingDeg?`, `widthDeg?`, `note?` | `waterBodyRequests`, new kind `suggest_camera`, with an optional `camera` object |
 | `checkLink` (an action) | `waterBodyId`, `address` | Nothing. What the form says of a link before it's sent. YouTube isn't asked once 2,000 of the day's units are spent, and the form says what it does when YouTube doesn't answer |
@@ -733,7 +733,9 @@ cameras** (D731).
 1. **Two ways to ask.** Most owners won't have an account, so the public support page gets a *Camera
    owners* section with the support address. In the app, *Something's wrong* on an open camera asks *What's wrong?*:
    a wrong place, a wrong direction, the wrong lake, somebody's home, or *It's my camera*, which opens a short
-   form of its own. It's in that menu and not an option of its own (the founder, 2027-01-01).
+   form of its own. It's in that menu and not an option of its own (the founder, 2027-01-01). On a camera that's off and
+   that we don't check, *It's back* comes first (the founder, 2027-01-02). It goes to the Inbox like the rest, and staff turn
+   the camera on from its lake and press *Fixed*, or dismiss it. It changes nothing for skaters by itself.
 2. **Both land in the Inbox's Support lane,** where email to support already goes. A request from the app
    arrives with its camera attached; staff pick the camera for one that came by email.
 3. **Staff press *Take it down*, then check who asked.** A wrong takedown costs skaters one picture for a
@@ -1176,14 +1178,12 @@ with the camera.
 
 ### §14.5 — Left over from the last reviews (2027-01-02)
 
-- **A skater can't tell us a camera is back on.** With a choice for it under *Something's wrong*, the card for one we can't check can
-  say "If it's back on, let us know" again. The founder's to rule.
 - **A link remembers one old picture address,** and the console doesn't show it. Only an undo takes off a wrong one.
 - **Two people who send one picture with different times after it make two asks.** The second has to be declined once the first is approved.
 - **`Retry-After` isn't read.** It needs a field of its own from the request to the next visit.
 - **A new address on the same server starts the longer wait over,** and a road camera unhidden can skip its feed's once.
 - **A road feed we've slowed for still starts a run every 5 minutes,** which asks the feed nothing.
-- **Staff can't mark a stream we have no words for as off or on.** The launch list has none.
+- **Staff can't mark a stream we have no words for as off or on,** so "It's back" of one leaves them only its edit form. The launch list has none.
 
 ## §15 — A day back (D759)
 
