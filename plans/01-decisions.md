@@ -6110,7 +6110,10 @@ lands on the same layout.
 (bop around). A wizard satisfies neither. Three separate surfaces (form, essay, wizard) would drift
 and triple the test surface; one sheet pre-filled by three sources is one component.
 
-**Related:** D9, D23, D188, D189.
+**Amended by D784 (2027-01-02):** the website's sheet opens with three questions that never fold, *How did you see it?* first, and *When*
+comes before *Thickness*. The order is still one order.
+
+**Related:** D9, D23, D188, D189, D784.
 
 ## D188 — Two tiers of suggestion: what others implied stays a ghost, what the author wrote stays selected (A10)
 
@@ -19017,3 +19020,70 @@ still has it." With nothing written, it says nothing of it.
 **Not chosen:** taking them down for good, which a hide that's undone couldn't give back.
 
 **Related:** D217, D248, D742, D745, D756, D757, [`phase-B03`](./phases/B03-skater-web.md) §8.70.
+
+---
+
+## D783 — A report from the ice says how it was seen, how it was and who it's for before it posts from the website (B03; extends D189, D190)
+
+**Decided (founder, 2027-01-01, after the demo; where it's enforced is the builder's call).** Somebody who was on the ice answers all three questions at the top
+of the sheet before *Post*. Each says "Needed to post" until it's answered, so nobody finds out by being refused (*R46*).
+
+- **From shore or secondhand, nothing new is asked.** *How was it?* and *Who is it for?* are optional there, with the answers they offered
+  before.
+- **Only the website's sheet asks.** The server's minimum set (D189) is as it was. The phone app posts as it did, and so does
+  a post waiting for signal, or one already sent and sent again.
+- **Only a new report is asked.** An edit of a posted report saves without them. A draft begun before this opens, keeps its answers and is
+  stored as it was; posting it from the website asks for what's missing.
+- **A warning is never held back for them (D3).** A report that someone went through the ice, or that every measurement is thin, posts without
+  *How was it?* and *Who is it for?*, as D502 and D503 have it.
+
+**Not chosen:** the server refusing them. Every phone in use would stop posting until it was updated.
+
+**Related:** D3, D189, D190, D502, D503, D629, D784, [`phase-B03`](./phases/B03-skater-web.md) §8.75.
+
+---
+
+## D784 — *How did you see it?* comes first, in a group of three that never folds, and *When* comes before *Thickness* (B03; amends D187)
+
+**Decided (founder, 2027-01-01, after the demo).** The order on the website is *How did you see it?*, *How was it?*, *Who is it for?*; then *Someone went
+through the ice*, *When*, *Thickness*, *Hazards*, *Ice and surface*, *Snow*, *Access*, *Anything else*.
+
+- **The first question changes what the next two offer**, so it's asked before them.
+- **The three are one group, always open**, with headings of one weight and no line between them.
+- **What goes by the order goes by this one**: where *Post* takes somebody, what Tab meets next, and the order the foot names what's missing.
+- **The switch in *Access* reads "Display where I got on the ice"**, and is there once the report has somewhere for it to be about: a track, a put-in, a spot,
+  a lot, or a photo that says where it was taken. Where it's off already, it's always there, so nobody's choice is hidden from them.
+
+**Related:** D58, D187, D746, D783, [`phase-B03`](./phases/B03-skater-web.md) §8.75.
+
+---
+
+## D785 — With no time given, the sheet shows the last day there was daylight (B03; extends D192)
+
+**Decided (founder, 2027-01-01, after the demo).** At 12:30 AM on January 2 the ruler and *When* both show January 1, until the sun comes up at the lake.
+
+- **Sunrise is the lake's.** The day is read in the zone the rest of the sheet tells time in, which is the skater's own.
+- **Nothing is chosen for them.** It's the day on show, and not an answer: *When* is still needed.
+- **A day or a time they give wins**, the small hours of today among them.
+
+**Related:** D192, D427, D783, [`phase-B03`](./phases/B03-skater-web.md) §8.75.
+
+---
+
+## D786 — The description starts at 128 px, and its photos have one space above and below (B03)
+
+**Decided (founder, 2027-01-01, after the demo).** The box asks for a story and not a line. The space from it to the photos is the space from them
+to the line under them, and the first question is close under that line.
+
+**Related:** D206, D784, [`phase-B03`](./phases/B03-skater-web.md) §8.75.
+
+---
+
+## D787 — Where a click on the report's map places something, the cursor is a crosshair (B03)
+
+**Decided (founder, 2027-01-01, after the demo).** As on the staff's maps, and never the hand that drags. A mark that's already there keeps its own cursor when
+it can be dragged.
+
+**Related:** D784, [`phase-B03`](./phases/B03-skater-web.md) §8.75.
+
+---

@@ -4171,6 +4171,37 @@ changes, and there's nothing to run. Decision: D770.
 **Not built:** on the web, the lake's page has no place for a finding whose launch isn't on it, so its author reads it on their report and
 staff in the console; the phone lists it on the lake's page, and not on a bay's. **Not tried:** a real phone, or a signed-in app.
 
+### 8.75 The report sheet after the demo (2027-01-02)
+
+What the founder settled from outside testers' first look on 2027-01-01. The website at both widths; the phone app follows. Nothing stored
+changes, and there's nothing to run. Decisions: D783, D784, D785, D786, D787.
+
+| | Before | Now |
+| --- | --- | --- |
+| **The top of the questions** | *How was it?* and *Who is it for?* in one row that folded, then *How did you see it?* | three open questions, *How did you see it?* first |
+| **On the ice, *Post* without how it was or who it's for** | posted | the sheet goes to the one that's missing; each says "Needed to post" beforehand (*R46*) |
+| ***When*** | after *Hazards* | before *Thickness* |
+| **Opened at 12:30 AM** | the day that had just begun | yesterday, in the ruler and in *When* |
+| **The description** | three lines | 128 px |
+| **The photos** | 10 px under the description, 20 px over the line | 20 px and 20 px |
+| **The report's map, when it wants a spot** | the hand that drags | a crosshair |
+| ***Access*, with nowhere given** | a switch about where they got on | no switch |
+
+**What the build found.**
+- **The three answers could only be asked for on the website.** The server's minimum set is the phone app's too, and what a phone has waiting
+  for signal. `sheetRefusals` is the website's, over the same rules as `postRefusals`.
+- **The crosshair had been asked for and never shown.** MapLibre's own rule for its canvas outranks a class on the box around it, so it's set on the
+  canvas.
+- **The space over the photos came out at nothing.** The class that worked it out parsed to no margin at all, and only measuring it in a browser said so
+  (`TheWholeSheet.stories.tsx`).
+- **The meter still counts ten**: *How was it?* and *Who is it for?* are one of them, as they are on the phone.
+- **The switch's words are core's**, so Settings and the phone app say "Display where I got on the ice" too.
+
+**Left for the founder:** "Needed to post" is said by the three alone, and not by *When* or by the one thing seen that every report needs.
+
+**Not built, being drawn:** the joined bars, placing times on the ruler, a way to change its day there, the photo buttons, and how a launch or lot is
+chosen. **Not tried:** a signed-in app, or a real phone.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
