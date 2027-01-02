@@ -25,9 +25,9 @@ export const SHOW_PUT_IN_HEADING = 'Put-ins on your reports';
 export const SHOW_PUT_IN_LABEL = 'Show where I got on the ice';
 
 /**
- * What the switch does and doesn't do, on the report form. More can be hidden than it says (with no launch, lot
- * or path, every spot the app placed; a spot picked before the app kept who picked it), never less. The
- * privacy notice has all of it.
+ * What the switch does and doesn't do, on the report form. More can be hidden than it says (with no launch
+ * or path, a lot or not, every spot the app placed; a photo near a place since taken off; a spot picked before
+ * the app kept who picked it), never less. The privacy notice has the rest.
  */
 export const SHOW_PUT_IN_EXPLAINER =
   "Turn this off for private property, or a launch you'd rather not advertise. Your report still names the lake, but other people won't see where you got on or parked, the ends of your path, or where photos near those were taken. A spot you pick yourself for a photo still shows.";
