@@ -147,6 +147,19 @@ describe('the instrument’s map', () => {
     expect(h.map?.fitBounds).toHaveBeenCalled();
   });
 
+  it('has a crosshair while a click places something, and the map’s own hand when it doesn’t', () => {
+    const { rerender, unmount } = render(<InstrumentMapCanvas input={input} />);
+    const cursor = () => (h.map as FakeMap).getCanvas().style.cursor;
+    expect(cursor()).toBe('');
+    rerender(<InstrumentMapCanvas input={input} aim />);
+    expect(cursor()).toBe('crosshair');
+    rerender(<InstrumentMapCanvas input={input} />);
+    expect(cursor()).toBe('');
+    rerender(<InstrumentMapCanvas input={input} aim />);
+    unmount();
+    expect(cursor()).toBe('');
+  });
+
   it('opens on the bay it was opened from, unless somebody has moved it while the bay landed', () => {
     const frame = { minLat: 43.61, minLng: -72.14, maxLat: 43.63, maxLng: -72.12 };
     const { rerender } = render(<InstrumentMapCanvas input={input} />);
