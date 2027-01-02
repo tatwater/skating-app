@@ -202,7 +202,14 @@ export function AccessAlertBox({
       </p>
       {alert.note && !noteBelow && <AccessNote>{alert.note}</AccessNote>}
       {(votes.stillBlocked || votes.open || onRetract || takeBack) && (
-        <div className="flex flex-wrap gap-(--space-2)">
+        <div
+          className={cn(
+            'flex flex-wrap gap-(--space-2)',
+            // Three of them, on a phone: closer, as its tabs are, so the third isn't left on a line by itself.
+            takeBack != null &&
+              'max-md:[&_button]:px-(--space-1_5) max-md:[&_button]:tracking-normal max-[24rem]:[&_button]:px-(--space-1)',
+          )}
+        >
           {onVote && votes.stillBlocked && (
             <Button
               size="sm"

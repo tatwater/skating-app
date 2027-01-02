@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ReactNode } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Section } from '../../kit/section-slug';
-import { must } from '../../kit/storyKit';
+import { must, phoneScreen } from '../../kit/storyKit';
 import { StoryRouter } from '../panels/storyRouter';
 import { type Mode, SkaterPair } from '../storySupport';
 import {
@@ -387,7 +387,8 @@ export const GettingThere: Story = {
 
 /**
  * What keeps nobody out is a plain note: "Walk in" and "Plowed trail" beside a launch that's snowed in.
- * Each has the two answers that fit it, for the next skater there.
+ * Each has the two answers that fit it, for the next skater there: mud, an unplowed lot and a full one are
+ * warnings that aren't shut, so they're asked whether they're still true (D757). One has been answered.
  */
 export const FindingsThatBlockNobody: Story = {
   render: () => (
@@ -398,6 +399,9 @@ export const FindingsThatBlockNobody: Story = {
             {(
               [
                 'snowed_in',
+                'mud_at_launch',
+                'not_plowed',
+                'lot_full',
                 'icy_lot',
                 'walk_in',
                 'plowed_trail',
@@ -419,6 +423,7 @@ export const FindingsThatBlockNobody: Story = {
                 )}
                 busy={false}
                 error={null}
+                {...(reason === 'mud_at_launch' ? { said: 'still_blocked' as const } : {})}
                 onVote={vote}
                 onRetract={null}
               />
@@ -438,9 +443,90 @@ export const FindingsThatBlockNobody: Story = {
     await expect(edge('Walk in')).not.toBe(edge('Snowed in'));
     await expect(edge('Plowed trail')).toBe(edge('Walk in'));
     await expect(edge('Lot plowed')).toBe(edge('Walk in'));
-    for (const words of ['Icy lot', 'Walk in', 'Plowed trail', 'Lot plowed', 'Worth knowing']) {
+    for (const words of ['Mud at the launch', 'Not plowed', 'Lot full'])
+      await expect(edge(words)).toBe(edge('Snowed in'));
+    for (const words of [
+      'Mud at the launch',
+      'Not plowed',
+      'Lot full',
+      'Icy lot',
+      'Walk in',
+      'Plowed trail',
+      'Lot plowed',
+      'Worth knowing',
+    ]) {
       await expect(within(box(words)).getByRole('button', { name: 'Still true' })).toBeVisible();
       await expect(within(box(words)).getByRole('button', { name: 'Not any more' })).toBeVisible();
+    }
+    // What they said is the one that's lit.
+    const pressed = within(quad).getAllByRole('button', { pressed: true });
+    await expect(pressed).toHaveLength(1);
+    await expect(box('Mud at the launch').contains(must(pressed[0]))).toBe(true);
+    const ring = (el: HTMLElement) => getComputedStyle(el).boxShadow;
+    await expect(ring(must(pressed[0]))).not.toBe(
+      ring(within(box('Not plowed')).getByRole('button', { name: 'Still true' })),
+    );
+  },
+};
+
+/** Its author has a third answer, and on a phone all three are on one line, whichever pair it has. */
+export const YourOwnFindingOnAPhone: Story = {
+  tags: ['!dev'],
+  render: () => (
+    <div className="bg-bg p-(--space-4)">
+      <TabStack>
+        {(['snowed_in', 'mud_at_launch'] as const).map((reason) => {
+          const [card] = putInCards(
+            {
+              ...MASCOMA_ACCESS,
+              alerts: MASCOMA_ACCESS.alerts.map((found) => ({ ...found, reason })),
+            },
+            'web',
+            ACCESS_NOW,
+            new Set(['alert-snow']),
+          ).filter(({ alerts }) => alerts.length > 0);
+          return (
+            <PutInCard
+              key={reason}
+              card={must(card)}
+              nowMs={ACCESS_NOW}
+              problem={null}
+              photos={null}
+              alerts={must(card).alerts.map((alert) => (
+                <AccessAlertBox
+                  key={alert.id}
+                  alert={alert}
+                  busy={false}
+                  error={null}
+                  onVote={vote}
+                  onRetract={null}
+                  takeBack={
+                    <TakeBackAccess
+                      reason={alert.reason}
+                      over={alert.answers.over}
+                      onTakeBack={() => Promise.resolve(true)}
+                    />
+                  }
+                />
+              ))}
+              onDirections={opened}
+            />
+          );
+        })}
+      </TabStack>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const width of [390, 360]) {
+      await phoneScreen(width, 844);
+      for (const box of canvasElement.querySelectorAll('[data-slot="access-alert"]')) {
+        const buttons = within(box as HTMLElement).getAllByRole('button');
+        await expect(buttons).toHaveLength(3);
+        for (const button of buttons) await expect(button).toBeVisible();
+        await waitFor(() =>
+          expect(new Set(buttons.map((b) => b.getBoundingClientRect().top)).size).toBe(1),
+        );
+      }
     }
   },
 };

@@ -770,8 +770,8 @@ function PinLockup({
       {lines.map((line, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: a name's lines have no other identity.
         <tspan key={i} x={lx} dy={NAME_LINE} fontSize={12} fontWeight={600} fill="var(--fg)">
-          {/* The space a break took, for whoever hears or copies the name. */}
-          {i < lines.length - 1 ? `${line} ` : line}
+          {/* The space a break took, for whoever copies the name: on the ragged side, where it moves nothing. */}
+          {flip ? `${i > 0 ? ' ' : ''}${line}` : `${line}${i < lines.length - 1 ? ' ' : ''}`}
         </tspan>
       ))}
     </text>
