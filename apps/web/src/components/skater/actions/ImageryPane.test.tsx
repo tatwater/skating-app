@@ -349,6 +349,7 @@ describe('the snow index, for staff only (D751)', () => {
     expect(card()).toHaveTextContent('−0.38');
     expect(card()).toHaveTextContent('25% of the lake reads as snow');
     expect(card()).toHaveTextContent('neither number says anything about ice');
+    expect(card()).toHaveTextContent('cloud can throw it off');
   });
 
   it.each(['member', null])('⚠ a skater (%s) never does', (role) => {
@@ -395,6 +396,14 @@ describe('the snow index, for staff only (D751)', () => {
     hooks.manifests = { g12: { ...part, bodies: [{ ...part.bodies[0], coveragePct: 0.29 }] } };
     mount();
     expect(card()).toHaveTextContent('saw only 29% of the lake');
+  });
+
+  it('a sliver of the lake isn’t called 0% of it', () => {
+    as('admin');
+    const part = manifest(0.6);
+    hooks.manifests = { g12: { ...part, bodies: [{ ...part.bodies[0], coveragePct: 0.004 }] } };
+    mount();
+    expect(card()).toHaveTextContent('This pass saw less than 1% of the lake');
   });
 
   it('a lake with no reading says so', () => {

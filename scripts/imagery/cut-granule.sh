@@ -857,11 +857,12 @@ measure_ndsi() {
 # ⚠ **Neither finds black ice.** Clear ice and open water are both near black in every one of these
 # bands, and the words beside the pictures say so (`freezeUpCaption.ts`).
 
-# Warp one band onto the frame's grid.
+# warp_band <picture> <band> → <band>.tif on the frame's grid. ⚠ The timing carries the picture's name,
+# because nir, red and green are each warped more than once and `stage` keeps only the last of a name.
 warp_band() {
-  local band="$1" href
+  local name="$1" band="$2" href
   href="$(asset_href "$band")"
-  stage "warp_${band}" gdalwarp -q -t_srs EPSG:3857 -te "$MINX" "$MINY" "$MAXX" "$MAXY" \
+  stage "warp_${name}_${band}" gdalwarp -q -t_srs EPSG:3857 -te "$MINX" "$MINY" "$MAXX" "$MAXY" \
     -tr "$WARP_RES" "$WARP_RES" -r bilinear -multi -co COMPRESS=DEFLATE -overwrite \
     "/vsicurl/${href}" "${band}.tif" || die "$band warp failed"
 }
@@ -885,7 +886,7 @@ compose_picture() {
   # ⚠ **Warped for this picture alone, though the two share nir and red.** Kept for the second, they fall
   # out of memory while the first is tiled, and reading them back off a Machine's disk took 46 s where
   # fetching them again takes 14 (measured on Champlain, 2027-01-01).
-  for band in "$@"; do warp_band "$band"; done
+  for band in "$@"; do warp_band "$name" "$band"; done
   stage "compose_${name}" python3 /usr/local/bin/reflectance-rgb.py \
     "$1.tif" "$2.tif" "$3.tif" "${name}-rgb.tif" --offsets "${offsets[@]}" \
     || die "$name picture failed"
@@ -953,9 +954,9 @@ transform_granule() {
     return 0
   fi
 
-  # A work dir an earlier cut ran in still holds that pass's files, and these are used if they're there
-  # (`warp_band`, the picture and SCL steps, the uploads): start without them, or this pass goes out
-  # with another date's picture.
+  # A work dir an earlier cut ran in still holds that pass's files, and the picture and SCL steps and the
+  # uploads use these if they're there: start without them, or this pass goes out with another date's
+  # picture.
   rm -f scl.tif scl.pmtiles green.tif nir.tif red.tif swir22.tif \
     falsecolor-rgb.tif shortwave-rgb.tif falsecolor.pmtiles shortwave.pmtiles
 
@@ -1290,6 +1291,7 @@ transform_granule() {
       --s3-no-check-bucket --s3-chunk-size=64M || die "R2 SCL upload failed"
   fi
   # Before the manifest, like every frame: the index publishes whatever bands the manifest lists.
+  local picture
   for picture in falsecolor shortwave; do
     [[ -s "${picture}.pmtiles" ]] || continue
     stage "upload_${picture}" rclone --config "$RCLONE_CONF" copyto "${picture}.pmtiles" \

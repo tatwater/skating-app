@@ -268,7 +268,8 @@ export interface FrameBodyStats {
   /**
    * How many of those pixels are snow: 0.4 or more, **and** bright enough to be. ⚠ The mean and the
    * histogram can't say it. Over dark water both bands are near zero and the ratio lands anywhere: open
-   * Champlain averaged 0.93 on 2026-12-17. Absent before 2027-01-01.
+   * Champlain averaged 0.93 on 2026-12-17. Cloud isn't left out, and most of it counts as not snow. Absent
+   * before 2027-01-01.
    */
   ndsiSnowPixels?: number | null;
   /** 40 bins over −1…1. Fixed edges, so two lakes and two seasons are comparable. */
@@ -491,7 +492,8 @@ export type SnowIndexReading =
  * A lake's snow index on one pass, or why there isn't one (D750, D751).
  *
  * ⚠ **A cut made before 2027-01-01 took ESA's brightness offset off twice,** so its number is wrong. The
- * count of snow pixels is newer than that fix, so a row with a mean and no count is one of those.
+ * count of snow pixels is newer than that fix, so every one of those has a mean and no count. So does a cut
+ * from the first fixed cutter (#428), whose mean is right: it's held back too, having no share to go by.
  */
 export function snowIndexOf(
   frame: Pick<FrameStats, 'bodies'>,

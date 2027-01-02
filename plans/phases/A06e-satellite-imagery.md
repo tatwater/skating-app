@@ -1256,6 +1256,13 @@ It also found NDSI's offset taken off twice since the day it was built, so the N
 is unusable. Winter 2025-26 needs its own re-cut before PR 4 or A06g reads it.
 Staff read it on the web, in a card under the lake's picture, from the cuts made since (D751).
 
+Two more things came out of cutting Champlain's 2026-12-17 pass:
+
+- **The index's mean says nothing over dark water.** Open Champlain averaged 0.93, so PR 4 and A06g read
+  `ndsiSnowPixels` (bright as well as high), never `ndsiMean`, for snow.
+- **Two full-size pictures don't fit in a 2 GB Machine's memory together.** Each is now finished before the next is
+  started; the timings are in the README.
+
 ## Open questions
 
 *(None blocking. The phase is decided end-to-end; what remains is what a screen will tell us.)*

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { frameSourceHint, frameSourceLabel } from '@skating/core';
+import { type FrameBodyStats, frameSourceHint, frameSourceLabel } from '@skating/core';
 import { afterAll, describe, expect, it } from 'vitest';
 
 /**
@@ -97,6 +97,11 @@ describe('the cutter and the apps agree on the pictures', () => {
     expect(CUTTER).toMatch(/rm -rf .*"\$\{name\}-rgb\.tif"/);
   });
 
+  it('times each warp under its picture’s name, since the two share bands and a repeat replaces the first', () => {
+    expect(CUTTER).toContain('stage "warp_${name}_${band}"');
+    expect(CUTTER).toContain('warp_band "$name" "$band"');
+  });
+
   it('⚠ starts without an earlier cut’s bands and pictures, which it would take as its own', () => {
     const transform = CUTTER.slice(CUTTER.indexOf('transform_granule() {'));
     const start = transform.slice(0, transform.indexOf('asset_href visual'));
@@ -135,5 +140,25 @@ describe('the cutter and the apps agree on the pictures', () => {
     for (const name of [...scripts, 'cut-log.sh', 'reflectance.sh']) {
       expect(dockerfile).toContain(`COPY ${name} /usr/local/bin/${name}`);
     }
+  });
+});
+
+/**
+ * `zonal-ndsi.py` needs GDAL too, so its snow rule is read rather than run. Tried by hand on a window of
+ * the 2026-12-17 Champlain pass, it takes 357 of the 405,416 pixels ESA calls water for snow; a score of
+ * 0.4 alone takes 378,902.
+ */
+describe('the snow count', () => {
+  const ndsi = read('zonal-ndsi.py');
+
+  it('⚠ asks for a high score and a bright pixel, or open water counts as snow', () => {
+    expect(ndsi).toMatch(/^SNOW_NDSI = 0\.4$/m);
+    expect(ndsi).toMatch(/^SNOW_MIN_GREEN = 0\.1$/m);
+    expect(ndsi).toContain('(ndsi >= SNOW_NDSI) & (g[ok] >= SNOW_MIN_GREEN)');
+  });
+
+  it('⚠ goes out under the name the apps read, or every pass says it needs cutting again', () => {
+    const field: keyof FrameBodyStats = 'ndsiSnowPixels';
+    expect(ndsi).toContain(`"${field}": int(snow[zone]) if n > 0 else None`);
   });
 });

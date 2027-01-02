@@ -18455,7 +18455,7 @@ pass being looked at. Moderators and admins alike.
 - **Snow has to be bright as well as score 0.4.** The score alone isn't enough: open Champlain averaged 0.93 on
   2026-12-17, because both of its bands are near zero over dark water. The card says to go by the snow share.
 - **It says what it can't tell.** Dark water and clear ice can land anywhere on the scale, so neither number says
-  anything about ice.
+  anything about ice. Cloud can throw the snow share off: most of it reads as not snow.
 - **A pass measured before D750's fix shows no number,** only that it's waiting to be processed again.
 - **It's under the picture, not on About,** because the number belongs to one pass. Radar has none, so no card.
 - **Web only for now.** The phone app can get it if staff want it there.

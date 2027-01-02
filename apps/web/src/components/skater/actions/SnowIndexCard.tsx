@@ -8,12 +8,15 @@ import { ModeratorFrame } from '../lake/ModeratorCard';
 /**
  * The snow index (NDSI) of the pass on the map, for staff only (D751): a dashed card under the imagery
  * timeline. ⚠ **It is a snow index, never an ice one** (D3, D147): open water and clear ice both throw
- * the average anywhere, so the card points at the snow share and says neither number is about ice. Staff-only is what this page draws,
- * not a secret: the number sits in the archive's public file for the pass.
+ * the average anywhere, so the card points at the snow share and says neither number is about ice. Cloud
+ * is counted with the lake, mostly as not snow, so the card says it can throw the share off. Staff-only is
+ * what this page draws, not a secret: the number sits in the archive's public file for the pass.
  */
 export function SnowIndexCardView({ reading }: { reading: SnowIndexReading }) {
   // Both numbers are of what the pass saw, so a pass over part of the lake says how much that was.
   const partly = reading.kind === 'measured' && reading.seenPct < 0.995;
+  const seen =
+    reading.kind === 'measured' ? Math.floor(Math.round(reading.seenPct * 1000) / 10) : 0;
   return (
     <ModeratorFrame title="Snow index (NDSI)">
       {reading.kind === 'measured' ? (
@@ -23,13 +26,13 @@ export function SnowIndexCardView({ reading }: { reading: SnowIndexReading }) {
             <span>
               on average (the scale is −1 to 1).
               {partly &&
-                ` This pass saw only ${Math.floor(Math.round(reading.seenPct * 1000) / 10)}% of the lake.`}
+                ` This pass saw ${seen > 0 ? `only ${seen}` : 'less than 1'}% of the lake.`}
               {` ${Math.round(reading.snowPct * 100)}% of ${partly ? 'that part' : 'the lake'} reads as snow.`}
             </span>
           </p>
           <p className="m-0 text-assist text-fg2 [text-wrap:pretty]">
-            Go by the snow share. Dark water throws the average anywhere, high or low, and so does
-            clear ice, so neither number says anything about ice.
+            Go by the snow share, though cloud can throw it off. Dark water and clear ice throw the
+            average anywhere, high or low, so neither number says anything about ice.
           </p>
         </>
       ) : (
