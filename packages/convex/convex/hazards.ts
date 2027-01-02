@@ -86,6 +86,7 @@ import {
   requireContributor,
   requireProfile,
 } from './lib/auth';
+import { inBay } from './lib/bayScope';
 import { resolveSurvivor } from './lib/bodies';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { foldedAmong, ridgeAmong } from './lib/crossingShown';
@@ -857,9 +858,9 @@ export const listForBody = query({
      */
     season: v.optional(v.number()),
     /**
-     * Narrow to one named bay (A09) — the bay view's hazard list. Filtered in memory off the row's
-     * stamp: the read is already bounded by body, and a hazard's bay is its footprint center's, so
-     * a ridge that straddles the mouth line is listed under the bay its middle is in.
+     * Narrow to one named bay (A09) — the bay view's hazard list. Filtered in memory, as the read is
+     * already bounded by body: every hazard with any of it in the bay, so a ridge across the mouth is in
+     * the bay's list and the next bay's too (D760, `inBay`).
      */
     subAreaId: v.optional(v.id('waterBodySubAreas')),
   },
@@ -897,7 +898,7 @@ export const listForBody = query({
     const inSeason = rows
       .filter((h) => h.moderationStatus === 'visible')
       .filter((h) => isInSeason(h.firstReportedAt, target));
-    const inScope = inSeason.filter((h) => subAreaId === undefined || h.subAreaId === subAreaId);
+    const inScope = inSeason.filter(await inBay(ctx, body, subAreaId));
     return listedFor(ctx, await renderInScope(ctx, inScope, now, inSeason));
   },
 });

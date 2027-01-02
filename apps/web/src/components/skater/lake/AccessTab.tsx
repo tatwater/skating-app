@@ -26,6 +26,7 @@ import {
   DerivedPutInCard,
   ParkingRow,
   PutInCard,
+  PutInsOnMap,
   TakeBackAccess,
 } from './access/AccessViews';
 import {
@@ -172,6 +173,7 @@ export function AccessTab({ waterBodyId, subAreaId, onReportProblem }: AccessTab
     <TabStack>
       {cards.length > 0 && (
         <Section title="Put-ins" level={2} count={cards.length} data-slot="put-ins">
+          <PutInsOnMap leftOut={access.leftOut} />
           {cards.slice(0, shown).map((card, i) => (
             <div
               key={card.id}

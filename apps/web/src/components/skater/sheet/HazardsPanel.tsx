@@ -3,7 +3,6 @@ import {
   bundledIds,
   drawnHazardOf,
   earlierAnswerLine,
-  emptyHazardList,
   givenAnswerNote,
   type HazardVerdict,
   hazardAnswers,
@@ -11,6 +10,7 @@ import {
   hazardTags,
   hazardTypeLabel,
   howFarOff,
+  LOOKING_UP_HAZARDS,
   PASSED_VERDICTS,
   type PassedHazard,
   type PassedTrackPoint,
@@ -50,6 +50,7 @@ import { useUnfinishedHazard } from './unfinishedHazard';
 import { useAimedElsewhere } from './useAimedElsewhere';
 import { nearestTo, useNearBay } from './useBayBehind';
 import { useEarlierAnswers } from './useEarlierAnswers';
+import { useFormHazardLine } from './useFormHazardLine';
 import { STAYS_PUT } from './useHoldStill';
 import { useTakenBackSightings } from './useMovedSightings';
 import { useOfferedHazards } from './useOfferedHazards';
@@ -145,6 +146,7 @@ export function HazardsPanel({
   const earlier = useEarlierAnswers(up);
   const own = useReportHazards(report, editing);
   const gone = useTakenBackSightings();
+  const none = useFormHazardLine(body, sheet.scalars.accident !== undefined);
   const waiting =
     me === undefined ||
     body?.loading === true ||
@@ -358,20 +360,12 @@ export function HazardsPanel({
         </div>
       ) : waiting && (me === undefined ? (body?.hazards ?? []) : others).length > 0 ? (
         // There are some, and on a slow connection a report could be posted before they're asked about.
-        <SheetHint>Looking up the hazards here…</SheetHint>
-      ) : body && body.hazards.length === 0 && body.loading !== true ? (
+        <SheetHint>{LOOKING_UP_HAZARDS}</SheetHint>
+      ) : none !== null ? (
         // An empty list is where silence would read as an all-clear (D3): the shared words say what it means, and what
-        // it doesn't. Of an accident, a sheet knows only what its own report says.
+        // it doesn't.
         <SheetHint>
-          <KeptWhole>
-            {unbroken(
-              emptyHazardList({
-                hazards: 0,
-                features: 0,
-                wentThrough: sheet.scalars.accident !== undefined,
-              }) ?? '',
-            )}
-          </KeptWhole>
+          <KeptWhole>{unbroken(none)}</KeptWhole>
         </SheetHint>
       ) : null}
       {/* Outside the list, so a second press on it lands on none of the rows it brings in. */}

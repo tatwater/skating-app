@@ -13,7 +13,7 @@ import {
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { LAUNCH_NAMES_READ, launchNameOf, launchNamesRead } from './lib/putInNames';
 import schema from './schema';
@@ -789,5 +789,277 @@ describe('names and groups are made from what a reader may see', () => {
         [second, 'North side parking'],
       ]),
     );
+  });
+});
+
+describe('launches the import takes off (D788)', () => {
+  const south = from(180, 5_500);
+  const east = from(90, 5_500);
+  /**
+   * Two the next import refuses: one with a name, which the bare ones along the shore are counted from, and
+   * one with a lot, which stands for the two docks beside it.
+   */
+  const named = { externalId: 'way/named', name: 'Island Landing', coord: south };
+  const stands = { externalId: 'way/stands', coord: east };
+  const staying = [
+    ...[700, 1_400, 2_100].map((m) => ({ externalId: `way/west${m}`, coord: from(270, m, south) })),
+    ...[60, 120].map((m) => ({ externalId: `way/dock${m}`, coord: from(0, m, east) })),
+  ];
+
+  /** Everything the lake, the map and the cards say of its launches, by which launch it is. */
+  async function said(t: T, lake: Id<'waterBodies'>) {
+    const keys = new Map(
+      await t.run(async (ctx) =>
+        (await ctx.db.query('putIns').collect()).map(
+          (r) => [r._id as string, r.externalId] as const,
+        ),
+      ),
+    );
+    const { putIns } = await access(t, lake);
+    const { page } = await t.withIdentity(READER).query(api.reports.listCardsByWaterBody, {
+      waterBodyId: lake,
+      paginationOpts: { numItems: 20, cursor: null },
+    });
+    return {
+      list: new Map(
+        putIns.map((p) => [
+          keys.get(p.id),
+          [p.name, p.launchesHere, p.sameAs === undefined ? undefined : keys.get(p.sameAs)],
+        ]),
+      ),
+      map: new Map((await marks(t, lake)).map((m) => [keys.get(m.id as string), m.called])),
+      cards: page.map((c) => c.putInName).sort(),
+    };
+  }
+
+  async function lakeWith(
+    launches: readonly { externalId: string; name?: string; coord: LatLng }[],
+  ) {
+    const t = convexTest(schema, modules);
+    const lake = await seedLake(t);
+    const lot = await seedLot(t, lake, from(90, 60, east));
+    for (const { coord, ...launch } of launches) {
+      const putInId = await seedLaunch(t, lake, coord, {
+        ...launch,
+        ...(launch.externalId === stands.externalId ? { parkingAreaId: lot } : {}),
+      });
+      if (staying.some((s) => s.externalId === launch.externalId))
+        await seedReport(t, lake, `at ${launch.externalId}`, { putInId, point: coord });
+    }
+    return { t, lake };
+  }
+
+  test('those that stay are named and grouped as if the others had never been there', async () => {
+    const { t, lake } = await lakeWith([named, stands, ...staying]);
+    const before = await said(t, lake);
+    expect(before.list.get('way/west700')?.[0]).toBe('South side launch, by Island Landing');
+    expect(before.list.get('way/west1400')?.[0]).toBe('Second launch west of Island Landing');
+    expect(before.list.get('way/dock60')?.slice(1)).toEqual([3, 'way/stands']);
+
+    const result = await t.mutation(internal.accessPoints.matchAndImportPutIns, {
+      putIns: [named, stands].map(({ externalId, coord }) => ({
+        externalId,
+        point: coord,
+        refused: 'island' as const,
+      })),
+    });
+    expect(result).toMatchObject({ refused: 2, removed: 2, removalHeld: 0 });
+
+    const after = await said(t, lake);
+    const never = await lakeWith(staying);
+    expect(after).toEqual(await said(never.t, never.lake));
+    expect([...after.list.keys()].sort()).toEqual(staying.map((s) => s.externalId).sort());
+    expect(JSON.stringify([[...after.list], [...after.map], after.cards])).not.toMatch(
+      /Island Landing|way\/stands/,
+    );
+    expect(after.list.get('way/dock60')?.[1]).toBe(2);
+    expect(after.cards).toHaveLength(staying.length);
+  });
+});
+
+describe('every launch and lot has a name of its own, and the answer says what it leaves out', () => {
+  /** All round the lake, one place to get on from the next. */
+  const round = (i: number) => from(i * 4.5, 5_000);
+  const MOST = 64;
+
+  interface BigShore {
+    launches: {
+      name: string | undefined;
+      lot: boolean;
+      docks: number;
+      source: 'official' | 'osm' | 'derived';
+    }[];
+    lots: number[];
+    places: { at: number; kind: 'point' | 'island' }[];
+    hides: number[];
+  }
+  const bigShoreArb: fc.Arbitrary<BigShore> = fc.record({
+    launches: fc.array(
+      fc.record({
+        name: fc.option(fc.constantFrom('Town Docks', 'State Ramp'), { nil: undefined, freq: 1 }),
+        lot: fc.boolean(),
+        docks: fc.nat({ max: 2 }),
+        source: fc.constantFrom('official' as const, 'osm' as const, 'derived' as const),
+      }),
+      { minLength: MOST - 2, maxLength: 80 },
+    ),
+    lots: fc.array(fc.nat({ max: 79 }), { maxLength: 6 }),
+    places: fc.array(
+      fc.record({
+        at: fc.nat({ max: 79 }),
+        kind: fc.constantFrom('point' as const, 'island' as const),
+      }),
+      { maxLength: 4 },
+    ),
+    hides: fc.uniqueArray(fc.nat({ max: 79 }), { minLength: 1, maxLength: 12 }),
+  });
+
+  async function toldOnABigLake(shore: BigShore, withHidden: boolean) {
+    const t = convexTest(schema, modules);
+    const lake = await seedLake(t);
+    const label = new Map<string, string>([[lake, 'lake']]);
+    for (const [i, { at, kind }] of shore.places.entries())
+      await t.run((ctx) =>
+        ctx.db.insert('bodyLandmarks', {
+          waterBodyId: lake,
+          name: `Point ${'ABCD'[i]}`,
+          kind,
+          point: from(at * 4.5, 4_400),
+          source: 'osm',
+          externalIds: [],
+          aliases: [],
+          createdAt: T0,
+          updatedAt: T0,
+        }),
+      );
+    for (const [i, at] of shore.lots.entries())
+      label.set(await seedLot(t, lake, from(200, 20 * i, round(at))), `lot ${i}`);
+    for (const [i, { name, lot, docks, source }] of shore.launches.entries()) {
+      if (shore.hides.includes(i) && !withHidden) continue;
+      const parkingAreaId = lot ? await seedLot(t, lake, from(0, 90, round(i))) : undefined;
+      // Its lot is on the lake whether or not the launch is, and only the launch is hidden here.
+      if (parkingAreaId !== undefined) {
+        label.set(parkingAreaId, `lot of ${i}`);
+        if (shore.hides.includes(i))
+          await t.run(async (ctx) => {
+            for (const link of await ctx.db.query('parkingAreaBodies').collect())
+              if (link.parkingAreaId === parkingAreaId) await ctx.db.delete(link._id);
+          });
+      }
+      for (let dock = 0; dock <= docks; dock++)
+        label.set(
+          await seedLaunch(t, lake, from(90, dock * 20, round(i)), {
+            source: dock === 0 ? source : 'osm',
+            ...(name !== undefined && dock === 0 ? { name } : {}),
+            ...(parkingAreaId !== undefined && dock === docks ? { parkingAreaId } : {}),
+          }),
+          `launch ${i}.${dock}`,
+        );
+    }
+    if (withHidden)
+      for (const at of shore.hides)
+        await seedLaunch(t, lake, round(at), { status: 'hidden', source: 'derived' });
+    const { putIns, leftOut, parking } = await access(t, lake);
+    return JSON.parse(
+      JSON.stringify(
+        {
+          putIns,
+          leftOut,
+          parking: parking.map(({ shoreOffered: _, ...lot }) => lot),
+          marks: await marks(t, lake),
+        },
+        (_, value) => (typeof value === 'string' ? (label.get(value) ?? value) : value),
+      ),
+    );
+  }
+
+  test('no two places share a name, and none of it turns on what’s hidden (property)', async () => {
+    await fc.assert(
+      fc.asyncProperty(bigShoreArb, async (shore) => {
+        const told = await toldOnABigLake(shore, true);
+        expect(told).toEqual(await toldOnABigLake(shore, false));
+        type Row = { name: string; called: string; sameAs?: string };
+        const unique = (names: string[]) =>
+          expect(new Set(names.map((name) => name.toLowerCase())).size).toBe(names.length);
+        unique(told.marks.map((m: Row) => m.called));
+        unique(told.putIns.filter((p: Row) => p.sameAs === undefined).map((p: Row) => p.name));
+        unique(told.parking.map((lot: Row) => lot.called));
+        // Every place is either listed or counted as left out, and the map marks them all.
+        const listed = told.putIns.filter((p: Row) => p.sameAs === undefined).length;
+        expect(listed + told.leftOut).toBe(told.marks.length);
+        expect(listed).toBeLessThanOrEqual(MOST);
+      }),
+      { numRuns: 25 },
+    );
+  }, 300_000);
+
+  test('the ones it holds are those with names and lots, and the rest are counted', async () => {
+    const t = convexTest(schema, modules);
+    const lake = await seedLake(t);
+    for (let i = 0; i < 70; i++) await seedLaunch(t, lake, round(i));
+    const lot = await seedLot(t, lake, from(0, 90, round(70)));
+    const late = [
+      await seedLaunch(t, lake, round(71), { parkingAreaId: lot }),
+      await seedLaunch(t, lake, round(72), { name: 'Town Docks' }),
+      await seedLaunch(t, lake, round(73), { source: 'official' }),
+    ];
+    const { putIns, leftOut } = await access(t, lake);
+    expect(putIns.slice(0, 3).map((p) => p.id)).toEqual(late.reverse());
+    expect(putIns).toHaveLength(MOST);
+    expect(leftOut).toBe(73 - MOST);
+    // A gate found locked at one of them moves none: the list is the reader's, and they're reading it.
+    await seedGate(t, lake, late[1] as Id<'putIns'>);
+    const after = await access(t, lake);
+    expect(after.putIns.map((p) => p.id)).toEqual(putIns.map((p) => p.id));
+    expect(after.leftOut).toBe(leftOut);
+  });
+
+  test('one staff posted a rule at is never left out, since the rule is read and taken down there', async () => {
+    const t = convexTest(schema, modules);
+    const lake = await seedLake(t);
+    for (let i = 0; i < 70; i++) await seedLaunch(t, lake, round(i), { name: `Dock ${i}` });
+    const posted = await seedLaunch(t, lake, round(71), { postedAccess: { note: 'No dogs' } });
+    const walked = await seedLaunch(t, lake, round(72), { approachKindOverride: 'hike_in' });
+    const { putIns } = await access(t, lake);
+    expect(putIns.slice(0, 2).map((p) => p.id)).toEqual([posted, walked]);
+  });
+
+  test('docks in a bay are one place there, though the one that stands for them is outside it', async () => {
+    const t = convexTest(schema, modules);
+    const lake = await seedLake(t);
+    const bay = await seedBay(t, lake, 'Alton Bay', round(0));
+    await seedLaunch(t, lake, round(0), { name: 'Town Docks' });
+    const inside = [
+      await seedLaunch(t, lake, from(90, 30, round(0)), { subAreaId: bay }),
+      await seedLaunch(t, lake, from(90, 60, round(0)), { subAreaId: bay }),
+    ];
+    const { putIns, leftOut } = await access(t, lake, bay);
+    expect(putIns.map((p) => [p.id, p.sameAs, p.launchesHere])).toEqual([
+      [inside[0], undefined, 3],
+      [inside[1], inside[0], 3],
+    ]);
+    expect(leftOut).toBe(0);
+  });
+
+  test('a place says how many launches it is, and a dock with a card of its own says it’s one', async () => {
+    const t = convexTest(schema, modules);
+    const lake = await seedLake(t);
+    const docks = await seedLaunch(t, lake, round(0), { name: 'Town Docks' });
+    const own = await seedLaunch(t, lake, from(90, 30, round(0)), {
+      postedAccess: { note: 'Members only' },
+    });
+    await seedLaunch(t, lake, from(90, 60, round(0)));
+    const alone = await seedLaunch(t, lake, round(9));
+    // One a moderator hid beside another is none of them.
+    await seedLaunch(t, lake, round(20));
+    await seedLaunch(t, lake, from(90, 130, round(20)));
+    await seedLaunch(t, lake, from(270, 100, round(20)), { status: 'hidden', source: 'derived' });
+    const { putIns, leftOut } = await access(t, lake);
+    const row = (id: Id<'putIns'>) => putIns.find((p) => p.id === id);
+    expect(row(docks)).toMatchObject({ launchesHere: 3 });
+    expect(row(own)).toMatchObject({ launchesHere: 3, sameAs: docks, ownThings: true });
+    expect(row(alone)).not.toHaveProperty('launchesHere');
+    expect(putIns.filter((p) => 'launchesHere' in p)).toHaveLength(3);
+    expect(leftOut).toBe(0);
   });
 });

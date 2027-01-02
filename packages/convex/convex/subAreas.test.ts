@@ -2423,7 +2423,7 @@ describe('the bay view reads (A09)', () => {
     return { t, body, mod, west };
   }
 
-  test('hazards narrow to the bay by footprint center', async () => {
+  test('hazards narrow to the ones in the bay', async () => {
     const { t, body, west } = await setup();
     const author = await seedUser(t, 'author');
     const inBay = await author.as.mutation(api.hazards.create, {
@@ -2448,7 +2448,7 @@ describe('the bay view reads (A09)', () => {
 
   // ⚠ The review found this one: the bay view narrowed its hazards but still listed every known
   // feature on the lake, so a spring in the far bay showed up as safety context for this one.
-  test('known features narrow to the bay by the same footprint-center stamp', async () => {
+  test('known features narrow to the bay by the same rule', async () => {
     const { t, body, mod, west } = await setup();
     const inBay = await mod.as.mutation(api.bodyFeatures.create, {
       waterBodyId: body,
@@ -2468,6 +2468,82 @@ describe('the bay view reads (A09)', () => {
     expect(all).toHaveLength(2);
     const bay = await t.query(api.bodyFeatures.listForBody, { waterBodyId: body, subAreaId: west });
     expect(bay.map((f) => f._id)).toEqual([inBay]);
+  });
+
+  /** West Bay's mouth is the line at -73.3: this runs across it, with its middle out on the lake. */
+  const ACROSS_THE_MOUTH = {
+    geometryKind: 'line' as const,
+    geometry: {
+      type: 'LineString' as const,
+      coordinates: [
+        [-73.302, 44.4],
+        [-73.29, 44.4],
+      ],
+    },
+    bufferMeters: 15,
+  };
+
+  test('a ridge across the mouth is in the list of the bay its middle isn’t in, and keeps the name it had', async () => {
+    const { t, body, west } = await setup();
+    const author = await seedUser(t, 'author');
+    const ridge = await author.as.mutation(api.hazards.create, {
+      waterBodyId: body,
+      type: 'pressure_ridge',
+      ...ACROSS_THE_MOUTH,
+    });
+    expect((await t.run((ctx) => ctx.db.get(ridge)))?.subAreaId).toBeUndefined();
+    const bay = await t.query(api.hazards.listForBody, { waterBodyId: body, subAreaId: west });
+    expect(bay.map((h) => h._id)).toEqual([ridge]);
+  });
+
+  test('a ridge from one bay into the next is in both bays’ lists', async () => {
+    const { t, body, mod, west } = await setup();
+    const next = (
+      await mod.as.mutation(api.subAreas.create, {
+        waterBodyId: body,
+        name: 'Middle Bay',
+        polygon: rect(-73.3, 44.2, -73.1, 44.6),
+      })
+    ).subAreaId;
+    await settle(t);
+    const author = await seedUser(t, 'author');
+    const ridge = await author.as.mutation(api.hazards.create, {
+      waterBodyId: body,
+      type: 'pressure_ridge',
+      ...ACROSS_THE_MOUTH,
+    });
+    for (const subAreaId of [west, next]) {
+      const bay = await t.query(api.hazards.listForBody, { waterBodyId: body, subAreaId });
+      expect(bay.map((h) => h._id)).toEqual([ridge]);
+    }
+  });
+
+  test('a permanent feature across the mouth is in the bay’s list too', async () => {
+    const { t, body, mod, west } = await setup();
+    const id = await mod.as.mutation(api.bodyFeatures.create, {
+      waterBodyId: body,
+      type: 'recurring_pressure_ridge',
+      ...ACROSS_THE_MOUTH,
+      reason: 'reforms every winter',
+    });
+    const bay = await t.query(api.bodyFeatures.listForBody, { waterBodyId: body, subAreaId: west });
+    expect(bay.map((f) => f._id)).toEqual([id]);
+  });
+
+  test('a bay taken off the lake narrows nothing, so its list is never an empty one (D3)', async () => {
+    const { t, body, mod, west } = await setup();
+    const author = await seedUser(t, 'author');
+    const hazard = await author.as.mutation(api.hazards.create, {
+      waterBodyId: body,
+      type: 'open_water',
+      geometryKind: 'point_radius',
+      geometry: { type: 'Point', coordinates: [-72.7, 44.8] },
+      radiusMeters: 25,
+    });
+    await mod.as.mutation(api.subAreas.remove, { subAreaId: west, reason: 'drawn by mistake' });
+    await settle(t);
+    const listed = await t.query(api.hazards.listForBody, { waterBodyId: body, subAreaId: west });
+    expect(listed.map((h) => h._id)).toEqual([hazard]);
   });
 
   test('bounties narrow to the bay plus the lake-wide asks a bay report can answer', async () => {

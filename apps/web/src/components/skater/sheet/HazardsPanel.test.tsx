@@ -2,6 +2,8 @@ import {
   drawnHazardKey,
   emptySheet,
   HAZARD_VERDICTS,
+  HAZARDS_NOT_READ,
+  LOOKING_UP_HAZARDS,
   NO_KNOWN_HAZARDS,
   openPostSheet,
   type SheetAction,
@@ -173,6 +175,8 @@ beforeEach(() => {
   fakes.queries.set('hazardAnswers:mine', []);
   fakes.queries.set('hazards:listForReport', []);
   fakes.queries.set('hazardWithdrawal:offer', { open: true, crossings: 0 });
+  fakes.queries.set('bodyFeatures:listForBody', []);
+  fakes.queries.set('accidents:forBody', null);
   useHazardDraftStore.setState({ draft: null, aside: {} });
 });
 
@@ -464,6 +468,83 @@ describe('HazardsPanel', () => {
     expect(document.body.textContent).not.toMatch(/No known hazards/);
   });
 
+  const askedOfTheLake = () =>
+    fakes.calls.filter((c) => ['bodyFeatures:listForBody', 'accidents:forBody'].includes(c.name));
+
+  it('knows what the lake’s page does: a spot weak every season, and someone having gone through', () => {
+    fakes.queries.set('bodyFeatures:listForBody', [{ _id: 'f1', type: 'spring_current' }]);
+    renderPanel(bodyWith([]));
+    expect(
+      screen.getByText(
+        'No hazards are marked on this lake now. Weak every season: spring / current.',
+      ),
+    ).toBeVisible();
+    cleanup();
+    fakes.queries.set('accidents:forBody', { reportId: 'r9' });
+    renderPanel(bodyWith([]));
+    expect(
+      screen.getByText(
+        'No hazards are marked on this lake now, but someone went through the ice. Weak every season: spring / current.',
+      ),
+    ).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/No known hazards/);
+  });
+
+  it.each(['bodyFeatures:listForBody', 'accidents:forBody'])(
+    'never says none is known before %s has answered',
+    (name) => {
+      const had = fakes.queries.get(name);
+      fakes.queries.delete(name);
+      const p = renderPanel(bodyWith([]));
+      expect(screen.getByText(LOOKING_UP_HAZARDS)).toBeVisible();
+      expect(document.body.textContent).not.toMatch(/No known hazards|No hazards are/);
+      fakes.queries.set(name, had);
+      act(() => p.dispatch({ type: 'setHeld', key: 'a' }));
+      expect(screen.getByText(NO_KNOWN_HAZARDS)).toBeVisible();
+    },
+  );
+
+  it.each(['bodyFeatures:listForBody', 'accidents:forBody'])(
+    'says it couldn’t look them up when %s fails, and keeps the form',
+    (name) => {
+      fakes.queries.set(name, new Error('Server Error'));
+      renderPanel(bodyWith([]));
+      expect(screen.getByText(HAZARDS_NOT_READ)).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Mark one here' })).toBeVisible();
+    },
+  );
+
+  it('says it couldn’t look them up with no connection, and not that it’s still looking', () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    fakes.connected = false;
+    renderPanel({ ...bodyWith([]), loading: true, hazardsUnread: true });
+    expect(screen.getByText(HAZARDS_NOT_READ)).toBeVisible();
+    cleanup();
+    // What was read before the signal went still stands.
+    renderPanel(bodyWith([]));
+    expect(screen.getByText(NO_KNOWN_HAZARDS)).toBeVisible();
+    cleanup();
+    fakes.queries.delete('accidents:forBody');
+    renderPanel(bodyWith([]));
+    expect(screen.getByText(HAZARDS_NOT_READ)).toBeVisible();
+    online.mockRestore();
+  });
+
+  it('never takes hazards that haven’t been read for none, on their way or not', () => {
+    const unread = { ...bodyWith([]), hazardsUnread: true as const };
+    renderPanel({ ...unread, loading: true });
+    expect(screen.getByText(LOOKING_UP_HAZARDS)).toBeVisible();
+    cleanup();
+    renderPanel(unread);
+    expect(screen.getByText(HAZARDS_NOT_READ)).toBeVisible();
+    expect(askedOfTheLake()).toEqual([]);
+  });
+
+  it('asks the lake nothing more where there are hazards to ask about', () => {
+    renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]));
+    expect(askedOfTheLake()).toEqual([]);
+  });
+
   it('asks about others’ hazards nearest the put-in first, never the author’s own', () => {
     renderPanel(
       bodyWith([
@@ -623,7 +704,7 @@ describe('HazardsPanel', () => {
     renderPanel({ ...bodyWith([hazard('h1', 'thin_ice', 43.901)]), loading: true });
     expect(screen.queryByRole('group')).toBeNull();
     cleanup();
-    renderPanel({ ...bodyWith([]), loading: true });
+    renderPanel({ ...bodyWith([]), loading: true, hazardsUnread: true });
     expect(screen.queryByText(NO_KNOWN_HAZARDS)).toBeNull();
   });
 

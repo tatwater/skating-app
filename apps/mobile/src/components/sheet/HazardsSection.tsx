@@ -1,7 +1,6 @@
 import { api } from '@skating/convex/api';
 import {
   bundledIds,
-  emptyHazardList,
   givenAnswerNote,
   hazardTypeLabel,
   type LatLng,
@@ -26,6 +25,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { Button, Text, XStack, YStack } from 'tamagui';
 import { accidentCandidateIds, accidentSpotOf } from '../../lib/accidentPin';
 import { getTrack, listHazardItems } from '../../lib/draftStore';
+import { useFormHazardLine } from '../../lib/useFormHazardLine';
 import { HazardBundlePrompt } from '../HazardBundlePrompt';
 import { spotRow } from './AccidentSpot';
 import { SheetChip } from './SheetChip';
@@ -116,6 +116,7 @@ export function HazardsSection({
     return hazard ? [{ hazard, passed: passed.find((p) => p.hazardId === id) }] : [];
   });
 
+  const none = useFormHazardLine(body, sheet.scalars.accident !== undefined);
   const bundle = bundledIds(report);
   // The accident's pin is the section's (D503), so it isn't asked about here. Keyed on the ids: its
   // server one arrives with a flush, not with the sheet.
@@ -232,17 +233,8 @@ export function HazardsSection({
           })}
           <SheetHint>Only what you answer is sent. Not answering is not a vote.</SheetHint>
         </YStack>
-      ) : body && body.hazards.length === 0 ? (
-        // Of an accident, a sheet knows only what its own report says.
-        <SheetHint>
-          {unbroken(
-            emptyHazardList({
-              hazards: 0,
-              features: 0,
-              wentThrough: sheet.scalars.accident !== undefined,
-            }) ?? '',
-          )}
-        </SheetHint>
+      ) : none !== null ? (
+        <SheetHint>{unbroken(none)}</SheetHint>
       ) : null}
     </SheetSection>
   );

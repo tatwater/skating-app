@@ -3258,7 +3258,7 @@ a made-up lake with a 12,000-point outline, 70 islands and 120 hazards. It opens
 - **A bay's page said that nobody has reported a hazard on the lake**, though its list is only the bay's. It says so of the bay now:
   *No known hazards in this bay. That does not mean the ice is safe — only that nobody has reported one here.*
 - **Left: the report form doesn't know of an accident that another report tells of**, nor of the lake's spots that are weak every
-  season, so its hazards step can still say that none is known. Both would be new reads, on the web and the phone.
+  season, so its hazards step can still say that none is known. Both would be new reads, on the web and the phone. Done in §8.69.
 - **Left: where a desktop's map can't start, there's no key, so nothing says that none is known**, or what that doesn't mean.
 - **Left: a tall lake is small in the picture.** In a phone's 168 px strip one twice as tall as it's wide is about 70 px across. Going in to
   what the report drew would make the one that was looked at only a fifth bigger, since it lists hazards at both ends, and would put
@@ -4155,6 +4155,31 @@ shape, and there's nothing to run. Decisions: D765, D766.
 
 **Not tried:** a signed-in app, or a real phone. The phone app has no tests that draw a screen; the rules it shares with the web are core's.
 
+### 8.69 What's known, in a bay and in the report form (2027-01-02)
+
+From the testers' *L224* and *L226*. Web, phone app and server. Nothing stored changes, and there's nothing to run. Decision: D760.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A ridge across a bay's mouth, its middle out on the lake** | not in the bay's list, and the bay could say no hazard was known in it | in the bay's list and its count, and the next bay's if it reaches that |
+| **A weak spot across the mouth** | the same | the same |
+| **The form, where another report tells of an accident** | "No known hazards" | "No hazards are marked on this lake now, but someone went through the ice." |
+| **The form, where a spot is weak every season** | "No known hazards" | "No hazards are marked on this lake now. Weak every season: spring / current." |
+| **The phone's form before the hazards are in, or with no signal** | "No known hazards" | it's looking them up, or couldn't |
+
+**Why no stored row changes.** A hazard keeps the one bay its middle is in (`subAreaId`), which is its name for where it is. Which bays
+it reaches is worked out as a bay's list is read (`inBay`): the lake's hazards are read already, so it costs the bay's own row. A list of
+bays on each hazard would have been a new field, a backfill, and one more thing to do again whenever a bay is redrawn.
+
+**What it costs to work out.** Laying a footprint over the bay with the clipper took up to 90 ms for one long ridge, and a list may have
+hundreds. `withinMeters` measures only the part of the drawing by the bay against the shore by it: under 1 ms for most, and a few for an
+area clipped to a big lake's shore (2,700 points) beside a bay of 1,100. Tests hold it to the clipper's answer, and to measuring every side.
+
+**The form asks only when it has to.** The weak spots and the accident are asked for where there's no hazard to ask about. A lake with some
+up makes no new read. The form is whole without either: one that fails, like no signal, is the line that it couldn't look them up.
+
+**Not tried:** a real phone.
+
 ### 8.70 What's found at a hidden launch (2027-01-01)
 
 From the founder's ruling on findings at a launch a moderator has hidden, and the scouts' *R400*. Web, phone and server. Nothing stored
@@ -4170,6 +4195,49 @@ changes, and there's nothing to run. Decision: D770.
 
 **Not built:** on the web, the lake's page has no place for a finding whose launch isn't on it, so its author reads it on their report and
 staff in the console; the phone lists it on the lake's page, and not on a bay's. **Not tried:** a real phone, or a signed-in app.
+
+### 8.73 Every launch has a name of its own (2027-01-02)
+
+From the scouts' *R382*, *R385*, *R401* to *R407*. Web, phone, server and the staff console's map. Nothing stored changes, and there's nothing to run.
+Decisions: D775 to D777.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Eight launches on one shore of Bow Lake** | all "Southeast side launch" | "First launch west of Inisfree Island", "Second launch southwest of Treasure Island" |
+| **A launch on Champlain** | "Grand Isle launch, far east" | "First launch west of Van Everest Fishing Access" |
+| **One on Memphremagog** | "North side launch", as another was | "First launch north of Les Trois Soeurs" |
+| **Lots** | two or more with one name | each its own |
+| **A spot beside a lot, in the form** | "Bay Point parking, by Surfside Burger Bar" | "By the Bay Point parking, near Surfside Burger Bar" |
+| **A list that's short** | said nothing | says how many more there are, and where |
+| **A name for several docks** | said nothing | "3 launches here" |
+| **The third answer on your own finding, at a desk** | a line by itself | beside the other two |
+| **The answer you pressed, with the mouse still on it** | looked unpressed | outlined |
+| **The put-in picked in the form's map** | its name was see-through | on solid ground |
+| **Two put-ins that overlap** | pointing at the lower one named the upper | each is named by its own square |
+| **The console's map, a launch with no name** | an empty plate | its name, as skaters read it |
+
+**The measure**, on August's import, with launches standing together counted once: 2,751 on 1,412 lakes, 1,988 of them with no name.
+
+| | Launches that share a name with another on their lake | Lakes |
+| --- | --- | --- |
+| **Before D756** | 598 | 101 |
+| **D756** | 30 | 8 |
+| **Now** | 0 | 0 |
+
+224 names changed. 220 are counted from a place: 123 are the first from it, 64 the second, 29 the third and 4 the fourth. A property test
+holds it for any lake: no two launches have one name, no two lots do, and the count is right.
+
+**What others are sent doesn't depend on hidden launches.** The property test over names and groups takes in the new ones, the count of what's left out
+and the count of what stands together.
+
+**What it costs.** The lake with the most launches, 139 of them among 300 places, takes about 25 ms to name. Nothing more is read.
+
+**Left as it was.** **Which side of the lake one is on (*R407*)** is worked out from one point inside it, and of the 1,988, 103 are a quarter turn or more
+off what the shore would say. Working from the lake's box would put most of those right and move 73 others the wrong way. The
+right answer needs the lake's outline, which a page of cards would read for every lake on it. Fewer names turn on a side now.
+**A launch past the 64 with only a photo of its own** has no card to show it on, as before. **A mark past the 64** can't say how many launches it stands for, since that count comes with the page's own list.
+**Two cards still have one name** where a dock has a photo or a rule of its own. Each says it's one of several.
+**Map data's own names show as they're written**: "Kooakee Island Boat Launch - Beach". **Not tried:** a real phone, or a signed-in app.
 
 ### 8.74 The map gets to the lake, and its depths are there (2027-01-02)
 
@@ -4244,6 +4312,10 @@ share a point are one way through, and an island they join to the shore, itself 
 - **A launch within 30 m of the mainland is the mainland's**, whatever island it's also near.
 - **A way drawn partway across the water leads nowhere**, as a path along a dock does.
 - **Québec's and Ontario's roads aren't in our extracts**, so an island there looks cut off whether or not it is.
+
+**What it does to the others' names (§8.73).** Nothing has to be worked out again: no name or group of launches is stored, so the next read
+makes them from the launches that are left. A launch called "second west of" one that's gone is called something else from then on, on the lake's
+page, the map and old reports alike. The run's notes go by OpenStreetMap's id, which doesn't change.
 
 **It needs the boundaries file**, which the merge already does, and stops without it: with no state outlines every island would look like
 somewhere we hold no roads. It also stops if it reads no ways at all, which would take every island's launches off.
