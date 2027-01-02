@@ -4154,7 +4154,9 @@ have more numbers than fit, and count the rest ("1, 3, 5 +2").
 
 **Not done.** The full map still has one number on top of several that are close: it can be zoomed, and each pin can be pressed. The new report's
 own "Back to" its lake opens the lake on *Reports*, whichever tab the form was opened from; the browser's Back is that tab.
-**Not tried:** a real phone.
+
+**Tried** signed in at a desktop's size and a phone's, light and dark, before the last two small fixes: a report that lands after its form
+was closed, and a form opened by its address and opened again. Those two have tests only. **Not tried:** a real phone.
 
 ### 8.68 What an answer is about (2027-01-01)
 

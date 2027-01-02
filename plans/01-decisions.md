@@ -18963,8 +18963,8 @@ to "Still true / Not any more", as cautions and notes ask. "Gate locked", "Road 
 
 ## D759 — Back from a report just posted is the page it was posted from, and a photo's number on the small map can be read (B03; extends D690, D754)
 
-**Decided (2027-01-02, the builder's call, with the founder to confirm):** four faults that were left over from D754, or seen
-beside it.
+**Decided (2027-01-02; the founder approved the photos' shared pins and stems that day, from pictures):** four faults that were left
+over from D754, or seen beside it.
 
 - **A report that's been posted takes its form's place in the history.** Back from it is the page that was under the form, as
   it was: the lake, the report over Latest, Explore. It was the form again, empty. A form opened by its address leaves the page under it
