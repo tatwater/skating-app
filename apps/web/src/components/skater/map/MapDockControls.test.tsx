@@ -16,6 +16,7 @@ vi.mock('@/lib/usePhoneLayout', async (importOriginal) => ({
 }));
 
 const { MapDockControls } = await import('./MapDockControls');
+const { LOADING_MAP } = await import('../panels/pictureModel');
 const { personNameClass } = await import('@/components/PersonName');
 type Props = React.ComponentProps<typeof MapDockControls>;
 
@@ -182,15 +183,29 @@ describe('MapDockControls', () => {
       expect(words()).toHaveClass('border-b');
     });
 
-    it('says it alone where there’s nothing else to key, and on a phone, where the rest isn’t here', () => {
+    it('says it alone where there’s nothing else to key', () => {
       dock({ hazardWords: WORDS, depthShown: false, onOpenImagery: undefined });
       expect(parts()).toEqual(['map-hazard-words']);
       expect(words()).toHaveTextContent(WORDS);
       expect(words()).not.toHaveClass('border-b');
-      cleanup();
+    });
+
+    it.each([
+      WORDS,
+      'This report has hazards that aren’t on the map.',
+      '4 known hazards are outside this view',
+    ])('on a phone lays no words over the map: %s', (said) => {
       phone.is = true;
-      dock({ trackKey: { title: 'Kate’s track' }, hazardWords: WORDS });
+      dock({ trackKey: { title: 'Kate’s track' }, hazardWords: said, onOpenImagery: undefined });
+      expect(words()).toBeNull();
+      expect(document.querySelector('[data-slot="map-foot-controls"]')).toBeNull();
+    });
+
+    it('on a phone says only that they’re loading', () => {
+      phone.is = true;
+      dock({ trackKey: { title: 'Kate’s track' }, hazardWords: LOADING_MAP });
       expect(parts()).toEqual(['map-hazard-words']);
+      expect(words()).toHaveTextContent(LOADING_MAP);
     });
   });
 

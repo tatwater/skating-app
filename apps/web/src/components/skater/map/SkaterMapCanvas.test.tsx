@@ -1611,6 +1611,36 @@ describe('data into the map', () => {
       expect(says()).toBeNull();
     });
 
+    it('on a phone says only that it’s loading, and then gives its marks the room back', async () => {
+      onTestFinished(stubPhone());
+      const sheet = {};
+      act(() => useMapCover.getState().set(sheet, 300));
+      // The words lie over every name while they're there.
+      const rect = vi
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+          const over = ['map-canvas', 'map-legend'].includes(this.dataset.slot ?? '');
+          return over ? new DOMRect(0, 0, 1000, 800) : new DOMRect();
+        });
+      onTestFinished(() => {
+        rect.mockRestore();
+        act(() => useMapCover.getState().set(sheet, null));
+      });
+      let land: (value: unknown) => void = () => undefined;
+      results.set('mapTiles:mapOutlines', () => new Promise((resolve) => (land = resolve)));
+      await mount(near('a', { countsHazards: true, hazardWords: 'None on this lake.' }));
+      const box = () => document.querySelector('[data-slot="map-foot-controls"]');
+      const name = () =>
+        screen.getByText('Crystal Lake').closest<HTMLElement>('[data-slot="lake-label"]');
+      expect(box()).toHaveTextContent(LOADING_MAP);
+      expect(name()?.style.visibility).toBe('hidden');
+      await act(async () => land(outlinesFor('coarse')));
+      expect(box()).toBeNull();
+      expect(name()?.style.visibility).toBe('');
+      // It was framed for the sheet, the key and the credits alone.
+      expect(map().fitBounds.mock.lastCall?.[1]).toMatchObject({ padding: fitPaddingFor(300) });
+    });
+
     it('on a phone says whose track it is in the key along its foot, and that its ends are hidden', async () => {
       const line = {
         type: 'LineString' as const,

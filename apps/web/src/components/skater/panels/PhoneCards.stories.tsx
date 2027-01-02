@@ -4,8 +4,9 @@ import type { CSSProperties, ReactNode } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { OSM_ATTRIBUTION } from '@/lib/waterMap';
 import type { Mode } from '../../../../.storybook/theme';
-import { expectNotBySafe, must, phoneScreen } from '../../kit/storyKit';
+import { drawnLines, expectNotBySafe, must, phoneScreen } from '../../kit/storyKit';
 import { MapDockControls } from '../map/MapDockControls';
+import { MapMarksLayer } from '../map/MapMarksLayer';
 import { fitPaddingFor, useMapCover } from '../map/mapCover';
 import { MapStill } from '../map/mapStill';
 import { MapCredits } from '../map/mapStillCredits';
@@ -19,8 +20,8 @@ import { HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelColumn } from './InsetCard';
 import { BOUNTY_NORTH, HAZARD_THIN, REPORT_PAT } from './panelFixtures';
 import { cardFit, overlaysBox } from './panelPhoneFit';
-import { wordsOver } from './pictureFixtures';
-import { NOT_ON_THE_MAP } from './pictureModel';
+import { pictureHazard, toldBy, wordsOver } from './pictureFixtures';
+import { LOADING_MAP, noneInCard, withListed } from './pictureModel';
 import { RatingsRowView } from './RatingsRow';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
 import { trackOverlay } from './reportMap';
@@ -44,8 +45,6 @@ type Story = StoryObj<typeof meta>;
 const track = trackOverlay('r1', {
   path: { type: 'LineString', coordinates: MASCOMA_TRACK as never },
 });
-const fit = cardFit('report:r1', overlaysBox(null, track));
-
 /**
  * The map as the card's own fit frames it. MapLibre centers a fit's bounds in what its padding
  * leaves, so the still is drawn in exactly that room, from the same bounds and the same padding.
@@ -58,6 +57,13 @@ function TrackMap({
   onMap?: readonly StoryHazard[];
 }) {
   const cover = useMapCover((s) => s.bottom);
+  // What the report drew, and the hazards it lists, as its page frames them.
+  const drawn = overlaysBox(null, track);
+  const listed = onMap.map(({ id, ring }) => pictureHazard(id, ring));
+  const fit = cardFit(
+    'report:r1',
+    drawn && withListed(drawn, listed, new Set(onMap.map(({ id }) => id)), null),
+  );
   if (fit?.kind !== 'bounds') throw new Error('The track gave the card nothing to frame.');
   const [[west, south], [east, north]] = fit.bounds;
   const { top, right, bottom, left } = fitPaddingFor(cover);
@@ -72,7 +78,22 @@ function TrackMap({
         water={[{ rings: MASCOMA_RINGS, selected: true }]}
         overlays={{ track: MASCOMA_TRACK, hazards: onMap }}
       >
-        {() => null}
+        {(map) => (
+          <MapMarksLayer
+            map={map}
+            labels={[]}
+            putIns={[]}
+            hazards={onMap.map(({ id, hazardType, at, tone, provisional }) => ({
+              id,
+              hazardType,
+              ...at,
+              tone,
+              provisional,
+            }))}
+            onOpenHazard={fn()}
+            onChooseHazard={fn()}
+          />
+        )}
       </MapStill>
     </div>
   );
@@ -82,7 +103,7 @@ function Phone({ map, children }: { map?: ReactNode; children: ReactNode }) {
   return (
     <StoryRouter>
       <div className="relative h-dvh w-full overflow-hidden">
-        <div data-slot="story-map" className="absolute inset-0 bg-raise">
+        <div data-slot="story-map" className="absolute inset-0 isolate bg-raise">
           {map}
         </div>
         <div className="pointer-events-none relative z-(--z-raised) h-full *:pointer-events-auto">
@@ -225,20 +246,45 @@ function Controls({ hazardWords }: { hazardWords: string | null }) {
   );
 }
 
-/** With no hazard on the lake's map, which says so by the page's own rule for what the report lists. */
-const noneOnIt = (width: number, height: number, data: ReportPanelData, said: string): Story => ({
+/**
+ * A report over its lake's full map, with these hazards on the map. What's said of them is by the page's own rules,
+ * and only in the card: none of it lies over the map.
+ */
+const overFullMap = (
+  width: number,
+  height: number,
+  data: ReportPanelData,
+  { onMap = [], others = null }: { onMap?: readonly StoryHazard[]; others?: string | null },
+  check: (sheet: HTMLElement, lake: HTMLElement | null) => Promise<void>,
+): Story => ({
   args: {} as never,
   render: (_args, { globals }) => (
     <Phone
       map={
         <>
-          <TrackMap mode={globals.mode as Mode} onMap={[]} />
-          <Controls hazardWords={wordsOver(data, 0)} />
+          <TrackMap mode={globals.mode as Mode} onMap={onMap} />
+          <Controls hazardWords={wordsOver(data, onMap.length)} />
         </>
       }
     >
-      <InsetCard backTo="Mascoma Lake" onClose={fn()} returnKey="story" label="Report">
-        <ReportPanelView data={data} />
+      <InsetCard
+        backTo="Mascoma Lake"
+        onClose={fn()}
+        returnKey="story"
+        label="Report"
+        foot={thumbs}
+      >
+        <ReportPanelView
+          data={{
+            ...data,
+            lake: {
+              bodyId: 'w1',
+              others,
+              none: noneInCard(wordsOver(data, onMap.length), toldBy(data)),
+              accident: null,
+            },
+          }}
+        />
       </InsetCard>
     </Phone>
   ),
@@ -246,28 +292,70 @@ const noneOnIt = (width: number, height: number, data: ReportPanelData, said: st
     await phoneScreen(width, height);
     const sheet = await sheetAtRest();
     await expectCredited(sheet, 'via Garmin Forerunner 965');
-    const words = must(canvasElement.querySelector<HTMLElement>('[data-slot="map-hazard-words"]'));
-    await expect(words).toHaveTextContent(said);
-    const plate = must(words.parentElement).getBoundingClientRect();
-    const credits = must(
-      canvasElement.querySelector('.maplibregl-ctrl-attrib'),
-    ).getBoundingClientRect();
-    await expect(plate.left).toBeGreaterThanOrEqual(0);
-    await expect(plate.bottom).toBeLessThan(sheet.getBoundingClientRect().top);
-    await expect(plate.right).toBeLessThan(credits.left);
-    if (/safe/.test(said)) await expectNotBySafe(words, true);
+    await expect(canvasElement.querySelector('[data-slot="map-foot-controls"]')).toBeNull();
+    await check(sheet, sheet.querySelector<HTMLElement>('[data-slot="report-lake"]'));
   },
 });
 
-/** With no hazard known on the lake, its map says what that means over the sheet too. */
-const NONE_TOLD: ReportPanelData = { ...WATCHED, hazards: [] };
-export const NoKnownHazards390: Story = noneOnIt(390, 664, NONE_TOLD, NO_KNOWN_HAZARDS_SHORT);
-export const NoKnownHazards360: Story = noneOnIt(360, 640, NONE_TOLD, NO_KNOWN_HAZARDS_SHORT);
-export const NoKnownHazards320: Story = noneOnIt(320, 568, NONE_TOLD, NO_KNOWN_HAZARDS_SHORT);
+/** With no hazard known on the lake, the card says what that means, once, under its author's words. */
+const noneKnown = (width: number, height: number) =>
+  overFullMap(width, height, { ...WATCHED, hazards: [] }, {}, async (sheet, lake) => {
+    const line = must(lake);
+    await expect(line).toHaveTextContent(NO_KNOWN_HAZARDS_SHORT);
+    await expect(within(sheet).getAllByText(/No known hazards/)).toHaveLength(1);
+    await expect(line.getBoundingClientRect().top).toBeGreaterThan(
+      must(sheet.querySelector('[data-slot="report-words"]')).getBoundingClientRect().bottom,
+    );
+    await expectNotBySafe(line, true);
+  });
+export const NoKnownHazards390: Story = noneKnown(390, 664);
+export const NoKnownHazards360: Story = noneKnown(360, 640);
+export const NoKnownHazards320: Story = noneKnown(320, 568);
 
-/** Nor one that the report lists: it says that, and never that none is known. */
-export const OnlyInTheReport390: Story = noneOnIt(390, 664, WATCHED, NOT_ON_THE_MAP);
-export const OnlyInTheReport320: Story = noneOnIt(320, 568, WATCHED, NOT_ON_THE_MAP);
+/** One that only the report has is in its list, and nothing more is said of it. */
+export const OnlyInTheReport390: Story = overFullMap(390, 664, WATCHED, {}, async (sheet, lake) => {
+  await expect(within(sheet).getByRole('link', { name: 'Pressure ridge' })).toBeInTheDocument();
+  await expect(lake).toBeNull();
+});
+
+/** With some known, the map has them and the card lists and counts them. */
+const someKnown = (width: number, height: number) =>
+  overFullMap(
+    width,
+    height,
+    WATCHED,
+    { onMap: [MASCOMA_RIDGE], others: '2 more known hazards on Mascoma Lake' },
+    async (_sheet, lake) => {
+      await expect(must(lake)).toHaveTextContent(/^2 more known hazards on Mascoma Lake$/);
+    },
+  );
+export const SomeKnown390: Story = someKnown(390, 664);
+export const SomeKnown360: Story = someKnown(360, 640);
+
+/** Until the lake is drawn its map says it's loading: on one line, clear of the credits and the sheet. */
+export const Loading320: Story = {
+  args: {} as never,
+  render: () => (
+    <Phone map={<Controls hazardWords={LOADING_MAP} />}>
+      <InsetCard backTo="Mascoma Lake" onClose={fn()} returnKey="story" label="Report">
+        <ReportPanelView data={WATCHED} />
+      </InsetCard>
+    </Phone>
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(320, 568);
+    const sheet = await sheetAtRest();
+    const words = must(canvasElement.querySelector<HTMLElement>('[data-slot="map-hazard-words"]'));
+    await expect(drawnLines(words)).toEqual([LOADING_MAP]);
+    const box = must(words.parentElement).getBoundingClientRect();
+    const credits = must(
+      canvasElement.querySelector('.maplibregl-ctrl-attrib'),
+    ).getBoundingClientRect();
+    await expect(box.left).toBeGreaterThanOrEqual(0);
+    await expect(box.right).toBeLessThan(credits.left);
+    await expect(box.bottom).toBeLessThan(sheet.getBoundingClientRect().top);
+  },
+};
 
 /** The narrowest phone keeps both of a bounty's answers on one line. */
 export const Bounty320: Story = {

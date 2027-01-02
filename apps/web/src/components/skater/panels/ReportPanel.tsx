@@ -79,7 +79,14 @@ import {
 } from './panelNavigation';
 import { cardFit, isWithin, overlaysBox, reachOf } from './panelPhoneFit';
 import { clockLabel, dayLabel, sinceLabel } from './panelTime';
-import { footLine, LOADING_MAP, noneLine, partOfLake, withListed } from './pictureModel';
+import {
+  footLine,
+  LOADING_MAP,
+  noneInCard,
+  noneLine,
+  partOfLake,
+  withListed,
+} from './pictureModel';
 import { RatingsRow } from './RatingsRow';
 import { ReportGone } from './ReportGone';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
@@ -357,7 +364,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   );
   // Until it's read, as if it is.
   const lakeThere = body?.available !== false;
-  // The same words over its full map as under its picture, which led here.
+  // The same words with its full map as under its picture, which led here: in the map's key, or on a phone in
+  // the card, whose map has nothing over it.
   const unsure = aroundRead instanceof Error || featuresRead instanceof Error;
   const hazardWords = useMemo(() => {
     if (!lakeThere) return null;
@@ -652,6 +660,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
             bodyId,
             ...(reportBay !== undefined ? { subAreaId: reportBay } : {}),
             others,
+            none: phone ? noneInCard(hazardWords, told) : null,
             accident:
               around?.accident === undefined
                 ? null

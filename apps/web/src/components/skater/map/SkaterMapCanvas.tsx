@@ -898,12 +898,24 @@ export default function SkaterMapCanvas() {
     },
     [containerRef],
   );
+  // Whether the open lake has been drawn, by its id. Once is enough: off the edge of the map it isn't loading.
+  const [drawnLake, setDrawnLake] = useState<string | null>(null);
+  const lakeId = focusBody?._id;
+  const lakeDrawn = drawnLake !== null && drawnLake === lakeId;
+  /** How many of its hazards there are while none can be seen. */
+  const [unseen, setUnseen] = useState(0);
+  const countsHazards = spec.countsHazards;
+  const hazardWords =
+    // Nothing is said of a lake's hazards over an empty field with no lake on it.
+    countsHazards && !lakeDrawn
+      ? LOADING_MAP
+      : (spec.hazardWords ?? footLine({ shown: 0, outside: unseen, unsure: false }, 'view'));
   // The map's own controls: the plates are see-through, and a name under one reads as a bug. Asked again
-  // when the depth key comes or goes.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `depthDrawn` puts a box on the map.
+  // when the depth key or the words on hazards come or go, so what was kept clear of them has the room back.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: both put a box on the map.
   const controlBoxes = useCallback(
     (selector: string) => boxesIn(dockRef.current, selector),
-    [boxesIn, depthDrawn],
+    [boxesIn, depthDrawn, hazardWords],
   );
   const reserved = useMemo(
     () => (): Rect[] => {
@@ -1019,10 +1031,7 @@ export default function SkaterMapCanvas() {
 
   // How many of the open lake's hazards there are while none can be seen, for a report whose map went in to a part
   // of it with none. Asked of where the map has stopped, and again wherever it's moved to.
-  const [unseen, setUnseen] = useState(0);
   const { hazardFeatures, hazardMarks } = data;
-  const countsHazards = spec.countsHazards;
-  const lakeId = focusBody?._id;
   useEffect(() => {
     const map = liveMap();
     const marks = countsHazards ? hazardMarks.filter((m) => m.bodyId === lakeId) : [];
@@ -1043,9 +1052,6 @@ export default function SkaterMapCanvas() {
     };
   }, [countsHazards, hazardMarks, hazardFeatures, lakeId, pendingFit, liveMap, cover]);
 
-  // Whether the open lake has been drawn, by its id. Once is enough: off the edge of the map it isn't loading.
-  const [drawnLake, setDrawnLake] = useState<string | null>(null);
-  const lakeDrawn = drawnLake !== null && drawnLake === lakeId;
   useEffect(() => {
     if (lakeId === undefined || !loaded) return;
     if (data.water.features.some((f) => f.properties?._id === lakeId)) setDrawnLake(lakeId);
@@ -1190,13 +1196,7 @@ export default function SkaterMapCanvas() {
             depthShown={depthDrawn}
             depthBands={bands}
             trackKey={spec.trackKey}
-            hazardWords={
-              // Nothing is said of a lake's hazards over an empty field with no lake on it.
-              countsHazards && !lakeDrawn
-                ? LOADING_MAP
-                : (spec.hazardWords ??
-                  footLine({ shown: 0, outside: unseen, unsure: false }, 'view'))
-            }
+            hazardWords={hazardWords}
             onReturnToRegion={() =>
               byButton((map) =>
                 map.flyTo({ center: INITIAL_CENTER, zoom: INITIAL_ZOOM, duration: 900 }),

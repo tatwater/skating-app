@@ -442,6 +442,13 @@ export const noneLine = ({
   return readings.dots.some(({ thin }) => thin) ? null : NO_KNOWN_HAZARDS_SHORT;
 };
 
+/**
+ * The same words in a report's card, with a full map that has none over it: a phone's (D690). Not what it says while
+ * it's loading, nor beside hazards the report lists, which say it all.
+ */
+export const noneInCard = (words: string | null, told: ReportTold | null): string | null =>
+  told === null || told.listed.length > 0 || words === LOADING_MAP ? null : words;
+
 /** Said of a picture that goes in to what was drawn: without it, its edge could pass for the lake's. */
 export const PART_OF_LAKE = 'Part of the lake';
 

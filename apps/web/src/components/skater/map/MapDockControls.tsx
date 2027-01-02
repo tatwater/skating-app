@@ -25,6 +25,7 @@ import type { LegendBand } from '@/lib/depthBands';
 import { useIsPhone } from '@/lib/usePhoneLayout';
 import { cn } from '@/lib/utils';
 import { type MapLayerToggles, useSkaterMapStore } from '@/stores/skaterMapStore';
+import { LOADING_MAP } from '../panels/pictureModel';
 import { DepthLegend } from './DepthLegend';
 import type { DockControls, MapTrackKey } from './mapSpec';
 import { TrackKey } from './TrackKey';
@@ -248,7 +249,7 @@ export interface MapDockControlsProps {
   depthBands?: readonly LegendBand[];
   /** Whose track the open report draws, and its device: the card's top section. */
   trackKey?: MapTrackKey | null;
-  /** What's said of hazards over an open report with none on its map. */
+  /** What's said of hazards over an open report with none on its map. A phone has only that they're loading. */
   hazardWords?: string | null;
   onReturnToRegion: () => void;
   lakeName: string | null;
@@ -269,7 +270,7 @@ function MapDockControls({
   depthShown,
   depthBands,
   trackKey = null,
-  hazardWords = null,
+  hazardWords: words = null,
   onReturnToRegion,
   lakeName,
   contourCredit,
@@ -277,9 +278,10 @@ function MapDockControls({
   const away = useSkaterMapStore((s) => s.awayFromRegion);
   const { capture } = useAnalytics();
   const imagery = controls.imagery && onOpenImagery !== undefined;
-  // On a phone the depths are in the key along the map's foot (`DepthKeyEntry`), and nothing says whose track it
-  // is: the report's card does. What's said of hazards is said there too, since the map looks as empty.
+  // On a phone the depths are in the key along the map's foot (`DepthKeyEntry`), and the report's card says whose
+  // track it is and what's known of hazards: no words lie over the little map there is, once it's drawn (D690).
   const phone = useIsPhone();
+  const hazardWords = phone && words !== LOADING_MAP ? null : words;
   const cams = controls.cams && onOpenCams !== undefined && camCount > 0;
   const camsButton = cams && (
     <Button
@@ -352,8 +354,7 @@ function MapDockControls({
               className={cn(
                 UNDER_THE_MARKS,
                 'flex w-max max-w-[16rem] flex-col border border-solid border-line bg-plate',
-                // On a phone it's the words alone, as wide as the credits' button beside them leaves, and so no
-                // more than two lines over what the map was framed on.
+                // On a phone it's only that the map's loading, as wide as the credits' button beside it leaves.
                 'max-md:max-w-[calc(100vw-1rem-60px)]',
               )}
             >
@@ -368,8 +369,6 @@ function MapDockControls({
                   data-slot="map-hazard-words"
                   className={cn(
                     'm-0 px-3 py-2.5 text-assist leading-snug text-fg1 max-md:px-2.5 max-md:py-1.5',
-                    // No bigger than keeps a "not … safe" on one line of that, with text at twice its size.
-                    'max-md:text-[length:min(var(--type-assist),calc((100vw-2.25rem-60px)/11.3))]',
                     legend && RULED,
                   )}
                 >
