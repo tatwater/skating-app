@@ -588,6 +588,26 @@ describe('undo after undo, with flags still on their way', () => {
     await noDrift(w);
   });
 
+  test.each([0, 1, 3])(
+    'nine undos in turn of a dismissal of 90, %i seconds apart: every flag is open',
+    async (seconds) => {
+      const w = await world('report', 90);
+      await w.actor.mutation(api.inboxWrites.dismissFlags, { itemId: w.itemId });
+      await pass(w, EVERY_TRY);
+      expect(await open(w)).toBe(0);
+      // The dismissal, its undo, that one's undo and on: the ninth opens them, as the first did.
+      for (let n = 1; n <= 9; n++) {
+        const last = n % 2 === 1 ? 'dismiss_flag' : 'reopen_flag';
+        await undo(n % 3 === 0 ? w.colleague : w.actor, await leadOf(w, last));
+        await pass(w, seconds * 1000);
+      }
+      await pass(w, EVERY_TRY);
+      expect(await open(w)).toBe(90);
+      expect(await w.item()).not.toHaveProperty('flagsUnfinished');
+      await noDrift(w);
+    },
+  );
+
   test('the second undo gave up: the item says so, whichever decision its flags were closed by', async () => {
     const w = await world();
     const { actionId } = await w.actor.mutation(api.inboxWrites.dismissFlags, { itemId: w.itemId });
@@ -641,25 +661,56 @@ describe('undo after undo, with flags still on their way', () => {
     await noDrift(w);
   });
 
-  test('a restore-and-dismiss undone, put back and undone again: none stays dismissed', async () => {
+  /** A restore-and-dismiss on a hide that was still closing its flags, all of them dismissed by it. */
+  async function restoredAndDismissed() {
     const w = await world();
     await w.setStatus(w.actor, 'hidden');
-    await w.actor.mutation(api.inboxWrites.restoreAndDismiss, { itemId: w.itemId });
-    await pass(w, EVERY_TRY);
-    for (let i = 0; i < 3; i++) {
-      const last = (await w.t.run((ctx) => ctx.db.query('moderationActions').collect()))
-        .filter((r) => r.targetType === 'report')
-        .at(-1);
-      await undo(w.actor, last?._id as string);
-      await pass(w, i === 1 ? EVERY_TRY : 0);
-    }
-    await pass(w, EVERY_TRY);
-    const statuses = await w.t.run(async (ctx) => {
-      const flags = await Promise.all(w.flags.map((id) => ctx.db.get(id)));
-      return flags.map((f) => f?.status);
+    const { actionId } = await w.actor.mutation(api.inboxWrites.restoreAndDismiss, {
+      itemId: w.itemId,
     });
+    await pass(w, EVERY_TRY);
+    return {
+      w,
+      actionId: actionId as string,
+      undoNewest: async () => {
+        const last = (await w.t.run((ctx) => ctx.db.query('moderationActions').collect()))
+          .filter((r) => r.targetType === 'report')
+          .at(-1);
+        await undo(w.actor, last?._id as string);
+      },
+      statuses: () =>
+        w.t.run(async (ctx) => {
+          const flags = await Promise.all(w.flags.map((id) => ctx.db.get(id)));
+          return [...new Set(flags.map((f) => f?.status))];
+        }),
+    };
+  }
+
+  test('a restore-and-dismiss undone, put back and undone again: none stays dismissed', async () => {
+    const { w, undoNewest, statuses } = await restoredAndDismissed();
+    await undoNewest();
+    await undoNewest();
+    await pass(w, EVERY_TRY);
+    await undoNewest();
+    await pass(w, EVERY_TRY);
     // Hidden again, by a hide that never finished closing them.
-    expect(new Set(statuses)).toEqual(new Set(['actioned']));
+    expect(await statuses()).toEqual(['actioned']);
+    await noDrift(w);
+  });
+
+  test('and where the first of those undos had given up, the last one starts on the flags again', async () => {
+    const { w, actionId, undoNewest, statuses } = await restoredAndDismissed();
+    failing('reopen_flag', () => true);
+    await undoNewest();
+    await pass(w, EVERY_TRY);
+    expect(await metaOf(w, actionId)).toMatchObject({ flagsOpening: 'stopped' });
+    expect(await statuses()).toEqual(['dismissed']);
+    failing('', () => false);
+    await undoNewest();
+    await undoNewest();
+    await pass(w, EVERY_TRY);
+    expect(await statuses()).toEqual(['actioned']);
+    expect(await metaOf(w, actionId)).not.toHaveProperty('flagsOpening');
     await noDrift(w);
   });
 });

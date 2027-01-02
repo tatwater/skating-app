@@ -3592,10 +3592,15 @@ five times running and failed. They leave each other a second now, and the undo 
 - Hidden a second time while an earlier undo is still opening its flags, and then that hide restored or undone, and put back again:
   some can be open on what's hidden. They're in the queue, and its page has them.
 - Putting back the undo of a *Dismiss* of several hundred, in the seconds while its flags are still opening, can fail and say so:
-  with 500 it lost to them five times running. Nothing had changed, and once they're open it works.
+  with 500 it lost to them five times running. Nothing had changed. The message says to check your connection, which isn't why:
+  the page can't tell that failure from any other.
 - One person whose flag is dismissed twice, the second dismissal overlapping the first and then undone, can be told "dismissed" twice.
+  Two hides can tell somebody twice as well, where the round of notices runs late.
+- A *Dismiss* undone, a round of notices going out before its flags had opened again, and then that undo undone: the senders it
+  hadn't got to aren't told. Theirs was dropped with the undo, and nothing sends it again.
 - After an undo that gave up, the flags still closed have no button that opens them: the page says there may be more than it shows.
-  Hidden again after that, it says nothing of them.
+  Hidden again after that, it says nothing of them. So with *Restore and dismiss* undone on something hidden, which can leave a flag
+  dismissed with no note, and with a second *Dismiss* that overlaps the undo, which can leave an open one with none.
 - *Restore* while a hide is still closing its flags, when every batch has failed, leaves no note. What's open is in the queue.
 - A hide can still be marked as closing when its last flag has closed. Undone just then, and every batch of the undo failing, its
   flags stay closed with no note.
