@@ -137,6 +137,19 @@ function SheetBody({
       if (start < scrolledTo.current) scrollRef.current?.scrollTo({ y: start, animated: true });
     });
   }, []);
+  /** When a finger was last on it; `null` while one is. */
+  const touched = useRef<number | null>(Number.NEGATIVE_INFINITY);
+  const column = useMemo(
+    () => ({
+      show: showStart,
+      at: () => scrolledTo.current,
+      untouched: () => (touched.current === null ? 0 : Date.now() - touched.current),
+    }),
+    [showStart],
+  );
+  const lifted = () => {
+    touched.current = Date.now();
+  };
   const [wordsEnd, setWordsEnd] = useState(0);
   const editing = post.mode.kind === 'edit';
   const minor = profile ? isMinor(profile.dateOfBirth, Date.now()) : false;
@@ -386,6 +399,11 @@ function SheetBody({
           scrolledTo.current = nativeEvent.contentOffset.y;
         }}
         scrollEventThrottle={32}
+        onTouchStart={() => {
+          touched.current = null;
+        }}
+        onTouchEnd={lifted}
+        onTouchCancel={lifted}
         // The first child is the header; the second — the report tabs — sticks under the top edge.
         stickyHeaderIndices={[1]}
         contentContainerStyle={{ paddingBottom: 24 }}
@@ -488,7 +506,7 @@ function SheetBody({
         {/* Keyed by the Report: the sections hold their own affordance state (which where card is
             up, which reading is being typed), and an unkeyed swap would carry the previous leg's
             state onto this one. */}
-        <SheetScroll value={showStart}>
+        <SheetScroll value={column}>
           <ReportSections
             key={active.id}
             report={active}

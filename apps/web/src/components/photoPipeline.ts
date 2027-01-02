@@ -1,4 +1,4 @@
-import { fileTimeFields, type PhotoTimeFields } from '@skating/core';
+import { fileTimeFields, type PhotoTimeFields, photoFix } from '@skating/core';
 import { isHeic } from '../lib/photo';
 
 /**
@@ -44,9 +44,7 @@ export async function processPhoto(file: File): Promise<ProcessedPhoto> {
     const exifrMod = await import('exifr');
     const exifr = exifrMod.default ?? exifrMod;
     const gps = await exifr.gps(file);
-    if (gps && Number.isFinite(gps.latitude) && Number.isFinite(gps.longitude)) {
-      coord = { lat: gps.latitude, lng: gps.longitude };
-    }
+    coord = photoFix(gps?.latitude, gps?.longitude);
     // The capture time, read from the same original (A10-7): what puts a photo on the Report whose
     // window it fell in. Read raw, with the offset tag beside it: with one it is an instant, which
     // may place the photo along a track (D478); without, `takenAtMs` is read in the browser's zone,

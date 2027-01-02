@@ -23,12 +23,20 @@ import {
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
+import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
+import {
+  internalMutation,
+  type MutationCtx,
+  mutation,
+  type QueryCtx,
+  query,
+} from './_generated/server';
 import { recomputeAccessKind } from './accessPoints';
 import { composed, writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { refreshBodyLibrary } from './lib/bodyLibrary';
+import { refreshPostSearchText } from './lib/postSync';
 import { type PutInMarker, putInMarkersForBody } from './lib/putInMarkers';
 import { LakeNames } from './lib/putInNames';
 import { isSuppressed } from './lib/putInSuppression';
@@ -369,9 +377,39 @@ export const hide = mutation({
     await recomputeAccessKind(ctx, waterBodyId);
     // The approach this changed came after the audit row's refresh: the library reads it again.
     await refreshBodyLibrary(ctx, waterBodyId);
+    await ctx.scheduler.runAfter(0, internal.putIns.refreshLineSearch, { waterBodyId });
     return id;
   },
 });
+
+/**
+ * What a search of Latest finds on this lake, after a place on it is hidden or a hide is taken back: a line
+ * about a spot somebody placed is found by only while the spot isn't hidden (`postSearchText`). A report with
+ * no such line costs its own read. Whatever takes a hide back schedules this too.
+ */
+export const refreshLineSearch = internalMutation({
+  args: { waterBodyId: v.id('waterBodies'), cursor: v.optional(v.string()) },
+  handler: async (ctx, { waterBodyId, cursor }) => {
+    const page = await ctx.db
+      .query('reports')
+      .withIndex('by_water_body_skate_end_time', (q) => q.eq('waterBodyId', waterBodyId))
+      .paginate({ cursor: cursor ?? null, numItems: LINE_SEARCH_BATCH });
+    const posts = new Set(
+      page.page.flatMap((r) =>
+        r.gettingOnNote !== undefined && r.postId !== undefined ? [r.postId] : [],
+      ),
+    );
+    for (const postId of posts) await refreshPostSearchText(ctx, postId);
+    if (!page.isDone)
+      await ctx.scheduler.runAfter(0, internal.putIns.refreshLineSearch, {
+        waterBodyId,
+        cursor: page.continueCursor,
+      });
+  },
+});
+
+/** Reports a pass reads. A post is at most `POST_MAX_REPORTS` more, so every one having a line still fits. */
+const LINE_SEARCH_BATCH = 25;
 
 // ── Making a launch official in place (B01-3d) ───────────────────────────────────────────────
 

@@ -752,6 +752,10 @@ posture around collecting minors' birthdates is flagged for the ToS/legal review
   removes no protection early and is immaterial.
 
 ## D42 — Photo EXIF stripping + opt-in geotag placement
+> **Amended by [D746](#d746--near-a-hidden-launch-a-photo-the-app-placed-has-no-spot-for-other-people-b03-amends-d42-extends-d58) (2027-01-01).** Near a hidden launch, a photo the app placed has no spot for
+> anybody but its author and staff. And nobody picks a spot for a photo that carries a location: place-mode
+> is for one with none.
+
 **Decided.** **Strip all EXIF on upload by default**, with **two fields deliberately
 preserved when the user opts in**: capture **timestamp** and **GPS lat/lng**. Tying a
 photo to *when* during a session and *where on the water body* it was taken is genuinely
@@ -1418,6 +1422,9 @@ possible gap; it is intended. A reading's coordinate is a fact about the ice, pl
 on purpose, and *"that information is too useful to everyone else to hide; if the user didn't want
 to share, they wouldn't include it."* The opt-out is about where the skater came from, not about
 what they measured.
+
+**Extended by [D746](#d746--near-a-hidden-launch-a-photo-the-app-placed-has-no-spot-for-other-people-b03-amends-d42-extends-d58)
+(2027-01-01).** A photo the app placed within the same 150 m has no spot for other people either.
 
 ## D59 — Unified report freshness: the report is the unit of decay (Phase 08)
 > **Amended by [D488](#d488--the-community-tracks-layer-is-hexagons-on-a-lattice-from-the-last-ten-days-of-skates-amends-d58-d59-d63) (2026-12-21).** A path's weight on the tracks layer is its own
@@ -13625,6 +13632,9 @@ account's would otherwise start a second account; with Apple's hidden address it
 **Related:** D268, D475, [`phase-B07`](./phases/B07-web-launch.md) §8.3.
 
 ## D478 — Photos are placed along the track on both apps, Google Photos picks included, by an exact capture time or one read in the time zone of the lake (A10-10, amends D207)
+> **Amended by [D746](#d746--near-a-hidden-launch-a-photo-the-app-placed-has-no-spot-for-other-people-b03-amends-d42-extends-d58) (2027-01-01).** "The track beats a location off the
+> water" stands. But nobody places a photo that carries its own location by hand: it has one spot, the track's or its own, and
+> is on the map there or off it.
 
 **Decided (2026-12-19, the founder, in two steps on the same day).** First, his request, accepted
 knowing it reverses D207's line on Google Photos picks: every way a photo gets its place on the
@@ -13973,6 +13983,8 @@ without Clerk's link.
 sign-in, so the list holds them and a sign-in by a code to that same inbox sends no email.
 
 ## D485 — A track from a provider whose tracks are kept only while the account exists is erased at account deletion, even on a report that stays, and is never sent on (amends D62)
+> **Amended by [D746](#d746--near-a-hidden-launch-a-photo-the-app-placed-has-no-spot-for-other-people-b03-amends-d42-extends-d58) (2027-01-01).** On a report that hid where its author got on, a photo
+> whose place was held back from other people loses it as the track is erased. Every other photo keeps its place, as below.
 
 **Decided (2026-12-21, the founder, on joining Garmin's developer program).**
 
@@ -18553,8 +18565,9 @@ somebody found at a pull-off nobody has mapped went unsaid.
   form says so. There's no alert on the lake's page, since there's no launch or lot there for one to be about, so the chips stay
   for a launch or lot.
 - **It's hidden with the put-in.** "The pull-off north of the bridge" says where as plainly as a pin.
-- **Once a launch or lot is chosen in an edit, the line goes up with what they found there**, and isn't kept on the report as well.
-- **Clearing the spot in an edit, with nothing in its place, takes the line off**, and the form says so first.
+- **Once a launch or lot is chosen in an edit, the line goes up with what they found there**, and isn't kept on the report as well. Not
+  while the put-in is hidden: then the report keeps it, or it goes with the spot (D746).
+- **Clearing the spot in an edit takes the line off**, a lot picked in its place or not, and the form says so first (D746).
 - **What was filed at a launch stays there when an edit moves the spot and can't change it** (the phone's edits, and the web's after
   one): it's shown beside the line, and nothing says it's coming off.
 - **It goes wherever the report's other typed words go**, and leaves when they do. Not the group email, which has no access words.
@@ -18624,6 +18637,88 @@ with two launches had four pins, two of them missing from the question, and "Tap
 - ***Getting there* still lists launches alone** where a lake has any. A spot has no row for photos, problems or answers to go on.
 
 **Related:** D198, D508, D742, [`phase-B03`](./phases/B03-skater-web.md) §8.62.
+
+---
+
+## D746 — Near a hidden launch, a photo the app placed has no spot for other people (B03; amends D42, extends D58)
+
+**Decided (2027-01-01, the founder).** A report that hides where its author got on keeps the launch off the map and trims the
+track. Its photos go by the same rule.
+
+- **Within 150 m of the launch, or of the parking lot they picked, such a photo has no spot for anybody but its author and staff.**
+  A lot says where as plainly. The photo is still in the report, and reads
+  as any photo that was never on the map. It's the distance the track is trimmed by (D58), and there is one number for both.
+- **One whose spot the author picked on the lake's map stays.** The sheet says so when it sends the photo. Nothing less is
+  picking: not the press that puts a photo where its own file says, with no map shown, nor closing the map on the spot it
+  opened with. A picked spot taken off and put back is still the one they picked.
+- **Nobody picks a spot for a photo that carries its own location** (the founder, the same day, amending D42: "a photo carrying
+  GPS coordinates shouldn't be able to be moved by the user at all"). It has one spot, and its author can take it off the map and
+  put it back there:
+  - **Taken on the water**, at least 50 m from any shore: where it was taken. The app puts it there.
+  - **Else, if they've pressed it onto the map by the shore: where it was taken.** A press is theirs, so a track that comes, changes or
+    goes later doesn't move it (D478). The press holds for that lake, until they take the photo off.
+  - **Else, where the track was on the water at that minute: the track's spot**, and the app puts it there. D478's line stands:
+    asked whether its own location should win instead, the founder chose to keep it. "They go on the map by themselves, at the spot
+    where the track was at that minute. The skater still can't pick a spot, only take the photo off or put it back." (what he agreed to)
+    That's for a photo taken less than 50 m out from shore, or off the lake.
+  - **Else, taken within 50 m of a shore**, on the ice side or the land side, an island's included: where it was taken, and only
+    when the author presses for it.
+  - **Else it stays in the report** and can't go on that lake's map.
+  - The track gone or changed, or another report or lake, and it's judged again the same way. Until the lake's outline is there to
+    tell, nothing is offered. Only a photo that doesn't say where it was taken has its spot picked and moved by hand.
+  - **Where a hidden launch trims the track's spot away, the photo comes off the map.** It never shows at its own location instead
+    unless its author presses for that, and then it's held back like any spot the app placed.
+  - **So near a hidden launch a photo with its own location has no spot for other people, and its author has no way round that.**
+  - **What it costs:** a phone's fix can be tens of meters out, or old. The only answer to a wrong one is to leave the photo off the map.
+    A spot from the track can differ a little from the photo's own GPS.
+  - **A draft keeps the file's own location apart from the spot**, so neither is taken for the other.
+  - **In a draft saved before this, a photo somebody had moved stays where they put it.** The move had written over the file's location,
+    so nothing can tell it was there.
+- **Where nobody can say who placed it, it counts as placed by the app:** a photo from before this is recorded, one from an app that
+  hasn't been updated, and one placed in an older draft. So some photos placed by hand have no spot for other people either. Picking
+  the spot again gives it one, if the photo has no location of its own, and a posted photo has to be added to the report again first.
+- **The ends of the track count as the launch does** (the builder's call), as they do when the track is trimmed. So does the
+  launch on the lake's list that the author picked, which can be a way along the shore from the track's first point.
+- **When a track goes with its author's account** (D485), the photos it held back lose their spots for good, in the same step.
+  The photos stay, and every other photo keeps its spot. So closing an account never shows a spot that was hidden
+  while it was open. Nothing worked out from the track is kept, only that the photos were looked at; where they weren't, a reader
+  gets the spots picked by hand and no others. From then on staff don't see the spots that came off either.
+- **A spot taken off in an edit takes the line about it along, a lot picked or not** (D742; the founder, the same day): the line is hidden
+  and shown with that spot, and is about it. With a lot picked the form says, before saving, in words he approved: "You took off the spot you
+  placed, so saving leaves your line about it off this report. Mark the spot again to keep it."
+- **With the switch off, the form keeps their line about a spot they placed on the report, and doesn't send it to the lake's page**, a lot
+  picked beside the spot or not. It's there for its author and staff alone while the report keeps the spot; otherwise it goes, and the form
+  says which before saving. Turning the switch off in the same edit counts. What they write about the lot itself goes up as ever. The server
+  doesn't file a note that is the report's own line, and refuses no edit over it.
+- **Turning the switch off later takes their line about a spot they placed off the lake's page, and it stays on the report**, where only
+  they and our moderators see it (the founder, 2027-01-01). What they said of a lot, or of a launch they picked from the list, stays up.
+  Showing the launch again leaves the line on the report; it goes up again only if they write it again. Other skaters lose a tip about
+  that spot, and he took that cost. It holds for a line filed from this version on.
+- **Each app says whether a note it files is about the spot or about the launch or lot**, and the entry keeps that. From an app that
+  doesn't say, a note is taken to be about the spot where the report has one placed by hand. With the launch hidden its words are then
+  kept on the report, and what else was found goes up.
+- **While staff have a place hidden, a report of somebody who got on there has no spot, launch or line about it for anybody but its
+  author and staff**, whatever its author chose. It's decided as the report is read, so taking the hide back brings all of it back.
+- **With no launch, lot or track known, every spot the app placed is held back.** The report's point is then the lake's own default,
+  where nobody got on, so no photo can be said to be far enough away. Somebody may have left the launch out to keep it private,
+  too. D478 fails closed the same way. It goes too for a launch, a lot or a track the report names that has
+  since been deleted, and for a launch its author took off in an edit: the old spot is off the report, not kept as where they got on.
+  A watch skate that was only ever kept without its points isn't a track deleted, and goes by the launch they picked.
+- **The words by the switch are the founder's ruling** (the same day): "Turn this off for private property, or a launch you'd rather not
+  advertise. Your report still names the lake, but other people won't see where you got on or parked, the ends of your path, or where photos
+  near those were taken. A spot you pick yourself for a photo still shows." They name each place that's measured from, so nobody who gave only
+  a lot takes the launch to be covered. They're short, and may hide more than they say but never less: that every photo goes with no launch, lot or path, and that an older photo
+  can't say its spot was picked, are in the privacy notice alone. Said by the switch, a tester had to read it three times, and took
+  "from now on" to hide a spot picked earlier. Beside a map those words are only a tip, so with the switch off one line of it is printed.
+- **While the account stands it's decided when a report is read, and nothing is erased.** It goes for every report, whenever it was posted, and for a launch hidden in
+  a later edit; showing the launch again brings the spots back. An email to a group already sent stays as it went.
+- **Thickness readings keep theirs** (D58), and a hazard its own place: somebody put each of those on the map to be seen.
+- **A photo on a hazard has no spot for any reader**, whoever placed it and whether or not a launch is hidden. That goes for a
+  photo that's on a report and its hazard both: it's the same photo, and there it has no spot even where its report shows one, so
+  nobody can tell from the hazard that the report held one back. The hazard is on the map, and its
+  photos are inside it. A launch's or a lot's photos are the same.
+
+**Related:** D42, D58, D478, D485, [`phase-B03`](./phases/B03-skater-web.md) §8.60.
 
 ---
 
@@ -18880,6 +18975,48 @@ beside it.
 whose place nobody can find.
 
 **Related:** D652, D690, D691, D754, [`phase-B03`](./phases/B03-skater-web.md) §8.67.
+
+---
+
+## D765 — *Everywhere I tested* is said of the readings there when it was pressed (B03; extends D525, D540, D728)
+
+**Decided (2027-01-01, from the lab's *R394*; the founder can change it).** Somebody gave a measurement, pressed *Everywhere I tested*,
+removed the measurement and gave a range. The report said "1 estimate, everywhere they tested", which nobody had said. The answer was
+only out of sight while there was no reading, and the next one had it already chosen.
+
+- **The answer belongs to the readings it was pressed with.** When the last of them is removed it's cleared, and one given afterwards
+  starts without it. *At this spot* works the same way.
+- **It stays while one of them is left**, and another reading given beside that one doesn't take it off. It's about their testing, not about one
+  hole. If only readings given afterwards are left, it goes.
+- **Putting a reading right isn't removing it.** A number cleared and typed again keeps the answer, and so does a range changed for another.
+  A range taken off, and *Didn't check*, are removals.
+- **A draft from before, or a report opened to change, has it of all its readings.** With none, it has nothing.
+- **Nobody is said to have tested everywhere on a figure they were told, or a spot that only held or didn't.** With nothing else there, it
+  isn't offered, the server drops it and no reader shows it. Said before, it waits, and is back with a reading of their own.
+- **What's lit is what goes out.**
+
+**Why:** how widely somebody tested is the one thing that says how far a figure can be trusted. Said of the wrong reading, it makes one
+guess sound like a survey (D3).
+
+**Related:** D3, D525, D540, D728, [`phase-B03`](./phases/B03-skater-web.md) §8.68.
+
+---
+
+## D766 — An unfinished reading says what would finish it, and the sheet goes to what was just answered (B03; extends D721, D748)
+
+**Decided (2027-01-01, the builder's call, with the founder to confirm the words and how *Skip* goes).**
+
+- **A measurement with a place and no number says so in its card**, as a spot does: "This measurement isn't on your report yet. Give it a number,
+  or remove it." Only *Post* had said it, and the folded row.
+- **Where *Didn't hold them* is the only answer, that's what the card asks for**: "If it didn't hold them, say so. Otherwise give it a number, or
+  remove it. This spot isn't on your report yet." "Now say if it held them" asked for an answer that isn't offered.
+- ***Skip* goes on to the next one still to answer, as *Done* does, and closes when there's none.** From the last card it went round to the
+  first, answered or not.
+- **What has just come up is brought into view**, half a second after the press: a new reading's card, and the line that says what a press took
+  the place of. Where it's in view already, nothing moves.
+- **When a question closes after somebody has gone down past its start**, the sheet goes back to what was answered, not to wherever the page ends up.
+
+**Related:** D502, D612, D721, D724, D748, [`phase-B03`](./phases/B03-skater-web.md) §8.68.
 
 ---
 

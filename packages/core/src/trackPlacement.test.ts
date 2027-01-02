@@ -12,20 +12,25 @@ import {
   reportDraftPlacementIds,
 } from './draftQueue';
 import { haversineMeters, type LatLng } from './geometry';
+import { photoSpotWithheld } from './photo';
 import { openPostSheet, placeAlongTracks, reportCandidate, toPostDraft } from './postSheet';
 import { emptyReportForm } from './reportForm';
 import { PUT_IN_CLIP_M } from './track';
 import {
+  asTaken,
   candidateFromKnown,
   heldOff,
   hiddenPutInPlacement,
+  ownLocation,
   type PlacementKnown,
-  placedByHandAt,
   placementKnownFor,
+  placeOnReportLake,
+  putOnTheMap,
   type RowPlacement,
   rowPlacementOf,
   rowStillSays,
   sendablePlacement,
+  spotRule,
   takenOffTheMap,
   unplacedByTheApp,
   withoutRow,
@@ -197,8 +202,12 @@ describe('sendablePlacement — what an upload may carry', () => {
   it('leaves everything else as the author left it', () => {
     const e = placed('e', T + 40_000);
     expect(sendablePlacement(e, false, undefined)).toEqual({ placeOnMap: true, coord: e.coord });
-    const hand = { ...e, placement: 'hand' as const };
-    expect(sendablePlacement(hand, true, undefined)).toEqual({ placeOnMap: true, coord: e.coord });
+    const hand = { ...e, placement: 'hand' as const, spotPicked: true as const };
+    expect(sendablePlacement(hand, true, undefined)).toEqual({
+      placeOnMap: true,
+      coord: e.coord,
+      placedByHand: true,
+    });
     const bare = photo('b');
     expect(sendablePlacement(bare, true, undefined)).toEqual({ placeOnMap: false });
   });
@@ -488,6 +497,7 @@ describe('a row an unsent attempt made never carries an old placement into the P
             rows.set(id, {
               placeOnMap: input.placeOnMap,
               ...(input.placeOnMap && input.coord !== undefined ? { coord: input.coord } : {}),
+              ...(input.placedByHand ? { placedByHand: true as const } : {}),
             });
             return id;
           },
@@ -709,14 +719,156 @@ describe('who left a photo off the map (D478, review 13)', () => {
 
   it('drops the mark when the author places a photo or takes it off', () => {
     const marked = photo('m', { coord: trackAt(T), unplacedByApp: true });
-    expect(placedByHandAt(marked)).toEqual({
-      ...photo('m', { coord: trackAt(T) }),
-      placeOnMap: true,
-      placement: 'hand',
-    });
-    expect(placedByHandAt(marked, trackAt(T + 10_000)).coord).toEqual(trackAt(T + 10_000));
+    expect(putOnTheMap(marked, crystal)).toEqual(
+      photo('m', { coord: trackAt(T), placeOnMap: true }),
+    );
+    expect(putOnTheMap(photo('m', { unplacedByApp: true }), crystal, trackAt(T + 10_000))).toEqual(
+      photo('m', {
+        coord: trackAt(T + 10_000),
+        placeOnMap: true,
+        placement: 'hand',
+        spotPicked: true,
+      }),
+    );
     expect(takenOffTheMap(marked)).not.toHaveProperty('unplacedByApp');
     expect(takenOffTheMap({ ...marked, placement: 'track' })).not.toHaveProperty('unplacedByApp');
+  });
+});
+
+describe('whose say a photo’s spot is (D746)', () => {
+  const pin = { lat: 43.64, lng: -72.13 };
+  const shore = { lat: 43.6298, lng: -72.13 }; // ~22 m up the bank
+  const home = { lat: 43.6, lng: -72.13 };
+
+  it('is its own location’s, if it has one: there, or not on this lake’s map', () => {
+    for (const [coord, rule] of [
+      [pin, 'own'],
+      [shore, 'own'],
+      [home, 'none'],
+    ] as const) {
+      const p = photo('p', { coord });
+      expect(ownLocation(p)).toEqual(coord);
+      expect(spotRule(p, crystal)).toBe(rule);
+      expect(spotRule(takenOffTheMap(p), crystal)).toBe(rule);
+      // No outline yet: nobody can tell, so nothing is offered and nothing happens.
+      for (const none of [undefined, null]) {
+        expect(spotRule(p, none)).toBe('wait');
+        expect(putOnTheMap(p, none, pin)).toBe(p);
+      }
+    }
+    expect(putOnTheMap(photo('p', { coord: shore }), crystal)).toEqual(
+      photo('p', { coord: shore, placeOnMap: true }),
+    );
+  });
+
+  it('off the map and back on, it is where it was taken, picked by nobody, and held back by a hidden launch', () => {
+    const own = photo('p', { coord: pin, placeOnMap: true });
+    const back = putOnTheMap(takenOffTheMap(own), crystal, trackAt(T));
+    expect(back).toEqual(own);
+    const row = rowPlacementOf(sendablePlacement(back, true, undefined));
+    expect(row).toEqual({ placeOnMap: true, coord: pin });
+    expect(photoSpotWithheld(row, [{ lat: pin.lat + 0.0005, lng: pin.lng }])).toBe(true);
+  });
+
+  it('is the track’s where that placed it, and a hidden put-in goes on judging it there', () => {
+    const mid = T + 400_000; // well clear of both trimmed ends
+    const early = T + 20_000;
+    for (const coord of [shore, home]) {
+      for (const ms of [mid, early]) {
+        const p = photo('p', { ...asTaken(coord), takenAtMs: ms, takenAtExact: true });
+        const on = placeOnReportLake(p, candidateFromKnown('r', all, false));
+        expect(on).toMatchObject({ coord: trackAt(ms), placeOnMap: true, placement: 'track' });
+        expect(ownLocation(on)).toEqual(coord);
+        const off = takenOffTheMap(on);
+        for (const q of [on, off]) expect(spotRule(q, crystal)).toBe('own');
+        expect(putOnTheMap(off, crystal, pin)).toEqual(on);
+
+        const hid = candidateFromKnown('r', all, true);
+        const noTrack = candidateFromKnown('r', { polygon: crystal }, true);
+        const stays = ms === mid;
+        // The trim takes its spot: off the map, and not onto it where the file says.
+        for (const [q, c] of [
+          [on, stays ? noTrack : hid],
+          [off, stays ? noTrack : hid],
+        ] as const) {
+          const gone = hiddenPutInPlacement(q, true, c) as DraftPhoto;
+          expect(gone).toMatchObject({ coord, placeOnMap: false });
+          expect(hiddenPutInPlacement(gone, true, c)).toBeUndefined();
+          expect(spotRule(gone, crystal)).toBe(coord === shore ? 'own' : 'none');
+          expect(placeOnReportLake(gone, hid).placeOnMap).toBe(stays && q === on);
+        }
+        if (stays)
+          for (const q of [on, off]) expect(hiddenPutInPlacement(q, true, hid)).toBeUndefined();
+        // At the send too, and nobody is said to have picked it, so near a hidden launch it's held back.
+        const row = rowPlacementOf(sendablePlacement(on, true, all));
+        expect(row).toEqual(
+          stays ? { placeOnMap: true, coord: trackAt(ms) } : { placeOnMap: false },
+        );
+        expect(rowPlacementOf(sendablePlacement(on, true, undefined))).toEqual({
+          placeOnMap: false,
+        });
+        if (coord !== shore) continue;
+        const pressed = putOnTheMap(
+          hiddenPutInPlacement(on, true, noTrack) as DraftPhoto,
+          crystal,
+          undefined,
+          'c',
+        );
+        const sent = rowPlacementOf(sendablePlacement(pressed, true, undefined));
+        expect(sent).toEqual({ placeOnMap: true, coord: shore });
+        expect(photoSpotWithheld(sent, [{ lat: shore.lat + 0.0005, lng: shore.lng }])).toBe(true);
+      }
+    }
+  });
+
+  it('a press by the shore is for the one lake, and no track moves it there (D478)', () => {
+    const p = photo('p', { ...asTaken(shore), takenAtMs: T + 20_000, takenAtExact: true });
+    const pressed = putOnTheMap(p, crystal, undefined, 'c');
+    expect(pressed).toMatchObject({ coord: shore, placeOnMap: true, pressedOn: 'c' });
+    const noTrack = { reportId: 'r', waterBodyId: 'c', polygon: crystal };
+    expect(placeOnReportLake(pressed, noTrack)).toEqual(pressed);
+    // By the shore of a lake across the road as well: nobody pressed it there.
+    expect(placeOnReportLake(pressed, { ...noTrack, waterBodyId: 'm' }).placeOnMap).toBe(false);
+    expect(placeOnReportLake(pressed, { ...noTrack, track })).toEqual(pressed);
+    // One nobody pressed goes to the track's spot, and hiding the put-in doesn't put it at its own by itself.
+    const on = placeOnReportLake(p, { ...noTrack, track });
+    expect(on).toMatchObject({ coord: trackAt(T + 20_000), placement: 'track' });
+    const trimmed = { ...candidateFromKnown('r', all, true), waterBodyId: 'c' };
+    const gone = hiddenPutInPlacement(on, true, trimmed) as DraftPhoto;
+    expect(placeOnReportLake(gone, trimmed)).toMatchObject({ coord: shore, placeOnMap: false });
+    // Leaving the lake, it goes by its own location: the track's spot was on the one it leaves.
+    expect(unplacedByTheApp(on)).toMatchObject({ coord: shore, placeOnMap: false });
+    expect(unplacedByTheApp(takenOffTheMap(on))).toMatchObject({ coord: shore, placement: 'off' });
+  });
+
+  it('is the author’s when it doesn’t say, or the track said for it', () => {
+    const picked = putOnTheMap(photo('p'), crystal, pin);
+    for (const p of [photo('p'), placed('p', T), picked, takenOffTheMap(picked)]) {
+      expect(ownLocation(p)).toBeUndefined();
+      expect(spotRule(p, crystal)).toBe('pick');
+      expect(putOnTheMap(p, crystal, trackAt(T + 20_000))).toMatchObject({
+        coord: trackAt(T + 20_000),
+        placeOnMap: true,
+        placement: 'hand',
+        spotPicked: true,
+      });
+    }
+    // With no spot pressed and none on the water to go back to, it stays as it was.
+    const bare = photo('p');
+    expect(putOnTheMap(bare, crystal)).toBe(bare);
+  });
+
+  it('keeps what somebody chose in an older draft, which can’t say where the file was', () => {
+    const older = photo('p', { coord: pin, placeOnMap: true, placement: 'hand' });
+    expect(spotRule(older, crystal)).toBe('pick');
+    const sheet = openPostSheet('body', { waterBodyId: 'c' }, NOW, () => 'id');
+    const post = { ...sheet, reports: sheet.reports.map((r) => ({ ...r, photos: [older] })) };
+    expect(placeAlongTracks(post, [{ reportId: 'id', polygon: crystal, track }])).toBe(post);
+    // Taken off, their spot is all it knows of where it goes.
+    expect(putOnTheMap(takenOffTheMap(older), crystal)).toMatchObject({
+      coord: pin,
+      placeOnMap: true,
+    });
   });
 });
 
@@ -743,6 +895,39 @@ describe('what a photo row says, and what is kept of one across attempts (D478)'
       rowStillSays({ ...row, rowPlacement: undefined }, { placeOnMap: true, coord: pin }),
     ).toBe(false);
     expect(rowStillSays(photo('none'), { placeOnMap: false })).toBe(false);
+  });
+
+  it('says a spot was picked only when it was, and a row without that word is made again (D746)', () => {
+    const byHand = { placeOnMap: true, coord: pin, placedByHand: true as const };
+    const sent = (p: DraftPhoto, hides: boolean) =>
+      rowPlacementOf(sendablePlacement(p, hides, undefined));
+    for (const hides of [true, false]) {
+      const picked = putOnTheMap(photo('p'), crystal, pin);
+      expect(sent(picked, hides)).toEqual(byHand);
+      // Back on the spot they picked, by the app (its lake's outline came back) or a press: still theirs.
+      expect(sent(putOnTheMap(unplacedByTheApp(picked), crystal), hides)).toEqual(byHand);
+      expect(sent(takenOffTheMap(picked), hides)).toEqual({ placeOnMap: false });
+      expect(sent(putOnTheMap(takenOffTheMap(picked), crystal), hides)).toEqual(byHand);
+      // On the map, and nobody picked where: its own location, put on by the app or a press, whatever spot
+      // was pressed; and one from a draft saved before a picked spot was marked, its map closed untouched.
+      const own = photo('p', { coord: pin, placeOnMap: true });
+      const older = photo('p', { coord: pin, placeOnMap: true, placement: 'hand' });
+      for (const p of [
+        own,
+        putOnTheMap(takenOffTheMap(own), crystal),
+        putOnTheMap(photo('p', { coord: pin }), crystal, trackAt(T)),
+        older,
+        putOnTheMap(older, crystal, { ...pin }),
+      ]) {
+        expect(sent(p, hides)).toEqual({ placeOnMap: true, coord: pin });
+      }
+    }
+    // On the map by the app first, then put at that very spot by hand: the old row doesn't say so.
+    expect(rowStillSays(row, byHand)).toBe(false);
+    expect(rowStillSays({ ...row, rowPlacement: byHand }, byHand)).toBe(true);
+    expect(rowStillSays({ ...row, rowPlacement: byHand }, { placeOnMap: true, coord: pin })).toBe(
+      false,
+    );
   });
 
   it('forgets a row with its files; keeps an attempt’s uploads beside the sheet’s placement', () => {

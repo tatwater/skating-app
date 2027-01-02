@@ -45,6 +45,7 @@ describe('the blobs a tab holds', () => {
       fullUri: `${draft.id}:full`,
       thumbUri: `${draft.id}:thumb`,
       coord: { lat: 44.5, lng: -73.2 },
+      fileCoord: { lat: 44.5, lng: -73.2 },
       takenAtMs: 1_000,
       placeOnMap: false,
     });
@@ -72,6 +73,8 @@ describe('the blobs a tab holds', () => {
   it('carries no coordinate or time for a photo whose original had none', async () => {
     const draft = await addSheetPhoto(pickedFile('bare.jpg'));
     expect(draft).not.toHaveProperty('coord');
+    // Known to have none, so no spot it's given later is taken for the file's (D746).
+    expect(draft.fileCoord).toBeNull();
     expect(draft).not.toHaveProperty('takenAtMs');
   });
 

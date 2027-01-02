@@ -121,12 +121,13 @@ function effects(): PostFlushEffects {
     },
     canPostHazards: async () =>
       (await convex.query(api.profiles.current, {}))?.canPostHazards !== false,
-    createPhotoRow: async ({ storageId, thumbStorageId, placeOnMap, coord }) =>
+    createPhotoRow: async ({ storageId, thumbStorageId, placeOnMap, coord, placedByHand }) =>
       convex.mutation(api.photos.create, {
         storageId: storageId as Id<'_storage'>,
         thumbStorageId: thumbStorageId as Id<'_storage'>,
         placeOnMap,
         coord,
+        ...(placedByHand ? { placedByHand: true } : {}),
       }),
     // A Post that failed inside the server (B07, D3): each Report's sighting pins go on their own.
     fileSightingPins: async ({ waterBodyId, coveredBy, ...rest }) =>
@@ -182,6 +183,7 @@ function effects(): PostFlushEffects {
           : {}),
         reason: input.reason as AccessReason,
         ...(input.note !== undefined ? { note: input.note } : {}),
+        ...(input.noteAbout !== undefined ? { noteAbout: input.noteAbout } : {}),
         ...(input.observedAt !== undefined ? { observedAt: input.observedAt } : {}),
         reportId: input.reportId as Id<'reports'>,
         idempotencyKey: input.idempotencyKey,

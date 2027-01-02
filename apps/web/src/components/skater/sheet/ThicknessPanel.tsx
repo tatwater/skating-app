@@ -9,6 +9,7 @@ import {
   heldTheirs,
   type LakeAxis,
   lakeAxis,
+  MEASUREMENT_UNSAID_WORDS,
   type ObservedFrom,
   onlyHeld,
   onlyPlaced,
@@ -22,9 +23,10 @@ import {
   readingLabel,
   readThicknessEntry,
   saidFrom,
-  scopeChoices,
   sectionSummary,
   selectedValues,
+  sheetScopeChoices,
+  sheetThicknessScope,
   spotSaysFirst,
   spotUnsaidWords,
   THICKNESS_BAND_HINT,
@@ -69,6 +71,7 @@ import type { SectionProps } from './sectionProps';
 import { TOUCH_FIELD } from './sheetLayout';
 import { useSheetContainer } from './sheetSlots';
 import { ThinIceQuestions } from './ThinIceQuestions';
+import { useComesIntoView } from './useComesIntoView';
 import { WhereCards } from './WhereCards';
 
 /**
@@ -102,7 +105,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   /** What it asks for is their own measuring, whether or not there's a reading yet to say so. */
   const addingMeasures = asks === null || measuresBy(asks);
   const [whereFor, setWhereFor] = useState<string | null>(null);
-  const scope = sheet.scalars.thicknessScope;
+  const scope = sheetThicknessScope(sheet, addingKey ?? undefined);
   const adding = addingKey === null ? null : (precise.find((c) => c.key === addingKey) ?? null);
   // A where chosen on the fresh editor before its first digit: there is no chip to hold it yet.
   const [pendingWhere, setPendingWhere] = useState<Where | undefined>(
@@ -121,7 +124,15 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   // Something typed in it that can't be read is still something said: it is put right first, or the
   // new editor would take its place and it would be gone.
   const addingRef = useRef<HTMLDivElement>(null);
+  const addingTop = useRef<HTMLSpanElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
+  /** Is it on the screen? One that only held isn't, from off the ice. */
+  const addingOpen = addingKey !== null && (adding === null || saidFrom(from, adding.value));
+  /** The one the last press on either *+* opened: it comes in over that, which stays where it is. */
+  const [came, setCame] = useState<string | null>(null);
+  // Out of sight and back again, it isn't what they've just opened.
+  if (came !== null && !addingOpen) setCame(null);
+  useComesIntoView(addingRef, came, { top: addingTop });
   const phone = useCoarsePointer();
   /** They asked for another with one still to put right or to answer, and are told that's why there isn't one. */
   const [firstThis, setFirstThis] = useState(false);
@@ -149,10 +160,13 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
       }
       // What waits in it goes along: under *No number* it goes on waiting, and as a number it's back.
       const waiting = sheet.typedThickness?.[addingKey];
+      // It's the other kind now, and nothing's been said of that (D765).
+      dispatch({ type: 'removeReading', key: addingKey });
+      setCame(`${addingKey}:${spot}`);
       if (spot && opens !== null) {
         // As it opens with nothing else open: the button has said that it didn't hold.
         const behind = waiting && { ...waiting, mode: 'spot' as const, method: opens.method };
-        keepTyped(addingKey, behind && holdsSomething(behind) ? behind : undefined);
+        if (behind && holdsSomething(behind)) keepTyped(addingKey, behind);
         dispatch({
           type: 'select',
           field: 'thickness',
@@ -161,10 +175,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
         });
         return setAddingSpot(true);
       }
-      if (adding !== null) {
-        setPendingWhere(undefined);
-        dispatch({ type: 'deselect', field: 'thickness', key: addingKey });
-      }
+      if (adding !== null) setPendingWhere(undefined);
       if (waiting !== undefined) {
         keepTyped(addingKey, { ...waiting, mode: spot ? 'spot' : 'single' });
         const figure = spot
@@ -189,6 +200,9 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
     setPendingWhere(undefined);
     setAddingSpot(spot);
     setAddingKey(`reading:${n}`);
+    setCame(`reading:${n}:${spot}`);
+    // One before it may have had this key, and been said to be from everywhere.
+    dispatch({ type: 'removeReading', key: `reading:${n}` });
     if (spot && opens !== null)
       dispatch({ type: 'select', field: 'thickness', key: `reading:${n}`, value: opens });
     // Its box is next, so what they type goes in it. A phone's keyboard comes up for a tap on the box.
@@ -199,7 +213,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   const afterRemoval = () =>
     requestAnimationFrame(() => addRef.current?.focus({ preventScroll: true }));
   const closeAdding = () => {
-    if (addingKey !== null) keepTyped(addingKey, undefined);
+    if (addingKey !== null) dispatch({ type: 'removeReading', key: addingKey });
     setPendingWhere(undefined);
     setAddingKey(null);
   };
@@ -325,10 +339,11 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
           }}
         />
       </div>
-      {/* With an editor open too: coming and going with its first digit, it moved the row being pressed. */}
-      {band !== null || precise.length > 0 || addingKey !== null ? (
+      {/* With an editor open too: coming and going with its first digit, it moved the row being pressed. Not for
+          one that's kept back while they weren't out on the ice. */}
+      {band !== null || precise.some((c) => saidFrom(from, c.value)) || addingOpen ? (
         <div className="flex flex-wrap items-center gap-2">
-          {scopeChoices(from).map((s) => (
+          {sheetScopeChoices(sheet).map((s) => (
             <SheetChip
               key={s}
               compact
@@ -336,9 +351,9 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
               {...(scope === s ? { tier: 'solid' as const } : {})}
               onClick={() =>
                 dispatch({
-                  type: 'setScalar',
-                  key: 'thicknessScope',
-                  value: scope === s ? undefined : s,
+                  type: 'sayThicknessScope',
+                  ...(scope === s ? {} : { scope: s }),
+                  ...(addingKey !== null ? { card: addingKey } : {}),
                 })
               }
             />
@@ -383,8 +398,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
                 dispatch({ type: 'select', field: 'thickness', key: chip.key, value: next })
               }
               onRemove={() => {
-                keepTyped(chip.key, undefined);
-                dispatch({ type: 'deselect', field: 'thickness', key: chip.key });
+                dispatch({ type: 'removeReading', key: chip.key });
                 afterRemoval();
               }}
             />
@@ -393,12 +407,18 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
         );
       })}
 
-      {addingKey !== null && (adding === null || saidFrom(from, adding.value)) ? (
+      {addingKey !== null && addingOpen ? (
         <div
           ref={addingRef}
+          data-slot="reading-new"
           {...(addingUnsaid ? { 'data-unsaid': '' } : {})}
-          className="flex flex-col gap-2 rounded-[2px] border border-border bg-background p-2.5"
+          className="relative flex scroll-my-(--space-3) flex-col gap-2 rounded-[2px] border border-border bg-background p-2.5"
         >
+          <span
+            ref={addingTop}
+            aria-hidden
+            className="absolute top-0 left-0 h-px w-px scroll-my-(--space-3)"
+          />
           <ReadingEditor
             key={`${addingKey}:${addingSpot ? 'spot' : 'figure'}:${units}`}
             // The stored chip once there is one, so a `where` set beside it rides the next keystroke;
@@ -425,7 +445,6 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
               dispatch({ type: 'deselect', field: 'thickness', key: addingKey });
             }}
             onRemove={() => {
-              if (adding) dispatch({ type: 'deselect', field: 'thickness', key: addingKey });
               closeAdding();
               afterRemoval();
             }}
@@ -810,7 +829,16 @@ function ReadingEditor({
           build({ supportable: next });
         }}
       />
-      {mode !== 'spot' ? null : reading.where === undefined ? (
+      {mode !== 'spot' ? (
+        // What's typed in it says for itself that it waits.
+        onlyPlaced(reading) &&
+        waits === null &&
+        !thicknessBoxesUnread(mode, { value, min, max }, units) ? (
+          <p className="m-0 text-assist leading-body text-warn [text-wrap:pretty]">
+            {MEASUREMENT_UNSAID_WORDS}
+          </p>
+        ) : null
+      ) : reading.where === undefined ? (
         <SheetHint>{SPOT_PLACE_HINT}</SheetHint>
       ) : supportable === undefined ? (
         <p className="m-0 text-assist leading-body text-warn [text-wrap:pretty]">

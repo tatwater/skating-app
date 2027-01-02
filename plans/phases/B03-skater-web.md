@@ -3770,6 +3770,133 @@ the field, optional, and keeps `countThumbs`, or the marked ones would be counte
 
 **Not tried:** a real phone.
 
+### 8.60 Photos near a hidden launch (2027-01-01)
+
+For a report that hides where its author got on. Web, phone app and server; one optional field on a photo and one on a report, and
+nothing to run. Decision: D746.
+
+| | What holds |
+| --- | --- |
+| **A photo the app placed within 150 m of the launch, of the lot they picked, or of either end of the track** | in the report, with no spot on the map |
+| **The same photo, for its author and staff** | on the map |
+| **Any photo the app placed, with no launch, lot or track to measure from** | in the report, with no spot on the map |
+| **One whose spot the author picked on the lake's map** | on the map |
+| **The map in an email to a group** | as the report's: no pin for that photo, its thumbnail still there |
+| **The words by *Show where I got on the ice*, and the privacy notice** | cover a photo taken near either. On a desk, where they're a tip, one line of it is printed while it's off |
+| **Moving a photo that carries its own location** | nobody can: it's on the map at the one spot it has, or off it |
+| **The same photo once a watch's track has gone with its author's account** | no spot, for anybody: it came off as the track was erased. The report's other photos keep theirs |
+| **The spot, the launch and the line of a report whose place staff have hidden** | its author's and staff's alone, until the hide is taken back |
+| **The line about a spot they placed** | with the switch off, the form keeps it on the report while the spot is there, and doesn't send it to the lake's page. Turned off later, a line filed from this version on comes off that page and stays on the report (the founder, 2027-01-01) |
+
+**One way out.** `servedReportPhotos` (`lib/reportVisibility.ts`) is how a report's photos leave the server, for the report's page and
+for the group email. It asks `photoSpotWithheld` in core of each. `resolvePhotoUrls` won't run without being told which places are
+hidden, so a new reader has to answer too. Latest, a profile and a lake's page send pictures and no spots, and search sends neither.
+
+**Both of a report's maps number only the photos that came with a spot** (§8.48), so one held back has no number and no pin on either, isn't in
+the small map's count, and its thumbnail and the viewer say nothing of a map or of what it was near.
+
+**Where it's measured from.** Where the report puts the launch, which for a recorded skate is the track's first point; where the
+lake's list has the launch it was matched to; the lot they parked at; and the track's two ends. With none of them, or with one that has
+been deleted since, no distance can be told and only the picked spots are sent. A report's `point` is the lake's default when
+nothing was picked (`pointPlaced` absent), so it's never measured from.
+
+**Photos on a hazard or a launch.** They are uploaded apart from the report's, by both apps, with no spot. The server sends none with
+them, whatever a row says, so a photo that a report and a hazard both name
+shows nothing there, held back on the report or not. A hazard's own place is as public as it was.
+
+**Who placed it.** `photos.placedByHand`, only ever `true`, and only beside a spot. It's sent for a draft photo marked `spotPicked`,
+which only a new spot from the lake's map sets, and which stays with that spot while the photo is off the map. The draft's older `hand` isn't
+enough: the phone stamped it on a photo put where its file says. A draft saved before the mark has none, so its photos count as the app's. An edit
+of a report can take a posted photo off but not move one, so an edit marks only the photos it adds.
+
+**Where a photo may go.** `spotRule` (core `trackPlacement.ts`) gives one of four answers from the photo and its lake's outline, and
+`putOnTheMap` is the one way onto the map, for both apps.
+
+| The photo | On the website's menu, off the map | On the phone, off the map |
+| --- | --- | --- |
+| Carries a location, and the track has a spot for it | *Put it on the map*, back where the track was | *Place*, the same |
+| Carries one on the lake or within 50 m of a shore | *Put it on the map*, and no map opens | *Place*, and no map opens |
+| Carries one farther out | *Taken too far from the lake*, which can't be pressed | *Taken too far from the lake*, where *Place* would be |
+| Carries one, and the outline isn't here yet | *Put it on the map*, which can't be pressed; the menu loads the lake | nothing |
+| Carries none | *Place it on the lake*, as before | *Place*, as before |
+
+On the map, each has the way off, and only the last can be moved (*Move it on the map* on the website). The track has a spot for a photo taken off the water when it was on the
+water at that minute (D478); the app puts the photo there itself, as it does one taken on the water. "Within 50 m" is the distance the app already keeps from a shore when
+it places a photo itself (`PHOTO_PLACE_SHORE_SETBACK_M`).
+
+**A draft keeps what the file said apart from the spot.** `fileCoord` is the file's own location, or `null` when it gave none, written as
+the photo is read and never changed; `coord` is the spot on the map, or the one it would go back to. So a spot that isn't the file's, on a
+photo that has a location, is the track's. With one field for both, a track photo whose map was closed with nothing pressed, and then taken
+off, was taken for one that said where it was, and couldn't be placed by hand again. A draft from before has no `fileCoord`, and is read as
+before: `coord` is the file's unless the photo is marked `track`, `hand` or `spotPicked`. An older draft's `hand` may be either, so it's
+taken as somebody's choice: it stays and can still be moved. Taken off the map, it goes back to that spot and can't be moved again.
+
+**A press by the shore is kept with its lake** (`pressedOn`), so a photo moved to another report and back, or whose lake is changed and
+changed back, is on the map again. A track added, changed or taken off later doesn't move it (D478). It ends when
+the photo's taken off.
+
+**Both apps read a location by one check** (`photoFix`): a camera with no fix writes 0, 0, which is no location.
+
+**As a watch's track is erased** (`releaseReportTrack`), the spots it held back come off in the same write, so a second run has nothing
+to do. A page looks at 300 photos at most, three full reports.
+
+**Every pass over a departing account's tracks reads 25 at a time** (`TRACK_PAGE`, `lib/contentPurge.ts`): this one, the pass before it
+that takes the unpublished recordings off, and the same pass in the 30 days before. About a hundred of the longest tracks are all one
+transaction may read. Both passes are tested over 130 of them, from the request and to the end of the deletion.
+
+**A launch taken off in an edit** is sent as `point: null`, as a lot already was, and the report goes back to the lake's default point with
+no `pointPlaced`. So the lake's markers, the group email's map, the bay, the town, the sheet reopened and the photos all stop going by it. An
+older app leaves the point out, which means "leave it alone"; there it's taken off only when the listed launch went with it.
+
+**Their line about a spot goes when the spot does** (D742), with a lot picked or without. The server decides it from the spot, so an older
+app that leaves the line out, or still sends it, gets the same. An edit that takes nothing off leaves it, whatever app it's from. With a
+lot picked, the form says "You took off the spot you placed, so saving leaves your line about it off this report. Mark the spot again
+to keep it."
+
+**The sheet knows what each line is about.** There's one box, and two things it can be about: the spot, and the launch or lot. `lineFor` says
+which, and `settleLine` in core takes the spot's line out of the box, into `spotLine`, when the launch is hidden or the spot is off, so
+the box is free for the other. It goes back in when the spot is all they've given again. The form says what becomes of a line that's
+out of the box, every time. Words typed over the spot's line count as that line until the box has been emptied. `withoutSpotLine`
+is the server's half in `reports.update`: a note that is the report's own line isn't filed, and the rest of what came with it is.
+
+**An entry knows when its words are that line.** `accessAlerts.noteOfSpot` is set as it's filed, from `noteAbout`, which both apps now send
+with a note: `spot` or `place`. Without it the server takes the note for the spot's when the report has a spot placed by hand, unless
+words about the lot are up already, which is what an older form opens on. A note sent after its report can wait while the report is
+edited, so one that doesn't say is read the same way once its report has been edited. With the launch hidden the words go to
+`gettingOnNote`, and the chip they came with is filed without them.
+
+**Hiding the launch later takes the line back** (`takeLinesBack`, in the same edit). Alone, it's taken back as its author could from the
+lake's page. With a chip, or pinned or already over, the entry is marked `lineTakenBack`: nobody is served the words there again, staff can still read
+them, and any pin or answer stays. Showing the launch again changes none of that, and the form leaves the line on the report (`spotLine.had`).
+
+**A place staff have hidden** covers the reports of it too (`lib/hiddenSpot.ts`). `spotHidden` asks it of a report's spot, of where that
+spot's mark is on the shore, and of the launch its author picked. `redactPutIn` then hands everybody but the author and staff the report
+without its point, its launch and its line, and the card, the group email's map, what the report says of getting on, the lake's page and the search of Latest ask the same
+thing. Search reads stored words, so hiding a place has `putIns.refreshLineSearch` put the lake's right; whatever takes a hide back has to schedule it
+too. `hiddenSpot.test.ts` holds all of them to the same report with no spot given, and to what it was once the hide is gone.
+
+**Not done:**
+
+- With a line about the spot and words about a lot, taking the lot off drops the lot's words, and the form doesn't say so.
+- Once a report has been erased, what it filed on the lake's page no longer follows it.
+- An edit on the phone that takes the spot off while the launch is shown leaves what was filed at the lot as it was.
+- A note that waited to be sent can put back on the report a line its author has emptied since.
+- A line about a spot is dropped without a word when its author picks a launch from the list before it's sent.
+
+**A card in Latest marks a launch only when the report gives one**, as the lake's markers and the group email do.
+
+**The server goes out first.** An older one refuses a photo that says who placed it, and the report with it. Both websites wait for
+their server's deploy, so neither can get ahead. The same goes for `point: null`. A phone build has to follow the deploy of the server it talks to. A pull
+request's preview talks to dev, so until this is merged a photo placed by hand can't be sent from there.
+
+**What it left.**
+
+- The download of somebody's data reads all their tracks at once, and three reads for one lake take up to 200 or 400. Each could pass what one
+  transaction may read, with enough of the longest tracks.
+- The author isn't told, on the report or in the sheet, which of their photos others see without a spot.
+
+**Not tried:** a real phone.
+
 ### 8.61 Saying where, again (2027-01-01)
 
 What a try of §8.57 in a browser found, on both screens, and one thing beside it: a thickness from off the ice. Web, core, server and the
@@ -4024,8 +4151,42 @@ browser is on the page under the form by then.
 **The photos.** The readings are placed first, off the photos' spots where there's room, and then the photos (`photoSpots.ts`). One that can
 stay on its spot is never put off it by one that can't. With no clear place within 74 px it's on its spot, under what's there.
 
-**Not done.** The full map still has one number on top of several that are close: it can be zoomed, and each pin can be pressed.
+**Not done.** The full map still has one number on top of several that are close: it can be zoomed, and each pin can be pressed. The new report's
+own "Back to" its lake opens the lake on *Reports*, whichever tab the form was opened from; the browser's Back is that tab.
 **Not tried:** a real phone.
+
+### 8.68 What an answer is about (2027-01-01)
+
+What the browser check of §8.63 found, on both screens. Web, core and the phone app; the server drops one thing more, nothing stored changes
+shape, and there's nothing to run. Decisions: D765, D766.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A measurement, *Everywhere I tested*, *Remove*, then a range, *Post*** | "1 estimate, everywhere they tested" | "Estimated" |
+| **The same, then pokes** | "1 poke test, everywhere they tested" | "One poke test" |
+| **Only a figure they were told, or a spot with no figure** | *Everywhere I tested* could be pressed, and no reader saw it | not offered |
+| **A measurement with a place and no number** | nothing in its card; *Post* stopped for it | the card says it isn't on the report yet |
+| **Told of a spot, its place given and the answer taken off** | "Now say if it held them", over *Didn't hold them* alone | "If it didn't hold them, say so. Otherwise give it a number, or remove it." |
+| **A spot that held, kept back once they say they were only told** | *At this spot* by itself under *Thickness* | nothing |
+| **"+ A spot…", on a phone** | the new card with its start above the screen | its start in view |
+| **A part of the lake pressed with the question's start off the screen** | "Moved from…" and *Keep both* above it | in view |
+| ***Done*, far down a long question** | the sheet among the questions after it | the sheet at what was answered |
+| ***Skip* on the last word, the first one answered** | the first one again | closed |
+
+**What the build found.**
+- **The answer that wasn't said is as old as the field.** The web and the phone app sent it alike, the server kept it, and reports have
+  printed it since D715's line. Reports already posted keep what they say: nothing tells one that was meant from one that wasn't.
+- **The sheet has to remember what an answer was of** (`thicknessScopeOf`, the readings' keys). Clearing it when no reading is left wasn't
+  enough: with a second one given before the first is removed, there's always one left. And it would have lost the answer each time a number
+  was cleared to be typed again.
+- **The server took the answer with a figure somebody was told, or a spot with no figure.** The line on the report never said it there, but
+  an edit brought it back. `shownThickness` drops it now, for the server and every reader.
+- **The sheet stayed down the page because it holds still.** What's pressed is kept where it is, and when it has gone, so is what it was in. The
+  head a question's *Done* is in stays at the top of the column, so its card's start was a screen or more above, and was kept there.
+
+**Left for the founder:** the words, whether the answer stays while some of its readings are left, and how *Skip* goes; all in the pull request.
+
+**Not tried:** a signed-in app, or a real phone. The phone app has no tests that draw a screen; the rules it shares with the web are core's.
 
 ### 8.70 What's found at a hidden launch (2027-01-01)
 

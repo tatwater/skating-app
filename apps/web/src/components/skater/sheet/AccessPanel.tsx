@@ -15,9 +15,11 @@ import {
   type LatLng,
   roomLeft,
   SHOW_PUT_IN_LABEL,
+  SHOW_PUT_IN_OFF_LINE,
   SHOW_PUT_IN_OFF_NOTE,
   sectionSummary,
   selectedValues,
+  settleLine,
   showPutInExplainer,
   unlistedAt,
 } from '@skating/core';
@@ -85,7 +87,7 @@ export function AccessPanel({
   keptLine,
   timeZone,
 }: SectionProps) {
-  const sheet = report.sheet;
+  const sheet = settleLine(report.sheet);
   const { putInId, parkingAreaId, point } = sheet.scalars;
   const [asking, setAsking] = useState(false);
   const [placing, setPlacing] = useState(false);
@@ -209,7 +211,7 @@ export function AccessPanel({
   const line = Boolean(sheet.scalars.accessNote?.trim());
   const target = putInId !== undefined || parkingAreaId !== undefined;
   const byHand = gotOnByHand(sheet);
-  const lineLeft = readOnly ? gettingOnNoteLeft(sheet, keptLine) : null;
+  const lineLeft = gettingOnNoteLeft(sheet, keptLine, { files: !readOnly, editing });
   const chosenPin = putIns.find((p) => p.id === chosenPutIn);
   const chosenName =
     chosenPutIn !== undefined
@@ -404,6 +406,7 @@ export function AccessPanel({
                 : 'Pick your put-in or lot to say what you found there.'}
           </SheetHint>
         )}
+        {!readOnly && lineLeft !== null ? <SheetHint>{lineLeft}</SheetHint> : null}
       </div>
 
       {/* A checkbox, not a chip: a filled chip reads as primary and an empty one as secondary, never
@@ -422,7 +425,11 @@ export function AccessPanel({
           <SheetHint>{showPutInExplainer(editing)}</SheetHint>
         </div>
       )}
-      {/* Printed on a desk too: a tip is easy to miss, and this is what off doesn't do. */}
+      {/* The tip doesn't open again after a press on the switch. A phone has the whole of it printed above. */}
+      {instrument && sheet.scalars.showPutIn === false ? (
+        <SheetHint>{SHOW_PUT_IN_OFF_LINE}</SheetHint>
+      ) : null}
+      {/* Printed on a desk too: this is what off doesn't do. */}
       {sheet.scalars.showPutIn === false && !byHand ? (
         <SheetHint>{SHOW_PUT_IN_OFF_NOTE}</SheetHint>
       ) : null}

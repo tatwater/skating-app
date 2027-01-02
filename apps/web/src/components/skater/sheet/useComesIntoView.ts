@@ -8,6 +8,25 @@ const SAME_PLACE_PX = 32;
 const TYPING = 'input, textarea, select, [contenteditable="true"]';
 
 /**
+ * After the column has moved by itself, a press in the same place as the last is nobody's for a moment: what's
+ * there now is something else. The keyboard's are its own. What it gives back ends it sooner.
+ */
+export function notAgainAt({ x, y }: { x: number; y: number }): () => void {
+  const swallow = (e: globalThis.MouseEvent) => {
+    if (e.detail === 0 || Math.hypot(e.clientX - x, e.clientY - y) > SAME_PLACE_PX) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  document.addEventListener('click', swallow, true);
+  const end = () => {
+    clearTimeout(timer);
+    document.removeEventListener('click', swallow, true);
+  };
+  const timer = setTimeout(end, SETTLE_MS);
+  return end;
+}
+
+/**
  * Brings what has just come up into view: `key` says which it is, and `null` that there's nothing new. It
  * waits for a finger to be up and a moment after, so nothing moves while they press, and leaves the column
  * alone while they're typing.
@@ -49,16 +68,6 @@ export function useComesIntoView(
     if (!(stays && there)) settledAt.current = performance.now() + SETTLE_MS;
     let timer: ReturnType<typeof setTimeout>;
     let taken = () => {};
-    const slidUnder = ({ x, y }: { x: number; y: number }) => {
-      const swallow = (e: globalThis.MouseEvent) => {
-        if (e.detail === 0 || Math.hypot(e.clientX - x, e.clientY - y) > SAME_PLACE_PX) return;
-        e.preventDefault();
-        e.stopPropagation();
-      };
-      document.addEventListener('click', swallow, true);
-      taken = () => document.removeEventListener('click', swallow, true);
-      timer = setTimeout(taken, SETTLE_MS);
-    };
     const show = () => {
       const { down, at } = pointer.current;
       const left = at + SETTLE_MS - performance.now();
@@ -72,7 +81,7 @@ export function useComesIntoView(
       top?.current?.scrollIntoView?.({ block: 'nearest' });
       if (box.current?.getBoundingClientRect().top === was) return;
       settledAt.current = performance.now() + SETTLE_MS;
-      slidUnder(pointer.current);
+      taken = notAgainAt(pointer.current);
     };
     show();
     return () => {

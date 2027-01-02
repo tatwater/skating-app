@@ -39,6 +39,7 @@
 
 import {
   ACCESS_REASON_LABELS,
+  type AccessNoteAbout,
   type AccessReportChoice,
   accessOppositeOf,
   isAccessReportChoice,
@@ -337,6 +338,18 @@ export interface ReportSheetState {
   didntCheck?: true;
   /** By the reading's key: only the ones whose boxes hold what the reading doesn't (`TypedThickness`). */
   typedThickness?: Record<string, TypedThickness>;
+  /** What `accessNote` is about: a spot they placed by hand, or the launch or lot they chose (`settleLine`). */
+  lineFor?: 'spot' | 'place';
+  /**
+   * Their line about a spot they placed, while it can't be in the box: that's the launch's or lot's. `off`: the
+   * spot was taken off since. `stays`: the report had it beside a launch when it was opened, and keeps it.
+   * `had`: the report had it, so showing the launch again leaves it there, and files nothing by itself.
+   */
+  spotLine?: { words: string; off?: true; stays?: true; had?: true };
+  /** Their line about a launch or lot, while the box has the one about the spot. */
+  placeLine?: string;
+  /** The readings `thicknessScope` was said of, by key (D765). Without it, all there are: a draft from before. */
+  thicknessScopeOf?: readonly string[];
 }
 
 function emptyField<V>(multi: boolean): ChipField<V> {
@@ -534,6 +547,13 @@ export type SheetAction =
   | { type: 'typeThickness'; key: string; typed?: TypedThickness }
   /** Whether a reading's ice held them (D502), a band's included; absent takes the word back. */
   | { type: 'setHeld'; key: string; held?: boolean }
+  /**
+   * Where the readings there are were taken (`thicknessScope`), said of those alone; absent takes it back. `card`
+   * is the key of one that's open to be typed in.
+   */
+  | { type: 'sayThicknessScope'; scope?: ThicknessScope; card?: string }
+  /** A reading taken off for good, with what was typed in it and what was only said of it. */
+  | { type: 'removeReading'; key: string }
   | { type: 'setCollapsed'; section: SheetSection; collapsed: boolean };
 
 /** The floor for a field when none was configured: everything is a ghost until the eval sets one (§1.4). */
@@ -594,8 +614,13 @@ export function startForEnd(
   return value === startMs ? null : { type: 'setScalar', key: 'skateStartTime', value };
 }
 
-export function sheetReducer(state: ReportSheetState, action: SheetAction): ReportSheetState {
-  const next = withDidntCheck(wholeLakeAlone(state, reduce(state, action), action), action);
+export function sheetReducer(was: ReportSheetState, action: SheetAction): ReportSheetState {
+  const state = withScopeOf(was);
+  const next = withLineSettled(
+    state,
+    withDidntCheck(wholeLakeAlone(state, reduce(state, action), action), action),
+    action,
+  );
   // An end time chosen, or taken back, has the last word on its day too. The sheet's own guess at one has not.
   const guess = action.type === 'select' && action.defaulted === true;
   return (action.type === 'select' || action.type === 'deselect') &&
@@ -603,6 +628,74 @@ export function sheetReducer(state: ReportSheetState, action: SheetAction): Repo
     !guess
     ? withoutEndDay(next)
     : next;
+}
+
+/**
+ * *Everywhere I tested* and *At this spot* are said of the readings there when they're pressed, and of no others
+ * (D765): with the last of those gone it's gone too, so one given afterwards never goes out as if it had been
+ * said of that. Another reading beside one of them leaves it standing, as it's about their testing and not one hole.
+ */
+function saidOf(
+  state: ReportSheetState,
+  scope: ThicknessScope | undefined,
+  keys: readonly string[],
+): ReportSheetState {
+  const { thicknessScopeOf: _of, ...rest } = state;
+  const { thicknessScope: _scope, ...scalars } = state.scalars;
+  return scope === undefined || keys.length === 0
+    ? { ...rest, scalars }
+    : { ...rest, scalars: { ...scalars, thicknessScope: scope }, thicknessScopeOf: keys };
+}
+const readingKeys = (state: ReportSheetState): string[] =>
+  selectedChips(state, 'thickness').map((c) => c.key);
+
+/** A draft or a stored report doesn't say which of its readings it was said of: all of them, or with none, nothing. */
+const withScopeOf = (state: ReportSheetState): ReportSheetState =>
+  state.scalars.thicknessScope === undefined || state.thicknessScopeOf !== undefined
+    ? state
+    : saidOf(state, state.scalars.thicknessScope, readingKeys(state));
+
+/**
+ * With `key` taken off for good, or `now` in its place: a band put right is the same ice. The rest stay, one with
+ * nothing in it while it's typed again among them.
+ */
+function unsaidOf(state: ReportSheetState, key: string, now?: string): ReportSheetState {
+  const { thicknessScopeOf: of } = state;
+  if (of === undefined || !of.includes(key)) return state;
+  const left = of.flatMap((k) => (k === key ? (now ?? []) : k));
+  return saidOf(state, state.scalars.thicknessScope, left);
+}
+
+/** The readings there are, as said from where they were: one that's kept back isn't on the screen or the report. */
+const readingsSaid = (state: ReportSheetState): SheetChip<ThicknessReadingInput>[] => {
+  const [from] = selectedValues(state, 'observedFrom');
+  return selectedChips(state, 'thickness').filter((c) => saidFrom(from, c.value));
+};
+
+/** What may be said of where they were taken. */
+export const sheetScopeChoices = (state: ReportSheetState): readonly ThicknessScope[] =>
+  scopeChoices(
+    selectedValues(state, 'observedFrom')[0],
+    readingsSaid(state).map((c) => c.value),
+  );
+
+/**
+ * What they said of where the readings were taken, while one it was said of is still there: what the report says.
+ * `card` is the one open to be typed in, which it may have been said of with nothing in it yet and no other there.
+ */
+export function sheetThicknessScope(
+  state: ReportSheetState,
+  card?: string,
+): ThicknessScope | undefined {
+  const { thicknessScopeOf: of } = state;
+  const { thicknessScope: scope } = state.scalars;
+  const there = readingsSaid(state).map((c) => c.key);
+  const keys = there.length === 0 && card !== undefined && of !== undefined ? [card] : there;
+  return scope !== undefined &&
+    sheetScopeChoices(state).includes(scope) &&
+    keys.some((key) => of?.includes(key) ?? true)
+    ? scope
+    : undefined;
 }
 
 /** *Didn't check* stands until they give a thickness some way, or take a band off. */
@@ -864,6 +957,11 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
       });
 
     case 'setScalar': {
+      if (action.key === 'thicknessScope')
+        return reduce(state, {
+          type: 'sayThicknessScope',
+          scope: action.value as ThicknessScope | undefined,
+        });
       // A start of its own ends the length, even one put back on the very minute the length came to.
       const { givenLength, ...rest } = state;
       return {
@@ -1021,8 +1119,25 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
       return { ...state, scalars: { ...state.scalars, sameAs: left } };
     }
 
-    case 'selectThicknessBand':
-      return withField(state, 'thickness', (field) => {
+    case 'sayThicknessScope': {
+      // Not of one that's out of sight while they weren't on the ice: they'd never know they had.
+      const keys = readingsSaid(state).map((c) => c.key);
+      const { card } = action;
+      const blank = card !== undefined && !readingKeys(state).includes(card) ? [card] : [];
+      const said = saidOf(state, action.scope, [...keys, ...blank]);
+      return { ...said, touchedScalars: { ...state.touchedScalars, thicknessScope: true } };
+    }
+
+    case 'removeReading': {
+      const { key } = action;
+      const there = selectedChips(state, 'thickness').some((c) => c.key === key);
+      const off = there ? reduce(state, { type: 'deselect', field: 'thickness', key }) : state;
+      return unsaidOf(reduce(off, { type: 'typeThickness', key }), key);
+    }
+
+    case 'selectThicknessBand': {
+      const now = action.band === null ? undefined : thicknessBandKey(action.band);
+      const picked = withField(state, 'thickness', (field) => {
         const kept = field.chips.filter((c) => thicknessBandOfKey(c.key) === null);
         const chips =
           action.band === null
@@ -1037,6 +1152,11 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
               ];
         return { ...field, chips, touched: true };
       });
+      return state.fields.thickness.chips.reduce(
+        (so, { key }) => (thicknessBandOfKey(key) === null ? so : unsaidOf(so, key, now)),
+        picked,
+      );
+    }
 
     case 'pickEndDay':
       return action.ms === undefined ? withoutEndDay(state) : { ...state, endDayMs: action.ms };
@@ -1252,7 +1372,7 @@ export interface SheetSeed {
   snow?: Snow;
   conditions?: ReportConditionsInput;
   notes?: string;
-  point?: LatLng;
+  point?: LatLng | null;
   putInId?: string;
   parkingAreaId?: string | null;
   showPutIn?: boolean;
@@ -1260,7 +1380,7 @@ export interface SheetSeed {
   /** The hazards the report already carries (drawn or bundled) — an edit never re-offers them. */
   hazardIds?: readonly string[];
   /** What the report's author found at its launch and lot (D197), when that is known. */
-  access?: { conditions: readonly string[]; note?: string };
+  access?: { conditions: readonly string[]; note?: string; noteAbout?: AccessNoteAbout };
   /** The line kept on the report about a spot they placed by hand (D742). */
   gettingOnNote?: string | null;
 }
@@ -1327,8 +1447,13 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     .filter(isAccessReportChoice)
     .map((reason) => solid(reason, reason));
 
-  // One line, wherever it's kept: with what they found at a launch or lot, else on the report.
-  const accessNote = seed.access?.note ?? seed.gettingOnNote ?? undefined;
+  // The box has the line of what they've said: the spot's own when that's all it is, else the launch's or lot's.
+  // A line about the spot may have been filed with what they found at a lot, and it's still about the spot.
+  const placeNote = seed.access?.note;
+  const spotNote = seed.gettingOnNote ?? undefined;
+  const byHandOnly = Boolean(seed.point) && seed.putInId === undefined && !seed.parkingAreaId;
+  const accessNote = byHandOnly ? (spotNote ?? placeNote) : placeNote;
+  const filedOfSpot = spotNote === undefined && seed.access?.noteAbout === 'spot';
   const scalars: ReportSheetState['scalars'] = {
     ...state.scalars,
     notes: seed.notes ?? '',
@@ -1340,7 +1465,7 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     ...(seed.iceThickness?.scope !== undefined ? { thicknessScope: seed.iceThickness.scope } : {}),
     ...(seed.thinIceContext !== undefined ? { thinIceContext: seed.thinIceContext } : {}),
     ...(seed.accident ? { accident: seed.accident } : {}),
-    ...(seed.point !== undefined ? { point: seed.point } : {}),
+    ...(seed.point ? { point: seed.point } : {}),
     ...(seed.putInId !== undefined ? { putInId: seed.putInId } : {}),
     ...(seed.parkingAreaId ? { parkingAreaId: seed.parkingAreaId } : {}),
     ...(accessNote !== undefined ? { accessNote } : {}),
@@ -1354,7 +1479,24 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     if (key === 'passedVerdicts' || key === 'sameAs' || key === 'showPutIn') continue;
     touchedScalars[key] = true;
   }
-  return { ...state, scalars, touchedScalars };
+  const sheet = settleLine({
+    ...state,
+    scalars,
+    touchedScalars,
+    ...(accessNote !== undefined
+      ? { lineFor: accessNote === placeNote && !filedOfSpot ? 'place' : 'spot' }
+      : {}),
+    ...(byHandOnly && spotNote !== undefined && placeNote !== undefined
+      ? { placeLine: placeNote }
+      : {}),
+    ...(!byHandOnly && spotNote !== undefined
+      ? { spotLine: { words: spotNote, had: true as const } }
+      : {}),
+  });
+  // Beside a launch already when it was opened, it's the report's until they say otherwise.
+  return sheet.spotLine !== undefined && !spotByHand(sheet)
+    ? { ...sheet, spotLine: { words: sheet.spotLine.words, stays: true } }
+    : sheet;
 }
 
 // ── Selectors ───────────────────────────────────────────────────────────────────────────────────
@@ -1441,14 +1583,16 @@ export function nextPlaceKey(
  * How thick they say it was, as it will be posted. What they picked stays in the state as they left it, so *From
  * shore* back to *On the ice* gives a *Held me* back, as it does how it was (D728).
  */
-export const sheetThickness = (state: ReportSheetState): ReportInput['iceThickness'] =>
-  shownThickness({
+export const sheetThickness = (state: ReportSheetState): ReportInput['iceThickness'] => {
+  const scope = sheetThicknessScope(state);
+  return shownThickness({
     iceThickness: {
       readings: selectedValues(state, 'thickness'),
-      ...(state.scalars.thicknessScope ? { scope: state.scalars.thicknessScope } : {}),
+      ...(scope !== undefined ? { scope } : {}),
     },
     observedFrom: selectedValues(state, 'observedFrom')[0],
   });
+};
 
 const sheetReadings = (state: ReportSheetState): ThicknessReadingInput[] =>
   sheetThickness(state)?.readings ?? [];
@@ -1535,10 +1679,13 @@ export function sheetTakenOffByVantage(state: ReportSheetState): string | null {
   const held = seenOffIce(from) ? readings.find((r) => r.supportable === true) : undefined;
   // As they said it, which was before they said they weren't there: of a figure somebody gave them, *them*.
   const whose = heldTheirs(undefined, held?.method) ? 'theirs' : 'mine';
+  const { thicknessScope: scope } = state.scalars;
+  const { thicknessScopeOf: of } = state;
   const tested =
-    readings.length > 0 &&
-    state.scalars.thicknessScope !== undefined &&
-    !scopeChoices(from).includes(state.scalars.thicknessScope);
+    scope !== undefined &&
+    readingKeys(state).some((key) => of?.includes(key) ?? true) &&
+    scopeChoices(undefined, readings).includes(scope) &&
+    !scopeChoices(from).includes(scope);
   const gone = [
     ...(quality !== undefined && sheetQuality(state) === undefined
       ? [`How was it? no longer says ${SKATE_QUALITY_LABELS[quality]}`]
@@ -1665,33 +1812,180 @@ export const gotOnByHand = (state: ReportSheetState): boolean =>
   state.scalars.putInId === undefined &&
   state.scalars.parkingAreaId === undefined;
 
+/** They marked where they got on themselves, whether or not they've said where they parked. */
+const spotByHand = ({ scalars }: ReportSheetState): boolean =>
+  scalars.point !== undefined && scalars.putInId === undefined;
+
+/** They took off where they got on, and nothing stands in its place. */
+const tookSpotBack = (state: ReportSheetState): boolean =>
+  state.scalars.point === undefined && state.touchedScalars.point === true;
+
+const boxLine = (state: ReportSheetState): string => state.scalars.accessNote?.trim() ?? '';
+
+/** What the line in the box is about. A draft from before that was kept counts a doubtful one as the spot's. */
+function lineAbout(state: ReportSheetState): 'spot' | 'place' | undefined {
+  if (boxLine(state) === '') return undefined;
+  return state.lineFor ?? (spotByHand(state) || tookSpotBack(state) ? 'spot' : 'place');
+}
+
+/** What the line that's filed with what they found is about, for the server to know it by (D746). */
+export const filedLineAbout = (state: ReportSheetState): AccessNoteAbout | undefined =>
+  lineAbout(settleLine(state));
+
+/** The box holding `words`, about `lineFor`, and the two lines kept out of it as given. */
+function withLines(
+  state: ReportSheetState,
+  lines: Pick<ReportSheetState, 'lineFor' | 'spotLine' | 'placeLine'> & { box: string | undefined },
+): ReportSheetState {
+  const { lineFor: _for, spotLine: _spot, placeLine: _place, ...rest } = state;
+  const { accessNote: _box, ...scalars } = state.scalars;
+  const { box, lineFor, spotLine, placeLine } = lines;
+  return {
+    ...rest,
+    scalars: { ...scalars, ...(box !== undefined ? { accessNote: box } : {}) },
+    ...(lineFor !== undefined && box?.trim() ? { lineFor } : {}),
+    ...(spotLine !== undefined ? { spotLine } : {}),
+    ...(placeLine !== undefined ? { placeLine } : {}),
+  };
+}
+
+const hadBefore = (line: ReportSheetState['spotLine']) => (line?.had ? { had: true as const } : {});
+
+/**
+ * **A line about a spot they placed by hand never rides up to a launch or a lot while the launch is hidden,
+ * nor once the spot is taken off** (D746): it would say on the lake's page where they got on. It's taken out of
+ * the box, which is then the launch's or lot's own, and is back in it once the spot is all they've given. The
+ * same sheet back when nothing needed doing.
+ */
+export function settleLine(state: ReportSheetState): ReportSheetState {
+  const { spotLine, placeLine } = state;
+  const box = state.scalars.accessNote;
+  if (gotOnByHand(state)) {
+    if (spotLine === undefined) return state;
+    const theirs = boxLine(state) === '' ? placeLine : box;
+    return withLines(state, {
+      box: spotLine.words,
+      lineFor: 'spot',
+      ...(theirs !== undefined ? { placeLine: theirs } : {}),
+    });
+  }
+  const { point, showPutIn } = state.scalars;
+  const off = (was: boolean | undefined) =>
+    point === undefined || (was === true && !spotByHand(state)) ? { off: true as const } : {};
+  if (lineAbout(state) === 'spot' && box !== undefined) {
+    if (showPutIn !== false && point !== undefined && placeLine === undefined) return state;
+    return withLines(state, {
+      box: placeLine,
+      lineFor: 'place',
+      spotLine: { words: box, ...off(false) },
+    });
+  }
+  if (spotLine === undefined || spotLine.stays) return state;
+  const next = off(spotLine.off);
+  return next.off === spotLine.off
+    ? state
+    : { ...state, spotLine: { words: spotLine.words, ...hadBefore(spotLine), ...next } };
+}
+
+const LINE_FOLLOWS: ReadonlySet<string> = new Set([
+  'point',
+  'putInId',
+  'parkingAreaId',
+  'showPutIn',
+]);
+
+/**
+ * Which place the line in the box is about, kept as they type and as they say where they got on. Words typed
+ * over the spot's own line may still be that line, so they count as it until the box has been emptied.
+ */
+function withLineSettled(
+  before: ReportSheetState,
+  after: ReportSheetState,
+  action: SheetAction,
+): ReportSheetState {
+  if (action.type !== 'setScalar') return after;
+  const { spotLine, placeLine } = after;
+  const kept = {
+    ...(placeLine !== undefined ? { placeLine } : {}),
+    ...(spotLine !== undefined ? { spotLine } : {}),
+  };
+  if (action.key === 'accessNote') {
+    const about = gotOnByHand(after) ? 'spot' : (lineAbout(before) ?? 'place');
+    return settleLine(withLines(after, { ...kept, box: after.scalars.accessNote, lineFor: about }));
+  }
+  if (!LINE_FOLLOWS.has(action.key)) return after;
+  const about = lineAbout(before);
+  const gone = action.key === 'point' && action.value === undefined && spotLine !== undefined;
+  const settled = settleLine(
+    withLines(after, {
+      ...kept,
+      ...(gone ? { spotLine: { words: spotLine.words, ...hadBefore(spotLine) } } : {}),
+      box: after.scalars.accessNote,
+      ...(about !== undefined ? { lineFor: about } : {}),
+    }),
+  );
+  // Shown again, with the spot never taken off and nothing else written: it goes up as it would have (D742).
+  const back = settled.spotLine;
+  return back !== undefined &&
+    !back.off &&
+    !back.stays &&
+    !back.had &&
+    !gotOnByHand(settled) &&
+    settled.scalars.showPutIn !== false &&
+    boxLine(settled) === ''
+    ? withLines(settled, { box: back.words, lineFor: 'spot' })
+    : settled;
+}
+
+/** Does the report keep the line held out of the box? Only while the spot it's about is still on it. */
+const keepsSpotLine = (state: ReportSheetState): boolean =>
+  state.spotLine !== undefined && (state.spotLine.stays === true || spotByHand(state));
+
 /**
  * The line about a spot placed by hand, as the report keeps it. `null` takes off one that was there: it was
- * emptied, or the spot it was about was taken back with nothing in its place. With a launch or a lot chosen
- * the line is theirs, and this says nothing of it.
+ * emptied, or the spot it was about was taken off or swapped for a launch. `undefined` says nothing of it, as
+ * when it goes up with what they found at a launch or lot.
  */
-function gettingOnNoteOf(state: ReportSheetState): string | null | undefined {
-  const { accessNote, point, putInId, parkingAreaId } = state.scalars;
-  const line = accessNote?.trim();
-  if (!line) return state.touchedScalars.accessNote ? null : undefined;
+function gettingOnNoteOf(sheet: ReportSheetState): string | null | undefined {
+  const state = settleLine(sheet);
+  if (state.spotLine !== undefined)
+    return keepsSpotLine(state) ? state.spotLine.words.trim() : null;
+  const line = boxLine(state);
+  if (line === '') return state.touchedScalars.accessNote ? null : undefined;
   if (gotOnByHand(state)) return line;
-  const nowhere = point === undefined && putInId === undefined && parkingAreaId === undefined;
-  return nowhere && state.touchedScalars.point ? null : undefined;
+  return tookSpotBack(state) ? null : undefined;
 }
 
 /**
- * What saving does with their line in an edit that can't file it at the launch or lot they've chosen, or
- * that they've left nowhere. `kept` is the one the report had. `null` while there's nothing to say: no line,
- * or one going up with the spot they placed.
+ * What becomes of their line about a spot they placed, when it isn't going up with it: said before it's saved
+ * or posted, always. `kept` is the one the report had. `files` is a sheet that can file what's in the box at the
+ * launch or lot they've chosen; one that can't says what becomes of that too. `null` while there's nothing to say.
  */
 export function gettingOnNoteLeft(
-  state: ReportSheetState,
+  sheet: ReportSheetState,
   kept: string | undefined,
+  { files = false, editing = true }: { files?: boolean; editing?: boolean } = {},
 ): string | null {
-  const line = state.scalars.accessNote?.trim();
-  if (!line || gotOnByHand(state)) return null;
-  if (gettingOnNoteOf(state) === null)
-    return 'Nothing says where you got on, so saving leaves your line off this report. Mark the spot to keep it.';
+  const state = settleLine(sheet);
+  const { putInId, parkingAreaId } = state.scalars;
+  const nowhere = putInId === undefined && parkingAreaId === undefined;
+  const doing = editing ? 'saving' : 'posting';
+  const unsaid = `Nothing says where you got on, so ${doing} leaves your line off this report. Mark the spot to keep it.`;
+  if (state.spotLine !== undefined) {
+    if (keepsSpotLine(state)) {
+      const where = editing ? 'stays on the report' : 'goes on your report';
+      // Hidden with the put-in, as the box says of it (`GETTING_ON_NOTE_KEPT_BACK`).
+      const seen =
+        state.scalars.showPutIn === false ? ', and only you and our moderators see it' : '';
+      return `Your line about the spot you placed ${where}${seen}.`;
+    }
+    return nowhere
+      ? unsaid
+      : `You took off the spot you placed, so ${doing} leaves your line about it off this report. Mark the spot again to keep it.`;
+  }
+  const line = boxLine(state);
+  if (files || line === '' || gotOnByHand(state)) return null;
+  if (tookSpotBack(state) && nowhere) return unsaid;
   if (line === kept) return 'Your line about the spot you placed stays on the report.';
   return kept === undefined
     ? 'Your line goes up only with a spot you place yourself, so saving leaves it off.'
@@ -1740,7 +2034,12 @@ export function toReportInput(state: ReportSheetState): ReportInput {
         : {}),
     ...(Object.keys(snow).length > 0 ? { snow } : {}),
     ...(notes ? { notes } : {}),
-    ...(s.point !== undefined ? { point: s.point } : {}),
+    // Taken off on purpose is said out loud too, or an edit would keep where it was.
+    ...(s.point !== undefined
+      ? { point: s.point }
+      : state.touchedScalars.point
+        ? { point: null }
+        : {}),
     ...(s.putInId !== undefined ? { putInId: s.putInId } : {}),
     // Un-chosen on purpose is said out loud, as the accident is above.
     ...(s.parkingAreaId !== undefined
@@ -1949,7 +2248,7 @@ export function sectionSummary(
           : selectedValues(state, 'accessConditions').map((c) => ACCESS_REASON_LABELS[c])),
         // With nowhere chosen the line isn't sent (D620), so it isn't said as written.
         (s.putInId !== undefined || s.parkingAreaId !== undefined || s.point !== undefined) &&
-          s.accessNote?.trim() &&
+          (s.accessNote?.trim() || keepsSpotLine(state)) &&
           'Note written',
       ]
         .filter(Boolean)

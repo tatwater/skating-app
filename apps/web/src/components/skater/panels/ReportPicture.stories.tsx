@@ -1,11 +1,12 @@
 import { NO_KNOWN_HAZARDS_SHORT } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { FIVE } from '../../kit/photoFixtures';
 import {
   drawnLines,
   expectNotBySafe,
+  faceLoaded,
   laptopScreen,
   must,
   phoneScreen,
@@ -683,10 +684,11 @@ function signalComes(screen: () => Promise<void>, by: 'wheel' | 'finger'): Story
       await expect(plate()).not.toBeNull();
 
       body.scrollTop = 120;
-      const byline = must(page.querySelector('[data-slot="report-byline"]'));
-      const was = byline.getBoundingClientRect().top;
-      const still = () =>
-        expect(Math.abs(byline.getBoundingClientRect().top - was)).toBeLessThan(1);
+      const below = must(page.querySelector('[data-slot="report-words"]'));
+      // In its own face: lines over it wrap anew when that lands.
+      await faceLoaded(below);
+      const was = below.getBoundingClientRect().top;
+      const still = () => expect(Math.abs(below.getBoundingClientRect().top - was)).toBeLessThan(1);
       window.dispatchEvent(new Event(SIGNAL));
       const picture = await pictureIn(page);
       await waitFor(() => expect(plate()).toBeNull());
@@ -712,14 +714,19 @@ function signalComes(screen: () => Promise<void>, by: 'wheel' | 'finger'): Story
 export const SignalComes: Story = signalComes(() => laptopScreen(1280, 640), 'wheel');
 export const SignalComesOnAPhone: Story = signalComes(() => phoneScreen(390, 700), 'finger');
 
-const SLOW_MS = 400;
+const ARRIVES = 'story-arrives';
 
-/** Everything it draws comes late, as on a slow phone. */
+/**
+ * Everything it draws comes late, as on a slow phone: when the story says so. A timer here started with the
+ * page, and on a busy machine ran out before the story had looked at the page without it.
+ */
 function Slow(props: Parameters<typeof Open>[0]) {
   const [known, setKnown] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setKnown(true), SLOW_MS);
-    return () => clearTimeout(timer);
+  // Listening by the time any of it is on the page.
+  useLayoutEffect(() => {
+    const arrive = () => setKnown(true);
+    window.addEventListener(ARRIVES, arrive);
+    return () => window.removeEventListener(ARRIVES, arrive);
   }, []);
   return <Open {...props} {...(known ? {} : { drawn: undefined, hazards: undefined })} />;
 }
@@ -736,14 +743,17 @@ function onPhone(width: number, height: number, props: Parameters<typeof Open>[0
     play: async ({ canvasElement }) => {
       await phoneScreen(width, height);
       const page = canvasElement.ownerDocument.body;
-      const byline = await waitFor(() =>
-        must(page.querySelector<HTMLElement>('[data-slot="report-byline"]')),
+      const words = await waitFor(() =>
+        must(page.querySelector<HTMLElement>('[data-slot="report-words"]')),
       );
       const body = must(page.querySelector<HTMLElement>('[data-slot="panel-drawer-body"]'));
       // Within the sheet: it may still be sliding in.
-      const down = () => byline.getBoundingClientRect().top - body.getBoundingClientRect().top;
+      const down = () => words.getBoundingClientRect().top - body.getBoundingClientRect().top;
+      // In its own face: lines over it wrap anew when that lands.
+      await faceLoaded(words);
       const before = down();
       await expect(page.querySelector('[data-slot="picture-water"]')).toBeNull();
+      window.dispatchEvent(new Event(ARRIVES));
       const picture = await pictureIn(page);
       await expect(down()).toBe(before);
       await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);

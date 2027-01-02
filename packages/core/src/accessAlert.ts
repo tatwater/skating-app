@@ -148,6 +148,52 @@ export const ACCESS_NOTE_NEEDED = 'Say what it is in the note.';
 export const ACCESS_LINE_NEEDS_PLACE =
   'Pick your put-in or lot, or the line you wrote about it won’t go up.';
 
+/** What a note filed with a report is about: the spot its author placed by hand, or the launch or lot it's filed at. */
+export const ACCESS_NOTE_ABOUT = ['spot', 'place'] as const;
+export type AccessNoteAbout = (typeof ACCESS_NOTE_ABOUT)[number];
+
+/** Are both lines the same words, however they're spaced? Nothing written is the same as nothing. */
+export function sameLine(a: string | undefined, b: string | undefined): boolean {
+  const words = (line: string | undefined) => line?.replace(/\s+/g, ' ').trim() || undefined;
+  return words(a) !== undefined && words(a) === words(b);
+}
+
+/**
+ * Is a note the line about a spot its author placed by hand (D746)? It is when it's one of `lines`, the report's
+ * own, or when the sheet says so. A sheet from before they said can't tell, and `unsaid` is the answer then.
+ */
+export function noteIsOfSpot(
+  note: string | undefined,
+  about: AccessNoteAbout | undefined,
+  { lines, unsaid }: { lines: readonly (string | undefined)[]; unsaid: boolean },
+): boolean {
+  if (!note?.trim()) return false;
+  if (lines.some((line) => sameLine(line, note))) return true;
+  return about === undefined ? unsaid : about === 'spot';
+}
+
+/**
+ * What an edit found at a launch or lot, less a line that's one of `lines`: what its author wrote of a spot
+ * they placed by hand, which can't be said there while the launch is hidden, or once the spot is off (D746).
+ * A condition that's nothing without its line goes with it.
+ */
+export function withoutSpotLine(
+  access: ReportAccess,
+  lines: readonly (string | undefined)[],
+): ReportAccess {
+  if (!lines.some((line) => sameLine(line, access.note))) return access;
+  const { note: _spots, noteAbout: _about, ...rest } = access;
+  return { ...rest, conditions: access.conditions.filter((c) => !accessReasonNeedsNote(c)) };
+}
+
+/** What an edit says its author found at the launch and lot, as it's sent (`reports.update`). */
+export interface ReportAccess {
+  conditions: AccessReportReason[];
+  note?: string;
+  noteAbout?: AccessNoteAbout;
+  offers?: AccessReportReason[];
+}
+
 /** The reasons that are the lot's own: they file against it even when a put-in is chosen too (D197). */
 const LOT_SHAPED_REASONS: ReadonlySet<string> = new Set([
   'icy_lot',

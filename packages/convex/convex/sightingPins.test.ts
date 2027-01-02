@@ -469,7 +469,7 @@ describe('a place said only in words', () => {
       },
     });
     const report = await reportOf(t, reportId);
-    const text = postSearchText({}, [report]);
+    const text = await t.run((ctx) => postSearchText(ctx, {}, [report]));
     for (const said of ['zebra cove', 'quagga cut', 'walrus ledge', 'otter slip'])
       expect(text).toContain(said);
 

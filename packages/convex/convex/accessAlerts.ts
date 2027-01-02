@@ -40,9 +40,11 @@
 import {
   ACCESS_ALERT_NOTE_MAX_CHARS,
   ACCESS_ALERT_TTL_MS,
+  ACCESS_NOTE_ABOUT,
   ACCESS_NOTE_NEEDED,
   type AccessAlertKind,
   type AccessAlertVote,
+  type AccessNoteAbout,
   type AccessReportReason,
   accessAlertExpiryFor,
   accessAlertIsLive,
@@ -55,6 +57,7 @@ import {
   isAccessReportReason,
   isMinor,
   noonOf,
+  noteIsOfSpot,
   ONE_LOT,
   type PartOfDay,
   partOfDay,
@@ -90,13 +93,22 @@ import {
   ACCESS_REASONS,
 } from './lib/enums';
 import { authorRetracted, refreshClockOf, refreshEraseClock } from './lib/eraseClock';
+import { spotHidden } from './lib/hiddenSpot';
 import { lakeClock } from './lib/lakeTimeZone';
 import { lotServesBody } from './lib/lots';
 import { enqueueModeratorDecision } from './lib/notificationQueue';
 import { ownContentRefusal } from './lib/ownContent';
 import { type LaunchNamesRead, launchNameOf, launchNamesRead, namesOfLake } from './lib/putInNames';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
-import { accessNoteOf, alertsOfReport, keepsPutInBack, pinnedEver } from './lib/reportAccess';
+import {
+  accessNoteOf,
+  alertsOfReport,
+  gotOnByHand,
+  keepsPutInBack,
+  lessLineTakenBack,
+  lineHiddenSince,
+  pinnedEver,
+} from './lib/reportAccess';
 import { canSeePutIn, getViewableReport } from './lib/reportVisibility';
 import { signedOut } from './lib/signedIn';
 import { literals } from './lib/validators';
@@ -139,6 +151,21 @@ async function recomputeAlert(
 }
 
 /**
+ * Is a note filed after its report the line about a spot its author placed by hand? An app from before they said
+ * is taken to mean the spot where the report has one. So is a note that waited while the report was edited: what
+ * it's about may be off the report since.
+ */
+const filedNoteIsOfSpot = (
+  report: Doc<'reports'>,
+  note: string | undefined,
+  about: AccessNoteAbout | undefined,
+): boolean =>
+  noteIsOfSpot(note, about, {
+    lines: [report.gettingOnNote],
+    unsaid: gotOnByHand(report) || report.editedAt !== undefined,
+  });
+
+/**
  * Post an access alert on a put-in or a parking area — a blocker from the access layer, or a
  * condition from the report sheet (A10 / D197): the same row, so a plank and a locked gate decay
  * and corroborate the same way, and only `blockedIds` tells them apart.
@@ -154,13 +181,15 @@ export const create = mutation({
     parkingAreaId: v.optional(v.id('parkingAreas')),
     reason: literals(ACCESS_REASONS),
     note: v.optional(v.string()),
+    /** With a report: what the note is about (D746). Absent from an app from before this was asked. */
+    noteAbout: v.optional(literals(ACCESS_NOTE_ABOUT)),
     observedAt: v.optional(v.number()),
     /** The author's own Report this was filed from (A10 §7.2) — provenance the reader can see. */
     reportId: v.optional(v.id('reports')),
     /** The offline queue's dedup key (A10 §9.1): a replayed flush returns the same row. */
     idempotencyKey: v.optional(v.string()),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<Id<'accessAlerts'>> => {
     const profile = await requireContributor(ctx);
     const now = Date.now();
 
@@ -251,7 +280,19 @@ export const create = mutation({
       throw new ConvexError('That report is about another water body');
     }
 
-    const note = args.note?.trim().slice(0, ACCESS_ALERT_NOTE_MAX_CHARS) || undefined;
+    const given = args.note?.trim().slice(0, ACCESS_ALERT_NOTE_MAX_CHARS) || undefined;
+    const noteOfSpot = report !== null && filedNoteIsOfSpot(report, given, args.noteAbout);
+    // What a report that hides its launch says of the spot isn't said on the lake's page (D746): it stays on the
+    // report. Nor is it once an edit has taken that spot off, which this was waiting to be sent through.
+    const spotGone =
+      args.noteAbout === 'spot' && report?.editedAt !== undefined && !gotOnByHand(report);
+    const kept = noteOfSpot && (spotGone || keepsPutInBack(report));
+    if (kept && !spotGone && report.gettingOnNote === undefined)
+      await ctx.db.patch(report._id, { gettingOnNote: given });
+    const note = kept ? undefined : given;
+    // All there was to file, and it's where it belongs, so nothing is refused. There's no row to name: only a note
+    // sent after its report comes here, from the apps' queue, which doesn't read the answer.
+    if (kept && accessReasonNeedsNote(args.reason)) return null as unknown as Id<'accessAlerts'>;
     if (note === undefined && accessReasonNeedsNote(args.reason))
       throw new ConvexError(ACCESS_NOTE_NEEDED);
     // Clamped rather than trusted: a future timestamp is device skew, or a client trying to freeze an
@@ -269,6 +310,7 @@ export const create = mutation({
       reason: args.reason,
       kind: accessAlertKindOf(args.reason),
       note,
+      ...(noteOfSpot && !kept ? { noteOfSpot: true as const } : {}),
       createdByUserId: profile._id,
       ...(report ? { reportId: report._id, dayOnly: keepsPutInBack(report) } : {}),
       ...(args.idempotencyKey !== undefined ? { idempotencyKey: args.idempotencyKey } : {}),
@@ -649,6 +691,7 @@ export async function unretractAlertImpl(
     retractedAt: undefined,
     // Its report may have been edited to keep the launch back while this was down, where no edit reaches.
     ...(report !== null ? { dayOnly: keepsPutInBack(report) } : {}),
+    ...lineHiddenSince(alert, report),
   };
   await ctx.db.patch(accessAlertId, restored);
   await refreshClockOf(ctx, new ReadBudget(), 'accessAlert', { ...alert, ...restored }, now);
@@ -732,10 +775,12 @@ export async function setOfficialImpl(
   if (!official && alert.status !== 'official') throw new ConvexError(ALERT_NOT_PINNED);
 
   if (official) {
+    const report = alert.reportId === undefined ? null : await ctx.db.get(alert.reportId);
     await ctx.db.patch(accessAlertId, {
       status: 'official',
       pinnedByUserId: actor._id,
       expiresAt: undefined,
+      ...lineHiddenSince(alert, report),
     });
   } else {
     // Released back into the community lifecycle, with the clock restarted from now rather than
@@ -823,7 +868,8 @@ const canSeeHidden = (
 /**
  * Of these findings, the ones whoever is asking is told of: one at a launch or lot a moderator has hidden is
  * its author's and staff's to see (D770). **The one place that's decided**, for every read that hands a finding
- * to a skater. Who is asking is read only where something is hidden: the lake's answer is one copy for
+ * to a skater. Whether a line filed at a place still shown is about a spot staff have hidden is another question,
+ * and `lessHiddenSpotLines` answers it first: it can leave a finding out, and the answers here go by position. Who is asking is read only where something is hidden: the lake's answer is one copy for
  * everybody until then.
  */
 async function toldOf(
@@ -875,8 +921,37 @@ async function viewsOf(
   });
 }
 
-const viewOf = async (ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<AccessAlertView> =>
-  (await viewsOf(ctx, [alert], alert.waterBodyId))[0] as AccessAlertView;
+const viewOf = async (ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<AccessAlertView> => {
+  const [held = { ...alert, note: undefined }] = await lessHiddenSpotLines(ctx, [alert]);
+  return (await viewsOf(ctx, [held], alert.waterBodyId))[0] as AccessAlertView;
+};
+
+/**
+ * These alerts without a line about a spot staff have hidden, which only its author and staff read then. What
+ * else was found stands, and one that was the line and nothing more isn't there. Who is asking is read only
+ * where there's such a line: the lake's answer is one copy for everybody until then.
+ */
+async function lessHiddenSpotLines(
+  ctx: QueryCtx,
+  alerts: readonly Doc<'accessAlerts'>[],
+): Promise<Doc<'accessAlerts'>[]> {
+  const shown: Doc<'accessAlerts'>[] = [];
+  let viewer: Doc<'profiles'> | null | undefined;
+  for (const alert of alerts) {
+    const about =
+      alert.noteOfSpot === true && alert.note !== undefined && alert.reportId !== undefined
+        ? await ctx.db.get(alert.reportId)
+        : null;
+    if (about === null || !(await spotHidden(ctx, about))) {
+      shown.push(alert);
+      continue;
+    }
+    viewer ??= await getCurrentProfile(ctx);
+    if (canSeePutIn(viewer, about)) shown.push(alert);
+    else shown.push(...lessLineTakenBack({ ...alert, lineTakenBack: true }));
+  }
+  return shown;
+}
 
 function toView(alert: Doc<'accessAlerts'>): AccessAlertView {
   return {
@@ -885,7 +960,7 @@ function toView(alert: Doc<'accessAlerts'>): AccessAlertView {
     putInId: alert.putInId,
     parkingAreaId: alert.parkingAreaId,
     reason: alert.reason,
-    note: alert.note,
+    note: alert.lineTakenBack ? undefined : alert.note,
     status: alert.status,
     official: alert.status === 'official',
     createdAt: alert.createdAt,
@@ -1106,6 +1181,7 @@ export async function loadLiveAlertsForBody(
   for (const page of lotPages) for (const alert of page) byId.set(alert._id, alert);
 
   const live = [...byId.values()]
+    .flatMap(lessLineTakenBack)
     .filter((r) => accessAlertIsLive(r, now))
     // What one report found was all seen at one moment, so those go by when each was filed. Left as they
     // were read, they went by their expiry, which an answer moves: the one pressed jumped to the top (D757).
@@ -1116,7 +1192,7 @@ export async function loadLiveAlertsForBody(
           : 1
         : b.createdAt - a.createdAt || a._creationTime - b._creationTime,
     );
-  const told = await toldOf(ctx, live, isHidden);
+  const told = await toldOf(ctx, await lessHiddenSpotLines(ctx, live), isHidden);
   const views = await viewsOf(
     ctx,
     told.map(({ alert }) => alert),
@@ -1168,10 +1244,11 @@ export const forReport = query({
     if (await signedOut(ctx)) return null;
     const report = await getViewableReport(ctx, reportId);
     if (report === null) return null;
-    if (report.showPutIn === false && !canSeePutIn(await getCurrentProfile(ctx), report))
-      return null;
+    const sees = canSeePutIn(await getCurrentProfile(ctx), report);
+    if (report.showPutIn === false && !sees) return null;
     const names = launchNamesRead();
-    const told = await toldOf(ctx, await alertsOfReport(ctx, reportId), hiddenPlaces(ctx, names));
+    const found = await lessHiddenSpotLines(ctx, await alertsOfReport(ctx, reportId));
+    const told = await toldOf(ctx, found, hiddenPlaces(ctx, names));
     const alerts = told.map(({ alert }) => alert);
     const lot =
       report.parkingAreaId === undefined ||
@@ -1184,7 +1261,8 @@ export const forReport = query({
       launch?.status === 'visible' &&
       !(await (await namesOfLake(ctx, launch.waterBodyId, names)).hides(launch.coord));
     // What they wrote of a spot they placed by hand, which no alert holds (D742).
-    const line = report.gettingOnNote?.trim();
+    const line =
+      sees || !(await spotHidden(ctx, report)) ? report.gettingOnNote?.trim() : undefined;
     if (alerts.length === 0 && !parked && !gotOn && !line) return null;
     // A lot by the name its lake's page has for it. One the lake no longer lists goes by its own.
     const lake = (await resolveSurvivor(ctx, report.waterBodyId))?._id;
@@ -1226,7 +1304,7 @@ export const forReportEdit = query({
   handler: async (
     ctx,
     { reportId },
-  ): Promise<{ conditions: AccessReportReason[]; note?: string } | null> => {
+  ): Promise<{ conditions: AccessReportReason[]; note?: string; noteAbout?: 'spot' } | null> => {
     if (await signedOut(ctx)) return null;
     const report = await getViewableReport(ctx, reportId);
     const viewer = await getCurrentProfile(ctx);
@@ -1236,6 +1314,9 @@ export const forReportEdit = query({
     return {
       conditions: [...new Set(alerts.map(({ reason }) => reason).filter(isAccessReportReason))],
       ...(note !== undefined ? { note } : {}),
+      ...(alerts.some((alert) => alert.noteOfSpot && alert.note === note)
+        ? { noteAbout: 'spot' as const }
+        : {}),
     };
   },
 });
@@ -1266,6 +1347,13 @@ export const leftByReport = query({
       const placeId = alert.parkingAreaId ?? alert.putInId;
       const place = placeId === undefined ? null : await ctx.db.get(placeId);
       if (place?.status !== 'visible' || (await atHiddenPlace(ctx, alert, names))) continue;
+      // Nothing but a line about a spot staff have hidden, which nobody else reads there either.
+      if (
+        alert.noteOfSpot &&
+        accessReasonNeedsNote(alert.reason) &&
+        (await spotHidden(ctx, report))
+      )
+        continue;
       left.count += 1;
       if (await pinnedEver(ctx, alert)) left.kept += 1;
     }

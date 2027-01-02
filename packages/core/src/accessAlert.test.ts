@@ -16,6 +16,7 @@ import {
   ACCESS_REPORT_PROBLEMS,
   type AccessAlertRecord,
   type AccessAlertVote,
+  type AccessReportReason,
   accessAlertAnswers,
   accessAlertExpiryFor,
   accessAlertIsLive,
@@ -30,6 +31,8 @@ import {
   isAccessCondition,
   isAccessReportChoice,
   isAccessReportReason,
+  noteIsOfSpot,
+  withoutSpotLine,
 } from './accessAlert';
 import { seasonEndMs, seasonOf } from './season';
 
@@ -47,6 +50,40 @@ function vote(
 ): AccessAlertVote {
   return { userId, verdict, observedAt };
 }
+
+describe('withoutSpotLine', () => {
+  test('takes off a line that is one of the spot’s, and the condition that’s nothing without it', () => {
+    const lines = [undefined, 'I parked at the bend.'];
+    const offers: AccessReportReason[] = ['icy_lot'];
+    expect(
+      withoutSpotLine(
+        { conditions: ['icy_lot', 'other_condition'], note: ' I parked  at the bend. ', offers },
+        lines,
+      ),
+    ).toEqual({ conditions: ['icy_lot'], offers });
+    for (const access of [
+      { conditions: offers, note: 'Two cars fit.' },
+      { conditions: offers },
+      { conditions: offers, note: ' ' },
+    ])
+      expect(withoutSpotLine(access, [...lines, ' '])).toBe(access);
+  });
+});
+
+describe('noteIsOfSpot', () => {
+  const spot = { lines: ['I parked at the bend.', undefined], unsaid: false };
+  test('goes by the report’s own line first, then by what the sheet says, then by the report', () => {
+    expect(noteIsOfSpot(' I parked  at the bend. ', 'place', spot)).toBe(true);
+    expect(noteIsOfSpot('Two cars fit.', 'spot', spot)).toBe(true);
+    expect(noteIsOfSpot('Two cars fit.', 'place', { ...spot, unsaid: true })).toBe(false);
+    for (const unsaid of [true, false])
+      expect(noteIsOfSpot('Two cars fit.', undefined, { ...spot, unsaid })).toBe(unsaid);
+  });
+  test('nothing written is about nothing', () => {
+    for (const note of [undefined, '  '])
+      expect(noteIsOfSpot(note, 'spot', { lines: [note], unsaid: true })).toBe(false);
+  });
+});
 
 describe('accessAlertExpiryFor', () => {
   test('a mid-winter alert lapses on the plain TTL', () => {

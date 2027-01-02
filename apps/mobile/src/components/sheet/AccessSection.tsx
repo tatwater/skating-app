@@ -19,6 +19,7 @@ import {
   SHOW_PUT_IN_OFF_NOTE,
   sectionSummary,
   selectedValues,
+  settleLine,
   showPutInExplainer,
   unlistedAt,
 } from '@skating/core';
@@ -65,7 +66,7 @@ export function AccessSection({
   keptLine,
   timeZone,
 }: SectionProps) {
-  const sheet = report.sheet;
+  const sheet = settleLine(report.sheet);
   const { putInId, parkingAreaId, point } = sheet.scalars;
   const [asking, setAsking] = useState(false);
   const [placing, setPlacing] = useState(false);
@@ -162,7 +163,7 @@ export function AccessSection({
   const conditions = selectedValues(sheet, 'accessConditions');
   const target = putInId !== undefined || parkingAreaId !== undefined;
   const byHand = gotOnByHand(sheet);
-  const lineLeft = editing ? gettingOnNoteLeft(sheet, keptLine) : null;
+  const lineLeft = gettingOnNoteLeft(sheet, keptLine, { files: !editing, editing });
   const chosenName =
     chosenPutIn !== undefined
       ? putIns.find((p) => p.id === chosenPutIn)?.name
@@ -337,6 +338,7 @@ export function AccessSection({
               : 'Pick your put-in or lot to say what you found there.'}
           </SheetHint>
         )}
+        {!editing && lineLeft !== null ? <SheetHint>{lineLeft}</SheetHint> : null}
       </YStack>
 
       <YStack gap="1">

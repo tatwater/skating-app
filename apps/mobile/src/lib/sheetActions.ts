@@ -217,6 +217,7 @@ async function uploadPhoto(
     thumbStorageId: thumbStorageId as Id<'_storage'>,
     placeOnMap: row.placeOnMap,
     ...(row.coord !== undefined ? { coord: row.coord } : {}),
+    ...(row.placedByHand ? { placedByHand: true } : {}),
   });
   checkpoint((q) => ({ ...q, photoId, rowPlacement: row }));
   return photoId;

@@ -2050,7 +2050,10 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
       expect(await t.run((ctx) => ctx.db.get(postId))).toEqual(before);
     });
 
-    test('postSearchText reads only visible members, and nothing typed means no field', () => {
+    test('postSearchText reads only visible members, and nothing typed means no field', async () => {
+      const t = convexTest(schema, modules);
+      const textOf = (...of: [Parameters<typeof postSearchText>[1], Doc<'reports'>[]]) =>
+        t.run(async (ctx) => (await postSearchText(ctx, ...of)) ?? null);
       const member = (fields: Partial<Doc<'reports'>>) =>
         ({
           moderationStatus: 'visible',
@@ -2058,16 +2061,16 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
           surfaceTags: [],
           ...fields,
         }) as Doc<'reports'>;
-      expect(postSearchText({}, [member({})])).toBeUndefined();
+      expect(await textOf({}, [member({})])).toBeNull();
       expect(
-        postSearchText({ title: 'T', body: 'B' }, [
+        await textOf({ title: 'T', body: 'B' }, [
           member({ notes: 'shown' }),
           member({ notes: 'held back', moderationStatus: 'hidden' }),
         ]),
       ).toBe('T\nB\nshown');
       // A sighting chip's note is typed prose like the others (D210), and the purge clears it too.
       expect(
-        postSearchText({}, [member({ sightings: [{ type: 'open', note: 'lead by the dam' }] })]),
+        await textOf({}, [member({ sightings: [{ type: 'open', note: 'lead by the dam' }] })]),
       ).toBe('lead by the dam');
       // An accident's story is found by its words, and nobody by who helped (D503).
       const accident = {
@@ -2076,7 +2079,7 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
         gotOutNote: 'picks and a rope',
         rescue: { text: 'A NEIGHBOR', updatedAt: 1 },
       };
-      expect(postSearchText({}, [member({ accident })])).toBe('snow over it\npicks and a rope');
+      expect(await textOf({}, [member({ accident })])).toBe('snow over it\npicks and a rope');
     });
   });
 

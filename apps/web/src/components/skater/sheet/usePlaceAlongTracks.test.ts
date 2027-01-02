@@ -2,7 +2,7 @@ import {
   type DraftPhoto,
   openPostSheet,
   type PostSheet,
-  placePhotoByHand,
+  placePhotoOnLake,
   sheetReducer,
   unplacePhotoByHand,
   updateReport,
@@ -108,7 +108,7 @@ describe('usePlaceAlongTracks — a track imported after the photos (D478)', () 
     setSheet(sheet());
     mount();
     act(() => recordBodyOutline('c', crystal));
-    act(() => updateSheet((p) => placePhotoByHand(p, 'a', { lat: 43.64, lng: -72.14 })));
+    act(() => updateSheet((p) => placePhotoOnLake(p, 'a', crystal, { lat: 43.64, lng: -72.14 })));
     act(() => recordSheetTrack('act', track));
     expect(at('a')).toMatchObject({ coord: { lat: 43.64, lng: -72.14 }, placement: 'hand' });
     // The track placed `b`; the author takes it off the map, and a track imported again leaves it.
