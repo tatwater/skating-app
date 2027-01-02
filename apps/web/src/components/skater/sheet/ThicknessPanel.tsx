@@ -11,6 +11,7 @@ import {
   lakeAxis,
   type ObservedFrom,
   onlyHeld,
+  onlyPlaced,
   onlySaysFirst,
   PLACED_UNSAID_POST,
   placedUnsaid,
@@ -369,6 +370,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
             key={chip.key}
             // Where *Post* goes when this is what it can't take (`firstGap`).
             {...(readingFigure(r) === null ? { 'data-to-fix': '' } : {})}
+            {...(onlyPlaced(r) ? { 'data-unsaid': '' } : {})}
             className="flex flex-col gap-2 rounded-[2px] border border-border bg-background p-2.5"
           >
             <ReadingEditor

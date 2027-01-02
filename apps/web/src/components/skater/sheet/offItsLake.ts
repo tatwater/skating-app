@@ -4,6 +4,7 @@ import {
   type DraftPhoto,
   type FieldValue,
   hazardAnswers,
+  onlyPlaced,
   type PostSheet,
   placedUnsaid,
   type ReportSheetState,
@@ -128,6 +129,8 @@ function withoutPlaces(key: SheetFieldKey, field: ChipField<unknown>): ChipField
   const chips = field.chips.flatMap((chip) => {
     if (chip.tier === 'ghost' && chip.source === 'peer') return [];
     if (key !== 'thickness' && !LOCATED.has(key)) return [chip];
+    // One that was only its place has nothing left to say.
+    if (key === 'thickness' && onlyPlaced(chip.value as Reading)) return [];
     const { where: _where, ...value } = chip.value as { type?: string; where?: Where };
     if (chip.tier !== 'ghost' && value.type !== undefined) {
       if (seen.has(value.type)) return [];
@@ -148,7 +151,7 @@ const hasNumber = (r: Reading) =>
 
 /** The readings given for a spot, or a part of the lake, that they said. */
 const placedReadings = (sheet: ReportSheetState): Reading[] =>
-  selectedValues(sheet, 'thickness').filter((r) => r.where !== undefined);
+  selectedValues(sheet, 'thickness').filter((r) => r.where !== undefined && !onlyPlaced(r));
 
 const list = new Intl.ListFormat('en-US');
 /** The words whose thing is there. */

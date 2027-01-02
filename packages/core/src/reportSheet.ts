@@ -1123,8 +1123,17 @@ export function placedUnsaid(state: ReportSheetState): string | null {
   const found = Object.entries(state.typedThickness ?? {}).find(
     ([key, t]) => t.where !== undefined && !chips.some((c) => c.key === key),
   );
-  return found?.[0] ?? null;
+  return found?.[0] ?? chips.find((c) => isSelected(c) && onlyPlaced(c.value))?.key ?? null;
 }
+
+/** Is a reading its place and nothing else? One already on the sheet is, once its answer is taken off. */
+export const onlyPlaced = (r: ThicknessReadingInput): boolean =>
+  r.where !== undefined &&
+  r.supportable === undefined &&
+  r.valueCm === undefined &&
+  r.minCm === undefined &&
+  r.maxCm === undefined &&
+  r.pokeCount === undefined;
 
 // ── The quick thickness path (D195) ─────────────────────────────────────────────────────────────
 

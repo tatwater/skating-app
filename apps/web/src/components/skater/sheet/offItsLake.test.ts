@@ -408,6 +408,18 @@ describe('what changing the lake is said to do', () => {
     expect(withoutLake(unread, 'k2').sheet.typedThickness).toEqual({
       'reading:1': { ...typed, mode: 'single', value: '3 or so' },
     });
+    // The same of one that was on the sheet, its answer since taken off.
+    const emptied = {
+      ...report(),
+      sheet: sheetReducer(report().sheet, {
+        type: 'select',
+        field: 'thickness',
+        key: 'reading:1',
+        value: { method: 'told', where: { sector: 'N' } },
+      }),
+    };
+    expect(placesThatGo(emptied)).toMatch(/goes: the place of a spot you hadn’t finished\.$/);
+    expect(withoutLake(emptied, 'k2').sheet.fields.thickness.chips).toEqual([]);
   });
 
   it('which of its hazards a sighting was goes too', () => {

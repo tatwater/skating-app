@@ -128,6 +128,20 @@ describe('a spot with no number (D748)', () => {
     );
     expect(placedUnsaid(said)).toBeNull();
   });
+
+  it('waits too once it’s on the sheet and its answer is taken off', () => {
+    const where = { sector: 'N' as const };
+    const placed = run(reading('reading:1', { method: 'told', supportable: false, where }));
+    expect(placedUnsaid(placed)).toBeNull();
+    const empty = sheetReducer(placed, { type: 'setHeld', key: 'reading:1' });
+    expect(placedUnsaid(empty)).toBe('reading:1');
+    for (const says of [{ valueCm: 4 }, { minCm: 4 }, { maxCm: 4 }, { pokeCount: 2 }])
+      expect(
+        placedUnsaid(run(reading('reading:1', { method: 'told', where, ...says }))),
+      ).toBeNull();
+    // With no place either, it's the reading's own refusal.
+    expect(placedUnsaid(run(reading('reading:1', { method: 'told' })))).toBeNull();
+  });
 });
 
 describe('what’s kept and shown of one', () => {

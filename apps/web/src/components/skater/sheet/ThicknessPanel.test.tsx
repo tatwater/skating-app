@@ -6,6 +6,7 @@ import {
   markSpot,
   type ObservedFrom,
   ONE_NUMBER_EACH,
+  PLACED_UNSAID_POST,
   placedUnsaid,
   RANGE_BACKWARD,
   type ReportSheetState,
@@ -1341,6 +1342,22 @@ describe('a spot with its place and nothing else (D748)', () => {
     expect(p.readings()).toEqual([{ ...told, where: { sector: 'N' } }]);
     expect(p.sheet().typedThickness).toBeUndefined();
     expect(unsaid(p)).toBeNull();
+  });
+
+  it('says what’s missing of an earlier one too, once its answer is taken off, and goes back to it', () => {
+    const p = renderPanel({ kept: from('secondhand') });
+    click(addSpotWords('secondhand') as string);
+    click('Choose on the lake');
+    click('North end');
+    click('Done');
+    click('+ A measurement');
+    const [answer] = screen.getAllByRole('button', SAID);
+    fireEvent.click(answer as HTMLElement);
+    expect(thicknessHolds(p.sheet())).toBe(PLACED_UNSAID_POST);
+    expect(screen.getByText(spotUnsaidWords('secondhand'))).toBeInTheDocument();
+    expect(toFinish(document.body)).toBe(answer);
+    fireEvent.click(answer as HTMLElement);
+    expect(thicknessHolds(p.sheet())).toBeNull();
   });
 
   it('from shore keeps that it didn’t hold, which nobody there could say again', () => {
