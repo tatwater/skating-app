@@ -151,7 +151,20 @@ is worth having and it is not the main term.
 
 Within noise on time, and **1.8× the money**. So the tail is not memory-starved, it is CPU-bound on a
 shared vCPU — which settles the sizing question the other way from the usual instinct. **2 GB stays.**
-Reach for `shared-cpu-8x` before reaching for RAM if this ever needs to be faster.
+
+**What the shared CPU does is throttle.** Fly lets a shared vCPU run flat out on a small burst allowance, then
+holds it to 6.25% ([CPU performance](https://fly.io/docs/machines/cpu-performance/)). The 2027-01-01 re-cut shows
+it. It warps the same `red` band twice per pass, and on grids over 80 Mpixels the second warp took:
+
+| Seconds into the cut | passes | second warp against the first |
+|---|---|---|
+| under 80 | 221 | about the same |
+| 80–100 | 189 | 1.2× (one in ten: 6.8×) |
+| over 100 | 629 | 6.5–8× |
+
+So one granule's time says little. Champlain at 223 Mpixels took 119 s on one Machine and 1,915 s on another, with
+the same work and the same memory. Never judge a change to the cutter by a single cut on Fly. If big passes must be
+faster, try a `performance` size, which is never throttled; nobody has measured one here.
 
 ⚠ **Do not read the plan's "28.9s tiling on this granule" as a Fly figure.** That was measured
 locally, at four threads to imitate `shared-cpu-4x`. A shared vCPU is not four of your cores.
@@ -552,10 +565,9 @@ Two rules, and breaking either gives a picture that looks almost right:
 taken off, and its items still list it. Until 2027-01-01 the NDSI step took it off again, and pinned most
 snowy lakes at the top of the scale: 701 of 885 on `S2C_18TXP_20260215_0_L2A`. An NDSI cut before then is wrong.
 
-**One picture is finished before the next is started**, and both wait for true color and SCL. The tiler is only
-fast while its input is still in memory, and a 2 GB Machine holds about one full-size raster of the largest
-granule. The first version composed both before tiling anything, and took `S2B_18TXP_20261217_0_L2A` (Champlain)
-from 170 s to 646; in this order it takes 149.
+**One picture is finished before the next is started**, and both wait for true color and SCL, so a Machine never
+holds two pictures' full-size rasters at once. This order was first credited with taking Champlain from 646 s to
+149. Those were single cuts, and the throttling in trap 6 explains a gap that size by itself.
 
 **`ndsiSnowPixels` is the snow count, not the NDSI mean.** Over dark water the ratio lands anywhere: on that same
 pass open Champlain averaged 0.93. Snow has to score 0.4 *and* be bright (`zonal-ndsi.py`).
