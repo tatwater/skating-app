@@ -67,7 +67,7 @@ describe('how old a picture is', () => {
 
 describe('a camera that’s off', () => {
   it('says when it was last seen, by its day', () => {
-    const off = (ago: number) => offWords({ as: 'off', lastSeenAt: NOW - ago }, NOW, 'still').off;
+    const off = (ago: number) => offWords({ as: 'off', lastSeenAt: NOW - ago }, NOW, true).off;
     expect(off(HOUR)).toBe('This camera is off. Last seen today.');
     expect(off(DAY)).toBe('This camera is off. Last seen yesterday.');
     expect(off(19 * DAY)).toBe('This camera is off. Last seen December 28.');
@@ -75,7 +75,7 @@ describe('a camera that’s off', () => {
   });
 
   it('says so of one nobody has seen working', () => {
-    expect(offWords({ as: 'off', lastSeenAt: null }, NOW, 'youtube').off).toMatch(
+    expect(offWords({ as: 'off', lastSeenAt: null }, NOW, true).off).toMatch(
       /haven’t seen it working/,
     );
   });
@@ -84,18 +84,19 @@ describe('a camera that’s off', () => {
     const { off, next } = offWords(
       { as: 'off', lastSeenAt: null, newUntil: NOW + HOUR },
       NOW,
-      'still',
+      true,
     );
     expect(off).toBe('We’ve just added this one.');
     expect(next).toBe('Its picture shows up once we can tell how fresh it is.');
   });
 
-  it('never says we keep checking one we only link to', () => {
+  it('says we keep checking only of one we do check', () => {
     for (const lastSeenAt of [null, NOW - 19 * DAY]) {
-      const { off, next } = offWords({ as: 'off', lastSeenAt }, NOW, 'link');
+      const { off, next } = offWords({ as: 'off', lastSeenAt }, NOW, false);
       expect(off).toMatch(lastSeenAt === null ? /is off\.$/ : /Last seen December 28\.$/);
       expect(next).toMatch(/can’t check this one/);
-      expect(next).not.toMatch(/keep checking|by itself/);
+      expect(next).not.toMatch(/keep checking|by itself|show here/);
+      expect(offWords({ as: 'off', lastSeenAt }, NOW, true).next).toMatch(/keep checking/);
     }
   });
 });
@@ -128,9 +129,9 @@ it('no words of ours say the ice is anything (D3)', () => {
   const all = [
     ONE_VIEW,
     ...[7, 27, 50].map((h) => oldPictureWords(picture(h * HOUR, h > 24 ? 'old' : 'last'), NOW)),
-    ...(['still', 'link'] as const).flatMap((kind) =>
+    ...[true, false].flatMap((checked) =>
       [null, NOW].flatMap((lastSeenAt) =>
-        Object.values(offWords({ as: 'off', lastSeenAt }, NOW, kind)),
+        Object.values(offWords({ as: 'off', lastSeenAt }, NOW, checked)),
       ),
     ),
   ].join(' ');

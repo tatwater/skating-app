@@ -488,6 +488,14 @@ describe('a camera that’s off', () => {
     expect(pane()).not.toHaveTextContent('One view');
   });
 
+  it('that we never look at isn’t said to come back by itself', () => {
+    open([{ ...OFF, kind: 'youtube', checked: false }]);
+    expect(pane()).toHaveTextContent(
+      'We can’t check this one ourselves. If it’s back on, let us know.',
+    );
+    expect(pane()).not.toHaveTextContent(/keep checking|by itself/);
+  });
+
   it('only until its first picture can be dated is new, and nowhere called off', () => {
     const shows = { as: 'off', lastSeenAt: null, newUntil: BOARD_NOON + 60_000 } as const;
     open([STILL, { ...OFF, pin: STILL.pin, shows }]);

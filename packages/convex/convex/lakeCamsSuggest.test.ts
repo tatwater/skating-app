@@ -344,6 +344,24 @@ describe('one we have', () => {
     expect(await both(w, url)).toMatchObject({ did: 'have_it', cameraId, off: 'comes_back' });
   });
 
+  test('one we never look at is off, and isn’t said to come back by itself', async () => {
+    const w = await world();
+    const channel = `youtube.com/channel/${CHANNEL}`;
+    // Its channel is known and its stream isn't, so nothing looks for it.
+    const source: Row['source'] = { kind: 'youtube', channelId: CHANNEL, matchWords: [] };
+    const cameraId = await camera(w.t, { waterBodyId: w.mirror, source });
+    expect(await both(w, channel)).toMatchObject({ cameraId, off: 'said_off' });
+    await w.t.run((ctx) =>
+      ctx.db.insert('lakeCamStates', { cameraId, lastSeenAt: NOW - 86_400_000 }),
+    );
+    expect(await both(w, channel)).toMatchObject({ cameraId, off: 'said_off' });
+    // With words to look for it by, we do.
+    await w.t.run((ctx) =>
+      ctx.db.patch(cameraId, { source: { ...source, matchWords: ['mirror lake'] } }),
+    );
+    expect(await both(w, channel)).toMatchObject({ cameraId, off: 'comes_back' });
+  });
+
   test('by its page or channel on this lake only, since either can hold several cameras', async () => {
     const w = await world();
     const page = { pageUrl: PAGE, pageKey: 'library.example/webcam' };

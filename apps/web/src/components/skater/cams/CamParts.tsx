@@ -136,7 +136,7 @@ export function SiteLink({
 }
 
 /** What there is to say about the state it's in. */
-export function Says({ cam: { shows, ownerName, kind }, now, picture, live }: OpenCam) {
+export function Says({ cam: { shows, ownerName, checked }, now, picture, live }: OpenCam) {
   const line = 'm-0 text-row leading-normal';
   switch (shows.as) {
     case 'picture': {
@@ -168,7 +168,7 @@ export function Says({ cam: { shows, ownerName, kind }, now, picture, live }: Op
         </p>
       );
     case 'off': {
-      const { off, next } = offWords(shows, now, kind);
+      const { off, next } = offWords(shows, now, checked);
       return (
         <>
           <p className="m-0 text-body leading-normal text-fg">{off}</p>

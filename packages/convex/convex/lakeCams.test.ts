@@ -178,6 +178,26 @@ describe('a lake’s cameras, as a skater reads them', () => {
     ]);
   });
 
+  test('one is said to be checked only where we do look at it', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    const saidOff = { at: NOW };
+    const shut = { ...STILL, robotsDisallowed: true } as Row['source'];
+    await add(t, camera(waterBodyId, { name: 'A' }));
+    await add(t, camera(waterBodyId, { name: 'B', source: YOUTUBE }));
+    await add(t, camera(waterBodyId, { name: 'C', source: { ...YOUTUBE, matchWords: [] } }));
+    await add(t, camera(waterBodyId, { name: 'D', source: shut, saidOff }));
+    await add(t, camera(waterBodyId, { name: 'E', source: { kind: 'link' }, saidOff }));
+    const { cams } = await list(t, waterBodyId);
+    expect(cams.map((c) => [c.name, c.checked, c.shows.as]).sort()).toEqual([
+      ['A', true, 'off'],
+      ['B', true, 'off'],
+      ['C', false, 'off'],
+      ['D', false, 'off'],
+      ['E', false, 'off'],
+    ]);
+  });
+
   test('carry no staff field, no “no” and no raw address', async () => {
     const t = harness();
     const waterBodyId = await lake(t);
@@ -218,6 +238,7 @@ describe('a lake’s cameras, as a skater reads them', () => {
       [
         ...[
           '_id',
+          'checked',
           'credit',
           'facing',
           'kind',

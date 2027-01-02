@@ -62,15 +62,16 @@ function lastSeenDay(at: number, now: number): string {
 }
 
 /**
- * A camera that's off: that it is, and that we're still looking, unless it's one we only link to and can't.
+ * A camera that's off: that it is, and that we're still looking, unless it's one we never check: a link, a
+ * picture its site rules out, a stream we have no words for.
  * One just added is said to be that, and never off.
  */
 export function offWords(
   { lastSeenAt, newUntil }: CamShowing<'off'>,
   now: number,
-  kind: LakeCamView['kind'],
+  checked: LakeCamView['checked'],
 ): { off: string; next: string } {
-  if (kind === 'link') {
+  if (!checked) {
     return {
       off:
         lastSeenAt === null

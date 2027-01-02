@@ -25,7 +25,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { mutation, type QueryCtx, query } from './_generated/server';
 import { getCurrentProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
-import { allCams, camsOfBody, factsOf, rightsOf, showsCams } from './lib/lakeCams/rows';
+import { allCams, camsOfBody, factsOf, mayVisit, rightsOf, showsCams } from './lib/lakeCams/rows';
 import { tryTakeLimit } from './lib/limits';
 import { mapRowFor } from './lib/mapRows';
 
@@ -48,6 +48,8 @@ export interface LakeCamView {
   facing: CameraFacing | null;
   /** All it can ever show is its owner's page: its picture or video was taken down, or never allowed. */
   onlyALink: boolean;
+  /** We look at it ourselves, so one that's off comes back by itself. */
+  checked: boolean;
   /** What may be drawn. Aged on an open page with core's `cameraShowsNow`. */
   shows: Exclude<CameraShows, { as: 'hidden' }>;
 }
@@ -88,6 +90,7 @@ async function viewOf(
     pageUrl: cameraLink(camera),
     ...shownPlacement(camera),
     onlyALink: cameraStanding(facts) === 'link',
+    checked: mayVisit(camera),
     shows,
   };
 }
