@@ -13,6 +13,7 @@ import {
 } from '@/components/skater/map/mapPalette';
 import {
   CONTOUR_LAYER_ID,
+  CONTOUR_MIN_ZOOM,
   CONTOUR_OPACITY,
   CONTOUR_SOURCE_ID,
   CONTOUR_SOURCE_LAYER,
@@ -72,12 +73,8 @@ export const BATHY_WORDS = {
 /** The scene item's id: one per scene, never lit. */
 export const CONTOURS_ITEM_ID = 'contours';
 
-/**
- * The console's floor for the lines: the archive's own (`tile.sh --minimum-zoom=9`), not the
- * skater map's z11 — the console frames a whole body, and a large one frames below z11, where the
- * skater map's floor would draw nothing at the view the operator turned the switch on in.
- */
-export const CONSOLE_CONTOUR_MIN_ZOOM = 9;
+/** The console's floor for the lines: every map's, which is the archive's own (D781). */
+export const CONSOLE_CONTOUR_MIN_ZOOM = CONTOUR_MIN_ZOOM;
 
 /**
  * What the frame knows of the body's contour coverage: `consoleExtras`, on its way (`undefined`),

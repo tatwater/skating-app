@@ -18,8 +18,7 @@
  *   be wider than the ramp's edges; `maxDepthFt` is absent on the open-ended deepest band. Any depth
  *   text reads these, never the ramp's nominal edges (founder, 2026-11-07).
  * - `lane` (`surveyed` | `interpolated`) is there for a provenance treatment; nothing draws it yet.
- * - Bands exist z9–14, like the lines; the layer's floor is the contours' z11, so the two arrive at
- *   the same zoom.
+ * - Bands exist z9–14, like the lines, and the two layers share that floor (`CONTOUR_MIN_ZOOM`).
  *
  * ## Decoration, so a lake without bands costs nothing (D82)
  *

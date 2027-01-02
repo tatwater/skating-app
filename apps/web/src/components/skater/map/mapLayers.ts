@@ -336,7 +336,7 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
   // index lines are the ones a reader counts), and under the imagery wash. The same archive as the
   // lines, on its own source-layer; an archive without that layer just draws no fill. Hidden and
   // filtered to no lake until a lake opens; the canvas fades them in once the open lake's polygons
-  // are readable. Bands exist from z9, but they floor at the contours' z11 so the two arrive together.
+  // are readable. They floor where the contours do, which is where the archive starts.
   if (withContours) {
     layers.push({
       id: BANDS_LAYER_ID,
