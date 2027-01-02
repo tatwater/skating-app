@@ -3698,6 +3698,13 @@ export default defineSchema({
      */
     hazardIdsLeftOut: v.optional(v.array(v.id('hazards'))),
     /**
+     * This report hides its launch and its track has been erased with its author's account (D485): as the
+     * track went, the photos it held back near its ends lost their spots for good (D746), so the ones
+     * left can be shown. Only ever `true`. Absent with the track gone ⇒ nobody checked them, and a
+     * reader gets only the spots picked by hand. Staff's only (`servedReport`).
+     */
+    trackPhotosChecked: v.optional(v.boolean()),
+    /**
      * Hazards this report answered about whose author has answered about them again since, somewhere else:
      * a skater has one answer on a hazard, so the later one took this one's place (`hazardConfirmations`).
      * Kept so the report's page says that, and never looks as if it had said nothing. `verdict` is what it
@@ -6163,6 +6170,13 @@ export default defineSchema({
     coord: v.optional(latLng), // preserved only if placeOnMap == true (D42)
     placeOnMap: v.boolean(), // opt-in: pin at coord vs. report-only (D42)
     /**
+     * The author picked `coord` on the lake's map, so the photo keeps its spot near a hidden launch
+     * (D746). Only ever `true`, and only beside a `coord`. **Absent: nobody picked it, or nobody can
+     * say** (a row from before the field, or from a phone that hasn't updated), and both are treated
+     * as placed by the app.
+     */
+    placedByHand: v.optional(v.boolean()),
+    /**
      * The Report this photo documents (A10 / D186) — the back-link beside `posts.photoIds`, so a
      * body page shows its photos without loading the Post. Set by `posts.create` and kept by the
      * one photo writer (`lib/postSync.ts`). Absent on a hazard or access photo, and on
@@ -6668,6 +6682,16 @@ export default defineSchema({
     kind: literals(ACCESS_ALERT_KINDS),
     /** Free text, and the one place in this phase it is allowed — bounded by the row's own expiry. */
     note: v.optional(v.string()),
+    /**
+     * Its `note` is the report's line about a spot its author placed by hand, filed with what they found at a lot or
+     * launch (D746). Set as it's filed. Absent, it's about the launch or lot, or came with no note.
+     */
+    noteOfSpot: v.optional(v.literal(true)),
+    /**
+     * That line went back to its report when the launch was hidden (D746), so nobody is served it here again. The
+     * words stay on the row for staff, with any pin, vote or flag it has.
+     */
+    lineTakenBack: v.optional(v.literal(true)),
     createdByUserId: v.id('profiles'),
     /**
      * The Report this alert was filed from (A10 / D197) — a condition chip on the sheet lands here

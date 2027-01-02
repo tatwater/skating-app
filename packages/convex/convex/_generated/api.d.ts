@@ -221,6 +221,7 @@ import type * as lib_groupShares from "../lib/groupShares.js";
 import type * as lib_hazardMerge from "../lib/hazardMerge.js";
 import type * as lib_hazardValidators from "../lib/hazardValidators.js";
 import type * as lib_hazardVotes from "../lib/hazardVotes.js";
+import type * as lib_hiddenSpot from "../lib/hiddenSpot.js";
 import type * as lib_hudMail from "../lib/hudMail.js";
 import type * as lib_idempotencyKeys from "../lib/idempotencyKeys.js";
 import type * as lib_imageryPump from "../lib/imageryPump.js";
@@ -670,6 +671,7 @@ declare const fullApi: ApiFromModules<{
   "lib/hazardMerge": typeof lib_hazardMerge;
   "lib/hazardValidators": typeof lib_hazardValidators;
   "lib/hazardVotes": typeof lib_hazardVotes;
+  "lib/hiddenSpot": typeof lib_hiddenSpot;
   "lib/hudMail": typeof lib_hudMail;
   "lib/idempotencyKeys": typeof lib_idempotencyKeys;
   "lib/imageryPump": typeof lib_imageryPump;

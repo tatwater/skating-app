@@ -120,7 +120,7 @@ export function onLake(coord: LatLng | undefined, bbox: BBox | undefined): boole
 /**
  * Is this coordinate on the water — inside the lake's outline and at least
  * `PHOTO_PLACE_SHORE_SETBACK_M` from every shore? The test for placing a photo by itself (D42
- * amendment). No outline, no placement: the author places by hand.
+ * amendment). No outline, no placement.
  */
 export function onWater(
   coord: LatLng | undefined,
@@ -130,6 +130,17 @@ export function onWater(
   return (
     pointInPolygon(coord, polygon) &&
     distanceToShorelineMeters(coord, polygon) >= PHOTO_PLACE_SHORE_SETBACK_M
+  );
+}
+
+/**
+ * Was this taken on the lake, or within `PHOTO_PLACE_SHORE_SETBACK_M` of a shore of it, on either side and
+ * an island's included? Past that, a photo can't go on this lake's map at all (D746).
+ */
+export function byTheLake(coord: LatLng, polygon: Polygon | MultiPolygon): boolean {
+  return (
+    pointInPolygon(coord, polygon) ||
+    distanceToShorelineMeters(coord, polygon) <= PHOTO_PLACE_SHORE_SETBACK_M
   );
 }
 
@@ -164,8 +175,9 @@ export function trackPositionAt(t: number, track: readonly PassedTrackPoint[]): 
  * 1. its own location, when that is on the water;
  * 2. else, with a capture instant and the track, where the track was when the shutter fired
  *    (`trackPositionAt`), when that point is on the water too — a time outside the track, or in a
- *    gap the track can't speak for, places nothing;
- * 3. else unplaced, its own location kept for a later hand.
+ *    gap the track can't speak for, places nothing. The track beats a location off the water (D478);
+ * 3. else unplaced. One with a location keeps it, and by the shore the author's press puts it on the map
+ *    there (`putOnTheMap`, D746).
  *
  * The caller passes `takenAtMs` only when it is an instant it trusts (`placementInstant`: an EXIF
  * time with its offset, a zone-less one read in the lake's own zone, a library's capture time for a
@@ -177,14 +189,13 @@ export function placeOnLake(
   polygon: Polygon | MultiPolygon | null | undefined,
   track: readonly PassedTrackPoint[],
 ): { coord?: LatLng; placeOnMap: boolean; by?: 'track' } {
-  if (photo.coord !== undefined && onWater(photo.coord, polygon)) {
-    return { coord: photo.coord, placeOnMap: true };
-  }
+  const own = photo.coord === undefined ? {} : { coord: photo.coord };
+  if (onWater(photo.coord, polygon)) return { ...own, placeOnMap: true };
   if (photo.takenAtMs !== undefined) {
     const along = trackPositionAt(photo.takenAtMs, track);
     if (along && onWater(along, polygon)) return { coord: along, placeOnMap: true, by: 'track' };
   }
-  return { ...(photo.coord !== undefined ? { coord: photo.coord } : {}), placeOnMap: false };
+  return { ...own, placeOnMap: false };
 }
 
 /** Whether the photo's place could be a lake no Report is about: until it's looked up, it could. */

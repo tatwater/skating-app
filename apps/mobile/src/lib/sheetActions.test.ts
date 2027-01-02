@@ -68,10 +68,11 @@ function edit(photo: Partial<DraftPhoto>): PostSheet {
             coord: pin,
             placeOnMap: true,
             placement: 'hand',
+            spotPicked: true,
             fullStorageId: 'full-old',
             thumbStorageId: 'thumb-old',
             photoId: 'photo-old',
-            rowPlacement: { placeOnMap: true, coord: pin },
+            rowPlacement: { placeOnMap: true, coord: pin, placedByHand: true },
             ...photo,
           },
         ],
@@ -91,6 +92,18 @@ describe('saveSheetEdit — a photo row made by an earlier save (D478)', () => {
     await saveSheetEdit(edit({}), NOW);
     expect(names()).toEqual(['reports:update']);
     expect(wire.calls[0]?.args.photoIds).toEqual(['photo-old']);
+  });
+
+  it('says who put it there: the person, or nothing when the app did (D746)', async () => {
+    const apps = { placeOnMap: true, coord: pin };
+    await saveSheetEdit(edit({ rowPlacement: apps }), NOW);
+    const byHand = wire.calls.find((c) => c.name === 'photos:create');
+    expect(byHand?.args).toMatchObject({ coord: pin, placedByHand: true });
+    wire.calls = [];
+    await saveSheetEdit(edit({ placement: undefined }), NOW);
+    const own = wire.calls.find((c) => c.name === 'photos:create');
+    expect(own?.args).toMatchObject({ coord: pin, placeOnMap: true });
+    expect(own?.args).not.toHaveProperty('placedByHand');
   });
 
   it('replaces a row that no longer does, deleting the old one only after the update lands', async () => {

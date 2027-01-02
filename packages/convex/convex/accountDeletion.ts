@@ -76,6 +76,7 @@ import {
   deletedClerkUserId,
   deletedUsername,
   isAccountBoundTrackProvider,
+  photoSpotWithheld,
   RETENTION_COUNTS,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
@@ -86,7 +87,7 @@ import { queueAnalyticsErasure } from './analyticsErasure';
 import { discardReadings } from './consent';
 import { scheduleLetGo } from './lib/activityConnections';
 import { requireProfile } from './lib/auth';
-import { redactAgedContent } from './lib/contentPurge';
+import { redactAgedContent, TRACK_PAGE } from './lib/contentPurge';
 import {
   type DeletionStagePage,
   openDeletionRecord,
@@ -110,6 +111,7 @@ import {
   recordFailure,
   saveLap,
 } from './lib/recurringWork';
+import { hiddenPlacesOf } from './lib/reportVisibility';
 import { isSeedProfile } from './lib/seedPeople';
 import { eraseStravaInvites } from './lib/stravaGate';
 import { eraseTicketsOf } from './lib/supportThread';
@@ -130,6 +132,12 @@ export const SEED_NOT_DELETED =
  * failed deletion.
  */
 const PAGE = 200;
+
+/**
+ * Photos the `tracks` stage looks at in one page, before the next report waits for another (D746): three
+ * full reports (`REPORT_MAX_PHOTOS`). One report is always done whole, and the track goes with it.
+ */
+const TRACK_PAGE_PHOTOS = 300;
 
 /**
  * Test seam for the page size. Deliberately a real argument rather than a mocked constant: the path
@@ -1025,7 +1033,8 @@ async function accountAddresses(ctx: MutationCtx, profile: Doc<'profiles'>): Pro
  * `ACCOUNT_BOUND_TRACK_PROVIDERS` is deleted even when its report is visible. The report stays as
  * "Deleted skater", without a track: `getForReport`, the aggregate layer, the feed's silhouette, the
  * group-share map and the bay stamp all already read a missing track as no track. Its photos keep
- * the positions they were posted with (`releaseReportTrack`).
+ * the positions they were posted with, except one held back near a hidden launch
+ * (`releaseReportTrack`).
  *
  * Every deleted row that its report still names is let go of by the report too, so no surviving
  * report points at a row that isn't there. Another row's `supersededByActivityId` may still name it.
@@ -1047,10 +1056,11 @@ async function severTracks(
   const page = await ctx.db
     .query('gpsActivities')
     .withIndex('by_user', (q) => q.eq('userId', userId))
-    .paginate({ cursor: cursor ?? null, numItems: size });
+    .paginate({ cursor: cursor ?? null, numItems: Math.min(size, TRACK_PAGE) });
 
   let deleted = 0;
   let severed = 0;
+  let photosRead = 0;
   for (const activity of page.page) {
     const report =
       activity.linkedReportId !== undefined ? await ctx.db.get(activity.linkedReportId) : null;
@@ -1059,7 +1069,16 @@ async function severTracks(
     // is one that goes with the account (D485), which is erased on a visible report too.
     const accountBound = isAccountBoundTrackProvider(activity.provider);
     if (report?.moderationStatus !== 'visible' || accountBound) {
-      if (report?.activityId === activity._id) await releaseReportTrack(ctx, report);
+      if (report?.activityId === activity._id) {
+        const photos = report.showPutIn === false ? report.photoIds.length : 0;
+        if (photosRead > 0 && photosRead + photos > TRACK_PAGE_PHOTOS) {
+          // From the same place again: what this page erased is gone by then, and what it severed is
+          // passed over.
+          return { more: true, ...(cursor !== undefined ? { cursor } : {}), deleted, severed };
+        }
+        photosRead += photos;
+        await releaseReportTrack(ctx, report, activity);
+      }
       // A watch skate's invitation map goes with it (B09 §5.2).
       await dropInviteMap(ctx, activity);
       await ctx.db.delete(activity._id);
@@ -1085,12 +1104,31 @@ async function severTracks(
  * report with no track rather than one pointing at a row that isn't there. `source` stays
  * `activity`: the report was filed from a track, and that stays true.
  *
- * Its photos are not touched, for a track that goes with the account (D485) as for any other. A
+ * Its photos keep their places, for a track that goes with the account (D485) as for any other. A
  * photo the track placed was given that position when it was posted: it is the photo's own `coord`
  * from then on, and the map draws it from the photo row, never from the track.
+ *
+ * **Except a spot held back near a hidden launch** (D746), which was held back by the track's ends. Once
+ * they're gone nothing could tell it from the rest, so it comes off the photo for good, here, in the
+ * transaction that erases the track. Nothing worked out from the track is kept: only that it was done.
+ * A second run finds no track and does nothing.
  */
-async function releaseReportTrack(ctx: MutationCtx, report: Doc<'reports'>): Promise<void> {
-  await ctx.db.patch(report._id, { activityId: undefined });
+async function releaseReportTrack(
+  ctx: MutationCtx,
+  report: Doc<'reports'>,
+  track: Doc<'gpsActivities'>,
+): Promise<void> {
+  if (report.showPutIn !== false) {
+    await ctx.db.patch(report._id, { activityId: undefined });
+    return;
+  }
+  const hidden = await hiddenPlacesOf(ctx, report, track);
+  for (const photoId of report.photoIds) {
+    const photo = await ctx.db.get(photoId);
+    if (photo === null || !photoSpotWithheld(photo, hidden)) continue;
+    await ctx.db.patch(photoId, { coord: undefined, placeOnMap: false });
+  }
+  await ctx.db.patch(report._id, { activityId: undefined, trackPhotosChecked: true });
 }
 
 /**
@@ -1163,6 +1201,7 @@ async function erasePhotos(
       takenAt: undefined,
       coord: undefined,
       placeOnMap: false,
+      placedByHand: undefined,
     });
     kept++;
   }

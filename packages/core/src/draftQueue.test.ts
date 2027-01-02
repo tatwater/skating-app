@@ -914,6 +914,7 @@ describe('the condition alerts file after the Post (D197 / §7.2)', () => {
         putInId: 'pi-1',
         reason: 'other_condition',
         note: 'Park on the left.',
+        noteAbout: 'place',
         ...at,
       },
     ]);
@@ -932,6 +933,20 @@ describe('the condition alerts file after the Post (D197 / §7.2)', () => {
       [],
     );
     expect(accessConditionFilings(observedSheet({ accessNote: 'Park on the left.' }))).toEqual([]);
+  });
+
+  it('says what the line is about: the spot they placed, or the launch or lot (D746)', () => {
+    const say = (sheet: ReportSheetState, key: 'accessNote' | 'parkingAreaId', value: string) =>
+      sheetReducer(sheet, { type: 'setScalar', key, value });
+    const placed = observedSheet({ point: { lat: 44, lng: -72 } });
+    const ofSpot = say(say(placed, 'accessNote', 'By the bridge.'), 'parkingAreaId', 'lot-1');
+    expect(accessConditionFilings(ofSpot)).toMatchObject([
+      { parkingAreaId: 'lot-1', note: 'By the bridge.', noteAbout: 'spot' },
+    ]);
+    const ofLot = say(say(placed, 'parkingAreaId', 'lot-1'), 'accessNote', 'Two cars fit.');
+    expect(accessConditionFilings(ofLot)).toMatchObject([
+      { parkingAreaId: 'lot-1', note: 'Two cars fit.', noteAbout: 'place' },
+    ]);
   });
 
   it('files a problem with the launch beside the rest, and Lot plowed against its lot (D743)', () => {
@@ -976,6 +991,7 @@ describe('the condition alerts file after the Post (D197 / §7.2)', () => {
         putInId: 'pi-1',
         reason: 'plank_needed',
         note: 'plank by the ramp',
+        noteAbout: 'place',
         observedAt: NOW - 60_000,
       },
       {
@@ -983,6 +999,7 @@ describe('the condition alerts file after the Post (D197 / §7.2)', () => {
         putInId: 'pi-1',
         reason: 'icy_lot',
         note: 'plank by the ramp',
+        noteAbout: 'place',
         observedAt: NOW - 60_000,
       },
     ]);

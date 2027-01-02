@@ -1130,6 +1130,7 @@ export const settleStep = internalMutation({
             takenAt: undefined,
             coord: undefined,
             placeOnMap: false,
+            placedByHand: undefined,
             erasedAt: now,
           });
         });
@@ -1699,7 +1700,7 @@ export const dropErasedMember = internalMutation({
       const derived = {
         reportIds,
         photoIds: postPhotoIds(members),
-        searchText: postSearchText(post, members),
+        searchText: await postSearchText(ctx, post, members),
         ...(latest !== undefined ? { latestSkateEndTime: latest } : {}),
       };
       await refreshClockOf(ctx, reads, 'post', { ...post, ...derived }, Date.now(), {}, derived);

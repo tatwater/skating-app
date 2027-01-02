@@ -1,14 +1,13 @@
 import {
-  type DraftPhoto,
   type FileTrack,
   type Mint,
+  offTheTrack,
   type PostSheet,
   type ReportSheetState,
   type SheetReport,
   type StartedWith,
   sheetStartedWith,
   updateReport,
-  withoutTrackPlacement,
 } from '@skating/core';
 import { withoutLake } from './offItsLake';
 import { lakeIsTracks } from './sheetModel';
@@ -57,9 +56,6 @@ function startedAgain(sheet: ReportSheetState, start: StartedWith | undefined): 
 export function tookItsLake(report: SheetReport): boolean {
   return report.fileTrack?.lake === true && lakeIsTracks(report);
 }
-
-const offTheTrack = (p: DraftPhoto): DraftPhoto =>
-  p.placement === 'track' ? withoutTrackPlacement(p) : p;
 
 /** The end the track set, and the start with it unless the author has moved that. */
 function withoutTrackTimes(

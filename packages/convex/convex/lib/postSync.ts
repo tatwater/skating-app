@@ -11,7 +11,8 @@
 
 import { postPhotoIds } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
-import type { MutationCtx } from '../_generated/server';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
+import { spotHidden } from './hiddenSpot';
 
 /**
  * Keep `posts.latestSkateEndTime` current: the max over the Post's **visible** members, so a Post
@@ -86,10 +87,11 @@ export const POST_SEARCH_TEXT_MAX_CHARS = 150_000;
  * Past {@link POST_SEARCH_TEXT_MAX_CHARS} a note that doesn't fit is left out whole, the chips' and readings'
  * before anybody's own telling of the day.
  */
-export function postSearchText(
+export async function postSearchText(
+  ctx: QueryCtx,
   post: Pick<Doc<'posts'>, 'title' | 'body'>,
   members: readonly Doc<'reports'>[],
-): string | undefined {
+): Promise<string | undefined> {
   const words: (string | undefined)[] = [post.title, post.body];
   const small: (string | undefined)[] = [];
   const typed = (part: { note?: string; where?: { words?: string } }) =>
@@ -103,8 +105,14 @@ export function postSearchText(
     for (const chip of member.sightings ?? []) typed(chip);
     // An accident's story, and never who helped (D503): nobody's name is a search result.
     words.push(member.accident?.whyNote, member.accident?.gotOutNote);
-    // Where they got on, unless they keep that to themselves: being found by it would say it.
-    if (member.showPutIn !== false) words.push(member.gettingOnNote);
+    // Where they got on, unless they keep that to themselves or staff have hidden it: being found by it would
+    // say it.
+    if (
+      member.gettingOnNote !== undefined &&
+      member.showPutIn !== false &&
+      !(await spotHidden(ctx, member))
+    )
+      words.push(member.gettingOnNote);
   }
   let room = POST_SEARCH_TEXT_MAX_CHARS;
   const text = [...words, ...small]
@@ -130,7 +138,7 @@ export async function refreshPostSearchText(ctx: MutationCtx, postId: Id<'posts'
     const member = await ctx.db.get(id);
     if (member) members.push(member);
   }
-  const searchText = postSearchText(post, members);
+  const searchText = await postSearchText(ctx, post, members);
   if (searchText !== post.searchText) await ctx.db.patch(postId, { searchText });
 }
 
@@ -153,7 +161,7 @@ export async function refreshMovedPost(ctx: MutationCtx, postId: Id<'posts'>): P
     shown.length === 0
       ? post.latestSkateEndTime
       : Math.max(...shown.map((member) => member.skateEndTime));
-  const searchText = postSearchText(post, members);
+  const searchText = await postSearchText(ctx, post, members);
   if (latestSkateEndTime !== post.latestSkateEndTime || searchText !== post.searchText)
     await ctx.db.patch(postId, { latestSkateEndTime, searchText });
 }
