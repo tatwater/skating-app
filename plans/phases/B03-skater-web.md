@@ -3677,16 +3677,17 @@ the field, optional, and keeps `countThumbs`, or the marked ones would be counte
 For a report that hides where its author got on. Web, phone app and server; one optional field on a photo and one on a report, and
 nothing to run. Decision: D746.
 
-| | Before | Now |
-| --- | --- | --- |
-| **A photo the app placed within 150 m of the launch, of the lot they picked, or of either end of the track** | on the report's map, where it was taken | in the report, with no spot on the map |
-| **The same photo, for its author and staff** | on the map | on the map |
-| **Any photo the app placed, with no launch, lot or track to measure from** | on the map | in the report, with no spot on the map |
-| **One whose spot the author picked on the lake's map** | on the map | on the map |
-| **The map in an email to a group** | as the report's | as the report's: no pin for that photo, its thumbnail still there |
-| **The words by *Show where I got on the ice*, and the privacy notice** | the exact spot and the track | and a photo taken near either. On a desk, where they're a tip, one line of it is printed while it's off |
-| **Moving a photo that carries its own location** | anywhere on the lake, on the website; on the phone, only one taken off the water | nowhere: it's on the map at the one spot it has, or off it |
-| **The same photo once a watch's track has gone with its author's account** | on the map | with no spot, for anybody: it came off as the track was erased. The report's other photos keep theirs |
+| | What holds |
+| --- | --- |
+| **A photo the app placed within 150 m of the launch, of the lot they picked, or of either end of the track** | in the report, with no spot on the map |
+| **The same photo, for its author and staff** | on the map |
+| **Any photo the app placed, with no launch, lot or track to measure from** | in the report, with no spot on the map |
+| **One whose spot the author picked on the lake's map** | on the map |
+| **The map in an email to a group** | as the report's: no pin for that photo, its thumbnail still there |
+| **The words by *Show where I got on the ice*, and the privacy notice** | cover a photo taken near either. On a desk, where they're a tip, one line of it is printed while it's off |
+| **Moving a photo that carries its own location** | nobody can: it's on the map at the one spot it has, or off it |
+| **The same photo once a watch's track has gone with its author's account** | no spot, for anybody: it came off as the track was erased. The report's other photos keep theirs |
+| **The line about a spot they placed** | never on the lake's page, whatever else is picked. It stays on the report while the spot does |
 
 **One way out.** `servedReportPhotos` (`lib/reportVisibility.ts`) is how a report's photos leave the server, for the report's page and
 for the group email. It asks `photoSpotWithheld` in core of each. `resolvePhotoUrls` won't run without being told which places are
@@ -3700,8 +3701,8 @@ lake's list has the launch it was matched to; the lot they parked at; and the tr
 been deleted since, no distance can be told and only the picked spots are sent. A report's `point` is the lake's default when
 nothing was picked (`pointPlaced` absent), so it's never measured from.
 
-**Photos on a hazard or a launch.** They are uploaded apart from the report's, by both apps, and never had a spot. The server would
-have sent one if a row had it. It sends none with them now, whatever a row says, so a photo that a report and a hazard both name
+**Photos on a hazard or a launch.** They are uploaded apart from the report's, by both apps, with no spot. The server sends none with
+them, whatever a row says, so a photo that a report and a hazard both name
 shows nothing there, held back on the report or not. A hazard's own place is as public as it was.
 
 **Who placed it.** `photos.placedByHand`, only ever `true`, and only beside a spot. It's sent for a draft photo marked `spotPicked`,
@@ -3749,24 +3750,24 @@ older app leaves the point out, which means "leave it alone"; there it's taken o
 
 **Their line about a spot goes when the spot does** (D742), with a lot picked or without. The server decides it from the spot, so an older
 app that leaves the line out, or still sends it, gets the same. An edit that takes nothing off leaves it, whatever app it's from. With a
-lot picked, the form had said "Your line about the spot you placed stays on the report." It now says "You took off the spot you
-placed, so saving leaves your line about it off this report. Mark the spot again to keep it."
+lot picked, the form says "You took off the spot you placed, so saving leaves your line about it off this report. Mark the spot again
+to keep it."
 
-**A card in Latest marks a launch only when the report gives one.** It drew one at the lake's default point for a report that never said where,
-and would have for a launch taken off.
+**The sheet knows what each line is about.** There's one box, and two things it can be about: the spot, and the launch or lot. `lineFor` says
+which, and `settleLine` in core takes the spot's line out of the box, into `spotLine`, when the launch is hidden or the spot is off, so
+the box is free for the other. It goes back in when the spot is all they've given again. The form says what becomes of a line that's
+out of the box, every time. Words typed over the spot's line count as that line until the box has been emptied. `withoutSpotLine`
+is the server's half, in `reports.update` and in `accessAlerts.create`: a note that is the report's own line isn't filed, and the
+rest of what came with it is.
+
+**A card in Latest marks a launch only when the report gives one**, as the lake's markers and the group email do.
 
 **The server goes out first.** An older one refuses a photo that says who placed it, and the report with it. Both websites wait for
 their server's deploy, so neither can get ahead. The same goes for `point: null`. A phone build has to follow the deploy of the server it talks to. A pull
 request's preview talks to dev, so until this is merged a photo placed by hand can't be sent from there.
 
-**What the reviews found.** The matched launch wasn't measured from, nor the lot; deleting an account would have shown the spots a
-watch's track had held back; the phone's *Place* passed for a spot picked by hand; and a report with nothing to measure from was
-covered by nothing. A second review found the pass that reads tracks before the last one, the launch taken off in an edit, the watch skate
-kept without its points, and words by the switch that weren't true of a photo already posted. All are fixed.
-
 **What it left.**
 
-- A launch taken off in an edit before this is still on that report, and nothing says which those are. Taking it off again clears it.
 - The download of somebody's data reads all their tracks at once, and three reads for one lake take up to 200 or 400. Each could pass what one
   transaction may read, with enough of the longest tracks.
 - The author isn't told, on the report or in the sheet, which of their photos others see without a spot.

@@ -18477,7 +18477,8 @@ somebody found at a pull-off nobody has mapped went unsaid.
   form says so. There's no alert on the lake's page, since there's no launch or lot there for one to be about, so the chips stay
   for a launch or lot.
 - **It's hidden with the put-in.** "The pull-off north of the bridge" says where as plainly as a pin.
-- **Once a launch or lot is chosen in an edit, the line goes up with what they found there**, and isn't kept on the report as well.
+- **Once a launch or lot is chosen in an edit, the line goes up with what they found there**, and isn't kept on the report as well. Not
+  while the put-in is hidden: then the report keeps it, or it goes with the spot (D746).
 - **Clearing the spot in an edit takes the line off**, a lot picked in its place or not, and the form says so first (D746).
 - **What was filed at a launch stays there when an edit moves the spot and can't change it** (the phone's edits, and the web's after
   one): it's shown beside the line, and nothing says it's coming off.
@@ -18548,12 +18549,12 @@ with two launches had four pins, two of them missing from the question, and "Tap
 ## D746 — Near a hidden launch, a photo the app placed has no spot for other people (B03; amends D42, extends D58)
 
 **Decided (2027-01-01, the founder).** A report that hides where its author got on keeps the launch off the map and trims the
-track. A photo the app had put on the map from the photo's own location still showed where it was taken, however near the launch.
+track. Its photos go by the same rule.
 
 - **Within 150 m of the launch, or of the parking lot they picked, such a photo has no spot for anybody but its author and staff.**
-  A lot says where as plainly, and was already kept back with the launch. The photo is still in the report, and reads
+  A lot says where as plainly. The photo is still in the report, and reads
   as any photo that was never on the map. It's the distance the track is trimmed by (D58), and there is one number for both.
-- **One whose spot the author picked on the lake's map stays.** The sheet says so now when it sends the photo. Nothing less is
+- **One whose spot the author picked on the lake's map stays.** The sheet says so when it sends the photo. Nothing less is
   picking: not the press that puts a photo where its own file says, with no map shown, nor closing the map on the spot it
   opened with. A picked spot taken off and put back is still the one they picked.
 - **Nobody picks a spot for a photo that carries its own location** (the founder, the same day, amending D42: "a photo carrying
@@ -18563,6 +18564,7 @@ track. A photo the app had put on the map from the photo's own location still sh
   - **Else, where the track was on the water at that minute: the track's spot**, and the app puts it there. D478's line stands:
     asked whether its own location should win instead, the founder chose to keep it. "They go on the map by themselves, at the spot
     where the track was at that minute. The skater still can't pick a spot, only take the photo off or put it back." (what he agreed to)
+    That's for a photo taken less than 50 m out from shore, or off the lake.
   - **Else, taken within 50 m of a shore**, on the ice side or the land side, an island's included: where it was taken, and only
     when the author presses for it. The press holds for that lake.
   - **Else it stays in the report** and can't go on that lake's map.
@@ -18576,36 +18578,40 @@ track. A photo the app had put on the map from the photo's own location still sh
   - **A draft keeps the file's own location apart from the spot**, so neither is taken for the other.
   - **In a draft saved before this, a photo somebody had moved stays where they put it.** The move had written over the file's location,
     so nothing can tell it was there.
-- **Where nobody can say, it counts as placed by the app:** a photo already posted, one from an app that hasn't been updated, and
-  one placed in a draft saved before this. So some photos placed by hand lose their spot too. Picking the spot again brings it
-  back, if the photo has no location of its own, and a photo already posted has to be added to the report again first.
+- **Where nobody can say who placed it, it counts as placed by the app:** a photo from before this is recorded, one from an app that
+  hasn't been updated, and one placed in an older draft. So some photos placed by hand have no spot for other people either. Picking
+  the spot again gives it one, if the photo has no location of its own, and a posted photo has to be added to the report again first.
 - **The ends of the track count as the launch does** (the builder's call), as they do when the track is trimmed. So does the
   launch on the lake's list that the author picked, which can be a way along the shore from the track's first point.
 - **When a track goes with its author's account** (D485), the photos it held back lose their spots for good, in the same step.
-  The photos stay, and every other photo keeps its spot. Without this, closing an account would have shown a spot that was hidden
+  The photos stay, and every other photo keeps its spot. So closing an account never shows a spot that was hidden
   while it was open. Nothing worked out from the track is kept, only that the photos were looked at; where they weren't, a reader
   gets the spots picked by hand and no others. From then on staff don't see the spots that came off either.
-- **A launch taken off in an edit takes the line about it along, a lot picked or not** (D742; the founder, the same day): the line was hidden
+- **A spot taken off in an edit takes the line about it along, a lot picked or not** (D742; the founder, the same day): the line is hidden
   and shown with that spot, and is about it. With a lot picked the form says, before saving, in words he approved: "You took off the spot you
   placed, so saving leaves your line about it off this report. Mark the spot again to keep it." It goes the same whether an app says so or is
   from before this.
+- **While the launch is hidden that line never goes to the lake's page**, whatever else is picked: a lot beside the spot, or a launch in
+  its place. The report keeps it while it keeps the spot, for its author and staff alone; otherwise it goes, and the form says which before
+  saving. Turning the switch off in the same edit counts. What they write about the lot itself goes up as ever. The server holds to it
+  for every app, and refuses no edit over it.
 - **With no launch, lot or track known, every spot the app placed is held back.** The report's point is then the lake's own default,
-  where nobody got on, so no photo can be said to be far enough away, and somebody who left the launch out to keep it private
-  would have had no cover. D478 fails closed the same way. It goes too for a launch, a lot or a track the report names that has
+  where nobody got on, so no photo can be said to be far enough away. Somebody may have left the launch out to keep it private,
+  too. D478 fails closed the same way. It goes too for a launch, a lot or a track the report names that has
   since been deleted, and for a launch its author took off in an edit: the old spot is off the report, not kept as where they got on.
   A watch skate that was only ever kept without its points isn't a track deleted, and goes by the launch they picked.
 - **The words by the switch are the founder's ruling** (the same day): "Turn this off for private property, or a launch you'd rather not
   advertise. Your report still names the lake, but other people won't see where you got on or parked, the ends of your path, or where photos
   near those were taken. A spot you pick yourself for a photo still shows." They name each place that's measured from, so nobody who gave only
-  a lot takes the launch to be covered. They're short, and may hide more than they say but never less: that every photo goes with no launch, lot or path, and that a photo already posted
+  a lot takes the launch to be covered. They're short, and may hide more than they say but never less: that every photo goes with no launch, lot or path, and that an older photo
   can't say its spot was picked, are in the privacy notice alone. Said by the switch, a tester had to read it three times, and took
   "from now on" to hide a spot picked earlier. Beside a map those words are only a tip, so with the switch off one line of it is printed.
-- **While the account stands it's decided when a report is read, and nothing is erased.** It goes for reports already posted, and for a launch hidden in
+- **While the account stands it's decided when a report is read, and nothing is erased.** It goes for every report, whenever it was posted, and for a launch hidden in
   a later edit; showing the launch again brings the spots back. An email to a group already sent stays as it went.
 - **Thickness readings keep theirs** (D58), and a hazard its own place: somebody put each of those on the map to be seen.
 - **A photo on a hazard has no spot for any reader**, whoever placed it and whether or not a launch is hidden. That goes for a
   photo that's on a report and its hazard both: it's the same photo, and there it has no spot even where its report shows one, so
-  nobody can tell from the hazard that the report held one back. Nothing ever drew one: the hazard is on the map, and its
+  nobody can tell from the hazard that the report held one back. The hazard is on the map, and its
   photos are inside it. A launch's or a lot's photos are the same.
 
 **Related:** D42, D58, D478, D485, [`phase-B03`](./phases/B03-skater-web.md) §8.60.
