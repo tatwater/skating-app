@@ -20,6 +20,7 @@ import {
   GROUP_POST_ONE_LAKE,
   GROUP_POST_SPARSE,
   GROUP_POST_THIN_ICE,
+  GROUP_POST_THIN_ICE_MARKED,
   GROUP_POST_TWO_LAKES,
   readingsOf,
 } from '../fixtures';
@@ -474,6 +475,39 @@ describe('thin ice', () => {
     const text = renderHudText(spec);
     expect(text).toContain(`Thin ice reported: a spot that didn’t hold. ${THIN_ICE_LINE}`);
     expect(text).toMatch(/THICKNESS: +Didn’t hold/);
+  });
+
+  it('warns for thin ice its author marked on the map, with no figure and no reading (D718)', async () => {
+    const spec = groupPostEmail(GROUP_POST_THIN_ICE_MARKED);
+    expect(spec.subject).toBe(GROUP_POST_THIN_ICE.subject);
+    expect(spec.preview).toBe(
+      'Thin ice marked on Little Otter Pond. Robin Ashby was on two lakes on Wed, Dec 16',
+    );
+    const r = await renderHud(spec, ASSETS);
+    for (const part of [words(r.html), r.text]) {
+      // The same line under its lake, and the same long part once, as a thin reading brings.
+      expect(times(part, `Thin ice marked by Robin. ${THIN_ICE_LINE}`)).toBe(1);
+      expect(times(part, THIN_ICE_IF_SOMEONE_GOES_IN)).toBe(1);
+      expect(times(part, THIN_ICE_NOT_ALL_CLEAR)).toBe(1);
+      expect(part).not.toMatch(/Thin ice reported/);
+    }
+    // One lake: it's already the subject.
+    expect(
+      groupPostEmail({
+        ...GROUP_POST_THIN_ICE_MARKED,
+        sections: GROUP_POST_THIN_ICE_MARKED.sections.slice(0, 1),
+      }).preview,
+    ).toMatch(/^Thin ice marked by Robin\. Robin Ashby was on/);
+  });
+
+  it('lakes that are all marked are said to be, and with a reading among them are reported', () => {
+    const marked = GROUP_POST_THIN_ICE_MARKED.sections[0] as GroupPostSection;
+    expect(thinIcePreview([otter, { ...marked, lake: 'Loon Pond' }])).toBe(
+      'Thin ice reported on Little Otter Pond and Loon Pond.',
+    );
+    expect(thinIcePreview([marked, { ...marked, lake: 'Loon Pond' }])).toBe(
+      'Thin ice marked on Little Otter Pond and Loon Pond.',
+    );
   });
 
   it('costs a few KB once, well under the size Gmail clips at', async () => {

@@ -9,7 +9,8 @@
  * **Thin ice** (D502): a lake whose report carries the warning says so right under its head, before
  * the author's words and photos; what that means is said once, above the footer; and the inbox
  * preview leads with it, because many people never open the email. The subject stays the author's,
- * since replies thread by it. The words are core's (`thinIce.ts`), and no input turns them off.
+ * since replies thread by it. The words are core's (`thinIce.ts`), and no input turns them off. A reading
+ * brings it, or a thin ice mark of the author's on the map (D718), which is told with no figure.
  *
  * **Someone went through the ice** (D503): the same email, with *What happened* added first in that
  * lake's section and the inbox preview leading with it. Nothing else about the email changes, so a report
@@ -34,11 +35,12 @@ import {
   THIN_ICE_LINE,
   THIN_ICE_LINKS,
   THIN_ICE_MARK,
+  THIN_ICE_MARKED,
   THIN_ICE_NOT_ALL_CLEAR,
   THIN_ICE_POINTS,
   THIN_ICE_TITLE,
-  type ThinIce,
-  thinIceLead,
+  type ThinIceWarning,
+  thinIceWarningLead,
 } from '@skating/core';
 import type { HudAside, HudFact, HudSpec, HudThumb } from '../hud/spec';
 
@@ -89,8 +91,8 @@ export interface GroupPostSection {
   reportHref: string;
   /** The device a watch recorded the skate on ("Garmin fēnix 8"), while its track exists. */
   credit?: string;
-  /** The report's thin-ice warning (core's `thinIceOf`), when it carries one. */
-  thinIce?: ThinIce;
+  /** The report's thin-ice warning, when it carries one: a reading's, or its author's mark on the map. */
+  thinIce?: ThinIceWarning;
   /** When someone went through the ice there: core's `accidentWithoutOutcome`, which leaves out how anyone is. */
   accident?: Omit<Accident, 'outcome' | 'outcomeShown'> & { outcome?: never };
 }
@@ -257,7 +259,7 @@ function sectionBlocks(input: GroupPostInput, section: GroupPostSection, n: numb
     blocks.push({
       kind: 'caution',
       tone: 'safety',
-      lead: thinIceLead(section.thinIce),
+      lead: thinIceWarningLead(section.thinIce),
       text: THIN_ICE_LINE,
     });
   }
@@ -405,16 +407,20 @@ export function accidentPreview(
 /**
  * What the inbox preview opens on when a lake's ice is thin: "Thin ice reported: 1.5″." for a post
  * of one report; with more, which lake it was ("Thin ice reported on Loon Pond: 1.5″."), or the
- * lakes alone when several are. `null` with none.
+ * lakes alone when several are. One marked on the map is *marked* ("Thin ice marked by Pat.", "Thin ice
+ * marked on Loon Pond."), and several are where none has a reading. `null` with none, and nothing is said of that (D3).
  */
 export function thinIcePreview(sections: readonly GroupPostSection[]): string | null {
   const thin = sections.filter((s) => s.thinIce !== undefined);
   const [first] = thin;
   if (first?.thinIce === undefined) return null;
-  if (sections.length === 1) return thinIceLead(first.thinIce);
+  if (sections.length === 1) return thinIceWarningLead(first.thinIce);
   if (thin.length === 1)
-    return `${THIN_ICE_MARK} reported on ${first.lake}: ${first.thinIce.found}.`;
-  return `${THIN_ICE_MARK} reported on ${previewLakes(thin)}.`;
+    return 'markedBy' in first.thinIce
+      ? `${THIN_ICE_MARKED} on ${first.lake}.`
+      : `${THIN_ICE_MARK} reported on ${first.lake}: ${first.thinIce.found}.`;
+  const marked = thin.every((s) => s.thinIce !== undefined && 'markedBy' in s.thinIce);
+  return `${marked ? THIN_ICE_MARKED : `${THIN_ICE_MARK} reported`} on ${previewLakes(thin)}.`;
 }
 
 /** Whose words the long text is: the post goes out under its author's name, and this part isn't theirs. */

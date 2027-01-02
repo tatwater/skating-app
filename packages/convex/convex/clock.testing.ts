@@ -12,6 +12,10 @@ function holdAt(now: number): void {
  * An afternoon in January, for a test whose rows are some days old. Counted from today, they fall in last
  * season in the first days of July, and the staff record and a history fill have nothing to show until
  * autumn. Each is right, and the test failed for days or weeks of every year.
+ *
+ * And for a whole file whose tests seed from the clock and then count by the day or the hour
+ * (`beforeEach(inMidwinter)`): on the real clock, a run that crosses midnight seeds one day and reads the
+ * next. 15:00 UTC is mid-morning at the lakes, on the same date.
  */
 export function inMidwinter(): void {
   holdAt(Date.UTC(2027, 0, 20, 15));

@@ -2,10 +2,10 @@ import { weatherCellFor } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { aMinuteLater } from './clock.testing';
+import { aMinuteLater, inMidwinter } from './clock.testing';
 import { NO_PROFILE_TO_COUNT } from './lib/limits';
 import * as recurringWork from './lib/recurringWork';
 import { profileFor } from './limits.testing';
@@ -22,6 +22,10 @@ import {
 } from './weatherArchive';
 
 const modules = import.meta.glob('./**/*.*s');
+
+// Seeded from the clock, then counted by the day.
+beforeEach(inMidwinter);
+
 const DAY_MS = 86_400_000;
 
 function square(half: number): Polygon {

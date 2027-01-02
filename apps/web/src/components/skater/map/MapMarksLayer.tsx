@@ -903,7 +903,7 @@ export function MapMarksLayer({
             data-slot="cam"
             data-pin={mark.id}
             data-attr="map-cam"
-            aria-label={`${title}: ${body.replace(/ · (Off|All off)$/, (_, off) => `, ${off.toLowerCase()}`)}`}
+            aria-label={`${title}: ${body.replace(/ · (Off|All off|New|All new)$/, (_, state) => `, ${state.toLowerCase()}`)}`}
             aria-current={open ? 'true' : undefined}
             onMouseDown={(e) => keepFocus(key, e)}
             onClick={(e) => press(key, e)}
@@ -920,7 +920,8 @@ export function MapMarksLayer({
             }}
             onBlur={hidePlate}
             className={cn(
-              'pointer-events-auto absolute top-0 left-0 cursor-pointer rounded-control outline-none focus-visible:shadow-focus',
+              // Which camera somebody opens isn't analytics' business (`CamsPane`).
+              'ph-no-capture pointer-events-auto absolute top-0 left-0 cursor-pointer rounded-control outline-none focus-visible:shadow-focus',
               FINGER_ROOM,
             )}
           >

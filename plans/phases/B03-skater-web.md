@@ -3160,6 +3160,7 @@ was refused.
 
 **What it left.**
 - **Hiding something with some hundreds of flags may fail, and hide nothing**, on a busy server. The inbox's Hide already could.
+  (It hides at once since, §8.56.)
 - While a report is down, nothing is said of a comment on it that is hidden or brought back. (It waits for the report since, §8.53.)
 - On a phone, the banner for a removal doesn't take the place of the one that said it was hidden.
 - A writer who had these notices off when something came back isn't told if it's hidden again, even with them on by then.
@@ -3265,7 +3266,7 @@ the server; no new field, nothing to run. Decision: D695.
 | **Sent together by anything but the form** | taken | refused, in words |
 | **Open water with no place** | *Open water* | the same: never taken for the whole lake |
 | **Seen from the shore, then changed to *On the ice*** | | it no longer looks chosen, and where is to answer |
-| **A spot changed to it in an edit** | | the spot's hazard stays on the map until its author takes it off or the answer changes again |
+| **A spot changed to it in an edit** | | the spot's hazard comes off the map, unless they drew it or somebody else has confirmed it |
 
 Two small things about an opened report's hazards went with it (D655):
 
@@ -3284,11 +3285,13 @@ place in a bay could have taken its hazard down and put another up. All are fixe
 *Snow-covered*; a screen reader heard *Open water* alone; *All placed. Change one* read oddly with one lake to change; changed to
 *On the ice*, it still looked pressed; and the folded line on a phone was cut before it. All are fixed.
 
-**What it left.** Somebody who changes a spot to the whole lake reads that it goes "not on the map", and nothing there says the
-spot's own hazard stays; it's in the report's list of hazards. A kind of ice, a thickness or snow can still be on a report that
-says the whole lake is open.
+**What it left.** A kind of ice, a thickness or snow can still be on a report that says the whole lake is open.
 
-**With the founder:** whether that hazard should go instead, the line under the form, and those other answers.
+**What the founder ruled after** (2027-01-01): the spot's own hazard comes off, as any changed answer's does. It had stayed up
+until he ruled. One left up by an edit in between is still listed in its report, for its author to take off. He's content with
+the line under the form.
+
+**With the founder:** those other answers.
 
 **Not tried:** a real phone, or larger text on one.
 
@@ -3609,6 +3612,87 @@ reads like one a moderator hid. A comment is never refused over a block. The exp
 
 **Not tried:** a real phone.
 
+### 8.56 Hide at once, and thin ice in the groups' email (2027-01-01)
+
+Hiding something with hundreds of flags could fail on a busy server and hide nothing (§8.47). The hide goes first now, and the
+flags follow. And the email to the skating groups warns for a thin ice mark, not only for a reading. Server, web and email, nothing
+stored that needs a backfill, nothing to run. Decisions: D717 and D718, both the founder's.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Hiding a report with 500 flags, on a busy server** | mostly failed | hidden at once; the flags close over the next twenty seconds or so |
+| **The receipt** | how many flags closed | the same up to 25, and past that "the flags on it are closing now" |
+| **Past 500 flags** | the rest stayed open | all of them close |
+| **The flag's page meanwhile** | | says they're closing; *Restore* and *Undo* work, and *Dismiss* says why it has to wait |
+| **Undoing a hide that closed more than 1,000** | the first 1,000 opened again | all of them |
+| **Undoing that undo** | hidden again, its flags left open | hidden again, and its flags close again |
+| **A batch of flags that fails on a busy server** | the hide or the undo failed with it | tried again two minutes later, up to three times; then the flag's page says some didn't close, or didn't open again |
+| **A dismissal undone, put back and undone again, before its flags had all opened** | the rest stayed dismissed, with nothing said | all of them open |
+| **The groups' email, for thin ice marked on the map and not measured** | no warning | "Thin ice marked by Pat.", and the long part about it |
+| **The same, with more on that lake's map than could be read** | | "May have hazards", among the facts |
+
+**Measured on a throwaway local backend** (2027-01-01, localhost only, on a machine with up to twelve times the work it has cores
+for), against limits of 16 MiB and 32,000 documents read, 16,000 written, 4,096 reads and 1 s of the function's own time. Each flag
+had the longest note it can hold, and its own sender to tell:
+
+| | read | documents read | written | own time |
+| --- | --- | --- | --- | --- |
+| hiding a report with 25 flags, which all close with it | 0.4 MB | 311 | 131 | 0.08 s, and 0.09 s at the slowest |
+| undoing it, with all 25 | 0.2 MB | 263 | 96 | 0.04 s, and 0.12 s |
+| hiding one with 26, which close behind it | 0.1 MB | 77 | 26 | 0.04 s, and 0.07 s |
+| undoing that, with the first five | 0.1 MB | 119 | 36 | 0.04 s, and 0.05 s |
+| dismissing 25 from the Inbox, or the first 25 of 26 | 0.4 MB | 345 | 105 | 0.08 s, and 0.1 s |
+| hiding a report with 1,000 | 0.1 MB | 81 | 26 | 0.05 s |
+| closing 25 of them, the most one goes at | 0.5 MB | 741 | 105 | 0.06 s, and 0.09 s |
+| opening 25 again | 0.3 MB | 723 | 78 | 0.06 s, and 0.11 s |
+| dismissing 500 from the Inbox | 0.7 MB | 1,239 | 102 | 0.07 s |
+| hiding a post of 20 reports with 1,000 | 1.0 MB | 323 | 83 | 0.01 s |
+| restoring from the Inbox part-way | 0.3 MB | 595 | 15 | 0.05 s |
+| its writer deleting it | 0.1 MB | 51 | 26 | 0.04 s |
+| looking whether a batch had gone through | | 2 | 1 | 0.04 s, and 0.2 s |
+
+Hiding a post, restoring part-way and a writer's delete were measured while 50 went at a time, which they don't depend on. At 50,
+closing a batch took 0.7 s at the slowest and opening one 0.95 s, which is why it's 25: that many also go with the press itself, and
+nothing runs a press again.
+
+All 1,000 had closed after 41 s, and each sender was told once, by then or after the minute. Undone, all were open again after 43 s.
+Undone 15 seconds in by another moderator, all 1,000 were open 22 s later and nobody was told. 150 dismissed, undone, put back and
+undone again, with a few seconds between, ended open.
+
+Measured at 50: with one batch made to run past its second, in the hide and then in its undo, the look two minutes later ran it again
+with fewer, and every flag ended closed, and then open. Made to fail every time, it stopped after the third try, about eight minutes
+on, and the flag's page said so.
+
+**What the measuring found.** With nothing between one go and the next, an undo pressed while the flags were closing lost to them
+five times running and failed. They leave each other a second now, and the undo leaves the flags to the background as the hide does.
+
+**With the lake cams (B10).** *Fixed* on a camera, and deleting one, close flags as a *Dismiss* does: 25 with the press and the rest
+behind it, and *Fixed* is undone the same way. Tested with 30, not measured.
+
+**What it left.**
+- Restoring and dismissing from the Inbox still takes the 500 flags its page shows at a time. More than that stay, and are shown.
+- A hide undone and pressed again inside a minute can tell the senders sooner than a minute after the second.
+- *Dismiss* undone while it was still closing flags, and then that undo undone, leaves open the flags it hadn't got to.
+- Hidden a second time while an earlier undo is still opening its flags, and then that hide restored or undone, and put back again:
+  some can be open on what's hidden. They're in the queue, and its page has them.
+- Putting back the undo of a *Dismiss* of several hundred, in the seconds while its flags are still opening, can fail and say so:
+  with 500 it lost to them five times running. Nothing had changed. The message says to check your connection, which isn't why:
+  the page can't tell that failure from any other.
+- One person whose flag is dismissed twice, the second dismissal overlapping the first and then undone, can be told "dismissed" twice.
+  Two hides can tell somebody twice as well, where the round of notices runs late.
+- A *Dismiss* undone, a round of notices going out before its flags had opened again, and then that undo undone: the senders it
+  hadn't got to aren't told. Theirs was dropped with the undo, and nothing sends it again.
+- After an undo that gave up, the flags still closed have no button that opens them: the page says there may be more than it shows.
+  Hidden again after that, it says nothing of them. So with *Restore and dismiss* undone on something hidden, which can leave a flag
+  dismissed with no note, and with a second *Dismiss* that overlaps the undo, which can leave an open one with none.
+- *Restore* while a hide is still closing its flags, when every batch has failed, leaves no note. What's open is in the queue.
+- A hide can still be marked as closing when its last flag has closed. Undone just then, and every batch of the undo failing, its
+  flags stay closed with no note.
+- If the looks themselves failed as well, the flag's page says so ten minutes later, and one already open only once it's reloaded.
+- The sheet doesn't know of a thin ice mark put up apart from the report, so the note about the email shows once it's posted.
+
+**Not tried:** a real deployment, and no email went to a group: the tests read the one that would have.
+
 ### 8.57 Saying where (2027-01-01)
 
 Eight things the scouts ran into where the report sheet asks where on the lake something was. Web, core and the phone app; nothing
@@ -3753,6 +3837,43 @@ chips it had (`offers`), and one that doesn't say only changes the ones there we
 **Not done.** *R85*'s other half, the pole test. ***Getting there* still doesn't list the spots from reports** where a lake has a launch:
 they'd need cards with no photos, problems or answers. **Not tried:** a real phone.
 
+### 8.63 A spot that's never lost (2027-01-01)
+
+What the browser check of §8.61 found, on both screens. Web, core and the phone app; the server isn't touched, nothing stored changes
+shape, and there's nothing to run. Decisions: D748, D749.
+
+| | Before | Now |
+| --- | --- | --- |
+| **"+ A spot that didn't hold", its place, *Post*** | posted without the spot or its warning | the spot and its warning go out |
+| **On the ice, a spot with its place and no answer** | posted without it, and nothing said | the card says so, and *Post* stops and goes to it |
+| **The line after a change of how they saw it** | "Did it hold them? no longer says Held them" | "Did it hold you? no longer says Held me" |
+| **The same line, with the thickness alone** | "your thickness no longer says…" | "Your thickness no longer says…" |
+| **The question's head, on a desk** | 20 px down from the top, with a row showing over it and the first answers under it | against the top |
+| **The cards' tabs, once "Moved from…" shows** | under the head, on a phone | where they were |
+| **Two places open at once, and *Done* on one** | the map with neither | the map with the other |
+| **Told of thin ice** | "…help people see what you were set up for", "What did you have with you?" | "…they're about whoever was out there", "What did they have with them?" |
+
+**What the build found.**
+- **The lost spot is from D502** (2026-12-23, #327), and #429 made it likelier: secondhand the button now says that the ice didn't hold, so
+  there was nothing to tell them it hadn't been said.
+- **The place was only in the card.** A new reading has no chip until it says something, so its place waited in the component, and went with
+  it. It's in the sheet now, beside what's typed and can't be read (`typedThickness`), and `placedUnsaid` says which one waits.
+- **The phone app asks where only once there's a reading**, so the spot was lost there only by *Didn't hold me*, its place, *A number*, and
+  the answer taken off. It's kept, and *Post* refuses it.
+- **From shore nobody can say that it held**, so a spot carried there from *On the ice* asks for a number instead, or to be removed.
+  One that didn't hold stays, and a press there no longer takes it off: nobody could have said it again.
+- **The 20 px was the questions' own padding**, which a sticky head stops under. It's a thing in the box now, and scrolls away.
+- **Each question took the map by its kind**, so closing one where question put down the other's. A question holds the map by itself
+  (`useMapQuestion`), which *Where did you get on?* goes by too. A photo placed with a question open gives the map back to it.
+
+**With the founder:** the words, in the pull request; and a blank line's room under a place's answer, 36 px on a phone.
+
+**What it left.** The report's page says "southeast part" where the form says "southeast side". D554 would allow *side* there, since the page
+has the lake's shape, but the words are made in `ReportPanel.tsx`, which another change has open. The name of the part on the ring can print
+over the lake's own labels.
+
+**Not tried:** a signed-in app, or a real phone.
+
 ### 8.65 Getting there, again (2027-01-01)
 
 From the scouts' *R268*, *R381* to *R390*, and two faults of the map's put-ins. Web, phone and server. Nothing stored changes, and there's
@@ -3795,6 +3916,7 @@ rows, and past that a launch goes by its own name or its side.
 
 **Not done.** **The group email adds the town after the name** ("Wolfeboro launch, Wolfeboro, NH"): `groupShares.ts` was open elsewhere.
 **Map data's own spelling shows**: "Wolfboro Bay launch". **Not tried:** a real phone.
+
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

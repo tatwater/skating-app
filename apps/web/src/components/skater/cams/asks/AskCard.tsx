@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom';
 import { useIsPhone } from '@/lib/usePhoneLayout';
 import { useChromeStore } from '@/stores/chromeStore';
 import { blockingModalOpen } from '../../chrome';
-import { InsetCard } from '../../panels/InsetCard';
+import { InsetCard, useCardEscape } from '../../panels/InsetCard';
 import { escBelongsElsewhere, LAKE_SIDEBAR_SELECTOR } from '../../panels/panelNavigation';
 import type { LakeCamView } from './camAskWords';
 
@@ -86,6 +86,7 @@ export function AskCard({
       returnKey={`cam:${cam._id}`}
       label={title}
       foot={foot}
+      unheard
       {...(phone || place === null ? {} : { container: place })}
     >
       {/* All of it is the sheet's first screen: what's asked for shows before the button that sends it. */}
@@ -95,7 +96,17 @@ export function AskCard({
         </h2>
         {children}
       </div>
+      <EscHeardAlready />
     </InsetCard>
   );
   return phone && place !== null ? createPortal(card, place) : card;
+}
+
+/**
+ * `AskCard` has had every Esc that's its own before the card hears one. Any the card does hear was for
+ * something over it (the camera full screen), and would close both.
+ */
+function EscHeardAlready() {
+  useCardEscape(true, () => {});
+  return null;
 }

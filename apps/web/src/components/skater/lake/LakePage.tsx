@@ -96,6 +96,8 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
   );
   const camsOn = act === 'cams';
   const cams = useOpenCams(body?._id ?? null, camsOn, search);
+  const [camLarge, setCamLarge] = useState(false);
+  if (camLarge && cams.cam === undefined) setCamLarge(false);
   // Asked of the camera that's open, so it goes when that one does.
   const ask = camsOn && cams.cam !== undefined ? search.ask : undefined;
   // Its button is a new one where a phone's sheet came back after the form: it's told it was the one.
@@ -167,6 +169,8 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
       lakeName={lakeName}
       polygon={lake.polygon}
       nav={nav}
+      large={camLarge}
+      onLarge={setCamLarge}
       asked={lastAsked.current}
       onClose={closeAct}
     />

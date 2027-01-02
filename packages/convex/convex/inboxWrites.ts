@@ -35,12 +35,17 @@ import { internalMutation, type MutationCtx, mutation } from './_generated/serve
 import { retractAlertImpl, setOfficialImpl } from './accessAlerts';
 import { auditContextArgs, checkedReason, composed } from './lib/audit';
 import { requireCapability } from './lib/auth';
+import { flagsStillClosing, standingOn } from './lib/contentVerdicts';
 import { PUBLIC_ACCESS_VERDICTS } from './lib/enums';
 import {
   closeFlagsOnTakedown,
   closeFlagsRestPage,
   closeFlagsUnder,
+  closeTakedownFlagsPage,
+  FLAG_PAGES,
+  FLAGS_PER_PAGE,
   isOpenFlag,
+  lookInOnFlagsPage,
   openFlagsOn,
   reopenFlagsRestPage,
 } from './lib/inboxFlags';
@@ -83,7 +88,11 @@ export type InboxWriteResult = {
 export type DismissFlagsResult = InboxWriteResult;
 
 /** `takeDown`'s answer: the content's own row the toast's, and the status it now has. */
-export type TakeDownResult = InboxWriteResult & { status: 'hidden' | 'removed' };
+export type TakeDownResult = InboxWriteResult & {
+  status: 'hidden' | 'removed';
+  /** More flags than close with it: they're closing in the background, and aren't counted (D717). */
+  flagsClosing?: true;
+};
 
 /** `alertVerdict`'s answer: the alert's own row the toast's, and which verdict it was. */
 export type AlertVerdictResult = InboxWriteResult & { verb: 'pin' | 'unpin' | 'retract' };
@@ -113,8 +122,10 @@ export const FIXED_DEFAULT_REASON = 'Fixed the camera';
 
 type FlagItem = {
   item: Doc<'inboxItems'>;
-  /** The item's open flags, oldest first. */
+  /** The item's open flags, oldest first: a page of them read, */
   open: Doc<'contentFlags'>[];
+  /** and the rest by id, for the pages behind it. */
+  later: Id<'contentFlags'>[];
   targetType: Doc<'contentFlags'>['targetType'];
   targetId: string;
   facts: InboxRuleFacts;
@@ -124,14 +135,19 @@ type FlagItem = {
  * A flag item as a write reads it: the item, its open flags, the content they are about, and the facts
  * the Inbox's rule reads (`lib/inboxRules`) — the same facts the item's read draws its levers from.
  */
-async function flagItemOf(ctx: MutationCtx, itemId: Id<'inboxItems'>): Promise<FlagItem> {
+async function flagItemOf(
+  ctx: MutationCtx,
+  itemId: Id<'inboxItems'>,
+  /** How many of its flags to read: one is enough for a write that decides the content, not them. */
+  flags = MAX_MEMBERS,
+): Promise<FlagItem> {
   const item = await ctx.db.get(itemId);
   if (!item) throw new ConvexError('No such item.');
   if (item.kind !== 'flag') throw new ConvexError('This item is not a flag on content.');
   const members = await ctx.db
     .query('inboxItemMembers')
     .withIndex('by_item_status', (q) => q.eq('itemId', itemId).eq('status', 'open'))
-    .take(MAX_MEMBERS);
+    .take(flags);
   const anyMember =
     members[0] ??
     (await ctx.db
@@ -139,8 +155,13 @@ async function flagItemOf(ctx: MutationCtx, itemId: Id<'inboxItems'>): Promise<F
       .withIndex('by_item_status', (q) => q.eq('itemId', itemId).eq('status', 'closed'))
       .first());
   const open: Doc<'contentFlags'>[] = [];
+  const later: Id<'contentFlags'>[] = [];
   for (const m of members) {
     const id = ctx.db.normalizeId('contentFlags', m.sourceId);
+    if (id && open.length >= FLAGS_PER_PAGE) {
+      later.push(id);
+      continue;
+    }
     const flag = id ? await ctx.db.get(id) : null;
     if (flag && isOpenFlag(flag)) open.push(flag);
   }
@@ -148,7 +169,14 @@ async function flagItemOf(ctx: MutationCtx, itemId: Id<'inboxItems'>): Promise<F
   const some = open[0] ?? (someFlagId ? await ctx.db.get(someFlagId) : null);
   if (!some) throw new ConvexError('No such item.');
   const { targetType, targetId } = some;
-  return { item, open, targetType, targetId, facts: await factsOf(ctx, targetType, targetId) };
+  return {
+    item,
+    open,
+    later,
+    targetType,
+    targetId,
+    facts: await factsOf(ctx, targetType, targetId),
+  };
 }
 
 const CONTENT_TABLE = {
@@ -181,9 +209,17 @@ async function factsOf(
     // Every content table here carries the axis, a photo's too since its narrowing (D222).
     const status = (doc as { moderationStatus: 'visible' | 'hidden' | 'removed' } | null)
       ?.moderationStatus;
+    const standing =
+      doc !== null && status !== 'visible'
+        ? await standingOn(ctx, targetType as keyof typeof CONTENT_TABLE, targetId)
+        : null;
     return {
       targetType,
       targetStatus: doc === null ? null : (status ?? null),
+      flagsClosing: flagsStillClosing(
+        standing ? await ctx.db.get(standing.actionId) : null,
+        Date.now(),
+      ),
     };
   }
   // A person, a body: no status the levers read.
@@ -223,14 +259,21 @@ export const dismissFlags = mutation({
     await assertInboxVerb(ctx, actor, it.item, 'dismiss', it.facts);
     const { reason, defaulted } = reasonFor(given, false, DISMISS_DEFAULT_REASON);
     if (it.open.length === 0) throw new ConvexError('This has already been decided.');
-    const lead = await closeFlagsUnder(ctx, actor, it.open, {
-      resolution: 'dismissed',
-      decision: 'dismissed',
-      reason: checkedReason(reason),
-      defaulted,
-      now: Date.now(),
-    });
-    return resultOf(ctx, actor, itemId, lead as Id<'moderationActions'>, it.open.length);
+    const lead = await closeFlagsUnder(
+      ctx,
+      actor,
+      it.open,
+      {
+        resolution: 'dismissed',
+        decision: 'dismissed',
+        reason: checkedReason(reason),
+        defaulted,
+        now: Date.now(),
+      },
+      { later: it.later },
+    );
+    const flagsClosed = it.open.length + it.later.length;
+    return resultOf(ctx, actor, itemId, lead as Id<'moderationActions'>, flagsClosed);
   },
 });
 
@@ -245,14 +288,21 @@ export const fixedFlags = mutation({
     const it = await flagItemOf(ctx, itemId);
     await assertInboxVerb(ctx, actor, it.item, 'fixed', it.facts);
     if (it.open.length === 0) throw new ConvexError('This has already been decided.');
-    const lead = await closeFlagsUnder(ctx, actor, it.open, {
-      resolution: 'actioned',
-      decision: 'actioned',
-      reason: checkedReason(FIXED_DEFAULT_REASON),
-      defaulted: true,
-      now: Date.now(),
-    });
-    return resultOf(ctx, actor, itemId, lead as Id<'moderationActions'>, it.open.length);
+    const lead = await closeFlagsUnder(
+      ctx,
+      actor,
+      it.open,
+      {
+        resolution: 'actioned',
+        decision: 'actioned',
+        reason: checkedReason(FIXED_DEFAULT_REASON),
+        defaulted: true,
+        now: Date.now(),
+      },
+      { later: it.later },
+    );
+    const flagsClosed = it.open.length + it.later.length;
+    return resultOf(ctx, actor, itemId, lead as Id<'moderationActions'>, flagsClosed);
   },
 });
 
@@ -262,7 +312,8 @@ export const fixedFlags = mutation({
  * flag on that content closed `actioned`, in every lane, each user-origin flagger told. The content's
  * row is the toast's; each flag's `resolve_flag` row names it (`withActionId`) and each flag's Inbox
  * member is stamped with it, so its one undo restores the content and reopens them all. A takedown
- * takes something away, so it asks a reason (D226).
+ * takes something away, so it asks a reason (D226). Past a page of flags, the content goes at once and
+ * they close behind it (`closeFlagsOnTakedown`, D717).
  */
 export const takeDown = mutation({
   args: {
@@ -272,7 +323,7 @@ export const takeDown = mutation({
   },
   handler: async (ctx, { itemId, status, reason: given }): Promise<TakeDownResult> => {
     const actor = await requireCapability(ctx, 'content.moderate');
-    const it = await flagItemOf(ctx, itemId);
+    const it = await flagItemOf(ctx, itemId, 1);
     await assertInboxVerb(ctx, actor, it.item, status === 'hidden' ? 'hide' : 'remove', it.facts);
     const { reason } = reasonFor(given, true, '');
     const typed = checkedReason(reason);
@@ -290,7 +341,11 @@ export const takeDown = mutation({
       reason: typed,
       lead: actionId,
     });
-    return { ...(await resultOf(ctx, actor, itemId, actionId, closed)), status };
+    return {
+      ...(await resultOf(ctx, actor, itemId, actionId, closed.flagsClosed)),
+      ...(closed.flagsClosing ? { flagsClosing: true as const } : {}),
+      status,
+    };
   },
 });
 
@@ -314,7 +369,7 @@ export const alertVerdict = mutation({
   },
   handler: async (ctx, { itemId, verb, reason: given }): Promise<AlertVerdictResult> => {
     const actor = await requireCapability(ctx, 'access.alert');
-    const it = await flagItemOf(ctx, itemId);
+    const it = await flagItemOf(ctx, itemId, 1);
     await assertInboxVerb(ctx, actor, it.item, verb, it.facts);
     const { reason } = reasonFor(given, true, '');
     const typed = checkedReason(reason);
@@ -362,15 +417,23 @@ export const restoreAndDismiss = mutation({
       reason: typed,
       ...(defaulted ? { reasonDefaulted: true } : {}),
     });
-    await closeFlagsUnder(ctx, actor, it.open, {
-      resolution: 'dismissed',
-      decision: 'restored',
-      reason: typed,
-      defaulted,
-      now: Date.now(),
-      lead: actionId,
-    });
-    return resultOf(ctx, actor, itemId, actionId, it.open.length);
+    await closeFlagsUnder(
+      ctx,
+      actor,
+      it.open,
+      {
+        resolution: 'dismissed',
+        decision: 'restored',
+        reason: typed,
+        defaulted,
+        now: Date.now(),
+        lead: actionId,
+      },
+      // While a takedown's pages still close them, all are left to this one's: the press stays short
+      // enough to land between two of those, and the takedown stops once it has (D717).
+      { later: it.later, ...(it.facts.flagsClosing === true ? { most: 0 } : {}) },
+    );
+    return resultOf(ctx, actor, itemId, actionId, it.open.length + it.later.length);
   },
 });
 
@@ -485,6 +548,23 @@ function openAccessReports(ctx: MutationCtx, waterBodyId: Id<'waterBodies'>) {
     .collect();
 }
 
+/** A page of the flags a takedown closes behind it (`lib/inboxFlags.closeTakedownFlagsPage`, D717). */
+export const closeTakedownFlags = internalMutation({
+  args: {
+    ...auditContextArgs,
+    actorId: v.id('profiles'),
+    lead: v.id('moderationActions'),
+    status: literals(['hidden', 'removed'] as const),
+    reason: v.string(),
+    now: v.number(),
+    cursor: v.union(v.string(), v.null()),
+    most: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await closeTakedownFlagsPage(ctx, args);
+  },
+});
+
 /**
  * A flag decision's later page (`lib/inboxFlags.closeFlagsUnder`): the flags its first page had no
  * room for, closed under the same decision row, page by page, until none is left — or stopped once the
@@ -513,9 +593,18 @@ export const closeFlagsRest = internalMutation({
     now: v.number(),
     lead: v.id('moderationActions'),
     perFlagRows: v.boolean(),
+    most: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     await closeFlagsRestPage(ctx, args);
+  },
+});
+
+/** Whether one of these pages ran, and it again if it didn't (`lib/inboxFlags.lookInOnFlagsPage`, D717). */
+export const checkFlagsPage = internalMutation({
+  args: { jobId: v.id('_scheduled_functions'), page: literals(FLAG_PAGES), tries: v.number() },
+  handler: async (ctx, args) => {
+    await lookInOnFlagsPage(ctx, args);
   },
 });
 
@@ -561,7 +650,9 @@ export const reopenFlagsRest = internalMutation({
     alsoFlagId: v.optional(v.id('contentFlags')),
     withUndoOf: v.boolean(),
     reopenedAll: v.array(v.id('contentFlags')),
+    after: v.optional(v.number()),
     now: v.number(),
+    most: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     await reopenFlagsRestPage(ctx, args);

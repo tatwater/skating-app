@@ -71,7 +71,13 @@ import type {
 import { planPostRestore } from '../moderation';
 import { photoOf } from './authorView';
 import { NEIGHBOR_RING_POINTS, simplifiedRing } from './bodyGeo';
-import { heldKindOn, type VerdictTargetType } from './contentVerdicts';
+import {
+  flagsStillClosing,
+  flagsStopped,
+  heldKindOn,
+  standingOn,
+  type VerdictTargetType,
+} from './contentVerdicts';
 import { type ImageFacts, imageFactsOf, imageListsOf } from './emailImages';
 import { inboxPending, MAX_MEMBERS, readCount, SUPPORT_WAITING_KEY } from './inboxItems';
 import { MAP_OUTLINE_BYTES, MAP_RING_POINTS } from './inboxMapBounds';
@@ -129,6 +135,7 @@ import {
   THREAD_MESSAGES,
 } from './supportThread';
 import { bouncedAt, newAnswerAt, repliedAt } from './supportWaiting';
+import { isUndone } from './undoRows';
 
 /** `Omit` over each member of a union, so a variant keeps its own fields. */
 export type DistOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -766,6 +773,66 @@ async function recordOf(
   return recordFactsOf('post', post, held, { plan, up });
 }
 
+/** Whether the takedown standing on a content row is still closing its flags, as the writes ask it. */
+async function flagsClosingOn(
+  r: InboxReader,
+  targetType: RecordTarget,
+  targetId: string,
+): Promise<boolean> {
+  r.budget.reserve('verdict', 1);
+  const standing = await standingOn(r.ctx, targetType, targetId);
+  return flagsStillClosing(await r.get('moderationAction', standing?.actionId), r.now);
+}
+
+/**
+ * **Whether the flags on an open item were left part way** (D717): the pages that close them behind a
+ * decision, or open them again behind its undo, gave up before the last. Read from the decision's own row:
+ * on content, the newest hide or remove of it; otherwise the decision that closed the item's newest closed
+ * flag. Nothing once the item is decided, or when no open flag is as old as the decision that left it.
+ */
+async function flagsUnfinishedOn(
+  r: InboxReader,
+  item: Doc<'inboxItems'>,
+  on: Pick<Doc<'contentFlags'>, 'targetType' | 'targetId'>,
+): Promise<{ flagsUnfinished?: 'closing' | 'opening' }> {
+  if (item.status !== 'open') return {};
+  const leftOpenBy = async (row: Doc<'moderationActions'>) => {
+    const [oldest] = await r.members(item._id, 'open', 1);
+    return oldest !== undefined && oldest.filedAt <= row.createdAt;
+  };
+  if (on.targetType in RECORD_TARGETS) {
+    const [verdict] = await r.take('verdict', 1, (k) =>
+      r.ctx.db
+        .query('contentVerdicts')
+        .withIndex('by_target_at', (q) =>
+          q.eq('targetType', on.targetType as RecordTarget).eq('targetId', on.targetId),
+        )
+        .order('desc')
+        .take(k),
+    );
+    const row = await r.get('moderationAction', verdict?.actionId);
+    if (row && verdict?.standing && flagsStopped(row, 'flagsClosing', r.now)) {
+      if (await leftOpenBy(row)) return { flagsUnfinished: 'closing' };
+    }
+    if (row && !verdict?.standing && flagsStopped(row, 'flagsOpening', r.now)) {
+      return { flagsUnfinished: 'opening' };
+    }
+  }
+  const [last] = await r.members(item._id, 'closed', 1, 'newest');
+  const row = await r.get('moderationAction', last?.closedByActionId);
+  if (!row) return {};
+  if (flagsStopped(row, 'flagsOpening', r.now)) {
+    return (await isUndone(r.ctx, row._id)) ? { flagsUnfinished: 'opening' } : {};
+  }
+  // A takedown's are the verdict's to say, above: one that was restored left its flags open on purpose.
+  if (row.action === 'hide' || row.action === 'remove') return {};
+  return flagsStopped(row, 'flagsClosing', r.now) &&
+    (await leftOpenBy(row)) &&
+    !(await isUndone(r.ctx, row._id))
+    ? { flagsUnfinished: 'closing' }
+    : {};
+}
+
 async function flagTargetView(
   r: InboxReader,
   flag: Doc<'contentFlags'>,
@@ -795,6 +862,9 @@ async function flagTargetView(
   const facts: InboxRuleFacts = {
     targetType,
     targetStatus: label.moderationStatus,
+    ...(content && label.moderationStatus !== 'visible'
+      ? { flagsClosing: await flagsClosingOn(r, targetType as RecordTarget, targetId) }
+      : {}),
     ...(content ? { record: await recordOf(r, targetType as RecordTarget, doc as RecordDoc) } : {}),
   };
   switch (targetType) {
@@ -1541,6 +1611,7 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
       const { view: targetRead, facts } = await flagTargetView(r, firstFlag);
       const author =
         firstFlag.targetType === 'user' ? null : await authorBlock(r, item.subjectUserId);
+      const unfinished = await flagsUnfinishedOn(r, item, firstFlag);
       // A photo's *On the same report* is a list: filled once the required rows are read.
       const target =
         targetRead.exists && targetRead.targetType === 'photo'
@@ -1552,7 +1623,10 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
       const { rows: flags, cut: flagsCut } = await readEach(r, members, FLAG_MEMBER_WORST, (m) =>
         flagMember(r, m),
       );
-      return { view: { ...base, kind: 'flag', target, flags, flagsCut, author }, facts };
+      return {
+        view: { ...base, ...unfinished, kind: 'flag', target, flags, flagsCut, author },
+        facts,
+      };
     }
     case 'access': {
       const water = await r.get<'waterBodies'>('waterBody', item.waterBodyId);
@@ -1560,6 +1634,10 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
       if (!body || !water) return null;
       // The standing ruling (its ruler, what they cited) first, on a fresh budget (B01-5c).
       const ruling = await rulingOf(r, water);
+      const unfinished = await flagsUnfinishedOn(r, item, {
+        targetType: 'waterbody',
+        targetId: water._id,
+      });
       // Listed newest first, so read from the newest end: past `VIEW_MEMBERS` a report about changed
       // access would otherwise be the one left out (PR #170).
       const recent = [
@@ -1632,6 +1710,7 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
       return {
         view: {
           ...base,
+          ...unfinished,
           kind: 'access',
           body,
           reports,

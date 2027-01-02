@@ -77,5 +77,9 @@ describe('a lake’s cameras on the map', () => {
     const off = { shows: OFF.shows };
     expect(words(at('A', 0, off), at('B', 1))[0]?.body).toBe('A, B');
     expect(words(at('A', 0, off), at('B', 1, off))[0]?.body).toBe('A, B · All off');
+    const added = { shows: { as: 'off', lastSeenAt: null, newUntil: 9 } } as const;
+    expect(words(at('Dock', 0, added))[0]?.body).toBe('Dock · New');
+    expect(words(at('A', 0, off), at('B', 1, added))[0]?.body).toBe('A, B');
+    expect(words(at('A', 0, added), at('B', 1, added))[0]?.body).toBe('A, B · All new');
   });
 });

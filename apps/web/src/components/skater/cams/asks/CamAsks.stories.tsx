@@ -144,7 +144,11 @@ export const WhatsWrong: Story = {
   play: async () => {
     const found = await card('What’s wrong?');
     await overTheLake(found);
-    await expect(within(found).getByRole('button', { name: 'It’s my camera' })).toBeVisible();
+    // In line with the reasons it's one of.
+    const mine = within(found).getByText('It’s my camera').getBoundingClientRect();
+    const reason = within(found).getByText('It shows somebody’s home').getBoundingClientRect();
+    await expect(mine.left).toBeCloseTo(reason.left, 0);
+    await expect(mine.top).toBeGreaterThan(reason.bottom);
   },
 };
 

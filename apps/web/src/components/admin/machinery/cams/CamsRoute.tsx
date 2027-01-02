@@ -7,6 +7,7 @@ import { SkeletonBlock } from '@/components/kit/skeleton';
 import { routerTarget } from '@/lib/routerTarget';
 import { useRole } from '@/lib/useRole';
 import { useTickingNow } from '../../body/tabs/tabParts';
+import { PressToPlay } from '../../cams/CamPicture';
 import type { StaffCam, StaffCamRow } from '../../cams/camTypes';
 import { useCheckNow } from '../../cams/checkNow';
 import { TakeDownCam } from '../../cams/TakeDownCam';
@@ -96,6 +97,7 @@ export function CamsRoute() {
           <OpenCam
             key={selected}
             cameraId={selected as Id<'lakeCams'>}
+            chosen={search.cam !== undefined}
             cams={list?.cams ?? []}
             now={now}
             narrow={narrow}
@@ -120,6 +122,8 @@ export function CamsRoute() {
 
 type OpenProps = {
   cams: readonly StaffCamRow[];
+  /** Somebody opened it, rather than the page opening on it. */
+  chosen: boolean;
   now: number;
   narrow: boolean;
   pane: RefObject<HTMLElement | null>;
@@ -158,6 +162,7 @@ function OpenCam({ cameraId, ...rest }: OpenProps & { cameraId: Id<'lakeCams'> }
 function LoadedCam({
   cam,
   cams,
+  chosen,
   now,
   narrow,
   pane,
@@ -192,6 +197,9 @@ function LoadedCam({
         narrow={narrow}
         check={check}
         pane={pane}
+        {...(!chosen && {
+          player: (videoId: string) => <PressToPlay videoId={videoId} name={cam.name} />,
+        })}
         lakeLink={lake === null ? null : <Link {...routerTarget(lake)} />}
         flagsLink={
           flagId == null ? null : <Link {...routerTarget(`/admin/inbox?item=flag:${flagId}`)} />

@@ -132,6 +132,19 @@ export const NOT_RECORDED = 'Not recorded yet';
 export const STILL_PREPARING = 'Still being prepared';
 /** The list may be missing items while the server prepares them (coined). */
 export const LIST_PENDING = 'Still being prepared — some items may not be listed yet.';
+/** A decision, or its undo, left some of an item's flags part way (coined). */
+export const FLAGS_UNFINISHED = {
+  closing:
+    'Some of the flags on this didn’t close after the last decision. You can still decide what’s left.',
+  opening:
+    'Some of the flags on this didn’t open again after the undo, so there may be more than you see here.',
+} as const;
+/** The same, of the reports about a body's access. */
+export const REPORTS_UNFINISHED = {
+  closing: 'Some of these reports didn’t close after the last ruling, and are still open.',
+  opening:
+    'Some of these reports didn’t open again after the undo, so there may be more than you see here.',
+} as const;
 /** The filter's scan ended the page, not the list (coined). */
 export const MORE_TO_READ = 'More to read';
 export const READ_ON = 'Read on';

@@ -116,6 +116,9 @@ describe('the facts beside it', () => {
     expect(shown(MOREY_DOWN.shows)).toBe('A link to their site');
     expect(shown(MOREY_HIDDEN.shows)).toBe('Nothing: it’s hidden');
     expect(shown({ as: 'off', lastSeenAt: null })).toBe('Nothing right now: it’s off');
+    expect(shown({ as: 'off', lastSeenAt: null, newUntil: BOARD_NOW + 1 })).toBe(
+      'Nothing yet: it’s just been added',
+    );
   });
 
   it('their site and where they write from, as two domains to hold side by side', () => {

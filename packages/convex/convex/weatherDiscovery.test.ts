@@ -6,9 +6,10 @@
 import { DIGEST_MAX_AGE_DAYS, weatherCellFor } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
-import { describe, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { inMidwinter } from './clock.testing';
 import schema from './schema';
 
 /** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
@@ -30,6 +31,10 @@ function cards<T>(res: { page: { reports: T[] }[] }): T[] {
 const OBSERVED = { suitability: 'experienced_only' as const, surfaceTags: ['glass' as const] };
 
 const modules = import.meta.glob('./**/*.*s');
+
+// Seeded from the clock, then counted by the day.
+beforeEach(inMidwinter);
+
 const DAY_MS = 86_400_000;
 const today = () => Math.floor(Date.now() / DAY_MS) * DAY_MS;
 
