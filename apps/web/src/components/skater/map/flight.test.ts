@@ -159,6 +159,7 @@ describe('a flight', () => {
   it.each([
     ['a notch of a wheel', 100, {}],
     ['three of Firefox’s lines', 3, { deltaMode: WheelEvent.DOM_DELTA_LINE }],
+    ['a page of a wheel that turns by the page', 1, { deltaMode: WheelEvent.DOM_DELTA_PAGE }],
     ['a pinch on a trackpad', -TAKES_OVER.pinchPx, { ctrlKey: true }],
   ])('is given up to %s', (_, deltaY, init) => {
     expect(wheel(deltaY, init).defaultPrevented).toBe(false);
@@ -214,6 +215,36 @@ describe('a flight', () => {
     expect(map.moving).toBe(true);
     window.dispatchEvent(new Event('blur'));
     expect(map.sends).toBe(3);
+  });
+
+  /** A press of the map takes the focus from whatever had it, just after. */
+  const pressFromAField = () => {
+    const button = document.createElement('button');
+    document.body.append(button);
+    button.focus();
+    mouse('mousedown');
+    button.blur();
+    button.remove();
+    vi.runAllTimers();
+  };
+
+  it('is given up to a drag that took the focus from a field', () => {
+    pressFromAField();
+    mouse('mousemove', TAKES_OVER.dragPx);
+    mouse('mouseup');
+    vi.runAllTimers();
+    expect(taken).toHaveBeenCalledOnce();
+    expect(map.sends).toBe(1);
+  });
+
+  it('isn’t sent on by a field losing focus to the press, only by letting go', () => {
+    pressFromAField();
+    expect(map.sends).toBe(1);
+    mouse('mousemove', 5);
+    mouse('mouseup');
+    vi.runAllTimers();
+    expect(map.sends).toBe(2);
+    expect(map.moving).toBe(true);
   });
 
   it('doesn’t count a right click, or a press beside the map', () => {

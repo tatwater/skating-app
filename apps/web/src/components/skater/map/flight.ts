@@ -60,7 +60,10 @@ export function keepFlights(map: FlyingMap, onTaken: () => void): Flights {
 
   let scrolledAt = Number.NEGATIVE_INFINITY;
   let scrolled = 0;
-  /** This scroll was running before the map set off. It's what's left of one, for as long as it lasts. */
+  /**
+   * This scroll was running before the map set off. It's what's left of one, for as long as it lasts. One begun
+   * off the map counts too: the tail of a scroll over search's results lands on the map once they've closed.
+   */
   let leftover = false;
 
   const surface = map.getCanvasContainer();
@@ -158,12 +161,18 @@ export function keepFlights(map: FlyingMap, onTaken: () => void): Flights {
     for (const t of Array.from(e.changedTouches)) lifted = down.delete(t.identifier) || lifted;
     if (lifted) letGo();
   };
-  const blur = () => {
-    if (down.size === 0) return;
+  const blur = (e: FocusEvent) => {
+    // Heard for anything on the page that loses focus, as a field does to a press of the map. Only the window's
+    // own means the release may never be heard.
+    if (e.target !== e.currentTarget || down.size === 0) return;
     down.clear();
     letGo();
   };
 
+  const pxPer = (deltaMode: number) => {
+    if (deltaMode === WheelEvent.DOM_DELTA_LINE) return 40;
+    return deltaMode === WheelEvent.DOM_DELTA_PAGE ? map.getContainer().clientHeight : 1;
+  };
   const wheel = (e: WheelEvent) => {
     const at = performance.now();
     if (at - scrolledAt > TAKES_OVER.scrollPauseMs) {
@@ -173,7 +182,7 @@ export function keepFlights(map: FlyingMap, onTaken: () => void): Flights {
     scrolledAt = at;
     if (!onMap(e) || (flight === null && !leftover)) return;
     if (!leftover) {
-      scrolled += Math.abs(e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 40 : e.deltaY);
+      scrolled += Math.abs(e.deltaY) * pxPer(e.deltaMode);
       if (scrolled >= (e.ctrlKey ? TAKES_OVER.pinchPx : TAKES_OVER.scrollPx)) return taken();
     }
     e.preventDefault();
