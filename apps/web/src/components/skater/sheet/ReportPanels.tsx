@@ -54,6 +54,7 @@ import {
   sheetAudienceReason,
   sheetAudienceSet,
   sheetAudienceUnpicked,
+  sheetQuality,
   sheetQualityChoices,
   sheetQualityReason,
   sheetReducer,
@@ -64,6 +65,9 @@ import {
   sightingAllowedFrom,
   sightingPinHints,
   TAKEN_BACK_SIGHTING_HINT,
+  type TopQuestion,
+  topQuestionGaps,
+  toReportInput,
   updateReport,
   whereCardsFor,
   whereLineWords,
@@ -93,7 +97,7 @@ import { EndTimePanel } from './EndTimePanel';
 import { HazardsPanel } from './HazardsPanel';
 import { SameHazard } from './SameHazard';
 import { ChipRow, SheetChip } from './SheetChip';
-import { SheetHint, SheetPanel, SubLabel } from './SheetPanel';
+import { SheetHint, SheetPanel, SheetQuestion, SubLabel } from './SheetPanel';
 import type { DispatchOpts, SectionProps } from './sectionProps';
 import { ThicknessPanel } from './ThicknessPanel';
 import { useComesIntoView } from './useComesIntoView';
@@ -104,19 +108,20 @@ import { toAnswer, type WhereCard, WhereCards } from './WhereCards';
 import { WritingNudges } from './WritingNudges';
 
 /**
- * One Report's panels, in the order that never changes (D187): *How was it?* first, then how it
- * was seen, when, the ice, snow, thickness, hazards, access, photos, a note. Every panel reads and
- * writes the core reducer through `dispatch`; nothing here holds report state of its own.
+ * One Report's panels, in the order that never changes (D187, as D784 has it): the three questions that
+ * are always open (how it was seen, how it was, who it's for), an accident, when, thickness, hazards, the
+ * ice, snow, access, a note. How it was seen is first because it changes what the two under it offer. Every
+ * panel reads and writes the core reducer through `dispatch`; nothing here holds report state of its own.
  *
- * This is mobile's `ReportSections` in web's clothes — deliberately the same sections, the same
- * order, the same sub-labels and the same conditional rows, because the sheet is one thing with
- * two compositions (§10.1). What differs is the composition the console gives it: wider rows, a
- * map that stays beside the panels, and a keyboard.
+ * This is mobile's `ReportSections` in web's clothes: the same sections, the same sub-labels and the same
+ * conditional rows, because the sheet is one thing with two compositions (§10.1). The phone still has them
+ * in the order they were in, and asks for either of *How was it?* and *Who is it for?*.
  */
 export function ReportPanels({
   report,
   body,
   gaps,
+  topGaps,
   editing,
   accessKept = false,
   keptLine,
@@ -127,6 +132,7 @@ export function ReportPanels({
   /** The Report's lake, read once by the console and handed down (one body, one subscription set). */
   body: SheetBody | null;
   gaps: SectionProps['gaps'];
+  topGaps?: SectionProps['topGaps'];
   editing: boolean;
   accessKept?: SectionProps['accessKept'];
   keptLine?: SectionProps['keptLine'];
@@ -159,6 +165,7 @@ export function ReportPanels({
     dispatch,
     setReport,
     gaps,
+    ...(topGaps !== undefined ? { topGaps } : {}),
     editing,
     accessKept,
     keptLine,
@@ -183,7 +190,13 @@ export function ReportPanels({
 
   return (
     <div ref={sections} data-slot="sheet-sections" className="flex flex-col">
-      <HowWasIt {...props} />
+      <div
+        data-slot="sheet-top-questions"
+        className="flex flex-col border-0 border-b border-solid border-line"
+      >
+        <ObservedFromPanel {...props} />
+        <HowWasIt {...props} />
+      </div>
       <AccidentPanel
         report={report}
         setReport={setReport}
@@ -191,50 +204,62 @@ export function ReportPanels({
         timeZone={timeZone}
         {...accident}
       />
-      <ObservedFromPanel {...props} />
       <EndTimePanel {...props} photoEnd={photoEnd} />
-      <IceAndSurface {...props} />
-      <Snow {...props} />
       <ThicknessPanel {...props} />
       <HazardsPanel {...props} report={asSeen} />
+      <IceAndSurface {...props} />
+      <Snow {...props} />
       <AccessPanel {...props} />
       <Note {...props} />
     </div>
   );
 }
 
-// ── How was it? (D190) ───────────────────────────────────────────────────────────────────────────
+// ── How was it? and Who is it for? (D190) ────────────────────────────────────────────────────────
 
-export function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
+/** What one of the three at the top says of itself: answered, needed before they post, or refused for. */
+function topQuestion(
+  { report, topGaps, editing }: Pick<SectionProps, 'report' | 'topGaps' | 'editing'>,
+  question: TopQuestion,
+): { wanted: boolean; gap: boolean } {
+  return {
+    // A report that's up was posted without it, and is never held to it.
+    wanted: !editing && topQuestionGaps(toReportInput(report.sheet)).includes(question),
+    gap: topGaps?.has(question) === true,
+  };
+}
+
+export function HowWasIt(props: SectionProps) {
+  const { report, dispatch } = props;
   const sheet = report.sheet;
   const qualityReason = sheetQualityReason(sheet);
   return (
-    <SheetPanel
-      id="section-how"
-      label="How was it?"
-      summary={sectionSummary(sheet, 'howWasIt', timeZone)}
-      collapsed={sheet.collapsed.howWasIt}
-      onToggle={() =>
-        dispatch({
-          type: 'setCollapsed',
-          section: 'howWasIt',
-          collapsed: !sheet.collapsed.howWasIt,
-        })
-      }
-      gap={gaps.has('howWasIt')}
-    >
-      <ChipRow<'quality', SkateQuality>
-        sheet={sheet}
-        field="quality"
-        options={sheetQualityChoices(sheet)}
-        label={(q) => SKATE_QUALITY_LABELS[q]}
-        onSelect={(q) => dispatch({ type: 'select', field: 'quality', key: q, value: q })}
-        onDeselect={(key) => dispatch({ type: 'deselect', field: 'quality', key })}
-      />
-      {qualityReason !== null ? <SheetHint>{qualityReason}</SheetHint> : null}
-      <SubLabel>Who is it for?</SubLabel>
-      <Audience sheet={sheet} dispatch={dispatch} />
-    </SheetPanel>
+    <>
+      <SheetQuestion
+        id="section-how"
+        label="How was it?"
+        filled={sheetQuality(sheet) !== undefined}
+        {...topQuestion(props, 'quality')}
+      >
+        <ChipRow<'quality', SkateQuality>
+          sheet={sheet}
+          field="quality"
+          options={sheetQualityChoices(sheet)}
+          label={(q) => SKATE_QUALITY_LABELS[q]}
+          onSelect={(q) => dispatch({ type: 'select', field: 'quality', key: q, value: q })}
+          onDeselect={(key) => dispatch({ type: 'deselect', field: 'quality', key })}
+        />
+        {qualityReason !== null ? <SheetHint>{qualityReason}</SheetHint> : null}
+      </SheetQuestion>
+      <SheetQuestion
+        id="section-who"
+        label="Who is it for?"
+        filled={sheetAudience(sheet) !== undefined}
+        {...topQuestion(props, 'audience')}
+      >
+        <Audience sheet={sheet} dispatch={dispatch} />
+      </SheetQuestion>
+    </>
   );
 }
 
@@ -312,10 +337,9 @@ export function ObservedFromPanel({
   report,
   body,
   dispatch,
-  gaps,
+  topGaps,
   editing,
   canPin = true,
-  timeZone,
 }: SectionProps) {
   // A sighting whose pin a failed send already put on the map, changed or removed since (B07).
   const attempt = useSheetAttempt();
@@ -358,25 +382,11 @@ export function ObservedFromPanel({
   const unsaid = from === undefined && seen.length > 0;
   const takenOff = sheetTakenOffByVantage(sheet);
   return (
-    <SheetPanel
+    <SheetQuestion
       id="section-seen"
       label="How did you see it?"
-      summary={sectionSummary(
-        sheet,
-        'observedFrom',
-        timeZone,
-        undefined,
-        lakeAxis(body?.silhouette),
-      )}
-      collapsed={sheet.collapsed.observedFrom}
-      onToggle={() =>
-        dispatch({
-          type: 'setCollapsed',
-          section: 'observedFrom',
-          collapsed: !sheet.collapsed.observedFrom,
-        })
-      }
-      gap={gaps.has('observedFrom')}
+      filled={from !== undefined}
+      {...topQuestion({ report, editing, ...(topGaps ? { topGaps } : {}) }, 'howSeen')}
     >
       {/* Where *Post* goes when what they saw can't be taken without it (`firstGap`). */}
       <div {...(unsaid ? { 'data-to-fix': '' } : {})}>
@@ -457,7 +467,7 @@ export function ObservedFromPanel({
           ) : null}
         </>
       ) : null}
-    </SheetPanel>
+    </SheetQuestion>
   );
 }
 

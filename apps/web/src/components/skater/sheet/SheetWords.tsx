@@ -83,7 +83,8 @@ export function SheetWords({
           aria-label="How was it?"
           data-attr="sheet-story"
           rows={3}
-          className="in-data-phone:resize-none"
+          // 128px to begin with, so it asks for a story and not a line (D786).
+          className="block min-h-32 in-data-phone:resize-none"
           placeholder="How was it? Write it the way you'd tell a friend — the chips below are for the hard numbers."
           value={post.body}
           onChange={(e) => updateSheet((p) => ({ ...p, body: e.target.value, dirty: true }))}
@@ -247,7 +248,8 @@ function PhotoStrip({
   };
 
   return (
-    <div className="flex flex-col gap-(--space-2)">
+    // As far under the words as the line is under it (`pb`), which the gap above it is part of.
+    <div className="mt-[calc(var(--space-5)-var(--space-2_5))] flex flex-col gap-(--space-2)">
       <div data-slot="photo-strip" className="flex flex-wrap items-center gap-(--space-1_5)">
         {tiles.map((tile) => (
           <PhotoTile

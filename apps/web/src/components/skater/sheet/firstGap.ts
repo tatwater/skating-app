@@ -1,13 +1,15 @@
 /** Shows an answer's place and puts the author in it, without the browser's own jump on focus. */
 export function bringTo(node: HTMLElement | null): void {
-  node?.scrollIntoView?.({ block: 'start' });
+  // One of the three at the top is its title and its answers: the title is what says it's needed.
+  const at = node?.closest<HTMLElement>('[data-slot="sheet-question"]') ?? node;
+  at?.scrollIntoView?.({ block: 'start' });
   node?.focus({ preventScroll: true });
 }
 
 /**
  * Where a refused *Post* sends the author: the lake if it has none yet, else the first question
  * marked *Needed*, as they read down the page — or the photos, while one has no lake. Focus lands on the question's own row, which says what
- * it is and that it's needed; the accident's has no such row, so there it's the first answer.
+ * it is and that it's needed; the accident's and the three at the top have no such row, so there it's the first answer.
  */
 function firstGap(sheet: ParentNode, photos: boolean): HTMLElement | null {
   if (photos) return sheet.querySelector<HTMLElement>('[data-unassigned] button');
@@ -28,7 +30,8 @@ function firstGap(sheet: ParentNode, photos: boolean): HTMLElement | null {
   return (
     gap.querySelector<HTMLElement>(
       '[data-slot="accident-who"] button, [data-slot="sheet-section-trigger"]',
-    ) ?? null
+    ) ??
+    (gap.matches('[data-slot="sheet-question"]') ? gap.querySelector<HTMLElement>('button') : null)
   );
 }
 

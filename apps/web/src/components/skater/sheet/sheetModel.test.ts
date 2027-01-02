@@ -37,6 +37,7 @@ import {
   setReportBody,
   standingRefusals,
   stillRefused,
+  topGapsFor,
   withLake,
   withoutNoLake,
 } from './sheetModel';
@@ -182,12 +183,29 @@ describe('several lakes short of an answer', () => {
   it('counts all a report with no lake yet needs, so the number never goes up as it’s answered', () => {
     const post = openPostSheet('page', {}, NOW, () => 'r1');
     const needed = (p: PostSheet) => answersNeeded(standingRefusals(p, NOW), 'r1');
-    expect(needed(post)).toBe(4);
+    expect(needed(post)).toBe(6);
     const onLake = {
       ...post,
       reports: post.reports.map((r) => ({ ...r, sheet: { ...r.sheet, waterBodyId: 'b1' } })),
     };
-    expect(needed(onLake)).toBe(3);
+    expect(needed(onLake)).toBe(5);
+  });
+});
+
+const withLakeOn = (post: PostSheet): PostSheet => ({
+  ...post,
+  reports: post.reports.map((r) => ({ ...r, sheet: { ...r.sheet, waterBodyId: 'b1' } })),
+});
+
+describe('which of the three at the top a refusal marks (D783)', () => {
+  it('tells two of them apart, though they’re one section', () => {
+    const post = withLakeOn(openPostSheet('page', {}, NOW, () => 'r1'));
+    const refusals = standingRefusals(post, NOW);
+    expect([...topGapsFor(refusals, 'r1')]).toEqual(['howSeen', 'quality', 'audience']);
+    expect(gapsFor(refusals, 'r1')).toEqual(
+      new Set(['observedFrom', 'howWasIt', 'endTime', 'iceAndSurface']),
+    );
+    expect(topGapsFor(refusals, 'another')).toEqual(new Set());
   });
 });
 

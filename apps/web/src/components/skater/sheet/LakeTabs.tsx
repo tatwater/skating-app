@@ -2,7 +2,6 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faXmark } from '@fortawesome/sharp-light-svg-icons';
 import { faAngleLeft, faAngleRight, faCheck, faList } from '@fortawesome/sharp-regular-svg-icons';
 import {
-  type ReportRefusal,
   reportEndMs,
   type SheetReport,
   sectionsFilled,
@@ -22,7 +21,7 @@ import { cn } from '@/lib/utils';
 import { cornerDay, skateWhen } from '../panels/panelTime';
 import type { limitNote } from './postLimit';
 import { SectionMeter } from './SectionMeter';
-import { answersNeeded, gapsFor, lakeIsTracks } from './sheetModel';
+import { answersNeeded, gapsFor, lakeIsTracks, type SheetRefusal } from './sheetModel';
 
 /**
  * The lakes in one post: their tabs, and the list of them all. A row holds five or so on a desk and
@@ -59,9 +58,9 @@ interface LakesProps {
   ordered: SheetReport[];
   activeId: string;
   /** What a *Post* was refused for. */
-  refusals: readonly ReportRefusal[];
+  refusals: readonly SheetRefusal[];
   /** What one would be refused for now. */
-  standing: readonly ReportRefusal[];
+  standing: readonly SheetRefusal[];
   inert: boolean;
   onSelect: (id: string) => void;
 }

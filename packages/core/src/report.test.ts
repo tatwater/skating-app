@@ -7,6 +7,7 @@ import {
   locatedNamedSpots,
   locatedSubAreaIds,
   minimumSetGaps,
+  minimumSetMessage,
   REPORT_CHIP_NOTE_MAX_CHARS,
   REPORT_MAX_CHIPS_PER_FIELD,
   REPORT_MAX_PHOTOS,
@@ -18,8 +19,10 @@ import {
   reportPhotosRefusal,
   SIGHTING_FROM_ICE_MESSAGE,
   SKATE_TIME_FUTURE_TOLERANCE_MS,
+  sheetTermGaps,
   sightingAllowedFrom,
   type ThicknessReadingInput,
+  topQuestionGaps,
   validateReportInput,
   WHOLE_LAKE_ALONE_MESSAGE,
 } from './report';
@@ -685,11 +688,57 @@ describe('minimumSetGaps (D189)', () => {
     expect(minimumSetGaps({ ...full, skateQuality: undefined }, 0)).toEqual(['howWasIt']);
   });
 
+  it('doesn’t ask for what the website’s sheet does: a phone, or a Post on its way, still goes (D783)', () => {
+    expect(topQuestionGaps(full)).toEqual(['howSeen', 'audience']);
+    expect(minimumSetGaps(full, 0)).toEqual([]);
+  });
+
   it('prose alone never posts', () => {
     expect(minimumSetGaps({ ...full, skateQuality: undefined, iceTypes: [] }, 0)).toEqual([
       'howWasIt',
       'observation',
     ]);
+  });
+});
+
+describe('the three at the top of the sheet (D783)', () => {
+  const skated = {
+    waterBodyId: 'wb1',
+    skateEndTime: NOW,
+    observedFrom: 'on_ice' as const,
+    skateQuality: 'good' as const,
+    suitability: 'experienced_only' as const,
+    iceTypes: [{ type: 'black_ice' as const }],
+  };
+  it('asks somebody who was on the ice, or hasn’t said, for all three', () => {
+    expect(topQuestionGaps(skated)).toEqual([]);
+    expect(topQuestionGaps({})).toEqual(['howSeen', 'quality', 'audience']);
+    expect(topQuestionGaps({ observedFrom: 'on_ice' })).toEqual(['quality', 'audience']);
+    expect(topQuestionGaps({ ...skated, skateQuality: undefined })).toEqual(['quality']);
+    expect(topQuestionGaps({ ...skated, suitability: undefined })).toEqual(['audience']);
+    expect(topQuestionGaps({ ...skated, observedFrom: undefined })).toEqual(['howSeen']);
+  });
+
+  it('leaves the other two to them from shore, or told of it', () => {
+    for (const observedFrom of ['shore', 'secondhand'] as const)
+      expect(topQuestionGaps({ observedFrom })).toEqual([]);
+  });
+
+  it('holds back no warning: ice thin all over, or somebody through it', () => {
+    const thin = { readings: [{ method: 'measured' as const, valueCm: 2 }] };
+    expect(topQuestionGaps({ iceThickness: thin })).toEqual([]);
+    expect(topQuestionGaps({ accident: { who: ['me'] } })).toEqual([]);
+    const thick = { readings: [...thin.readings, { method: 'measured' as const, valueCm: 12 }] };
+    expect(topQuestionGaps({ iceThickness: thick })).toHaveLength(3);
+  });
+
+  it('comes after the lake and before the rest, as they’re asked, in words', () => {
+    const gaps = sheetTermGaps({ waterBodyId: '', skateEndTime: Number.NaN }, 0);
+    expect(gaps).toEqual(['body', 'howSeen', 'quality', 'audience', 'endTime', 'observation']);
+    expect(minimumSetMessage(gaps)).toMatch(
+      /^Before this can post, add a water body, how you saw it, how it was, who it’s for, when you got off the ice and one thing you saw/,
+    );
+    expect(minimumSetMessage(['audience'])).toBe('Before this can post, add who it’s for.');
   });
 });
 

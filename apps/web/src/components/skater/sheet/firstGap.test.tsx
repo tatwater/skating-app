@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { goToFirstGap } from './firstGap';
 
 const sheet = (html: string) => {
@@ -50,5 +50,19 @@ describe('where a refused Post goes', () => {
 
   it('is the line that’s too long', () => {
     expect(at('<textarea data-too-long id="line"></textarea>')).toBe('line');
+  });
+
+  it('is the first answer of one of the three at the top, with its title in view', () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    onTestFinished(() => void Reflect.deleteProperty(Element.prototype, 'scrollIntoView'));
+    expect(
+      at(
+        '<div data-slot="sheet-question" id="seen" data-gap><p>Needed</p><button id="ice"></button><button id="shore"></button></div>',
+      ),
+    ).toBe('ice');
+    expect(scrolled.map((el) => el.id)).toEqual(['seen']);
   });
 });

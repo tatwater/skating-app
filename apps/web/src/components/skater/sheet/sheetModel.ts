@@ -6,11 +6,8 @@
 
 import {
   addLake,
-  type MinimumSetTerm,
   type Mint,
-  minimumSetGaps,
   type PostSheet,
-  postRefusals,
   type ReportRefusal,
   type ReportSheetState,
   removeReport,
@@ -19,7 +16,12 @@ import {
   SHEET_SECTIONS,
   type SheetReport,
   type SheetSection,
+  type SheetTerm,
   sheetReducer,
+  sheetRefusals,
+  sheetTermGaps,
+  TOP_QUESTIONS,
+  type TopQuestion,
   toReportInput,
   updateReport,
 } from '@skating/core';
@@ -29,11 +31,18 @@ import type { PickedLake } from './LakeNameSearch';
 import { lakeChangeWords, reportRemovalWords, unplaced, withoutLake } from './offItsLake';
 import { roomInPost } from './postLimit';
 
-/** The questions the sheet keeps open by default (5.1): how it was, and what you saw. */
-export const OPEN_BY_DEFAULT: ReadonlySet<SheetSection> = new Set(['howWasIt', 'iceAndSurface']);
+/** Why this sheet can't post yet. It asks for all three of the questions at its top (D783). */
+export type SheetRefusal = ReportRefusal<SheetTerm>;
+
+/** What the sheet has open by default (5.1): the three at the top, which never fold, and the ice. */
+export const OPEN_BY_DEFAULT: ReadonlySet<SheetSection> = new Set([
+  'observedFrom',
+  'howWasIt',
+  'iceAndSurface',
+]);
 
 /**
- * The board's default fold: core opens every section; the web sheet keeps the minimum-set questions
+ * The board's default fold: core opens every section; the web sheet keeps those (`OPEN_BY_DEFAULT`)
  * open and folds the rest to a line each. Only a sheet nothing has folded yet is folded — once the
  * author (or this) has folded anything, their choice stands. `null` when there is nothing to do.
  */
@@ -60,17 +69,20 @@ export function openGaps(
 }
 
 /** Which section a minimum-set term points at, for the *needed* mark (D189). */
-export const TERM_SECTION: Record<MinimumSetTerm, SheetSection | null> = {
+export const TERM_SECTION: Record<SheetTerm, SheetSection | null> = {
   body: null,
   endTime: 'endTime',
   // The accident section sits outside the sheet's counted ones (D503).
   accidentWho: null,
   howWasIt: 'howWasIt',
+  howSeen: 'observedFrom',
+  quality: 'howWasIt',
+  audience: 'howWasIt',
   observation: 'iceAndSurface',
 };
 
 /** The sections a refusal marks on one Report. */
-export function gapsFor(refusals: readonly ReportRefusal[], reportId: string): Set<SheetSection> {
+export function gapsFor(refusals: readonly SheetRefusal[], reportId: string): Set<SheetSection> {
   const set = new Set<SheetSection>();
   for (const r of refusals) {
     if (r.reportId !== reportId) continue;
@@ -82,9 +94,15 @@ export function gapsFor(refusals: readonly ReportRefusal[], reportId: string): S
   return set;
 }
 
+/** Which of the three at the top a refusal marks on one Report: two of them are one section's. */
+export function topGapsFor(refusals: readonly SheetRefusal[], reportId: string): Set<TopQuestion> {
+  const terms = refusals.flatMap((r) => (r.reportId === reportId ? r.gaps : []));
+  return new Set(TOP_QUESTIONS.filter((question) => terms.includes(question)));
+}
+
 /** The sections a refused *Post* opens on one Report: the marked ones, and one with something to put right. */
 export function sectionsToOpen(
-  refusals: readonly ReportRefusal[],
+  refusals: readonly SheetRefusal[],
   reportId: string,
 ): Set<SheetSection> {
   const set = gapsFor(refusals, reportId);
@@ -96,12 +114,12 @@ export function sectionsToOpen(
 /**
  * What a refused *Post* said that still holds, as it stands now: each Report's refusal while it wants
  * one of the same things, in today's words, and nothing the *Post* never brought up. `standing` is
- * what a *Post* would be refused for now (`postRefusals`).
+ * what a *Post* would be refused for now (`sheetRefusals`).
  */
 export function stillRefused(
-  said: readonly ReportRefusal[],
-  standing: readonly ReportRefusal[],
-): ReportRefusal[] {
+  said: readonly SheetRefusal[],
+  standing: readonly SheetRefusal[],
+): SheetRefusal[] {
   return standing.filter((now) =>
     said.some(
       (was) =>
@@ -118,12 +136,12 @@ const samePlace = (was: readonly SheetSection[] = [], now: readonly SheetSection
   was.length === 0 ? now.length === 0 : was.some((section) => now.includes(section));
 
 /** Does a refusal need to know who went in (D503)? Its section isn't one of the counted ones. */
-export function needsAccidentWho(refusals: readonly ReportRefusal[], reportId: string): boolean {
+export function needsAccidentWho(refusals: readonly SheetRefusal[], reportId: string): boolean {
   return refusals.some((r) => r.reportId === reportId && r.gaps.includes('accidentWho'));
 }
 
 /** `report_sheet_refused`'s count: every gap term across the Post, or one for a refusal with none. */
-export function missingCount(refusals: readonly ReportRefusal[]): number {
+export function missingCount(refusals: readonly SheetRefusal[]): number {
   return refusals.reduce((n, r) => n + Math.max(r.gaps.length, 1), 0);
 }
 
@@ -131,27 +149,27 @@ export function missingCount(refusals: readonly ReportRefusal[]): number {
  * What *Post* would refuse now, for the tabs to count: a Report with no lake is refused for that alone, and
  * the rest it needs is counted with it, so the number never goes up as it's answered.
  */
-export function standingRefusals(post: PostSheet, now: number): ReportRefusal[] {
-  return postRefusals(post, now).map((refusal) => {
+export function standingRefusals(post: PostSheet, now: number): SheetRefusal[] {
+  return sheetRefusals(post, now).map((refusal) => {
     const report = post.reports.find((r) => r.id === refusal.reportId);
     return report === undefined || !refusal.gaps.includes('body')
       ? refusal
-      : { ...refusal, gaps: minimumSetGaps(toReportInput(report.sheet), 0) };
+      : { ...refusal, gaps: sheetTermGaps(toReportInput(report.sheet), 0) };
   });
 }
 
 /** How many answers one Report still needs, or 1 where it's something to put right instead. */
-export function answersNeeded(refusals: readonly ReportRefusal[], reportId: string): number {
+export function answersNeeded(refusals: readonly SheetRefusal[], reportId: string): number {
   return missingCount(refusals.filter((r) => r.reportId === reportId));
 }
 
 /** Refusals as the tabs stand, the photos' first: the one that's said is the leftmost lake's. */
 export function inTabOrder(
-  refusals: readonly ReportRefusal[],
+  refusals: readonly SheetRefusal[],
   ordered: readonly Pick<SheetReport, 'id'>[],
-): ReportRefusal[] {
+): SheetRefusal[] {
   const at = new Map(ordered.map((r, i) => [r.id, i]));
-  const place = (r: ReportRefusal) => at.get(r.reportId) ?? -1;
+  const place = (r: SheetRefusal) => at.get(r.reportId) ?? -1;
   return [...refusals].sort((a, b) => place(a) - place(b));
 }
 
@@ -159,7 +177,7 @@ export function inTabOrder(
  * The foot's line for a refusal: the first one, naming its lake when the Post has several, after how
  * many reports there's something to say of when it isn't the only one.
  */
-export function refusalMessage(refusals: readonly ReportRefusal[], reportCount: number): string {
+export function refusalMessage(refusals: readonly SheetRefusal[], reportCount: number): string {
   const first = refusals[0];
   if (first === undefined) return '';
   const short = new Set(refusals.flatMap((r) => (r.reportId === '' ? [] : [r.reportId]))).size;

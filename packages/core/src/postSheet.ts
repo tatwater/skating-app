@@ -41,10 +41,13 @@ import {
   type CapsHeld,
   capsHeldBy,
   futureReportMessage,
+  type MinimumSetReport,
   type MinimumSetTerm,
   minimumSetGaps,
   minimumSetMessage,
   reportErrorWords,
+  type SheetTerm,
+  sheetTermGaps,
   validateReportInput,
 } from './report';
 import { formCreateRefusal } from './reportForm';
@@ -674,11 +677,11 @@ export function toPostDraft(
   return { ...draft, updatedAt: now };
 }
 
-export interface ReportRefusal {
+export interface ReportRefusal<Term extends SheetTerm = MinimumSetTerm> {
   reportId: string;
   bodyName?: string;
   /** What is missing (D189), or can't be posted as it is: the chips the sheet can point at. */
-  gaps: MinimumSetTerm[];
+  gaps: Term[];
   /** The sentence, in the server's words. */
   message: string;
   /** Where each thing to put right is, down the page, when nothing is missing. */
@@ -694,7 +697,23 @@ export const ACCESS_LINE_TOO_LONG = `The line for the next skater is too long. S
  * Never asked on an edit (D189 amendment) — the edit door validates only.
  */
 export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
-  const out: ReportRefusal[] = [];
+  return refusalsBy(post, now, minimumSetGaps);
+}
+
+/**
+ * The same, by a sheet that asks for all three of the questions at its top (D783): the website's. Nothing
+ * else is held to it: not the phone's sheet, not the server, not a Post on its way, and no edit.
+ */
+export function sheetRefusals(post: PostSheet, now: number): ReportRefusal<SheetTerm>[] {
+  return refusalsBy<SheetTerm>(post, now, sheetTermGaps);
+}
+
+function refusalsBy<Term extends SheetTerm>(
+  post: PostSheet,
+  now: number,
+  missing: (report: MinimumSetReport, hazardCount: number) => (Term | MinimumSetTerm)[],
+): ReportRefusal<Term | MinimumSetTerm>[] {
+  const out: ReportRefusal<Term | MinimumSetTerm>[] = [];
   // The pool first (A10-7): a photo nobody has placed is the Post's gap, not a Report's.
   const unassigned = unassignedPhotos(post).length;
   if (unassigned > 0 && post.mode.kind !== 'edit') {
@@ -711,7 +730,7 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
     const hazardCount = bundledIds(r).length + r.sheet.scalars.hazardIds.length;
     // What to add comes before what is wrong: the set names the chips, the validator the shapes.
     if (post.mode.kind !== 'edit') {
-      const gaps = minimumSetGaps(input, hazardCount);
+      const gaps = missing(input, hazardCount);
       if (gaps.length > 0) {
         out.push({
           reportId: r.id,

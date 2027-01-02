@@ -684,9 +684,19 @@ describe('confirmList (D188)', () => {
 });
 
 describe('sections', () => {
-  it('order is fixed with How was it? first', () => {
-    expect(SHEET_SECTIONS[0]).toBe('howWasIt');
-    expect(SHEET_SECTIONS).toHaveLength(10);
+  it('order is fixed, with how it was seen first', () => {
+    expect(SHEET_SECTIONS).toEqual([
+      'observedFrom',
+      'howWasIt',
+      'endTime',
+      'thickness',
+      'hazards',
+      'iceAndSurface',
+      'snow',
+      'access',
+      'photos',
+      'writing',
+    ]);
   });
 
   it('collapse is explicit state', () => {

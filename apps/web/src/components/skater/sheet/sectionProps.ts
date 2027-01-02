@@ -1,4 +1,4 @@
-import type { SheetAction, SheetReport, SheetSection } from '@skating/core';
+import type { SheetAction, SheetReport, SheetSection, TopQuestion } from '@skating/core';
 import type { SheetBody } from './useSheetBody';
 
 /**
@@ -20,6 +20,8 @@ export interface SectionProps {
   setReport: (update: (report: SheetReport) => SheetReport, opts?: DispatchOpts) => void;
   /** The sections a *Post* attempt found wanting (D189), to mark. */
   gaps: ReadonlySet<SheetSection>;
+  /** Which of the three at the top a *Post* attempt found wanting (D783). */
+  topGaps?: ReadonlySet<TopQuestion>;
   /** Is this an edit of a published Report? A few affordances differ (no bundle, kept photos). */
   editing: boolean;
   /** An edit that doesn't know what was filed at the launch, so it leaves that alone (`SheetMode.access`). */

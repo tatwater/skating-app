@@ -1121,6 +1121,45 @@ export function minimumSetGaps(report: MinimumSetReport, hazardCount: number): M
   return gaps;
 }
 
+// ── The three at the top of the sheet (D783) ─────────────────────────────────────────────────────
+
+/** *How did you see it?*, *How was it?* and *Who is it for?*, in the order they're asked. */
+export const TOP_QUESTIONS = ['howSeen', 'quality', 'audience'] as const;
+export type TopQuestion = (typeof TOP_QUESTIONS)[number];
+
+/** What a sheet that asks for all three can say is missing: the minimum set's terms, and each of these. */
+export type SheetTerm = MinimumSetTerm | TopQuestion;
+
+/**
+ * Which of the three are still to be answered by somebody who was on the ice, or hasn't said. From shore or
+ * told of it, *How was it?* and *Who is it for?* are theirs to skip. Nobody is asked any of them about a skate
+ * somebody went in on, or about ice that was thin all over: nothing holds a warning back (D3, D502, D503).
+ *
+ * **A form's rule, and not the server's.** `minimumSetGaps` is what `posts.create` holds a report to, and
+ * it's met by less than this: a form that asks for less, and a Post that was waiting to send, still go.
+ */
+export function topQuestionGaps(
+  report: Pick<
+    MinimumSetReport,
+    'observedFrom' | 'skateQuality' | 'suitability' | 'iceThickness' | 'accident'
+  >,
+): TopQuestion[] {
+  if (report.accident || thinIceOf(report.iceThickness)?.throughout === true) return [];
+  if (seenOffIce(report.observedFrom)) return [];
+  const gaps: TopQuestion[] = [];
+  if (report.observedFrom === undefined) gaps.push('howSeen');
+  if (report.skateQuality === undefined) gaps.push('quality');
+  if (report.suitability === undefined) gaps.push('audience');
+  return gaps;
+}
+
+/** The minimum set with all three of those asked for, in place of either of two. */
+export function sheetTermGaps(report: MinimumSetReport, hazardCount: number): SheetTerm[] {
+  const gaps = minimumSetGaps(report, hazardCount).filter((term) => term !== 'howWasIt');
+  const asked = topQuestionGaps(report);
+  return gaps[0] === 'body' ? ['body', ...asked, ...gaps.slice(1)] : [...asked, ...gaps];
+}
+
 // ── The create-only refusals, in words (A10-2) ────────────────────────────────────────────────────
 
 /** D199's two refusals, as `posts.create` says them and as a form says them before asking. */
@@ -1140,12 +1179,12 @@ export const futureReportMessage = (observedFrom: ObservedFrom | undefined): str
  * server sends this beside the structured `gaps`; a form that runs `minimumSetGaps` itself shows
  * the same words, so the two never describe the rule differently.
  */
-export function minimumSetMessage(
-  gaps: readonly MinimumSetTerm[],
-  observedFrom?: ObservedFrom,
-): string {
+export function minimumSetMessage(gaps: readonly SheetTerm[], observedFrom?: ObservedFrom): string {
   const parts: string[] = [];
   if (gaps.includes('body')) parts.push('a water body');
+  if (gaps.includes('howSeen')) parts.push('how you saw it');
+  if (gaps.includes('quality')) parts.push('how it was');
+  if (gaps.includes('audience')) parts.push('who it’s for');
   if (gaps.includes('endTime')) parts.push(`when ${seenMoment(observedFrom)}`);
   if (gaps.includes('accidentWho')) parts.push('who went through the ice');
   if (gaps.includes('howWasIt')) parts.push('how it was');
