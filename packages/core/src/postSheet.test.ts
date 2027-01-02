@@ -58,7 +58,9 @@ import {
 } from './report';
 import { emptyReportForm } from './reportForm';
 import {
+  placedUnsaid,
   type ReportSheetState,
+  type SheetAction,
   selectedValues,
   sheetFromReport,
   sheetReducer,
@@ -1093,6 +1095,60 @@ describe('photos placed along a track on a new Post (D478)', () => {
     expect(back({ act: track })).toMatchObject({ placement: 'track', placeOnMap: true });
     expect(back()).toMatchObject({ coord: home, placeOnMap: false });
     expect(back()).not.toHaveProperty('placement');
+  });
+
+  it('with the put-in hidden, a spot they placed and haven’t finished is still asked for (D746, D748)', () => {
+    const where = { sector: 'N' as const };
+    const began = sheet();
+    const id = began.reports[0]?.id as string;
+    const act = (p: PostSheet, ...actions: SheetAction[]) =>
+      updateReport(p, id, (r) => ({ ...r, sheet: actions.reduce(sheetReducer, r.sheet) }));
+    const known = (p: PostSheet) => assignCandidates(p, { c: crystal }, { act: track });
+    const typed = { mode: 'spot', method: 'told', value: '', min: '', max: '', pokes: '', where };
+    let p = act(
+      began,
+      { type: 'typeThickness', key: 'reading:1', typed } as SheetAction,
+      { type: 'setScalar', key: 'point', value: { lat: 43.63, lng: -72.13 } },
+      { type: 'setScalar', key: 'accessNote', value: 'By the bend.' },
+    );
+    p = addPostPhotos(
+      p,
+      [
+        photo('by the track', { takenAtMs: T + 30_000, takenAtExact: true }),
+        photo('own', { coord: water }),
+      ],
+      known(p),
+    );
+    expect(onReport(p, 'by the track')?.placement).toBe('track');
+    const steps: SheetAction[] = [
+      { type: 'setScalar', key: 'showPutIn', value: false },
+      { type: 'setScalar', key: 'parkingAreaId', value: 'lot' },
+      { type: 'setScalar', key: 'point', value: undefined },
+    ];
+    for (const step of steps) {
+      p = act(p, step);
+      p = placeAlongTracks(p, known(p));
+      const now = p.reports[0]?.sheet as ReportSheetState;
+      expect(placedUnsaid(now)).toBe('reading:1');
+      expect(now.typedThickness?.['reading:1']?.where).toEqual(where);
+      // So near both ends of the track it has no spot, and the one on the water is the server's to hold back.
+      expect(onReport(p, 'by the track')).toMatchObject({ placeOnMap: false });
+      expect(onReport(p, 'own')).toMatchObject({ coord: water, placeOnMap: true });
+    }
+    // Said, it's in the report, with its place.
+    p = act(p, {
+      type: 'select',
+      field: 'thickness',
+      key: 'reading:1',
+      value: { method: 'told', supportable: false, where },
+    } as SheetAction);
+    const said = p.reports[0]?.sheet as ReportSheetState;
+    expect(placedUnsaid(said)).toBeNull();
+    expect(toReportInput(said)).toMatchObject({
+      iceThickness: { readings: [{ supportable: false, where }] },
+      showPutIn: false,
+      gettingOnNote: null,
+    });
   });
 
   it('one with its own location is on the map at the one spot it has, or off it (D746)', () => {

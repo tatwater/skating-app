@@ -449,6 +449,39 @@ describe('a hidden launch with a line about it, and a photo held back near it', 
   });
 });
 
+describe('a hidden launch, and a spot of the ice that didn’t hold', () => {
+  test('a reader has the spot with its place, and the photo beside it without one', async () => {
+    const w = await world();
+    // On the shore, as a launch is.
+    const shore = { lat: 44.4, lng: -72.5123 };
+    const taken = { lat: 44.4009, lng: -72.5123 };
+    const photoId = await addPhoto(w, { coord: taken });
+    const where = { point: { coord: { lat: 44.4006, lng: -72.512 }, radiusMeters: 25 } };
+    const reportId = await w.t.withIdentity({ subject: 'author' }).mutation(api.reports.create, {
+      waterBodyId: w.waterBodyId,
+      skateEndTime: T0 - 3_600_000,
+      suitability: 'experienced_only',
+      surfaceTags: ['glass'],
+      iceTypes: ['black_ice'],
+      point: shore,
+      showPutIn: false,
+      iceThickness: { readings: [{ method: 'told', supportable: false, where }] },
+      photoIds: [photoId],
+    });
+    const { iceThickness } = (await w.t.run((ctx) => ctx.db.get(reportId))) ?? {};
+    expect(iceThickness?.readings).toMatchObject([{ supportable: false, where }]);
+    for (const subject of OTHERS) {
+      const got = await w.t.withIdentity({ subject }).query(api.reports.get, { reportId });
+      expect(got?.iceThickness).toEqual(iceThickness);
+      const [photo] = await see(w, subject, reportId);
+      expect(photo).toMatchObject({ photoId, placeOnMap: false });
+      expect(photo).not.toHaveProperty('coord');
+    }
+    for (const subject of PRIVILEGED)
+      expect(await see(w, subject, reportId)).toMatchObject([{ coord: taken, placeOnMap: true }]);
+  });
+});
+
 describe('who placed it, from the phone or the browser to the row', () => {
   const upload = async (w: World, sent: Spot & { placeOnMap: boolean }) => {
     const as = w.t.withIdentity({ subject: 'author' });

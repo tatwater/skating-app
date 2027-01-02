@@ -406,6 +406,64 @@ describe('what changing the lake is said to do', () => {
     expect(answersGiven(leftBehind({ mode: 'single' }) as never)).toEqual(['how thick it was']);
   });
 
+  it('a spot with nothing but its place goes with the lake, named, and text beside a place stays', () => {
+    const typed = { mode: 'spot', method: 'estimated', value: '', min: '', max: '', pokes: '' };
+    const where = { sector: 'N' };
+    const left = (over: object) => ({
+      ...report(),
+      sheet: { ...report().sheet, typedThickness: { 'reading:1': { ...typed, where, ...over } } },
+    });
+    const spot = left({}) as never;
+    expect(placesThatGo(spot)).toMatch(/goes: the place of a spot you hadn’t finished\.$/);
+    expect(withoutLake(spot, 'k2').sheet.typedThickness).toBeUndefined();
+    const unread = left({ mode: 'single', value: '3 or so' }) as never;
+    expect(withoutLake(unread, 'k2').sheet.typedThickness).toEqual({
+      'reading:1': { ...typed, mode: 'single', value: '3 or so' },
+    });
+    // The same of one that was on the sheet, its answer since taken off.
+    const emptied = {
+      ...report(),
+      sheet: sheetReducer(report().sheet, {
+        type: 'select',
+        field: 'thickness',
+        key: 'reading:1',
+        value: { method: 'told', where: { sector: 'N' } },
+      }),
+    };
+    expect(placesThatGo(emptied)).toMatch(/goes: the place of a spot you hadn’t finished\.$/);
+    expect(withoutLake(emptied, 'k2').sheet.fields.thickness.chips).toEqual([]);
+  });
+
+  it('names a spot they hadn’t finished, their line and their photos together, and keeps none of their places', () => {
+    const typed = { mode: 'spot', method: 'told', value: '', min: '', max: '', pokes: '' };
+    const base = report(
+      { type: 'setScalar', key: 'showPutIn', value: false },
+      { type: 'setScalar', key: 'point', value: { lat: 43.6, lng: -72.1 } },
+      { type: 'setScalar', key: 'accessNote', value: 'By the bend.' },
+      { type: 'setScalar', key: 'parkingAreaId', value: 'lot' },
+    );
+    const taken = { lat: 43.601, lng: -72.1 };
+    const r = {
+      ...base,
+      photos: [{ ...photo(true), coord: taken, fileCoord: taken }],
+      sheet: {
+        ...base.sheet,
+        typedThickness: { 'reading:1': { ...typed, where: { sector: 'N' } } },
+      },
+    } as never as SheetReport;
+    expect(placesThatGo(r)).toBe(
+      'What was about Mascoma Lake goes: where you got on, where you parked, what you said about getting on, the place of a spot you hadn’t finished, and where your photos are on its map.',
+    );
+    const off = withoutLake(r, 'new');
+    expect(off.sheet).not.toHaveProperty('typedThickness');
+    expect(off.sheet).not.toHaveProperty('spotLine');
+    // The photo's own word stays, for the lake they pick next, and so does the switch.
+    expect(off.photos).toMatchObject([
+      { fileCoord: taken, placeOnMap: false, unplacedByApp: true },
+    ]);
+    expect(off.sheet.scalars.showPutIn).toBe(false);
+  });
+
   it('which of its hazards a sighting was goes too', () => {
     const seen = {
       type: 'open' as const,

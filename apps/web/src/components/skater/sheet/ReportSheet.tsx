@@ -8,7 +8,6 @@ import {
   type DraftPhoto,
   editTried,
   findPhoto,
-  hasUnreadThickness,
   hazardDayRefusal,
   isMinor,
   type PostSheet,
@@ -107,7 +106,7 @@ import { SectionMeter } from './SectionMeter';
 import { StatusSquare } from './SheetPanel';
 import { SheetShare, sheetOffers, sheetShares } from './SheetShare';
 import { SheetWords } from './SheetWords';
-import { SHEET_COLUMN } from './sheetFrame';
+import { SHEET_COLUMN, SHEET_QUESTIONS } from './sheetFrame';
 import { reportPinsOut, sheetHasWork, sheetPinsOut } from './sheetHostModel';
 import { useSheetPhone } from './sheetLayout';
 import {
@@ -129,7 +128,7 @@ import {
   withoutNoLake,
 } from './sheetModel';
 import { useSheetContainer, useSheetSlots } from './sheetSlots';
-import { UNREAD_THICKNESS_POST, unreadThickness } from './ThicknessPanel';
+import { thicknessHolds, toFinish, UNREAD_THICKNESS_POST } from './ThicknessPanel';
 import { UnfinishedHazardDialog } from './UnfinishedHazardDialog';
 import { useUnfinishedHazards } from './unfinishedHazard';
 import { useAccidentSpot } from './useAccidentSpot';
@@ -173,7 +172,7 @@ export const EDIT_CLOSED_WORDS = {
 /** Words beside *Post*, and what makes them old: every box can be read, or the author changes something. */
 interface FootMessage {
   words: string;
-  overWhen: 'read' | { editsPass: number };
+  overWhen: 'finished' | { editsPass: number };
 }
 
 const untilChanged = (words: string): FootMessage => ({
@@ -263,11 +262,11 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     );
     setMessage((said) => {
       if (said === null) return said;
-      const over =
-        said.overWhen === 'read'
-          ? !post.reports.some((r) => hasUnreadThickness(r.sheet))
-          : getAuthorEdits() !== said.overWhen.editsPass;
-      return over ? null : said;
+      if (said.overWhen !== 'finished')
+        return getAuthorEdits() !== said.overWhen.editsPass ? null : said;
+      const holds = post.reports.map((r) => thicknessHolds(r.sheet)).filter((w) => w !== null);
+      if (holds.includes(said.words)) return said;
+      return holds[0] === undefined ? null : { ...said, words: holds[0] };
     });
   }, [post, minute]);
   const footMessage =
@@ -439,7 +438,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   useEffect(() => {
     if (goTo === null || column.current === null) return;
     return 'unread' in goTo
-      ? goToAnswer(unreadThickness(column.current))
+      ? goToAnswer(toFinish(column.current))
       : goToFirstGap(column.current, goTo);
   }, [goTo]);
 
@@ -516,13 +515,17 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
       setMessage(untilChanged(overLimit));
       return;
     }
-    // A thickness nobody could read is on the screen and not in the report: posting would drop it.
+    // A thickness nobody could read is on the screen and not in the report: posting would drop it. So is a
+    // spot they've placed and said nothing else of, which may be one that didn't hold (D748).
     // The open tab's first, so nobody is moved off the one in front of them.
     const unread = sent
       ? undefined
-      : [active, ...ordered].find((r) => r !== undefined && hasUnreadThickness(r.sheet));
+      : [active, ...ordered].find((r) => r !== undefined && thicknessHolds(r.sheet) !== null);
     if (unread !== undefined) {
-      setMessage({ words: UNREAD_THICKNESS_POST, overWhen: 'read' });
+      setMessage({
+        words: thicknessHolds(unread.sheet) ?? UNREAD_THICKNESS_POST,
+        overWhen: 'finished',
+      });
       updateSheet(
         (p) =>
           updateReport(
@@ -764,11 +767,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
             // A tablet held up gives the lake and the day as much room as the questions.
             className="flex w-[29.25rem] max-lg:not-in-data-phone:w-[22rem] shrink-0 flex-col min-h-0 in-data-phone:min-h-fit in-data-phone:w-full in-data-phone:flex-1"
           >
-            <div
-              ref={questions}
-              data-slot="sheet-questions"
-              className="relative flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto px-(--space-6) pt-(--space-5) in-data-phone:overflow-visible in-data-phone:px-(--space-4)"
-            >
+            <div ref={questions} data-slot="sheet-questions" className={SHEET_QUESTIONS}>
               <Notices
                 sent={sentWithNoAnswer(attempt, { sending: posting, offline: !online })}
                 overLimit={sent ? null : overLimit}

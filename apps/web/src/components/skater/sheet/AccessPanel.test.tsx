@@ -20,7 +20,12 @@ import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakes, resetFakes } from '../testMocks';
 import { AccessPanel } from './AccessPanel';
-import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
+import {
+  type ConsoleMode,
+  ConsoleModeProvider,
+  useConsoleMode,
+  useMapQuestion,
+} from './ConsoleMode';
 import type { SheetBody } from './useSheetBody';
 
 vi.mock('convex/react', async () => (await import('../testMocks')).convexReact);
@@ -68,6 +73,24 @@ function InstrumentDone() {
       <output data-testid="mode">{mode?.kind ?? 'none'}</output>
       <output data-testid="pointed">{highlightPinId ?? 'none'}</output>
     </>
+  );
+}
+
+/** A place question of another section's, opened by its button. */
+const ASKED: ConsoleMode = {
+  kind: 'where',
+  label: 'Glass',
+  question: 'Where was the glass?',
+  where: undefined,
+  onChange: () => {},
+};
+function AnotherQuestion() {
+  const [open, setOpen] = useState(false);
+  useMapQuestion(open ? ASKED : null);
+  return (
+    <button type="button" onClick={() => setOpen(true)}>
+      Ask something else
+    </button>
   );
 }
 
@@ -124,6 +147,7 @@ function renderPanel(
     <ConsoleModeProvider instrument={opts.instrument ?? true}>
       <Wrapper />
       <InstrumentDone />
+      <AnotherQuestion />
     </ConsoleModeProvider>,
   );
   return { dispatched, get: () => latest as SheetReport };
@@ -158,6 +182,23 @@ describe('the put-in (§7.1 / D198)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Instrument done' }));
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Choose on the lake' })).toBeInTheDocument();
+  });
+
+  it('leaves the map while its section is folded, and stops asking for a click another question would get', () => {
+    renderPanel();
+    openPutIn();
+    expect(screen.getByTestId('mode')).toHaveTextContent('putIn');
+    const section = screen.getByRole('button', { name: /^Access/ });
+    fireEvent.click(section);
+    expect(screen.getByTestId('mode')).toHaveTextContent('none');
+    fireEvent.click(section);
+    expect(screen.getByTestId('mode')).toHaveTextContent('putIn');
+    fireEvent.click(screen.getByRole('button', { name: 'Somewhere else' }));
+    expect(screen.getByRole('button', { name: /^Click the shore/ })).toBeInTheDocument();
+    // Another question of the sheet opens.
+    fireEvent.click(screen.getByRole('button', { name: 'Ask something else' }));
+    expect(screen.getByTestId('mode')).toHaveTextContent('where');
+    expect(screen.queryByRole('button', { name: /^Click the shore/ })).toBeNull();
   });
 
   it('un-choosing the launch un-places the pin it placed', () => {

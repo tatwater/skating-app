@@ -4,7 +4,9 @@ import {
   type DraftPhoto,
   type FieldValue,
   hazardAnswers,
+  onlyPlaced,
   type PostSheet,
+  placedUnsaid,
   type ReportSheetState,
   type SheetFieldKey,
   type SheetReport,
@@ -15,6 +17,8 @@ import {
   sheetAudience,
   sheetQuality,
   thicknessAnswerTyped,
+  thicknessBoxesUnread,
+  thicknessWaiting,
   unplacedByTheApp,
   type Where,
   withoutStart,
@@ -63,6 +67,7 @@ export function withoutLake(report: SheetReport, idempotencyKey: string): SheetR
     lineFor: _for,
     spotLine: _spotLine,
     placeLine: _placeLine,
+    typedThickness = {},
     ...sheet
   } = report.sheet;
   const {
@@ -92,10 +97,12 @@ export function withoutLake(report: SheetReport, idempotencyKey: string): SheetR
         : withoutPlaces(key as SheetFieldKey, field as ChipField<unknown>),
     ]),
   ) as unknown as ReportSheetState['fields'];
-  const typed = Object.entries(sheet.typedThickness ?? {}).map(([key, { where: _, ...t }]) => [
-    key,
-    t,
-  ]);
+  const typed = Object.entries(typedThickness).flatMap(([key, { where, ...t }]) =>
+    // One that was only its place has nothing left to keep.
+    where !== undefined && !thicknessBoxesUnread(t.mode, t, t.units) && !thicknessWaiting(t)
+      ? []
+      : [[key, t] as const],
+  );
   return {
     ...rest,
     idempotencyKey,
@@ -129,6 +136,8 @@ function withoutPlaces(key: SheetFieldKey, field: ChipField<unknown>): ChipField
   const chips = field.chips.flatMap((chip) => {
     if (chip.tier === 'ghost' && chip.source === 'peer') return [];
     if (key !== 'thickness' && !LOCATED.has(key)) return [chip];
+    // One that was only its place has nothing left to say.
+    if (key === 'thickness' && onlyPlaced(chip.value as Reading)) return [];
     const { where: _where, ...value } = chip.value as { type?: string; where?: Where };
     if (chip.tier !== 'ghost' && value.type !== undefined) {
       if (seen.has(value.type)) return [];
@@ -149,7 +158,7 @@ const hasNumber = (r: Reading) =>
 
 /** The readings given for a spot, or a part of the lake, that they said. */
 const placedReadings = (sheet: ReportSheetState): Reading[] =>
-  selectedValues(sheet, 'thickness').filter((r) => r.where !== undefined);
+  selectedValues(sheet, 'thickness').filter((r) => r.where !== undefined && !onlyPlaced(r));
 
 const list = new Intl.ListFormat('en-US');
 /** The words whose thing is there. */
@@ -216,6 +225,7 @@ function placeAnswers(report: SheetReport): string[] {
     ['where you parked', scalars.parkingAreaId !== undefined],
     ['what you said about getting on', conditions || Boolean(scalars.accessNote || sheet.spotLine)],
     ['which part of the lake you saw things on', parts],
+    ['the place of a spot you hadn’t finished', placedUnsaid(sheet) !== null],
     ['the spot where someone went through', spotOf(report) !== undefined],
     ['your answers about its hazards', Object.keys(hazardAnswers(sheet)).length > 0],
     ['where your photos are on its map', report.photos.some((p) => p.placeOnMap)],

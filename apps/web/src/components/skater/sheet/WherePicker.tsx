@@ -61,7 +61,9 @@ const markTheWater = (meant: string, press: 'click' | 'mark', byName: boolean): 
  * last. A measurement was taken in one place (`measures`): its point and its part lead, and nobody is asked how
  * much. Anywhere, a place nobody can find is said in words.
  *
- * What's been said is the line over all of it, in the same place from the first press to the last.
+ * What's been said is the line over all of it, in the same place from the first press to the last. What a press
+ * took has its room under it from the start: coming in over the chip they pressed, it slid the question's tabs
+ * under its head (D749).
  *
  * The lake that shows is never drawn here: beside the sheet it is the instrument, put into where-mode
  * by the question block around this picker (`WhereCards`), and on a phone it opens over the sheet when
@@ -268,40 +270,54 @@ export function WherePicker({
       aria-label="Where on the lake"
       className="m-0 flex min-w-0 flex-col gap-(--space-2) border-0 p-0"
     >
-      <div data-slot="where-answer" className="flex min-h-9 items-center gap-(--space-2)">
-        {where === undefined && same !== null ? (
-          <SheetChip compact label={same.label} onClick={() => onChange(same.where)} />
-        ) : (
-          <p
-            className={cn(
-              'm-0 min-w-0 flex-1 text-row leading-snug [overflow-wrap:anywhere]',
-              where ? 'font-semibold text-fg' : 'text-fg2',
-            )}
-          >
-            {where === undefined && placing
-              ? 'Click the water where you mean.'
-              : answerSoFar(where, bayNames, axis)}
-          </p>
+      <div
+        className={cn(
+          'flex flex-col gap-(--space-1)',
+          // A measurement is in one place, so there's never *Keep both* to have room for.
+          measures ? 'min-h-15' : 'min-h-18 in-data-phone:min-h-19 pointer-coarse:min-h-19',
         )}
-        {where !== undefined && onAnotherPlace !== undefined ? (
-          <LineButton attr="where-another-place" onClick={onAnotherPlace}>
-            + Another place
-          </LineButton>
-        ) : null}
-      </div>
-      <div role="status" className="empty:hidden">
-        {took !== null ? (
-          <div data-slot="where-took" className="flex items-center gap-(--space-2)">
-            <p className="m-0 min-w-0 flex-1 text-assist leading-snug text-fg1">
-              {movedFromWords(took.where, bayNames, axis, took.onKeepBoth === undefined)}
+      >
+        <div data-slot="where-answer" className="flex min-h-8 items-center gap-(--space-2)">
+          {where === undefined && same !== null ? (
+            <SheetChip compact label={same.label} onClick={() => onChange(same.where)} />
+          ) : (
+            <p
+              className={cn(
+                'm-0 min-w-0 flex-1 text-row leading-snug [overflow-wrap:anywhere]',
+                where ? 'font-semibold text-fg' : 'text-fg2',
+              )}
+            >
+              {where === undefined && placing
+                ? 'Click the water where you mean.'
+                : answerSoFar(where, bayNames, axis)}
             </p>
-            {took.onKeepBoth !== undefined ? (
-              <LineButton attr="where-keep-both" onClick={took.onKeepBoth}>
-                Keep both
-              </LineButton>
-            ) : null}
-          </div>
-        ) : null}
+          )}
+          {where !== undefined && onAnotherPlace !== undefined ? (
+            <LineButton attr="where-another-place" onClick={onAnotherPlace}>
+              + Another place
+            </LineButton>
+          ) : null}
+        </div>
+        <div role="status" className="empty:hidden">
+          {took !== null ? (
+            <div data-slot="where-took" className="flex items-center gap-(--space-2)">
+              <p
+                className={cn(
+                  'm-0 min-w-0 flex-1 text-assist leading-snug text-fg1',
+                  // No longer than the room it has.
+                  measures ? 'line-clamp-1' : 'line-clamp-2',
+                )}
+              >
+                {movedFromWords(took.where, bayNames, axis, took.onKeepBoth === undefined)}
+              </p>
+              {took.onKeepBoth !== undefined ? (
+                <LineButton attr="where-keep-both" onClick={took.onKeepBoth}>
+                  Keep both
+                </LineButton>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </div>
       {measures ? (
         <>

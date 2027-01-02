@@ -8,6 +8,7 @@
  * warning with it (D3). Nobody having said how they saw it reads as on the ice, as everywhere (`seenOffIce`).
  */
 
+import type { ThicknessReadingInput } from './report';
 import type { ThicknessReading } from './reportView';
 import { type ObservedFrom, THICKNESS_SCOPES, type ThicknessScope } from './types';
 import { seenOffIce } from './whenSeen';
@@ -53,6 +54,62 @@ export const addSpotWords = (observedFrom: ObservedFrom | undefined): string | n
     : heldTheirs(observedFrom)
       ? "+ A spot that didn't hold"
       : null;
+
+/**
+ * What pressing that has already said: secondhand there's one answer, it's on the button, and it's what brings
+ * the thin-ice warning, so the spot opens with it chosen (D748). On the ice it's theirs to say which of the two.
+ */
+export const spotSaysFirst = (
+  observedFrom: ObservedFrom | undefined,
+): { method: 'told'; supportable: boolean } | null => {
+  const [only, ...others] = heldChoices(observedFrom);
+  return only === undefined || others.length > 0 ? null : { method: 'told', supportable: only };
+};
+
+/**
+ * Does a spot say only what its button did, with no place either? Then it's as good as blank: the same button
+ * again adds no second one, and the other button makes it a measurement instead (D748).
+ */
+export const onlySaysFirst = (
+  observedFrom: ObservedFrom | undefined,
+  reading: ThicknessReadingInput,
+): boolean => {
+  const first = spotSaysFirst(observedFrom);
+  return (
+    first !== null &&
+    reading.method === first.method &&
+    reading.supportable === first.supportable &&
+    onlyHeld(reading) &&
+    reading.where === undefined &&
+    reading.coord === undefined &&
+    reading.note === undefined
+  );
+};
+
+/**
+ * Is the one chosen kept until the other is, on a spot with no number (D502)? It's all such a spot says. With
+ * only the one answer there's no other to go to, so pressing it takes it off (D748), unless it isn't one they
+ * could give again from here: a slip would lose a spot that didn't hold.
+ */
+export const heldStays = (
+  observedFrom: ObservedFrom | undefined,
+  { method }: Omit<NonNullable<Parameters<typeof heldChoices>[1]>, 'supportable'> = {},
+): boolean => heldChoices(observedFrom, { ...(method ? { method } : {}) }).length !== 1;
+
+/** On a spot whose place they've given and not whether it held. */
+export const spotUnsaidWords = (
+  observedFrom: ObservedFrom | undefined,
+  method?: ThicknessReading['method'],
+): string =>
+  heldChoices(observedFrom, { ...(method ? { method } : {}) }).length === 0
+    ? 'This spot isn’t on your report yet. Give it a number, or remove it.'
+    : heldTheirs(observedFrom, method)
+      ? 'Now say if it held them. This spot isn’t on your report until you do.'
+      : 'Now say if it held you. This spot isn’t on your report until you do.';
+
+/** What *Post* says while a reading has its place and nothing else (core `placedUnsaid`). */
+export const PLACED_UNSAID_POST =
+  'One of your spots has a place, but doesn’t say how the ice was there. Finish it or remove it, then try again.';
 
 /** What the readings may be said of: off the ice, never everywhere they tested. */
 export const scopeChoices = (observedFrom: ObservedFrom | undefined): readonly ThicknessScope[] =>

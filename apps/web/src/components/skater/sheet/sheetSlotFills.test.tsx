@@ -148,7 +148,12 @@ vi.mock('./InstrumentMap', async () => {
 import { BOARD_NOON } from '@/test/boardNow';
 import { HazardSheetHost } from '../actions/HazardSheetHost';
 import { AnotherReport, addAnotherVisit, addDifferentLake } from './AnotherReport';
-import { ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
+import {
+  type ConsoleMode,
+  ConsoleModeProvider,
+  useConsoleMode,
+  useMapQuestion,
+} from './ConsoleMode';
 import { GooglePhotosSlot, missedWords } from './GooglePhotos';
 import {
   GPX_READ_MS,
@@ -1854,10 +1859,18 @@ describe('PhotoTileMenu', () => {
     return null;
   }
 
+  /** A question left open in another section, which the map beside the sheet is answering. */
+  const ASKED: ConsoleMode = { kind: 'putIn', onPickPin: () => {}, onPickShore: () => {} };
+  function OpenQuestion() {
+    useMapQuestion(ASKED);
+    return null;
+  }
+
   function mount(
     post: PostSheet,
     onMode: (kind: string | null) => void = () => {},
     instrument = true,
+    asked = false,
   ) {
     setSheet(post);
     const photo = post.reports[0]?.photos[0] as never;
@@ -1870,6 +1883,7 @@ describe('PhotoTileMenu', () => {
             trigger={<span>1</span>}
           />
           <ModeProbe onMode={onMode} />
+          {asked ? <OpenQuestion /> : null}
         </SheetContainerProvider>
       </ConsoleModeProvider>,
     );
@@ -1974,6 +1988,36 @@ describe('PhotoTileMenu', () => {
       placeOnMap: true,
       placement: 'hand',
     });
+  });
+
+  it.each([
+    ['placed', () => twoLakesWithPhoto(), 'Place it on the lake'],
+    ['moved', () => trackPlaced(), 'Move it on the map'],
+  ])(
+    'beside an open question, a photo is %s and the map goes back to the question (D749)',
+    async (_, post, name) => {
+      mount(post(), undefined, true, true);
+      expect(lastMode).toBe(ASKED);
+      await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name }));
+      const mode = lastMode as ConsoleMode | null;
+      if (mode?.kind !== 'place') throw new Error('expected the place mode');
+      act(() => mode.onPlace({ lat: 43.61, lng: -72.16 }));
+      expect(lastMode).toBe(ASKED);
+      let sheet: PostSheet | null = null;
+      render(<SheetProbe onSheet={(p) => (sheet = p)} />);
+      expect((sheet as PostSheet | null)?.reports[0]?.photos[0]).toMatchObject({
+        coord: { lat: 43.61, lng: -72.16 },
+        placeOnMap: true,
+      });
+    },
+  );
+
+  it('beside an open question, taking a photo off leaves the map with the question', async () => {
+    mount(trackPlaced(), undefined, true, true);
+    await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Take it off the map' }));
+    expect(lastMode).toBe(ASKED);
   });
 
   it('takes a placed photo off the map, keeping it on the report', async () => {

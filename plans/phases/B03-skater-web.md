@@ -3940,6 +3940,68 @@ chips it had (`offers`), and one that doesn't say only changes the ones there we
 **Not done.** *R85*'s other half, the pole test. ***Getting there* still doesn't list the spots from reports** where a lake has a launch:
 they'd need cards with no photos, problems or answers. **Not tried:** a real phone.
 
+### 8.63 A spot that's never lost (2027-01-01)
+
+What the browser check of §8.61 found, on both screens. Web, core and the phone app; the server isn't touched, nothing stored changes
+shape, and there's nothing to run. Decisions: D748, D749.
+
+| | Before | Now |
+| --- | --- | --- |
+| **"+ A spot that didn't hold", its place, *Post*** | posted without the spot or its warning | the spot and its warning go out |
+| **On the ice, a spot with its place and no answer** | posted without it, and nothing said | the card says so, and *Post* stops and goes to it |
+| **The line after a change of how they saw it** | "Did it hold them? no longer says Held them" | "Did it hold you? no longer says Held me" |
+| **The same line, with the thickness alone** | "your thickness no longer says…" | "Your thickness no longer says…" |
+| **The question's head, on a desk** | 20 px down from the top, with a row showing over it and the first answers under it | against the top |
+| **The cards' tabs, once "Moved from…" shows** | under the head, on a phone | where they were |
+| **Two places open at once, and *Done* on one** | the map with neither | the map with the other |
+| **Told of thin ice** | "…help people see what you were set up for", "What did you have with you?" | "…they're about whoever was out there", "What did they have with them?" |
+
+**What the build found.**
+- **The lost spot is from D502** (2026-12-23, #327), and #429 made it likelier: secondhand the button now says that the ice didn't hold, so
+  there was nothing to tell them it hadn't been said.
+- **The place was only in the card.** A new reading has no chip until it says something, so its place waited in the component, and went with
+  it. It's in the sheet now, beside what's typed and can't be read (`typedThickness`), and `placedUnsaid` says which one waits.
+- **The phone app asks where only once there's a reading**, so the spot was lost there only by *Didn't hold me*, its place, *A number*, and
+  the answer taken off. It's kept, and *Post* refuses it.
+- **From shore nobody can say that it held**, so a spot carried there from *On the ice* asks for a number instead, or to be removed.
+  One that didn't hold stays, and a press there no longer takes it off: nobody could have said it again.
+- **The 20 px was the questions' own padding**, which a sticky head stops under. It's a thing in the box now, and scrolls away.
+- **Each question took the map by its kind**, so closing one where question put down the other's. A question holds the map by itself
+  (`useMapQuestion`), which *Where did you get on?* goes by too. A photo placed with a question open gives the map back to it.
+
+**With the founder:** the words, in the pull request; and a blank line's room under a place's answer, 36 px on a phone.
+
+**What it left.** The report's page says "southeast part" where the form says "southeast side". D554 would allow *side* there, since the page
+has the lake's shape, but the words are made in `ReportPanel.tsx`, which another change has open. The name of the part on the ring can print
+over the lake's own labels.
+
+**Not tried:** a signed-in app, or a real phone.
+
+### 8.64 What changed in the terms (2027-01-01)
+
+Since the terms became version 2027-01-01, everybody with an account is stopped at *Read the terms* with nothing saying why. Web and
+phone; the server and what's stored don't change. Decision: D753, which has every line.
+
+| Who | Before | Now |
+| --- | --- | --- |
+| **Agreed to the version before** | the page a newcomer sees | "The terms have changed since you agreed to them. What's new: lake camera video comes from YouTube, so by using Gli you also agree to YouTube's terms." |
+| **Skipped versions** | the same | the first sentence, then "The main changes:" and a line for each version since theirs, newest first |
+| **A newcomer, an emptied account that came back, no version on the profile, or one the app doesn't know** | the same | the same |
+
+It's under the heading and above the line about the checkbox, so a screen reader says it before the terms. On a phone it scrolls off with
+the page.
+
+**What the build found.**
+- **There's no flash, because the way in waits.** Both apps hold the page until the profile has loaded, so the first frame has the line
+  or never will.
+- **An acceptance reaches the profile before its own answer does.** The line is read from the profile as it was before *Record
+  acceptance*, so it doesn't vanish from above the terms in the moment before the receipt.
+- **The terms scrolled sideways on a narrow phone at larger text**, from before this. The address of YouTube's terms had nowhere to
+  break: 392 px of page on a 320 px phone at 150%. A word longer than its line breaks now, here and on the terms' public page, and so
+  does the line that says it's the end. The terms' words don't change.
+
+**Tried** signed in, on the web at a desk's size and a phone's, before the last of the words. **Not tried:** a real phone. The phone app has no tests that draw a screen; the rule it shares with the web is core's.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
