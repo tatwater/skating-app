@@ -8,8 +8,8 @@
  */
 
 import type { MultiPolygon, Polygon } from 'geojson';
-import { type LaunchLandmark, resolvePutInName } from './access';
 import { distanceToShorelineMeters, haversineMeters, type LatLng } from './geometry';
+import { ONE_LOT } from './launchNames';
 import { putInOnShore } from './pinPlacement';
 import { DEFAULT_PUTIN_MERGE_METERS } from './putIn';
 
@@ -31,13 +31,24 @@ const UNLISTED = 'unlisted:';
 /** Is this one of these, and not a launch the lake has? */
 export const isUnlistedPutIn = (id: string): boolean => id.startsWith(UNLISTED);
 
+/** It was placed from one of these, and the server keeps a spot on the shore where it is. */
+const SAME_SPOT_M = 2;
+
+/** "Parking lot" and "North side parking" after another word. A bay or a town keeps its capital. */
+const midSentence = (called: string): string =>
+  called.replace(/^(?:Parking|(?:North|South)(?:east|west)?|East|West)(?= lot\b| side )/, (word) =>
+    word.toLowerCase(),
+  );
+
+/** The shore by a lot. One told from another by a place says "by" already. */
+const beside = (called: string, named: boolean): string =>
+  called.includes(', by ') ? called : `By ${named ? called : `the ${midSentence(called)}`}`;
+
 /** The one standing where a report's spot is, so it reads as chosen. */
 export function unlistedAt<P extends { coord: LatLng }>(
   spots: readonly P[],
   point: LatLng | undefined,
 ): P | undefined {
-  // It was placed from one of these, and the server keeps a spot on the shore where it is.
-  const SAME_SPOT_M = 2;
   return point === undefined
     ? undefined
     : spots.find((spot) => haversineMeters(spot.coord, point) <= SAME_SPOT_M);
@@ -48,11 +59,15 @@ export function unlistedPutIns({
   putIns,
   parking,
   outline,
-  interiorPoint,
-  landmarks = [],
+  own,
 }: {
   /** What the map marks (`putIns.listForBody`). Only its spots from reports are read. */
-  markers: readonly { cluster?: true | undefined; coord: LatLng }[];
+  markers: readonly {
+    cluster?: true | undefined;
+    coord: LatLng;
+    called?: string | undefined;
+    reportCount?: number | undefined;
+  }[];
   /** The launches the lake has. */
   putIns: readonly { coord: LatLng; parkingAreaId?: string | undefined }[];
   /** `shoreOffered: false` is the server's word that a launch there is off the list for a reason. */
@@ -60,25 +75,25 @@ export function unlistedPutIns({
     id: string;
     coord: LatLng;
     name?: string | undefined;
+    /** What it's called beside the others (`parkingNames`). */
+    called?: string | undefined;
     shoreOffered?: false | undefined;
   }[];
   outline: Polygon | MultiPolygon | null;
-  interiorPoint: LatLng | undefined;
-  landmarks?: readonly LaunchLandmark[];
+  /**
+   * Where a report that's being edited says they got on. A spot marked from that report alone is their own, and
+   * to them it's no launch with a name: it's the spot they placed.
+   */
+  own?: LatLng | undefined;
 }): UnlistedPutIn[] {
   const near = (coord: LatLng, others: readonly { coord: LatLng }[]) =>
     others.some((other) => haversineMeters(coord, other.coord) <= DEFAULT_PUTIN_MERGE_METERS);
-  const fromReports = markers.flatMap(({ cluster, coord }) =>
-    cluster !== true
+  const theirs = (coord: LatLng) => own !== undefined && haversineMeters(coord, own) <= SAME_SPOT_M;
+  const fromReports = markers.flatMap(({ cluster, coord, called, reportCount }) =>
+    cluster !== true || (reportCount === 1 && theirs(coord))
       ? []
-      : [
-          {
-            id: `${UNLISTED}${coord.lat},${coord.lng}`,
-            coord,
-            // As the map calls it.
-            name: resolvePutInName(undefined, coord, interiorPoint, landmarks) ?? 'Put-in',
-          },
-        ],
+      : // As the map calls it.
+        [{ id: `${UNLISTED}${coord.lat},${coord.lng}`, coord, name: called ?? 'Put-in' }],
   );
   if (outline === null) return fromReports;
   const served = new Set(putIns.map((p) => p.parkingAreaId));
@@ -91,11 +106,11 @@ export function unlistedPutIns({
     if (distanceToShorelineMeters(lot.coord, outline) > LOT_AT_SHORE_M) continue;
     const coord = putInOnShore(lot.coord, outline);
     if (coord === null || near(coord, putIns) || near(coord, spots)) continue;
-    const name = lot.name?.trim();
+    const called = lot.called ?? lot.name?.trim() ?? ONE_LOT;
     spots.push({
       id: `${UNLISTED}${lot.id}`,
       coord,
-      name: name ? `By ${name}` : 'By the parking lot',
+      name: beside(called, Boolean(lot.name?.trim())),
     });
   }
   return spots;

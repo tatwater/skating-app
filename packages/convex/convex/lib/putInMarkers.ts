@@ -4,10 +4,17 @@
  * `putIns.ts` (whose imports reach `lib/audit.ts`, which calls that writer).
  */
 
-import { clusterPutIns, haversineMeters, type LatLng, snapToEdge } from '@skating/core';
+import {
+  clusterPutIns,
+  haversineMeters,
+  type LatLng,
+  launchPlaces,
+  snapToEdge,
+} from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
+import { launchToName } from './putInNames';
 import { HIDE_SUPPRESS_METERS, isSuppressed } from './putInSuppression';
 import { takeCappedResult } from './scan';
 
@@ -52,6 +59,11 @@ interface PutInMarkerFields {
    * nothing to be named after.
    */
   name?: string;
+  /**
+   * What it's called everywhere it's said (`lib/putInNames.ts`): `name`, or where it is, told apart from any
+   * other here that would be called the same. Set by `putIns.listForBody` alone.
+   */
+  called?: string;
   reportCount?: number;
   /**
    * When somebody was last known to get on the ice here — the newest `skateEndTime` among the reports
@@ -182,10 +194,15 @@ export async function putInMarkersForBody(
 
   const polygon = body.polygon as unknown as Polygon | MultiPolygon;
   const markers: PutInMarker[] = [];
+  // Launches yards apart are one place to get on, and one of them stands for it: the one the lake's own list
+  // and its names go by too (core `launchPlaces`), so the map and the list never pick different docks.
+  const shown = stored.filter((r) => !isSuppressed(r.coord, hidden));
+  const places = launchPlaces(shown.map(launchToName));
+  const stands = (row: Doc<'putIns'>) => places.get(row._id) === row._id;
 
   // Official markers first (priority styling), unless a hidden coord suppresses them.
   for (const o of official) {
-    if (!isSuppressed(o.coord, hidden)) {
+    if (stands(o)) {
       markers.push({
         coord: o.coord,
         source: 'official',
@@ -202,8 +219,7 @@ export async function putInMarkersForBody(
   // `official` nor `derived`, so the 3,588 launches the access ETL imported would be invisible on the
   // map while the drawer happily described them.
   for (const row of osm) {
-    if (isSuppressed(row.coord, hidden)) continue;
-    if (markers.some((m) => haversineMeters(m.coord, row.coord) <= HIDE_SUPPRESS_METERS)) continue;
+    if (!stands(row)) continue;
     markers.push({
       coord: row.coord,
       source: 'osm',
@@ -217,8 +233,7 @@ export async function putInMarkersForBody(
   // skater's, `lib/contentPurge`). Same suppression and same official-wins rule as a live cluster;
   // they simply have no report left to be recomputed from.
   for (const row of persisted) {
-    if (isSuppressed(row.coord, hidden)) continue;
-    if (markers.some((m) => haversineMeters(m.coord, row.coord) <= HIDE_SUPPRESS_METERS)) continue;
+    if (!stands(row)) continue;
     // `createdAt` is the honest answer for a stored row: it's when the marker was written down, and
     // for the legacy preservation rows that's the sweep that wrote them rather than the skate. It
     // overstates the age by less than it would understate it by claiming nothing.

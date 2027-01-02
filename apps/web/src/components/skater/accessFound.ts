@@ -1,5 +1,10 @@
 import type { api } from '@skating/convex/api';
-import { ACCESS_KEPT_BACK_STAFF, ACCESS_REASON_LABELS, type AccessReason } from '@skating/core';
+import {
+  ACCESS_KEPT_BACK_STAFF,
+  ACCESS_REASON_LABELS,
+  type AccessReason,
+  ONE_LOT,
+} from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
 type ReportAccess = NonNullable<FunctionReturnType<typeof api.accessAlerts.forReport>>;
@@ -12,17 +17,16 @@ export interface AccessFound {
 
 /**
  * The lot they parked at, when they said nothing of how it was. Just that they parked there: a lot
- * with nothing said of it isn't one with nothing wrong (D3). One with no name is told by
- * where it is (`lotSpot`), as it was when they picked it.
+ * with nothing said of it isn't one with nothing wrong (D3). One with no name of its own is `called` what the
+ * lake's list and the report's form call it.
  */
 export function parkedLine(
   view: Pick<ReportAccess, 'parkedAt'>,
-  spot: string | null = null,
+  called?: string | undefined,
 ): string | null {
   if (view.parkedAt === undefined) return null;
-  const { name } = view.parkedAt;
-  if (name === null && spot !== null) return `Parked at the lot ${spot}`;
-  return `Parked at ${name ?? 'one of the lake’s lots'}`;
+  if (called === ONE_LOT) return 'Parked at the parking lot';
+  return `Parked at ${view.parkedAt.name ?? called ?? 'one of the lake’s lots'}`;
 }
 
 /** The launch they got on at, by its name. */

@@ -12,11 +12,14 @@
  */
 
 import {
+  BAY_NAMES_MAX_SQM,
   canMakeOfficial,
   distanceToPolygonMeters,
+  type LatLng,
   MAX_PUT_IN_NAME_LENGTH,
   OPERATOR_PUT_IN_SNAP_MAX_M,
   snapToEdge,
+  subAreaForPutIn,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -27,6 +30,7 @@ import { composed, writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { refreshBodyLibrary } from './lib/bodyLibrary';
 import { type PutInMarker, putInMarkersForBody } from './lib/putInMarkers';
+import { LakeNames } from './lib/putInNames';
 import { isSuppressed } from './lib/putInSuppression';
 import { activateOnEvidence } from './lib/standing';
 import { UNDO_POLICY } from './lib/undoPolicy';
@@ -39,7 +43,7 @@ export {
   putInMarkersForBody,
 } from './lib/putInMarkers';
 
-import { resolveSubAreaForPutIn } from './subAreas';
+import { resolveSubAreaForPutIn, stampCandidates } from './subAreas';
 
 // The suppression rule itself lives in `lib/putInSuppression` (so `subAreas` can apply it without a
 // module cycle); re-exported here because this is where readers of put-ins look for it.
@@ -60,9 +64,37 @@ export const listForBody = query({
   handler: async (ctx, { waterBodyId }): Promise<PutInMarker[]> => {
     const body = await ctx.db.get(waterBodyId);
     if (!body) return [];
-    return putInMarkersForBody(ctx, body);
+    return named(ctx, body, await putInMarkersForBody(ctx, body));
   },
 });
+
+/** The markers, each with what it's called: by the one rule the lake's list and its reports go by (D756). */
+async function named(
+  ctx: QueryCtx,
+  body: Doc<'waterBodies'>,
+  markers: PutInMarker[],
+): Promise<PutInMarker[]> {
+  if (markers.length === 0) return markers;
+  const lake = new LakeNames(ctx, body._id, body.interiorPoint);
+  const { names } = await lake.launches();
+  const spots = markers.filter((m) => m.cluster === true);
+  const bays = spots.length === 0 ? [] : await stampCandidates(ctx, body._id);
+  const spotId = ({ lat, lng }: LatLng) => `${lat},${lng}`;
+  const spotNames = await lake.spots(
+    spots.map(({ coord }) => {
+      const bay = subAreaForPutIn(coord, bays);
+      return {
+        id: spotId(coord),
+        coord,
+        ...(bay !== null && bay.surfaceAreaSqM <= BAY_NAMES_MAX_SQM ? { bay: bay.name } : {}),
+      };
+    }),
+  );
+  return markers.map((m) => {
+    const called = m.cluster === true ? spotNames.get(spotId(m.coord)) : names.get(m.id);
+    return called === undefined ? m : { ...m, called };
+  });
+}
 
 /**
  * Admin/moderator: add an `official` put-in marker (accurate, priority styling). Writes a

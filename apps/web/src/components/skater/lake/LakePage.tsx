@@ -6,6 +6,7 @@ import {
   directionsUrl,
   isActive,
   isLeaving,
+  launchesToList,
   standingOf,
   waterBodyDisplayName,
 } from '@skating/core';
@@ -343,7 +344,6 @@ function TabBody({
       return (
         <AccessTab
           waterBodyId={lake._id}
-          outline={lake}
           {...(subAreaId !== undefined ? { subAreaId } : {})}
           onReportProblem={() => nav.push(nav.with({ act: 'access-problem' }))}
         />
@@ -418,7 +418,7 @@ function ConnectedHeader({
   });
 
   const target = access
-    ? chooseAccessTarget(access.putIns, access.parking, new Set(access.blockedIds))
+    ? chooseAccessTarget(launchesToList(access.putIns), access.parking, new Set(access.blockedIds))
     : null;
   const fallback = !target && legacy && legacy.length > 0 ? legacy[0] : null;
   const coord = target?.coord ?? fallback?.coord;

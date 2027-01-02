@@ -5,9 +5,11 @@ import {
   type FeedCardData,
   type HazardType,
   type LatLng,
+  launchesToOffer,
   type PassableHazard,
   type SectorFrame,
   type SheetLandmark,
+  type SheetReport,
   type SilhouetteData,
   type SunTimes,
   sectorFrame,
@@ -96,8 +98,14 @@ function useStillWaiting(on: boolean, waterBodyId: string | undefined): boolean 
  * the offline cache underneath: the outline (`waterBodies.get`, else the body cache the drawer
  * fills on every view), the bays, the launches and lots, the live hazards, the recent cards. A
  * body-less sheet (a capture the cache could not name) gets `null`.
+ *
+ * `editing` is a report that's up: the spot its author placed is marked on the lake's map by now, and to them
+ * it's no launch with a name (`unlistedPutIns`).
  */
-export function useSheetBody(waterBodyId: string | undefined): SheetBody | null {
+export function useSheetBody(report: SheetReport | undefined, editing: boolean): SheetBody | null {
+  const { waterBodyId, scalars } = report?.sheet ?? {};
+  const putInId = scalars?.putInId;
+  const own = editing && putInId === undefined ? scalars?.point : undefined;
   const skip = waterBodyId === undefined;
   const bodyResult = useQuery(
     api.waterBodies.get,
@@ -148,13 +156,7 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
   // By itself, since it measures every lot against the whole outline: on a big lake the hazards, the cards and
   // the clock arriving mustn't each ask for it again.
   const spots = useMemo(() => {
-    if (
-      waterBodyId === undefined ||
-      access === undefined ||
-      markers === undefined ||
-      landmarkRows === undefined
-    )
-      return [];
+    if (waterBodyId === undefined || access === undefined || markers === undefined) return [];
     const body = bodyResult?.available ? bodyResult.body : null;
     return unlistedPutIns({
       markers,
@@ -163,10 +165,9 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
       outline:
         (body?.polygon as unknown as Polygon | MultiPolygon | undefined) ??
         cachedBodyPolygon(waterBodyId),
-      interiorPoint: (body?.interiorPoint ?? undefined) as LatLng | undefined,
-      landmarks: landmarkRows,
+      own,
     }).map((spot) => ({ ...spot, kind: 'putIn' as const }));
-  }, [waterBodyId, bodyResult, access, markers, landmarkRows]);
+  }, [waterBodyId, bodyResult, access, markers, own]);
 
   return useMemo(() => {
     if (waterBodyId === undefined) return null;
@@ -218,7 +219,7 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
           polygon: b.polygon as unknown as Polygon | MultiPolygon,
         })),
       landmarks: landmarkRows ?? [],
-      putIns: (access?.putIns ?? []).map((p) => ({
+      putIns: launchesToOffer(access?.putIns ?? [], putInId).map((p) => ({
         id: p.id,
         coord: p.coord,
         name: p.name ?? 'Launch',
@@ -228,7 +229,7 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
       parking: (access?.parking ?? []).map((lot) => ({
         id: lot.id,
         coord: lot.coord,
-        name: lot.name ?? 'Parking',
+        name: lot.called,
         kind: 'parking' as const,
       })),
       hazards,
@@ -244,6 +245,7 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
     bays,
     landmarkRows,
     access,
+    putInId,
     spots,
     hazardRows,
     recent,

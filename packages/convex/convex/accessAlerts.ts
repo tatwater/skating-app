@@ -90,7 +90,7 @@ import { lakeClock } from './lib/lakeTimeZone';
 import { lotServesBody } from './lib/lots';
 import { enqueueModeratorDecision } from './lib/notificationQueue';
 import { ownContentRefusal } from './lib/ownContent';
-import { type LaunchLandmarks, launchNameOf } from './lib/putInNames';
+import { type LaunchNamesRead, launchNameOf, launchNamesRead } from './lib/putInNames';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
 import { accessNoteOf, alertsOfReport, keepsPutInBack, pinnedEver } from './lib/reportAccess';
 import { canSeePutIn, getViewableReport } from './lib/reportVisibility';
@@ -1090,12 +1090,12 @@ export const forReport = query({
     // What they wrote of a spot they placed by hand, which no alert holds (D742).
     const line = report.gettingOnNote?.trim();
     if (alerts.length === 0 && !parked && !gotOn && !line) return null;
-    const landmarks: LaunchLandmarks = new Map();
+    const names = launchNamesRead();
     const places = new Map<string, { name: string; reasons: string[] }>();
     for (const alert of alerts) {
       const id = alert.parkingAreaId ?? alert.putInId ?? '';
       const place = places.get(id) ?? {
-        name: await alertPlaceName(ctx, alert, landmarks),
+        name: await alertPlaceName(ctx, alert, names),
         reasons: [],
       };
       if (!place.reasons.includes(alert.reason)) place.reasons.push(alert.reason);
@@ -1106,7 +1106,7 @@ export const forReport = query({
       notes: [
         ...new Set([...alerts.flatMap((alert) => alert.note ?? []), ...(line ? [line] : [])]),
       ],
-      ...(gotOn ? { gotOnAt: { name: (await launchName(ctx, launch, landmarks)) ?? null } } : {}),
+      ...(gotOn ? { gotOnAt: { name: (await launchName(ctx, launch, names)) ?? null } } : {}),
       ...(parked ? { parkedAt: { id: lot._id, name: lot.name?.trim() || null } } : {}),
       ...(report.showPutIn === false ? { hidden: true as const } : {}),
     };
@@ -1184,7 +1184,7 @@ export const mayTakeBack = query({
 async function alertPlaceName(
   ctx: QueryCtx,
   alert: Doc<'accessAlerts'>,
-  landmarks: LaunchLandmarks,
+  names: LaunchNamesRead,
 ): Promise<string> {
   if (alert.parkingAreaId !== undefined) {
     const lot = await ctx.db.get(alert.parkingAreaId);
@@ -1192,17 +1192,17 @@ async function alertPlaceName(
   }
   const putIn = alert.putInId === undefined ? null : await ctx.db.get(alert.putInId);
   if (putIn?.status !== 'visible') return 'The launch';
-  return (await launchName(ctx, putIn, landmarks)) ?? 'The launch';
+  return (await launchName(ctx, putIn, names)) ?? 'The launch';
 }
 
 /** What a launch is called: its own name, or where on its lake it is. */
 async function launchName(
   ctx: QueryCtx,
   putIn: Doc<'putIns'>,
-  landmarks: LaunchLandmarks,
+  names: LaunchNamesRead,
 ): Promise<string | undefined> {
   const body = await ctx.db.get(putIn.waterBodyId);
-  return launchNameOf(ctx, putIn, body?.interiorPoint, landmarks);
+  return launchNameOf(ctx, putIn, body?.interiorPoint, names);
 }
 
 /**

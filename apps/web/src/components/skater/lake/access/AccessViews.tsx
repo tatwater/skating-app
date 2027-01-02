@@ -770,8 +770,8 @@ export function DerivedPutInCard({
   onDirections: () => void;
 } & Container) {
   return (
-    <CardFrame label="Where skaters put in">
-      <CardHead name="Where skaters put in" sub={model.sub} />
+    <CardFrame label={model.name}>
+      <CardHead name={model.name} sub={model.sub} />
       <DirectionsLink directions={model.directions} onOpen={onDirections} container={container} />
     </CardFrame>
   );

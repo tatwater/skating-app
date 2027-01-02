@@ -4,15 +4,32 @@ import {
   type NearPlace,
   nearestFirst,
   type OfferedOrder,
+  type SheetReport,
 } from '@skating/core';
 import { useMemo } from 'react';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 import { middleOf } from './instrumentFeatures';
-import { type SheetBody, UNNAMED_LAUNCH } from './useSheetBody';
+import { type SheetBody, UNNAMED_LAUNCH, useSheetBody } from './useSheetBody';
 
-/** A lake as a report has it: with the bay it was found by, where it was. */
-export const useFromBay = (body: SheetBody | null, bayId: string | undefined): SheetBody | null =>
-  useMemo(() => (body === null || bayId === undefined ? body : { ...body, bayId }), [body, bayId]);
+/**
+ * A report's lake, as the report has it: with the bay it was found by, and where it says they got on. `editing`
+ * is a report that's up, whose own spot the lake's map marks by now.
+ */
+export function useReportLake(
+  report: Pick<SheetReport, 'sheet' | 'bayId'> | undefined,
+  editing: boolean,
+): SheetBody | null {
+  const { waterBodyId, scalars } = report?.sheet ?? {};
+  const body = useSheetBody(waterBodyId, undefined, {
+    putInId: scalars?.putInId,
+    ...(editing && scalars?.putInId === undefined ? { own: scalars?.point } : {}),
+  });
+  const bayId = report?.bayId;
+  return useMemo(
+    () => (body === null || bayId === undefined ? body : { ...body, bayId }),
+    [body, bayId],
+  );
+}
 
 /**
  * The bay a sheet is about the lake from: the one they found the lake by in its search, else the one whose

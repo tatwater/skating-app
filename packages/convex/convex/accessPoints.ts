@@ -44,6 +44,7 @@ import {
   LOT_AT_SHORE_M,
   MAX_ACCESS_PHOTOS,
   nameTooLong,
+  ONE_LOT,
   ORS_FOOT_HIKING_URL,
   type OrsRouteResponse,
   orsFootHikingBody,
@@ -54,7 +55,6 @@ import {
   plausibleApproach,
   requiresHikeInAssertion,
   resolveApproachKind,
-  resolvePutInName,
   straightLineApproach,
   thinPath,
 } from '@skating/core';
@@ -85,7 +85,6 @@ import { resolveSurvivor } from './lib/bodies';
 import { linkAuditRow, queueLibraryRefresh, refreshBodyLibrary } from './lib/bodyLibrary';
 import { ACCESS_ALERT_TARGETS, ACCESS_AMENITIES, APPROACH_KINDS } from './lib/enums';
 import { listedBodiesNearCoord } from './lib/geoNear';
-import { liveLandmarksForBody } from './lib/landmarkRows';
 import {
   assertOwnedPhotos,
   PHOTO_HELD_DETACH,
@@ -93,6 +92,7 @@ import {
   photoVisible,
   resolvePhotoUrls,
 } from './lib/photoAccess';
+import { LakeNames } from './lib/putInNames';
 import { DOC_MAX, readInWaves } from './lib/readBudget';
 import { activateOnEvidence } from './lib/standing';
 import { latLng, literals } from './lib/validators';
@@ -1236,9 +1236,22 @@ export const accessForBody = query({
       .query('putIns')
       .withIndex('by_water_body', (q) => q.eq('waterBodyId', waterBodyId))
       .take(MAX_PUT_IN_ROWS_SCANNED);
-    const listed = visibleAfterHides(rows).filter(
+    const visible = visibleAfterHides(rows).filter(
       (r) => bayPolygon === null || r.subAreaId === bay?._id,
     );
+    // What each is called, and which one stands for a row of docks yards apart (D756). Those that stand come
+    // first, so a marina's twenty docks don't crowd the rest of the lake's launches out of the answer.
+    const lake = new LakeNames(ctx, waterBodyId, body.interiorPoint);
+    const { names, places } = await lake.launches(rows);
+    const shownIds = new Set<string>(visible.map((r) => r._id));
+    const standsFor = (r: Doc<'putIns'>) => {
+      const id = places.get(r._id);
+      return id === undefined || id === r._id || !shownIds.has(id) ? undefined : id;
+    };
+    const listed = [
+      ...visible.filter((r) => standsFor(r) === undefined),
+      ...visible.filter((r) => standsFor(r) !== undefined),
+    ];
     const live = listed.slice(0, MAX_ACCESS_ROWS_PER_BODY);
     // ── The lots our put-ins actually reference, resolved BY ID before anything else ──────────────
     //
@@ -1288,9 +1301,20 @@ export const accessForBody = query({
       unsaid.some(
         (r) => haversineMeters(lot.coord, r.coord) <= LOT_AT_SHORE_M + DEFAULT_PUTIN_MERGE_METERS,
       );
-    const parking = [...referenced.values()].map((lot) =>
-      suppressed(lot) ? { ...lot, shoreOffered: false as const } : lot,
+    const calledLots = await lake.parking(
+      [...referenced.values()].map((lot) => ({
+        id: lot.id,
+        coord: lot.coord,
+        name: lot.name,
+        bayId: live.find((r) => r.parkingAreaId === lot.id && r.subAreaId !== undefined)?.subAreaId,
+      })),
     );
+    const parking = [...referenced.values()].map((lot) => ({
+      ...lot,
+      // `name` stays the lot's own, for what asks whether it has one.
+      called: calledLots.get(lot.id) ?? ONE_LOT,
+      ...(suppressed(lot) ? { shoreOffered: false as const } : {}),
+    }));
     // Alerts on launches and lots this answer does not contain are noise in the bay view; the lake
     // view keeps every one.
     const inAnswer = new Set<string>([...live.map((r) => r._id), ...referenced.keys()]);
@@ -1301,32 +1325,51 @@ export const accessForBody = query({
         (a.parkingAreaId !== undefined && inAnswer.has(a.parkingAreaId)),
     );
 
-    const interior = (body.interiorPoint ?? body.centroid) as LatLng | undefined;
-    // For the launches nobody has named, which say the place they stand at (D744). One bounded read.
-    const landmarks = live.some((r) => !r.name?.trim())
-      ? await liveLandmarksForBody(ctx, waterBodyId)
-      : [];
-    const putIns = live.map((r) => ({
-      id: r._id,
-      coord: r.coord,
-      // Resolved here so both clients get the same fallback label: the landmark it stands at, else the side
-      // of the lake, taken from the body's *interior* point, never its `centroid`, which is Turf's
-      // `pointOnFeature` and lands on the shoreline (a bearing taken from there is noise).
-      name: resolvePutInName(r.name, r.coord, interior, landmarks),
-      source: r.source,
-      parkingAreaId: r.parkingAreaId,
-      approachMeters: r.approachMeters,
-      approachAscentM: r.approachAscentM,
-      approachRouted: r.approachRouted,
-      // The line to draw (A06e Workstream 0). Sent whole rather than as a count, because the drawer
-      // and the map read the same document — a second query for a few dozen points a body already
-      // has in hand would be a read to save a read.
-      approachPath: r.approachPath,
-      approachKindOverride: r.approachKindOverride,
-      // The rule posted on *this launch* (A06e). Never merged with the body's — a reservoir open around
-      // the clock with one launch shut at dusk is not a reservoir shut at dusk.
-      postedAccess: r.postedAccess,
-    }));
+    // One of a row of docks keeps its own place in the lists where it has something of its own to show.
+    const ownThings = new Set<string>();
+    for (const r of live) {
+      if (standsFor(r) === undefined) continue;
+      if (
+        r.postedAccess !== undefined ||
+        alerts.some((a) => a.putInId === r._id) ||
+        r.approachKindOverride !== undefined ||
+        (await ctx.db
+          .query('accessPhotos')
+          .withIndex('by_put_in', (q) => q.eq('putInId', r._id))
+          .first()) !== null
+      )
+        ownThings.add(r._id);
+    }
+    // The one that stands for them has the lot and the walk of one that has them, where it has none itself.
+    const withLot = (r: Doc<'putIns'>) =>
+      r.parkingAreaId !== undefined
+        ? r
+        : (live.find((o) => standsFor(o) === r._id && o.parkingAreaId !== undefined) ?? r);
+    const putIns = live.map((r) => {
+      const walked = withLot(r);
+      return {
+        id: r._id,
+        coord: r.coord,
+        // Its own name, or where it is, told apart from any other here that would be called the same.
+        name: names.get(r._id),
+        // The launch this one is a few steps from and is listed with, and whether it's shown by itself even so.
+        ...(standsFor(r) === undefined ? {} : { sameAs: standsFor(r) }),
+        ...(ownThings.has(r._id) ? { ownThings: true as const } : {}),
+        source: r.source,
+        parkingAreaId: walked.parkingAreaId,
+        approachMeters: walked.approachMeters,
+        approachAscentM: walked.approachAscentM,
+        approachRouted: walked.approachRouted,
+        // The line to draw (A06e Workstream 0). Sent whole rather than as a count, because the drawer
+        // and the map read the same document — a second query for a few dozen points a body already
+        // has in hand would be a read to save a read.
+        approachPath: walked.approachPath,
+        approachKindOverride: walked.approachKindOverride,
+        // The rule posted on *this launch* (A06e). Never merged with the body's — a reservoir open around
+        // the clock with one launch shut at dusk is not a reservoir shut at dusk.
+        postedAccess: r.postedAccess,
+      };
+    });
 
     return {
       putIns,

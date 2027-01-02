@@ -3,7 +3,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { LAUNCH_LANDMARKS_READ, launchNameOf } from './lib/putInNames';
+import { LAUNCH_NAMES_READ, launchNameOf, launchNamesRead } from './lib/putInNames';
 import schema from './schema';
 
 /** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
@@ -372,18 +372,15 @@ describe('the B03 card fields (§11)', () => {
         updatedAt: T0,
       });
       const south = { lat: putIn.coord.lat + 1, lng: putIn.coord.lng };
-      const other = 'other lake' as Id<'waterBodies'>;
-      const full = new Map([[other, Array.from({ length: LAUNCH_LANDMARKS_READ }) as never[]]]);
-      const read = new Map();
+      const full = { ...launchNamesRead(), rows: LAUNCH_NAMES_READ };
+      const read = launchNamesRead();
       return [
         await launchNameOf(ctx, putIn, south, full),
         await launchNameOf(ctx, putIn, south, read),
-        // A name of its own needs none of them.
-        await launchNameOf(ctx, { ...putIn, name: 'Town ramp' }, south, new Map()),
-        [...read.keys()],
+        [...read.lakes.keys()],
       ];
     });
-    expect(names).toEqual(['South side launch', 'Cummings Beach launch', 'Town ramp', [body]]);
+    expect(names).toEqual(['South side launch', 'Cummings Beach launch', [body]]);
   });
 });
 

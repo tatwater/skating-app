@@ -1,15 +1,7 @@
 import { api } from '@skating/convex/api';
-import type { Doc, Id } from '@skating/convex/dataModel';
-import {
-  type AccessAlertReason,
-  type LatLng,
-  MAX_ACCESS_PHOTOS,
-  pinNames,
-  sectorFrame,
-} from '@skating/core';
+import type { Id } from '@skating/convex/dataModel';
+import { type AccessAlertReason, launchesToList, MAX_ACCESS_PHOTOS } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
-import type { FunctionReturnType } from 'convex/server';
-import type { MultiPolygon, Polygon } from 'geojson';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Section } from '@/components/kit/section-slug';
@@ -35,7 +27,6 @@ import {
   type AccessAlertModel,
   derivedPutIns,
   detectPlatform,
-  LOT,
   lotAlerts,
   lotDirections,
   lotRowLine,
@@ -61,13 +52,11 @@ export interface AccessTabProps {
   waterBodyId: string;
   /** The bay in view (`?sub=`), when there is one. */
   subAreaId?: string;
-  /** The lake's shape, to say which of two launches of one name is which. */
-  outline?: Pick<Doc<'waterBodies'>, 'polygon' | 'interiorPoint'>;
   /** Opens the access-problem action over the sidebar (`?act=access-problem`). */
   onReportProblem: () => void;
 }
 
-export function AccessTab({ waterBodyId, subAreaId, outline, onReportProblem }: AccessTabProps) {
+export function AccessTab({ waterBodyId, subAreaId, onReportProblem }: AccessTabProps) {
   const { capture } = useAnalytics();
   const lakeId = waterBodyId as Id<'waterBodies'>;
   const access = useQuery(api.accessPoints.accessForBody, {
@@ -91,13 +80,9 @@ export function AccessTab({ waterBodyId, subAreaId, outline, onReportProblem }: 
 
   const platform = detectPlatform();
   const units = useUnits();
-  const named = useNames(lakeId, access, outline);
   const cards = useMemo(
-    () =>
-      (access ? putInCards(access, platform, Date.now(), new Set(mine ?? []), units) : []).map(
-        (card) => ({ ...card, name: named.get(card.id) ?? card.name }),
-      ),
-    [access, platform, mine, units, named],
+    () => (access ? putInCards(access, platform, Date.now(), new Set(mine ?? []), units) : []),
+    [access, platform, mine, units],
   );
   const derived = useMemo(
     () => (markers ? derivedPutIns(markers, platform, Date.now()) : []),
@@ -105,7 +90,7 @@ export function AccessTab({ waterBodyId, subAreaId, outline, onReportProblem }: 
   );
   // A put-in tapped on the map: its card, brought into view, its page of them drawn first.
   const asked = usePutInAsked((s) => s.at);
-  const askedId = asked && access ? putInAt(access.putIns, asked)?.id : undefined;
+  const askedId = asked && access ? putInAt(launchesToList(access.putIns), asked)?.id : undefined;
   const askedAt = askedId === undefined ? -1 : cards.findIndex((card) => card.id === askedId);
   const askedSpot = asked && cards.length === 0 ? putInAt(derived, asked)?.key : undefined;
   const askedCard = useRef<HTMLDivElement | null>(null);
@@ -216,7 +201,7 @@ export function AccessTab({ waterBodyId, subAreaId, outline, onReportProblem }: 
             {lots.map((lot) => (
               <ParkingRow
                 key={lot.id}
-                name={named.get(lot.id) ?? lot.name ?? LOT}
+                name={lot.called}
                 line={lotRowLine(lot)}
                 alerts={findings(lotAlerts(access, lot, Date.now(), new Set(mine ?? [])))}
                 directions={lotDirections(lot, platform)}
@@ -245,48 +230,6 @@ export function AccessTab({ waterBodyId, subAreaId, outline, onReportProblem }: 
       )}
     </TabStack>
   );
-}
-
-/**
- * What each launch and lot is called: its own name, and where it is when another here has the same. The
- * sheet's chips have the same words (`pinNames`). The places are asked for only where two are alike.
- */
-function useNames(
-  waterBodyId: Id<'waterBodies'>,
-  access: FunctionReturnType<typeof api.accessPoints.accessForBody> | undefined,
-  outline: AccessTabProps['outline'],
-): ReadonlyMap<string, string> {
-  const [launches, lots] = useMemo(
-    () => [
-      (access?.putIns ?? []).map((p) => ({ id: p.id, coord: p.coord, name: p.name ?? 'Put-in' })),
-      (access?.parking ?? []).map((p) => ({
-        id: p.id,
-        coord: p.coord,
-        name: p.name ?? LOT,
-      })),
-    ],
-    [access],
-  );
-  const alike = [launches, lots].some(
-    (pins) => new Set(pins.map((p) => p.name)).size < pins.length,
-  );
-  const landmarks = useQuery(api.landmarks.listForBody, alike ? { waterBodyId } : 'skip');
-  return useMemo(() => {
-    // Until its places are in, a name alone: words that changed under a reader would name another launch.
-    const place =
-      landmarks === undefined
-        ? null
-        : {
-            landmarks,
-            frame: outline?.polygon
-              ? sectorFrame(
-                  outline.polygon as Polygon | MultiPolygon,
-                  (outline.interiorPoint ?? undefined) as LatLng | undefined,
-                )
-              : null,
-          };
-    return new Map<string, string>([...pinNames(launches, place), ...pinNames(lots, place)]);
-  }, [launches, lots, landmarks, outline]);
 }
 
 /** Reveals the next page of cards when the list's foot scrolls into view (no button, per the board). */

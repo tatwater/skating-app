@@ -13,7 +13,6 @@ import {
   gotOnByHand,
   isUnlistedPutIn,
   type LatLng,
-  pinWords,
   roomLeft,
   SHOW_PUT_IN_LABEL,
   SHOW_PUT_IN_OFF_NOTE,
@@ -55,8 +54,8 @@ import { useComesIntoView } from './useComesIntoView';
  * same question.
  *
  * Every chip that names a pin — a launch, a lot, the shore spot — lights it on the instrument while
- * it is hovered or focused (`PinChip`): the pin bracketed and named, the rest stepped back. Lots are
- * often all just "Parking", so chips named alike say where each one is too (`pinNames`).
+ * it is hovered or focused (`PinChip`): the pin bracketed and named, the rest stepped back. Each has the
+ * name everything else calls it by, told apart from the others (`launchNames`).
  *
  * Then the conditions — a plank, a muddy launch, an icy lot — as chips against the chosen put-in or
  * lot, riding A06d's decaying, corroborated alerts with this Report as provenance (D197), and a
@@ -207,7 +206,7 @@ export function AccessPanel({
   const chosenPin = putIns.find((p) => p.id === chosenPutIn);
   const chosenName =
     chosenPutIn !== undefined
-      ? chosenPin && pinWords(chosenPin, putIns, body)
+      ? chosenPin?.name
       : point !== undefined
         ? 'Somewhere else'
         : undefined;

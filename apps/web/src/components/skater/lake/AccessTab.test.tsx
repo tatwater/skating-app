@@ -131,61 +131,55 @@ describe('AccessTab', () => {
     });
   });
 
-  it('says which is which of launches that share a name, in the sheet’s words, and asks for no places otherwise', () => {
-    const { rerender } = tab();
-    expect(fakes.calls.some((c) => c.name === 'landmarks:listForBody' && c.args !== 'skip')).toBe(
-      false,
-    );
+  it('calls each launch and lot what the server does, and lists one of a row of docks', () => {
     const [first] = MASCOMA_ACCESS.putIns;
-    const twin = (id: string, lat: number) => ({
+    const launch = (id: string, name: string, over: object = {}) => ({
       ...first,
       id,
-      name: 'West side launch',
-      coord: { lat, lng: -72.15 },
+      name,
+      parkingAreaId: undefined,
+      coord: { lat: 43.7, lng: -72.15 },
+      ...over,
     });
-    const again = (landmarks: object[] | undefined) => {
-      fakes.queries.set('landmarks:listForBody', landmarks);
-      rerender(
-        <AccessTab
-          waterBodyId="mascoma"
-          onReportProblem={report}
-          outline={{
-            polygon: {
-              type: 'Polygon',
-              coordinates: [
-                [
-                  [-72.2, 43.5],
-                  [-72.1, 43.5],
-                  [-72.1, 43.8],
-                  [-72.2, 43.8],
-                  [-72.2, 43.5],
-                ],
-              ],
-            },
-          }}
-        />,
-      );
-    };
+    const [lot] = MASCOMA_ACCESS.parking;
     fakes.queries.set('accessPoints:accessForBody', {
       ...MASCOMA_ACCESS,
-      putIns: [twin('a', 43.78), twin('b', 43.79), twin('c', 43.51)],
-      parking: [],
+      putIns: [
+        launch('a', 'Alton Bay launch, by Mount Major'),
+        launch('b', 'Alton Bay launch, by Downing’s Landing', { parkingAreaId: lot?.id }),
+        launch('dock', 'Alton Bay launch, by Downing’s Landing', { sameAs: 'b' }),
+        launch('sign', 'Alton Bay launch, by Mount Major', { sameAs: 'a', ownThings: true }),
+      ],
+      parking: [
+        { ...lot, name: 'Public Parking', called: 'Public Parking, by Downing’s Landing' },
+        { ...lot, id: 'two', name: undefined, called: 'Alton Bay parking, north' },
+      ],
       alerts: [],
     });
-    const names = () => screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'));
-    again(undefined);
-    expect(names()).toEqual(['West side launch', 'West side launch', 'West side launch']);
-    again([]);
-    expect([...names()].sort()).toEqual([
-      'West side launch · toward the north, the north one',
-      'West side launch · toward the north, the south one',
-      'West side launch · toward the south',
+    tab();
+    expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual([
+      'Alton Bay launch, by Downing’s Landing',
+      'Alton Bay launch, by Mount Major',
+      'Alton Bay launch, by Mount Major',
     ]);
+    expect(
+      screen.getByText(
+        'Park at Public Parking, by Downing’s Landing, then put in at Alton Bay launch, by Downing’s Landing.',
+      ),
+    ).toBeVisible();
+    expect(screen.getByText('Alton Bay parking, north')).toBeVisible();
+    expect(fakes.calls.some((c) => c.name === 'landmarks:listForBody')).toBe(false);
   });
 
   it('says what a lot with no name is once', () => {
     const lot = MASCOMA_ACCESS.parking.find((l) => l.id === 'lot-church');
-    const unnamed = { ...lot, name: undefined, amenities: undefined, capacity: undefined };
+    const unnamed = {
+      ...lot,
+      name: undefined,
+      called: 'Parking lot',
+      amenities: undefined,
+      capacity: undefined,
+    };
     fakes.queries.set('accessPoints:accessForBody', {
       ...MASCOMA_ACCESS,
       parking: [{ ...unnamed, fee: undefined }],

@@ -98,7 +98,7 @@ export function ReportSections({
   editing: boolean;
   keptLine?: SectionProps['keptLine'];
 }) {
-  const body = useSheetBody(report.sheet.waterBodyId);
+  const body = useSheetBody(report, editing);
   const timeZone = body?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const id = report.id;
   const dispatch = useCallback(
