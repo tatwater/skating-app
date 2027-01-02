@@ -12,14 +12,20 @@ import { PanelColumn } from './InsetCard';
  * `PanelColumn`, which draws the card only once it's on the page itself) beside a map that stays.
  * Returns every spec that map was drawn with from the swap on, in order.
  */
-export function openOverLake(card: ReactNode, bodyId = 'w1', subAreaId?: string): MapSpec[] {
+export function openOverLake(
+  card: ReactNode,
+  bodyId = 'w1',
+  subAreaId?: string,
+  /** What the page under it has the map at, when it isn't the lake's own. */
+  under: MapSpec = lakeMapSpec(bodyId, subAreaId),
+): MapSpec[] {
   const drawn: MapSpec[] = [];
   function MapPane() {
     drawn.push(useSkaterMapStore((s) => effectiveMapSpec(s.specs)));
     return null;
   }
   function Lake() {
-    useMapSpec(lakeMapSpec(bodyId, subAreaId));
+    useMapSpec(under);
     return null;
   }
   const page = (view: ReactNode) => (

@@ -5,6 +5,7 @@ import {
   type KnowBeforeYouGoQuestion,
   knowBeforeYouGoAnswers,
   ONBOARDING_COPY,
+  unbroken,
 } from '@skating/core';
 import { forwardRef } from 'react';
 
@@ -154,7 +155,7 @@ export const QuestionCard = forwardRef<
               <b className="font-semibold text-fg">
                 {state === 'miss' ? copy.notQuite : copy.correct}
               </b>{' '}
-              {question.why}
+              {unbroken(question.why)}
               {state === 'miss' && ` ${copy.pickCorrect}`}
             </span>
           </>

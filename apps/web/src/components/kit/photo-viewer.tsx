@@ -73,7 +73,7 @@ export interface ViewerPhoto {
   caption?: string | undefined;
   /** Who took it. */
   by?: string | undefined;
-  /** Where, when the photos in one viewer are of more than one place. */
+  /** Where: which lake, when the photos in one viewer are of several, or what it's near. */
   place?: string | undefined;
   /** Its number on the map beside it: on its thumbnail as it is on its pin, and said in the viewer. */
   pin?: number | undefined;

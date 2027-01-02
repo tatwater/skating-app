@@ -10,10 +10,14 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { personNameClass } from '@/components/PersonName';
 import { PHONE_QUERY } from '@/lib/usePhoneLayout';
 import { boundsForBody } from '@/lib/waterMap';
 import { BOARD_NOON } from '@/test/boardNow';
 import { camera, listOf, OFF } from '../cams/camFixtures';
+
+import { stubPhone } from '../panels/panelTestMocks';
+import { LOADING_MAP } from '../panels/pictureModel';
 
 // ── The fake map ──────────────────────────────────────────────────────────────────────────────
 
@@ -192,6 +196,9 @@ class FakeMap {
   }
   project([lng, lat]: [number, number]) {
     return { x: (lng + 73) * 500, y: (44 - lat) * 500 };
+  }
+  unproject([x, y]: [number, number]) {
+    return { lng: x / 500 - 73, lat: 44 - y / 500 };
   }
   remove() {
     this.removed = true;
@@ -1511,6 +1518,167 @@ describe('data into the map', () => {
     });
   });
 
+  describe('a report that goes in to its part of the lake', () => {
+    const near = (key: string, over = {}) =>
+      panelMapSpec('mascoma', {
+        fit: {
+          kind: 'bounds',
+          key,
+          bounds: [
+            [-72.15, 43.6],
+            [-72.145, 43.605],
+          ],
+        },
+        ...over,
+      });
+    const home = () => lakeMapSpec('mascoma');
+    /** Somebody moves the map to `zoom`. */
+    const go = (zoom: number) => {
+      map().zoom = zoom;
+      act(() => map().fire('moveend'));
+    };
+
+    it('goes back to the view its lake was left at, past any report opened after it', async () => {
+      const { rerender } = await mount();
+      go(13.5);
+      rerender(<Harness spec={near('a')} />);
+      go(15);
+      rerender(<Harness spec={near('b')} />);
+      expect(map().fitBounds).toHaveBeenCalledTimes(3);
+      rerender(<Harness spec={home()} />);
+      expect(map().flyTo).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ center: [-72.1, 43.6], zoom: 13.5 }),
+      );
+      expect(map().fitBounds).toHaveBeenCalledTimes(3);
+    });
+
+    it('goes to the whole lake where nobody had been on its map, or it was still on its way there', async () => {
+      const linked = await mount(near('a'));
+      linked.rerender(<Harness spec={home()} />);
+      expect(map().flyTo).not.toHaveBeenCalled();
+      expect(map().fitBounds).toHaveBeenCalledTimes(2);
+      linked.unmount();
+
+      const { rerender } = await mount();
+      vi.spyOn(map(), 'isMoving').mockReturnValue(true);
+      rerender(<Harness spec={near('a')} />);
+      rerender(<Harness spec={home()} />);
+      expect(map().flyTo).not.toHaveBeenCalled();
+      expect(map().fitBounds).toHaveBeenCalledTimes(3);
+    });
+
+    it('goes to the lake over a phone’s sheet, and to another lake it’s closed to', async () => {
+      const sheet = {};
+      act(() => useMapCover.getState().set(sheet, 400));
+      const phone = await mount();
+      phone.rerender(<Harness spec={near('a')} />);
+      phone.rerender(<Harness spec={home()} />);
+      expect(map().flyTo).not.toHaveBeenCalled();
+      phone.unmount();
+      act(() => useMapCover.getState().set(sheet, null));
+
+      const { rerender } = await mount();
+      rerender(<Harness spec={near('a')} />);
+      results.set('waterBodies:get', { available: true, body: CRYSTAL });
+      rerender(<Harness spec={lakeMapSpec('crystal')} />);
+      expect(map().flyTo).not.toHaveBeenCalled();
+      expect(map().fitBounds).toHaveBeenCalledTimes(3);
+    });
+
+    it('says it’s loading until its lake is drawn, and never of its hazards before', async () => {
+      const WORDS = 'No known hazards on this lake. That does not mean the ice is safe.';
+      let land: (value: unknown) => void = () => undefined;
+      results.set('mapTiles:mapOutlines', () => new Promise((resolve) => (land = resolve)));
+      const report = near('a', { countsHazards: true, hazardWords: WORDS });
+      const { rerender } = render(<Harness spec={report} />);
+      const says = () =>
+        document
+          .querySelector('[data-slot="map-hazard-words"]')
+          // As it's read: the spaces that keep a "not" with its "safe" are spaces.
+          ?.textContent.replaceAll('\u00A0', ' ') ?? null;
+      expect(says()).toBe(LOADING_MAP);
+      await act(async () => map().fire('load'));
+      expect(says()).toBe(LOADING_MAP);
+      await act(async () => land(outlinesFor('coarse')));
+      expect(says()).toBe(WORDS);
+      // Panned off it, it isn't loading again.
+      results.set('mapTiles:mapTile', { rows: [rowOf(CRYSTAL)], truncated: false });
+      results.set('waterBodyFavorites:mapRowsForUser', []);
+      rerender(<Harness spec={near('a', { countsHazards: true, hazardWords: WORDS })} />);
+      expect(says()).toBe(WORDS);
+      // And a page with its own words for it says nothing here.
+      rerender(<Harness spec={home()} />);
+      expect(says()).toBeNull();
+    });
+
+    it('on a phone says whose track it is in the key along its foot, and that its ends are hidden', async () => {
+      const line = {
+        type: 'LineString' as const,
+        coordinates: [
+          [-72.14, 43.61],
+          [-72.13, 43.61],
+        ],
+      };
+      const report = near('a', {
+        trackKey: { title: 'Jae’s track · ends hidden' },
+        track: {
+          key: 't1',
+          data: {
+            type: 'FeatureCollection' as const,
+            features: [{ type: 'Feature' as const, properties: {}, geometry: line }],
+          },
+        },
+      });
+      const entry = () => document.querySelector('[data-slot="map-key"] [data-key="track"]');
+      const beside = await mount(report);
+      expect(entry()).toHaveTextContent(/^Track$/);
+      beside.unmount();
+      onTestFinished(stubPhone());
+      await mount(report);
+      expect(entry()).toHaveTextContent(/^Jae’s track · ends hidden$/);
+      expect(entry()?.querySelector('span')).toHaveClass(personNameClass);
+    });
+
+    describe('with the lake’s hazards all outside it', () => {
+      const SAYS = '1 known hazard is outside this view';
+      const key = () => document.querySelector('[data-slot="map-overlay"]') ?? document.body;
+      /** The map shows the two hundredths of a degree south and east of here. */
+      const at = (lng: number, lat: number) => {
+        vi.spyOn(map(), 'unproject').mockImplementation(([x, y]) => ({
+          lng: lng + x / 50_000,
+          lat: lat - y / 50_000,
+        }));
+        act(() => map().fire('moveend'));
+      };
+
+      it('says how many there are, as its picture does, until one is in view', async () => {
+        const [h1] = results.get('hazards:listForBody') as object[];
+        results.set('hazards:listForBody', [{ ...h1, waterBodyId: 'mascoma' }]);
+        const { rerender } = await mount(near('a', { countsHazards: true }));
+        expect(key()).not.toHaveTextContent('outside this view');
+        at(-72.2, 43.58);
+        expect(key()).toHaveTextContent(SAYS);
+        // A corner of what it covers is enough: its mark needn't be.
+        at(-72.1385, 43.6115);
+        expect(key()).not.toHaveTextContent('outside this view');
+        at(-72.2, 43.58);
+        expect(key()).toHaveTextContent(SAYS);
+        // The lake's own page says how many it has beside the map.
+        rerender(<Harness spec={home()} />);
+        expect(key()).not.toHaveTextContent('outside this view');
+      });
+
+      it('counts none of another lake’s, and says nothing over what the report says', async () => {
+        results.set('hazards:listForBody', []);
+        const none = near('a', { countsHazards: true, hazardWords: 'None on this lake.' });
+        await mount(none);
+        at(-72.2, 43.58);
+        expect(key()).not.toHaveTextContent('outside this view');
+        expect(key()).toHaveTextContent('None on this lake.');
+      });
+    });
+  });
+
   it('hides the put-ins with their switch, and their key with them', async () => {
     useSkaterMapStore.setState({ layers: { ...DEFAULT_MAP_LAYERS, putIns: false } });
     await mount();
@@ -2198,6 +2366,22 @@ describe('clicks', () => {
       await mount(panelMapSpec('mascoma', { photos }));
       press(520, [{ ...LAKE_HIT, properties: { _id: 'crystal' } }]);
       expect(navigate).toHaveBeenCalledWith({ to: '/water/$id', params: { id: 'crystal' } });
+    });
+
+    it('so does one on a thickness reading, and a hazard under it still opens', async () => {
+      const readings = {
+        key: 'r',
+        data: feature(
+          { type: 'Point', coordinates: [-72, 43.6] },
+          { letter: 'A', text: '4″', said: '4″ (measured)', thin: false },
+        ),
+      };
+      await mount(panelMapSpec('mascoma', { readings }));
+      expect(screen.getByRole('img', { name: /^Thickness reading A/ })).toBeInTheDocument();
+      press(500);
+      expect(navigate).not.toHaveBeenCalled();
+      press(500, [{ layer: { id: 'hazard-fill' }, properties: { hazardId: 'h9' } }, LAKE_HIT]);
+      expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ params: { id: 'h9' } }));
     });
 
     it('so does one on its track, but a hazard there still opens', async () => {

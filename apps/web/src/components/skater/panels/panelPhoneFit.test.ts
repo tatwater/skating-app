@@ -19,14 +19,36 @@ describe('overlaysBox', () => {
       [-72.31, 43.66],
     ]);
     const photos = photosOverlay('r1', [{ photoId: 'p1', coord: { lat: 43.68, lng: -72.35 } }]);
-    expect(overlaysBox(line, photos)).toEqual({
+    expect(overlaysBox(null, line, photos)).toEqual({
       minLng: -72.35,
       maxLng: -72.31,
       minLat: 43.64,
       maxLat: 43.68,
     });
-    expect(overlaysBox(null, null)).toBeNull();
-    expect(overlaysBox(track([]))).toBeNull();
+    expect(overlaysBox(null, null, null)).toBeNull();
+    expect(overlaysBox(null, track([]))).toBeNull();
+  });
+});
+
+describe('what’s far from the lake', () => {
+  const near: [number, number][] = [
+    [-72.36, 43.64],
+    [-72.34, 43.66],
+  ];
+  const home = { photoId: 'p1', coord: { lat: 42, lng: -70 } };
+
+  it('is left out of the frame: a photo from home, or the end of a track that began there', () => {
+    const line = overlaysBox(null, track(near));
+    expect(overlaysBox(LAKE, track(near), photosOverlay('r1', [home]))).toEqual(line);
+    expect(overlaysBox(LAKE, track([[-70, 42], ...near]))).toEqual(line);
+    expect(overlaysBox(LAKE, photosOverlay('r1', [home]))).toBeNull();
+  });
+
+  it('isn’t what’s a walk from the shore, by a pond too', () => {
+    const lot = photosOverlay('r1', [{ photoId: 'p1', coord: { lat: 43.65, lng: -72.25 } }]);
+    expect(overlaysBox(LAKE, lot)?.maxLng).toBe(-72.25);
+    const pond = { minLat: 43.65, maxLat: 43.651, minLng: -72.27, maxLng: -72.269 };
+    expect(overlaysBox(pond, lot)?.maxLng).toBe(-72.25);
   });
 });
 
@@ -46,7 +68,7 @@ describe('cardFit', () => {
     const lat = fc.double({ min: 40, max: 47, noNaN: true });
     fc.assert(
       fc.property(fc.array(fc.tuple(lng, lat), { minLength: 1, maxLength: 20 }), (points) => {
-        const fit = cardFit('report:r1', overlaysBox(track(points)));
+        const fit = cardFit('report:r1', overlaysBox(null, track(points)));
         if (fit?.kind !== 'bounds') throw new Error('nothing framed');
         const [[west, south], [east, north]] = fit.bounds;
         for (const [x, y] of points) {

@@ -55,7 +55,7 @@ export const THIN_ICE_POKES = 2;
 type Readings = { readings: readonly ThicknessReading[] } | undefined;
 
 /** A reading's lowest figure in inches (a value, or a range's or lower bound's floor), if it has one. */
-function lowestInches(reading: ThicknessReading): number | undefined {
+export function lowestInches(reading: ThicknessReading): number | undefined {
   const cm = reading.valueCm ?? reading.minCm;
   return cm === undefined || !Number.isFinite(cm) ? undefined : thicknessInches(cm);
 }
@@ -98,27 +98,46 @@ const GAVE_WAY_SHORT = 'didn’t hold';
 const TOLD = ` (${THICKNESS_METHOD_LABELS.told})`;
 const TOLD_SHORT = ', secondhand';
 
+/** One end of a figure, as it was typed where it was. */
+const endWords = (
+  { asTyped }: ThicknessFigure,
+  cm: number,
+  text: string | undefined,
+  units: Units,
+  askedCm?: number,
+): string =>
+  formatThickness(
+    { valueCm: cm, ...(asTyped && text ? { asTyped: { unit: asTyped.unit, low: text } } : {}) },
+    units,
+    askedCm,
+  ) as string;
+
 /**
- * How the thinnest figure reads: `1.5″`, `at least 1″`, `1–3″`. One with only a top is what its author said: *up to
- * ½″* where they typed it in the box for *at most*, since it may be that much, and *under 2″* from the quick row or
- * from a report written as *under*, neither of which has anything typed beside it.
+ * A figure with only a top, as its author said it, and `null` for any other: *up to ½″* where they typed it in the
+ * box for *at most*, since it may be that much, and *under 2″* from the quick row or from a report written as
+ * *under*, neither of which has anything typed beside it.
  */
+export function atMostWords(
+  figure: ThicknessFigure,
+  units: Units,
+  askedCm?: number,
+): string | null {
+  const { valueCm, minCm, maxCm, asTyped } = figure;
+  if (valueCm !== undefined || minCm !== 0 || maxCm === undefined) return null;
+  const top = endWords(figure, maxCm, asTyped?.high, units, askedCm);
+  // A converted top can carry a word of its own: *just over 2″*, *under 1 cm*.
+  if (top.startsWith('under ')) return top;
+  return `${asTyped !== undefined || top.startsWith('just ') ? 'up to' : 'under'} ${top}`;
+}
+
+/** How the thinnest figure reads: `1.5″`, `at least 1″`, `1–3″`, or {@link atMostWords}. */
 function figureWords(figure: ThinFigure, units: Units): string {
   const { valueCm, minCm, maxCm, asTyped } = figure;
-  const one = (cm: number, text: string | undefined) =>
-    formatThickness(
-      { valueCm: cm, ...(asTyped && text ? { asTyped: { unit: asTyped.unit, low: text } } : {}) },
-      units,
-    ) as string;
-  if (valueCm === undefined && minCm === 0 && maxCm !== undefined) {
-    const top = one(maxCm, asTyped?.high);
-    // A converted top can carry a word of its own: *just over 2″*, *under 1 cm*.
-    if (top.startsWith('under ')) return top;
-    return `${asTyped !== undefined || top.startsWith('just ') ? 'up to' : 'under'} ${top}`;
-  }
+  const atMost = atMostWords(figure, units);
+  if (atMost !== null) return atMost;
   if (valueCm === undefined && maxCm === undefined && minCm !== undefined) {
-    const floor = one(minCm, asTyped?.low);
-    return `at least ${floor.startsWith('under ') ? one(0, undefined) : floor}`;
+    const floor = endWords(figure, minCm, asTyped?.low, units);
+    return `at least ${floor.startsWith('under ') ? endWords(figure, 0, undefined, units) : floor}`;
   }
   return formatThickness(figure, units) ?? '';
 }
