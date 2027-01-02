@@ -1060,9 +1060,37 @@ describe('MapMarksLayer', () => {
     };
     const plate = () => document.querySelector('[data-slot="map-hover-plate"]');
     const putIns = [
-      { id: 'p', lng: 2, lat: 2, name: 'Shakoma Beach' },
-      { id: 'q', lng: 1, lat: 1 },
+      { id: 'p', lng: 2, lat: 2, name: 'Shakoma Beach', opens: true },
+      { id: 'q', lng: 1, lat: 1, opens: true },
     ];
+
+    it('one with no card on Getting there never says a second tap opens it, and it doesn’t (D745)', () => {
+      const onOpenPutIn = vi.fn();
+      render(
+        <MapMarksLayer
+          map={fakeMap().map}
+          labels={[]}
+          putIns={[
+            { id: 'r', lng: 2, lat: 2, name: 'South side launch', fromReports: true },
+            { id: 's', lng: 1, lat: 1, name: 'Far ramp' },
+          ]}
+          hazards={[]}
+          onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
+          onOpenPutIn={onOpenPutIn}
+        />,
+      );
+      const spot = screen.getByRole('button', { name: 'Put-in: South side launch' });
+      for (const _ of ['first', 'second']) {
+        tap(spot);
+        expect(plate()).toHaveTextContent('From skaters’ reports');
+        expect(plate()).not.toHaveTextContent('Tap again');
+      }
+      // A launch off the bay that's open: its name, and nothing it can't do.
+      tap(screen.getByRole('button', { name: 'Put-in: Far ramp' }));
+      expect(plate()).toHaveTextContent(/^Put-in\s*Far ramp$/);
+      expect(onOpenPutIn).not.toHaveBeenCalled();
+    });
 
     it('a tap on a put-in shows its name until the next one, and a second tap opens it', () => {
       const { map } = fakeMap();
@@ -1215,7 +1243,7 @@ describe('MapMarksLayer', () => {
       });
 
       it('a put-in beside a hazard takes both its taps, though the hazard is over it', () => {
-        const beside = { id: 'p', lng: 4.7, lat: 5, name: 'Shakoma Beach' };
+        const beside = { id: 'p', lng: 4.7, lat: 5, name: 'Shakoma Beach', opens: true };
         const { onOpenHazard, onOpenPutIn } = crowded({ putIns: [beside] });
         const at = { clientX: 480, clientY: 500 };
         tap(mine(), at);

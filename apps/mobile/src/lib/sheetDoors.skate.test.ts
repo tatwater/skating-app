@@ -1,4 +1,3 @@
-import { type PostSheet, type ReportSheetState, toReportInput } from '@skating/core';
 import { getFunctionName } from 'convex/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -71,34 +70,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('the edit door', () => {
-  const point = { lat: 43.6, lng: -72.1 };
-  const opened = async (report: Record<string, unknown>) => {
-    wire.answers = {
-      'reports:get': async () => ({
-        _id: 'r1',
-        waterBodyId: 'lake1',
-        skateEndTime: NOW,
-        iceTypes: [],
-        surfaceTags: [],
-        photoIds: [],
-        hazardIdsCreated: [],
-        point,
-        ...report,
-      }),
-      'posts:getForReport': async () => null,
-      'waterBodies:get': async () => null,
-    };
-    const sheet = (await openDoor({ edit: 'r1', at: '1' }, undefined, NOW)) as PostSheet;
-    return toReportInput(sheet.reports[0]?.sheet as ReportSheetState);
-  };
-
-  it('opens with where they got on only when they said, and never the lake’s own middle (D746)', async () => {
-    expect((await opened({ pointPlaced: true })).point).toEqual(point);
-    expect(await opened({})).not.toHaveProperty('point');
-  });
-});
-
 describe('the skate door', () => {
   it('opens the sheet without a put-in when the put-in lookup never answers', async () => {
     let settled: unknown = 'pending';
@@ -134,5 +105,40 @@ describe('the skate door', () => {
     const failed = expect(opening).rejects.toThrow();
     await vi.advanceTimersByTimeAsync(SKATE_DOOR_READ_MS);
     await failed;
+  });
+});
+
+describe('the edit door', () => {
+  const stored = {
+    _id: 'rep-1',
+    waterBodyId: 'lake1',
+    skateEndTime: NOW,
+    iceTypes: [],
+    surfaceTags: [],
+    photoIds: [],
+    hazardIdsCreated: [],
+    point: { lat: 43.6, lng: -72.1 },
+  };
+  const scalarsOf = async (over: object) => {
+    wire.answers = {
+      'reports:get': async () => ({ ...stored, ...over }),
+      'posts:getForReport': async () => null,
+      'waterBodies:get': async () => null,
+    };
+    const sheet = await openDoor({ edit: 'rep-1' }, undefined, NOW);
+    return (sheet as { reports: { sheet: { scalars: Record<string, unknown> } }[] }).reports[0]
+      ?.sheet.scalars;
+  };
+
+  it('opens with the spot they placed and the line about it (D742)', async () => {
+    const line = 'I parked at the bend.';
+    expect(await scalarsOf({ pointPlaced: true, gettingOnNote: line })).toMatchObject({
+      point: stored.point,
+      accessNote: line,
+    });
+  });
+
+  it('never takes the lake’s middle, kept where nobody placed a spot, for one they did', async () => {
+    expect(await scalarsOf({})).not.toHaveProperty('point');
   });
 });

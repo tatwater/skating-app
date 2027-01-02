@@ -136,10 +136,12 @@ export async function openDoor(
         ...(report.snow !== undefined ? { snow: report.snow } : {}),
         ...(report.conditions !== undefined ? { conditions: report.conditions } : {}),
         ...(report.notes !== undefined ? { notes: report.notes } : {}),
-        // Only one the author placed: without one it's the lake's middle, which is nobody's put-in.
+        // Only one the author placed: without one a report stores its lake's middle, and the sheet would say
+        // they got on out there and ask for a line about it. The server keeps the one it has.
         ...(report.pointPlaced === true ? { point: report.point } : {}),
         ...(report.putInId !== undefined ? { putInId: report.putInId } : {}),
         ...(report.parkingAreaId !== undefined ? { parkingAreaId: report.parkingAreaId } : {}),
+        ...(report.gettingOnNote !== undefined ? { gettingOnNote: report.gettingOnNote } : {}),
         ...(report.showPutIn !== undefined ? { showPutIn: report.showPutIn } : {}),
         photoIds: report.photoIds,
         hazardIds: report.hazardIdsCreated,

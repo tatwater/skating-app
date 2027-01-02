@@ -3577,6 +3577,13 @@ export default defineSchema({
      */
     parkingAreaId: v.optional(v.id('parkingAreas')),
     /**
+     * The author's own line about a put-in they placed by hand (D742): a spot no launch or lot stands at has
+     * no lake page to be told on, so it's kept here alone. Free text, and where they got on besides, so it's
+     * kept back with the put-in (`redactPutIn`), and cleared with the rest of what they typed
+     * (`reportRedaction`).
+     */
+    gettingOnNote: v.optional(v.string()),
+    /**
      * How exact `skateEndTime` is (A10 / D192): `gps` from a track, `minute` from the sheet's
      * pinned open-time chip, `half_hour` from the ladder or the picker. Absent on every pre-A10 row
      * and on a client that predates the sheet — the reader treats absent as "unstated".
@@ -6380,7 +6387,7 @@ export default defineSchema({
     /**
      * OSM's own name for the feature — *"Lake Fairlee Boat Ramp"*, a state fishing access area, a town
      * beach. Absent for `derived` markers and for OSM features with no `name` tag, where the display
-     * falls back to `compassSideLabel`'s deterministic *"North launch"* rather than to a stored string.
+     * falls back to `resolvePutInName`'s deterministic *"North side launch"* rather than to a stored string.
      *
      * **Not stored for the fallback case, deliberately.** A derived label re-computes identically on
      * every import and costs nothing; storing it would create a second copy that drifts the first time

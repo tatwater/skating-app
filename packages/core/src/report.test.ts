@@ -618,6 +618,25 @@ describe('validateReportInput — put-in pin coordinate bounds', () => {
   });
 });
 
+describe('validateReportInput — the line about a spot placed by hand (D742)', () => {
+  const noteOf = (gettingOnNote: string | null | undefined) => {
+    const result = validateReportInput(base({ gettingOnNote } as Partial<ReportInput>), CTX);
+    return result.ok ? result.normalized.gettingOnNote : result.errors;
+  };
+
+  it('is kept trimmed, and blank or taken off is nothing', () => {
+    expect(noteOf(' Park at the bend. ')).toBe('Park at the bend.');
+    for (const blank of ['  ', '', null, undefined]) expect(noteOf(blank)).toBeUndefined();
+  });
+
+  it('is refused past its limit, never cut', () => {
+    expect(noteOf('x'.repeat(280))).toHaveLength(280);
+    expect(noteOf('x'.repeat(281))).toEqual([
+      { field: 'gettingOnNote', message: 'is 281 characters; shorten it to 280 or fewer' },
+    ]);
+  });
+});
+
 describe('validateReportInput — error collection', () => {
   it('reports every problem at once, not just the first', () => {
     const result = validateReportInput(

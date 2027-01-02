@@ -12,6 +12,7 @@ import {
   describeApproach,
   directionsUrl,
   isHikeIn,
+  type LatLng,
   orderAccessPutIns,
   type PostedAccess,
   type Units,
@@ -59,6 +60,8 @@ export interface AccessAlertModel {
   answers: { holds: string; over: string };
   /** "reported Thu · 3:15 PM", or "reported Thu" from a report that keeps its put-in to itself. */
   when: string;
+  /** When it was seen, to the moment the server gives it: one report's are all of one (`groupFindings`). */
+  createdAt: number;
   note: string | null;
   /** A moderator pinned it: no votes but its author's "It's open"; it stands until released. */
   official: boolean;
@@ -145,6 +148,7 @@ function alertModel(
     finding: accessFindingClass(alert.reason),
     answers: accessAlertAnswers(alert.reason),
     when: `reported ${when}`,
+    createdAt,
     note: alert.note ?? null,
     official: alert.official,
     isOwn: ownAlertIds.has(alert.id),
@@ -278,6 +282,7 @@ type PutInMarkerRow = FunctionReturnType<typeof api.putIns.listForBody>[number];
 /** A spot skaters put in, known only from their reports — no row, so no photos or alerts. */
 export interface DerivedPutInModel {
   key: string;
+  coord: LatLng;
   sub: string;
   directions: PutInCardModel['directions'];
 }
@@ -303,6 +308,7 @@ export function derivedPutIns(
         parts.push(`last used ${reportWhen(m.lastUsedAt, now)}`);
       return {
         key: `${m.coord.lat},${m.coord.lng}`,
+        coord: m.coord,
         sub: parts.join(' · '),
         directions: {
           href: directionsUrl(m.coord, platform),

@@ -166,6 +166,9 @@ export const reportContent = {
   // The lot they parked at. On an edit, absent leaves the stored one (an older app doesn't know it is
   // there) and `null` takes it off. One the lake doesn't list is left off, never refused (`lotOfBody`).
   parkingAreaId: v.optional(v.union(v.string(), v.null())),
+  // Their own line about a put-in placed by hand (D742). On an edit, absent leaves it alone and `null`
+  // takes it off.
+  gettingOnNote: v.optional(v.union(v.string(), v.null())),
   photoIds: v.optional(v.array(v.id('photos'))),
   // Private-property opt-out (Phase 04, decision #7): false suppresses this report's derived put-in
   // marker (keeps the coarse `place` label). Default (undefined) shows it.
@@ -197,6 +200,7 @@ export function toReportInput(
     point?: { lat: number; lng: number } | null;
     putInId?: string;
     parkingAreaId?: string | null;
+    gettingOnNote?: string | null;
   },
   waterBodyId: string,
 ): ReportInput {
@@ -222,6 +226,7 @@ export function toReportInput(
     point: args.point,
     putInId: args.putInId,
     parkingAreaId: args.parkingAreaId,
+    gettingOnNote: args.gettingOnNote,
   };
 }
 
@@ -687,6 +692,7 @@ export async function createReportRow(
     postId,
     ...(putInId !== undefined ? { putInId } : {}),
     ...(parkingAreaId !== undefined ? { parkingAreaId } : {}),
+    ...(n.gettingOnNote !== undefined ? { gettingOnNote: n.gettingOnNote } : {}),
     ...(n.skateEndPrecision !== undefined ? { skateEndPrecision: n.skateEndPrecision } : {}),
     ...(n.observedFrom !== undefined ? { observedFrom: n.observedFrom } : {}),
     ...(n.sightings !== undefined ? { sightings: n.sightings } : {}),

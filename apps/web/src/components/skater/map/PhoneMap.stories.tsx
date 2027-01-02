@@ -89,7 +89,7 @@ function PhoneMap({ at }: { at?: { x: number; y: number } }) {
         <MapMarksLayer
           map={map}
           labels={[]}
-          putIns={[{ id: 'p', name: LONG, lng: at.x, lat: at.y }]}
+          putIns={[{ id: 'p', name: LONG, lng: at.x, lat: at.y, opens: true }]}
           hazards={[]}
           onOpenHazard={fn()}
           onChooseHazard={fn()}

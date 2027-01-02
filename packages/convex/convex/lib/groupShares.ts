@@ -45,7 +45,6 @@ import {
   type LngLat,
   PUT_IN_CLIP_M,
   representativePoint,
-  resolvePutInName,
   type ShareMapCredit,
   type ShareMapInput,
   type ShareMapPhoto,
@@ -71,6 +70,7 @@ import { allGroups, groupMemberAddress } from './groupMail';
 import { lakeClock } from './lakeTimeZone';
 import { OPEN_FLAG_STATUSES } from './openFlags';
 import { photoNamesFile } from './photoFiles';
+import { launchNameOf } from './putInNames';
 import { servedReportPhotos } from './reportVisibility';
 import { deleteStoredBlob } from './storageBlobs';
 import { REPLY_SEND_ATTEMPTS, REPLY_WATCH_MS } from './supportThread';
@@ -553,7 +553,7 @@ async function sectionFor(
     const site = await ctx.db.get(report.putInId);
     const name =
       site && site.status === 'visible'
-        ? resolvePutInName(site.name, site.coord, body.doc?.interiorPoint)
+        ? await launchNameOf(ctx, site, body.doc?.interiorPoint)
         : undefined;
     // Its town and state as the feed writes them; a place with no town adds nothing.
     const place = report.place?.town ? formatPlaceLabel(report.place) : null;

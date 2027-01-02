@@ -2148,13 +2148,14 @@ describe('what was found getting on, in an edit (D538)', () => {
 
   it('is what was filed, and an edit of anything else sends none of it', () => {
     const post = opened({
-      conditions: ['icy_lot', 'gate_locked', 'plank_needed'],
+      conditions: ['icy_lot', 'gate_locked', 'road_closed', 'plank_needed'],
       note: 'By the ramp',
     });
     const [report] = post.reports;
-    // A blocker is never the sheet's.
+    // A closed road is the lake page's to say. A locked gate is the report's too (D743).
     expect(report && selectedValues(report.sheet, 'accessConditions')).toEqual([
       'icy_lot',
+      'gate_locked',
       'plank_needed',
     ]);
     expect(report?.sheet.scalars.accessNote).toBe('By the ramp');
@@ -2226,6 +2227,32 @@ describe('what was found getting on, in an edit (D538)', () => {
     ).toEqual({ conditions: ['walk_in'], note: 'Park on the left.' });
   });
 
+  it('is left as it was filed once the report names no launch or lot: the phone moved it', () => {
+    const seed = {
+      reportId: 'rep-1',
+      waterBodyId: 'wb1',
+      skateEndTime: NOW,
+      skateQuality: 'good' as const,
+      point: { lat: 44, lng: -72 },
+      gettingOnNote: 'Park by the red house.',
+      photoIds: [],
+    };
+    const edit = (access: { conditions: string[]; note?: string }) =>
+      postSheetForEdit({ ...seed, access }, null, NOW, mint);
+    const post = edit({ conditions: ['icy_lot'], note: 'By the ramp' });
+    const [report] = post.reports;
+    expect(post.mode).not.toHaveProperty('access');
+    expect(post.mode).toMatchObject({ gettingOnNote: 'Park by the red house.' });
+    expect(report && selectedValues(report.sheet, 'accessConditions')).toEqual([]);
+    // The line about the spot it has now, never the older one about the launch.
+    expect(report && toReportInput(report.sheet).gettingOnNote).toBe('Park by the red house.');
+    expect(
+      editedAccess(change(post, { type: 'setScalar', key: 'notes', value: 'Glass.' })),
+    ).toBeUndefined();
+    // With nothing filed there's nothing to leave alone, so a launch picked now can be filed at.
+    expect(edit({ conditions: [] }).mode).toMatchObject({ access: '[]' });
+  });
+
   it('is never sent by an edit that couldn’t read it, or by a new report', () => {
     const plank = {
       type: 'select' as const,
@@ -2253,6 +2280,26 @@ describe('what was found getting on, in an edit (D538)', () => {
         gaps: [],
         sections: ['thickness'],
         message: expect.stringMatching(/^One of your thickness readings has no number\./),
+      },
+    ]);
+  });
+
+  it('so does one about a spot placed by hand, which goes on the report (D742)', () => {
+    const long = 'x'.repeat(ACCESS_LINE_MAX_CHARS + 1);
+    const edit = change(
+      opened(),
+      { type: 'setScalar', key: 'putInId', value: undefined },
+      { type: 'setScalar', key: 'parkingAreaId', value: undefined },
+      { type: 'setScalar', key: 'point', value: { lat: 44, lng: -72 } },
+      { type: 'setScalar', key: 'accessNote', value: long },
+    );
+    expect(postRefusals(edit, NOW)).toEqual([
+      {
+        reportId: 'rep-1',
+        gaps: [],
+        sections: ['access'],
+        message:
+          'The line about where you got on is 281 characters; shorten it to 280 or fewer, under Access.',
       },
     ]);
   });

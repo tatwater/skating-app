@@ -23,6 +23,21 @@ export function putInAt<P extends { coord: LatLng }>(
   return putIns.find((p) => haversineMeters(p.coord, at) <= SAME_SPOT_M);
 }
 
+/**
+ * Does Getting there have a card for this one? The map marks every spot skaters' reports say they got on at,
+ * and the tab draws those only where the lake has no launch of its own; a bay open on the page leaves out the
+ * launches outside it. So the map can mark a put-in the tab has nothing to say of.
+ */
+export function hasPutInCard(
+  access: { putIns: readonly { coord: LatLng }[] } | undefined,
+  putIn: { coord: LatLng; source: string },
+): boolean {
+  if (access === undefined) return false;
+  return access.putIns.length === 0
+    ? putIn.source === 'derived'
+    : putInAt(access.putIns, putIn.coord) !== undefined;
+}
+
 /** How long a card asked for is kept in place while the ones above it finish loading, ms. */
 const HELD_MS = 4000;
 

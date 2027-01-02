@@ -157,6 +157,7 @@ describe('useSkaterMapData', () => {
 describe('the focused lake’s own reads', () => {
   const OWN = [
     'putIns:listForBody',
+    'accessPoints:accessForBody',
     'landmarks:listForBody',
     'hazards:listForBody',
     'bodyFeatures:listForBody',
@@ -196,6 +197,34 @@ describe('the focused lake’s own reads', () => {
     for (const name of OWN) expect(asked.has(name), name).toBe(true);
     // Asked and not yet answered: the pin still stands.
     expect(view.result.current.hazardFeatures.features.length).toBeGreaterThan(0);
+  });
+
+  it('mark a put-in as opening Getting there only where that has a card for it (D745)', () => {
+    results.set('waterBodies:get', {
+      available: true,
+      body: { ...row('w1'), _id: 'w1', polygon: square, interiorPoint: { lat: 44.5, lng: -73.2 } },
+    });
+    results.set('subAreas:listForBody', []);
+    const beach = { lat: 44.4, lng: -73.2 };
+    results.set('landmarks:listForBody', [
+      {
+        _id: 'l1',
+        name: 'Cummings Beach',
+        kind: 'beach',
+        point: beach,
+        aliases: [],
+        prominence: 1,
+      },
+    ]);
+    results.set('putIns:listForBody', [
+      { coord: beach, source: 'osm' },
+      { coord: { lat: 44.5, lng: -73.1 }, source: 'derived', cluster: true },
+    ]);
+    results.set('accessPoints:accessForBody', { putIns: [{ coord: beach }], parking: [] });
+    expect(open().result.current.putInMarks).toMatchObject([
+      { name: 'Cummings Beach launch', opens: true },
+      { name: 'East side launch', opens: false, fromReports: true },
+    ]);
   });
 
   it('are never sent for a lake the link got wrong', () => {

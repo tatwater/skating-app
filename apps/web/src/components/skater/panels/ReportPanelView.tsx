@@ -1,4 +1,9 @@
-import { MOVED_THEN_TAKEN_BACK, type ThinIceWarning, type WordChip } from '@skating/core';
+import {
+  ACCESS_KEPT_BACK,
+  MOVED_THEN_TAKEN_BACK,
+  type ThinIceWarning,
+  type WordChip,
+} from '@skating/core';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode, Ref } from 'react';
 
@@ -91,10 +96,6 @@ export interface ReportPanelData {
   /** The author's own: how many people were waiting for this (D170). */
   bountiesAnswered: number;
 }
-
-/** What an author reads on a report that keeps its put-in back (`showPutIn`). Moderators still see it. */
-export const ACCESS_KEPT_BACK =
-  'Other skaters aren’t shown where you got on or parked. You kept it off this report.';
 
 export function ReportPanelView({
   data,

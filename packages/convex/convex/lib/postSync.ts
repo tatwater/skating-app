@@ -78,7 +78,7 @@ export const POST_SEARCH_TEXT_MAX_CHARS = 150_000;
 /**
  * What a search of Latest can find in one Post: its title and prose, and the words typed on its
  * **visible** members — the report's notes, each thickness reading's note and each ice, surface and
- * sighting chip's, the words any of those was placed by, an accident's two (all places `reportRedaction` clears, so a purge takes every
+ * sighting chip's, the words any of those was placed by, an accident's two, a line about a put-in they placed and show (all places `reportRedaction` clears, so a purge takes every
  * word this reads). A hidden member is out because a match on its words would hand back a Post whose card
  * doesn't show them, which says what the hidden Report said. Lake and bay names are out on purpose:
  * the top bar's search finds places, and a rename would have to re-stamp every Post on the lake.
@@ -103,6 +103,8 @@ export function postSearchText(
     for (const chip of member.sightings ?? []) typed(chip);
     // An accident's story, and never who helped (D503): nobody's name is a search result.
     words.push(member.accident?.whyNote, member.accident?.gotOutNote);
+    // Where they got on, unless they keep that to themselves: being found by it would say it.
+    if (member.showPutIn !== false) words.push(member.gettingOnNote);
   }
   let room = POST_SEARCH_TEXT_MAX_CHARS;
   const text = [...words, ...small]

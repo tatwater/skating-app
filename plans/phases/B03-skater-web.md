@@ -3719,6 +3719,49 @@ of it* into view, and a number given there by somebody who was told of it starts
 
 **Not tried:** a signed-in app, or a real phone.
 
+### 8.62 Getting there (2027-01-01)
+
+From the scouts' *R38*, *R64*, *R72*, *R85*, *R86*, *R87* and *R352*. Web, phone and server. One optional field is added to a report
+and one value to the access reasons, and there's nothing to run. Decisions: D742 to D745.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Four findings with one line** | the line in each of four boxes | the four together, and the line once under the last |
+| **A put-in placed by hand** | "Pick your put-in or lot to say what you found there." | a line in their own words, on the report alone, and the form says so |
+| **A launch nobody named** | "SSE launch" | "Cummings Beach launch", or "South side launch" |
+| **The report's chips** | six conditions | "Lot plowed", "Not plowed", "Lot full" and "Gate locked" as well |
+| **Lake Morey's four put-ins** | two in the report's list; two said "Tap again for getting there" and did nothing | four in the list; those two say "From skaters' reports" |
+| **A lot right at the shore** | only a place to park | a place to get on too: "By Fishing Access" |
+
+**Why Lake Morey had four and two.** The map draws `putIns.listForBody`: the lake's launches, and a cluster for each place reports say
+somebody got on. The report's list and *Getting there* read `accessPoints.accessForBody`, which has the launches alone. Nothing was
+wrong in dev's data. The caption was on every put-in, whether or not it had a card to open.
+
+**Where `gettingOnNote` goes.** It was followed from `reports.notes`:
+
+| | |
+| --- | --- |
+| **Trimmed, and held to 280 characters** | `validateReportInput`, as the sheet counts it; one past it is refused and never cut |
+| **Kept, and changed in an edit** | create and update, both apps' edit doors, and the report's history. An app that doesn't know it leaves it |
+| **Read** | the report's page on both apps, under *Getting there* |
+| **Hidden** | with the report when a moderator takes it down, and from everybody but the author and staff when the put-in is kept back |
+| **Judged** | every staff read that has the notes: the Inbox, a person's record, and a takedown's copy for its writer |
+| **Found** | by a search of Latest, unless the put-in is kept back |
+| **Cleared** | with the notes, when somebody leaves (`reportRedaction`) |
+| **Not in** | the cards and notices, which quote the notes; the group email, which has no access words; the count of how long things are, which is for the long fields; and what the reader of prose fills in |
+
+**How "Lot plowed" meets "Not plowed" and "Snowed in"** is in D743: in one report it lets go of "Not plowed" alone, and on the lake's
+page it answers neither.
+
+**An app from before this** has no chip for a locked gate, so its edit would have read as taking one off. An edit now says which
+chips it had (`offers`), and one that doesn't say only changes the ones there were before.
+
+**Deploying.** Convex refuses a schema that lacks a value a row has. So once "Lot plowed" has been posted, going back keeps
+`lot_plowed` in the reasons, and keeps the field.
+
+**Not done.** *R85*'s other half, the pole test. ***Getting there* still doesn't list the spots from reports** where a lake has a launch:
+they'd need cards with no photos, problems or answers. **Not tried:** a real phone.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

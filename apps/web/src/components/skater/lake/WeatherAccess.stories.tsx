@@ -391,31 +391,38 @@ export const GettingThere: Story = {
  */
 export const FindingsThatBlockNobody: Story = {
   render: () => (
-    <SkaterPair height="36rem">
+    <SkaterPair height="42rem">
       {() => (
         <Frame tab="access">
           <TabStack>
-            {(['snowed_in', 'icy_lot', 'walk_in', 'plowed_trail', 'other_condition'] as const).map(
-              (reason) => (
-                <AccessAlertBox
-                  key={reason}
-                  alert={must(
-                    putInCards(
-                      {
-                        ...MASCOMA_ACCESS,
-                        alerts: MASCOMA_ACCESS.alerts.map((found) => ({ ...found, reason })),
-                      },
-                      'web',
-                      ACCESS_NOW,
-                    ).flatMap((card) => card.alerts)[0],
-                  )}
-                  busy={false}
-                  error={null}
-                  onVote={vote}
-                  onRetract={null}
-                />
-              ),
-            )}
+            {(
+              [
+                'snowed_in',
+                'icy_lot',
+                'walk_in',
+                'plowed_trail',
+                'lot_plowed',
+                'other_condition',
+              ] as const
+            ).map((reason) => (
+              <AccessAlertBox
+                key={reason}
+                alert={must(
+                  putInCards(
+                    {
+                      ...MASCOMA_ACCESS,
+                      alerts: MASCOMA_ACCESS.alerts.map((found) => ({ ...found, reason })),
+                    },
+                    'web',
+                    ACCESS_NOW,
+                  ).flatMap((card) => card.alerts)[0],
+                )}
+                busy={false}
+                error={null}
+                onVote={vote}
+                onRetract={null}
+              />
+            ))}
           </TabStack>
         </Frame>
       )}
@@ -430,7 +437,8 @@ export const FindingsThatBlockNobody: Story = {
     await expect(edge('Icy lot')).toBe(edge('Snowed in'));
     await expect(edge('Walk in')).not.toBe(edge('Snowed in'));
     await expect(edge('Plowed trail')).toBe(edge('Walk in'));
-    for (const words of ['Icy lot', 'Walk in', 'Plowed trail', 'Worth knowing']) {
+    await expect(edge('Lot plowed')).toBe(edge('Walk in'));
+    for (const words of ['Icy lot', 'Walk in', 'Plowed trail', 'Lot plowed', 'Worth knowing']) {
       await expect(within(box(words)).getByRole('button', { name: 'Still true' })).toBeVisible();
       await expect(within(box(words)).getByRole('button', { name: 'Not any more' })).toBeVisible();
     }

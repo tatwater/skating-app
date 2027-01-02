@@ -32,6 +32,7 @@
 import {
   type ApproachLeg,
   bodyAccessKind,
+  DEFAULT_PUTIN_MERGE_METERS,
   distanceToPolygonMeters,
   externalIdFits,
   HIKE_IN_ASSERT_M,
@@ -40,6 +41,7 @@ import {
   isAccessCondition,
   isMinor,
   type LatLng,
+  LOT_AT_SHORE_M,
   MAX_ACCESS_PHOTOS,
   nameTooLong,
   ORS_FOOT_HIKING_URL,
@@ -83,6 +85,7 @@ import { resolveSurvivor } from './lib/bodies';
 import { linkAuditRow, queueLibraryRefresh, refreshBodyLibrary } from './lib/bodyLibrary';
 import { ACCESS_ALERT_TARGETS, ACCESS_AMENITIES, APPROACH_KINDS } from './lib/enums';
 import { listedBodiesNearCoord } from './lib/geoNear';
+import { liveLandmarksForBody } from './lib/landmarkRows';
 import {
   assertOwnedPhotos,
   PHOTO_HELD_DETACH,
@@ -928,6 +931,8 @@ export interface ParkingMarker {
    * tables rather than a join table.
    */
   postedAccess?: PostedAccess;
+  /** `false` where a launch there is hidden, or left off this answer: never offer the shore beside it. */
+  shoreOffered?: false;
 }
 
 /** Every visible parking area serving a body — the directions target and the drawer's access line. */
@@ -1232,9 +1237,10 @@ export const accessForBody = query({
       .query('putIns')
       .withIndex('by_water_body', (q) => q.eq('waterBodyId', waterBodyId))
       .take(MAX_PUT_IN_ROWS_SCANNED);
-    const live = visibleAfterHides(rows)
-      .filter((r) => bayPolygon === null || r.subAreaId === bay?._id)
-      .slice(0, MAX_ACCESS_ROWS_PER_BODY);
+    const listed = visibleAfterHides(rows).filter(
+      (r) => bayPolygon === null || r.subAreaId === bay?._id,
+    );
+    const live = listed.slice(0, MAX_ACCESS_ROWS_PER_BODY);
     // ── The lots our put-ins actually reference, resolved BY ID before anything else ──────────────
     //
     // `loadParkingForBody` is capped and reads in index order, which is fine for listing and wrong for
@@ -1272,7 +1278,20 @@ export const accessForBody = query({
       }
       referenced.set(lot.id, lot);
     }
-    const parking = [...referenced.values()];
+    // A launch a moderator hid doesn't come back as its lot: the report offers a lot at the shore as a place
+    // to get on (D745). Nor does one past the cap above, which this answer leaves out.
+    const unsaid = [
+      ...rows.filter((r) => r.status === 'hidden'),
+      ...listed.slice(MAX_ACCESS_ROWS_PER_BODY),
+    ];
+    const suppressed = (lot: { id: Id<'parkingAreas'>; coord: LatLng }) =>
+      rows.some((r) => r.parkingAreaId === lot.id && !live.includes(r)) ||
+      unsaid.some(
+        (r) => haversineMeters(lot.coord, r.coord) <= LOT_AT_SHORE_M + DEFAULT_PUTIN_MERGE_METERS,
+      );
+    const parking = [...referenced.values()].map((lot) =>
+      suppressed(lot) ? { ...lot, shoreOffered: false as const } : lot,
+    );
     // Alerts on launches and lots this answer does not contain are noise in the bay view; the lake
     // view keeps every one.
     const inAnswer = new Set<string>([...live.map((r) => r._id), ...referenced.keys()]);
@@ -1284,13 +1303,17 @@ export const accessForBody = query({
     );
 
     const interior = (body.interiorPoint ?? body.centroid) as LatLng | undefined;
+    // For the launches nobody has named, which say the place they stand at (D744). One bounded read.
+    const landmarks = live.some((r) => !r.name?.trim())
+      ? await liveLandmarksForBody(ctx, waterBodyId)
+      : [];
     const putIns = live.map((r) => ({
       id: r._id,
       coord: r.coord,
-      // Resolved here so both clients get the same fallback label — a compass side derived from the
-      // body's *interior* point, never its `centroid`, which is Turf's `pointOnFeature` and lands on
-      // the shoreline (a bearing taken from there is noise).
-      name: resolvePutInName(r.name, r.coord, interior),
+      // Resolved here so both clients get the same fallback label: the landmark it stands at, else the side
+      // of the lake, taken from the body's *interior* point, never its `centroid`, which is Turf's
+      // `pointOnFeature` and lands on the shoreline (a bearing taken from there is noise).
+      name: resolvePutInName(r.name, r.coord, interior, landmarks),
       source: r.source,
       parkingAreaId: r.parkingAreaId,
       approachMeters: r.approachMeters,

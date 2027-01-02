@@ -1,7 +1,9 @@
 import {
   emptySheet,
+  GETTING_ON_NOTE_HINT,
   SHOW_PUT_IN_LABEL,
   SHOW_PUT_IN_OFF_NOTE,
+  type SheetAction,
   type SheetReport,
   sectorFrame,
   sheetReducer,
@@ -26,7 +28,7 @@ const NOW = Date.UTC(2026, 11, 30, 20);
 const pin = (kind: 'putIn' | 'parking') => (_: unknown, i: number) => ({
   id: `${kind}-${i}`,
   coord: { lat: 43.5 + i / 400, lng: -71.35 - (i % 7) / 100 },
-  name: kind === 'parking' ? 'Parking' : i % 3 === 0 ? 'WNW launch' : `Launch ${i}`,
+  name: kind === 'parking' ? 'Parking' : i % 3 === 0 ? 'West side launch' : `Launch ${i}`,
   kind,
 });
 const BODY = {
@@ -82,9 +84,17 @@ function Beside() {
   );
 }
 
-function Sheet({ phone }: { phone: boolean }) {
+function Sheet({
+  phone,
+  body = BODY,
+  said = [],
+}: {
+  phone: boolean;
+  body?: SheetBody;
+  said?: readonly SheetAction[];
+}) {
   const [report, setReport] = useState<SheetReport>(() => {
-    const sheet = emptySheet(NOW, 'big');
+    const sheet = said.reduce(sheetReducer, emptySheet(NOW, 'big'));
     return {
       id: 'r1',
       idempotencyKey: 'k1',
@@ -112,7 +122,7 @@ function Sheet({ phone }: { phone: boolean }) {
               <div className="shrink-0" style={{ height: near ? '44rem' : '22rem' }} />
               <AccessPanel
                 report={report}
-                body={BODY}
+                body={body}
                 dispatch={(action) =>
                   setReport((r) => ({ ...r, sheet: sheetReducer(r.sheet, action) }))
                 }
@@ -157,7 +167,7 @@ export const OnAPhone: StoryObj = {
       more.getBoundingClientRect().bottom - must(map).getBoundingClientRect().top,
     ).toBeLessThan(500);
     const launches = () =>
-      c.getAllByRole('button', { name: /^(Launch|WNW)/ }).map((b) => b.textContent);
+      c.getAllByRole('button', { name: /^(Launch|West side)/ }).map((b) => b.textContent);
     const before = launches();
     await expect(new Set(before).size).toBe(before.length);
     const chosen = must(c.getAllByRole('button', { name: /^Launch \d/ })[2]);
@@ -215,5 +225,109 @@ export const ChosenOnTheMapBeside: StoryObj = {
     await expect(Math.abs(done.getBoundingClientRect().top - was.top)).toBeLessThan(1);
     const under = document.elementFromPoint(was.left + 4, was.top + 4);
     await expect(under !== null && done.contains(under)).toBe(true);
+  },
+};
+
+/** A small lake: a launch of its own, one nobody named by a beach, and one nobody named by anything. */
+const SMALL = {
+  ...BODY,
+  name: 'Lake Morey',
+  landmarks: [],
+  putIns: [
+    { id: 'state', coord: { lat: 43.52, lng: -71.41 }, name: 'State launch', kind: 'putIn' },
+    {
+      id: 'beach',
+      coord: { lat: 43.6, lng: -71.35 },
+      name: 'Cummings Beach launch',
+      kind: 'putIn',
+    },
+    { id: 'south', coord: { lat: 43.495, lng: -71.38 }, name: 'South side launch', kind: 'putIn' },
+  ],
+  spots: [
+    {
+      id: 'unlisted:lot',
+      coord: { lat: 43.68, lng: -71.38 },
+      name: 'By Fishing Access',
+      kind: 'putIn',
+    },
+  ],
+  parking: [
+    { id: 'lot', coord: { lat: 43.68, lng: -71.38 }, name: 'Fishing Access', kind: 'parking' },
+  ],
+} as unknown as SheetBody;
+
+const AT_STATE: SheetAction[] = [
+  { type: 'setScalar', key: 'putInId', value: 'state' },
+  { type: 'setScalar', key: 'point', value: { lat: 43.52, lng: -71.41 } },
+  { type: 'setScalar', key: 'parkingAreaId', value: 'lot' },
+  { type: 'select', field: 'accessConditions', key: 'lot_plowed', value: 'lot_plowed' },
+  { type: 'select', field: 'accessConditions', key: 'gate_locked', value: 'gate_locked' },
+];
+const BY_HAND: SheetAction[] = [
+  { type: 'setScalar', key: 'point', value: { lat: 43.55, lng: -71.42 } },
+  {
+    type: 'setScalar',
+    key: 'accessNote',
+    value: 'I parked at the pull-off north of the bridge and walked down.',
+  },
+];
+
+const chips: StoryObj['play'] = async ({ canvasElement }) => {
+  const c = within(canvasElement);
+  const chip = (name: string) => c.getByRole('button', { name });
+  for (const name of ['Lot plowed', 'Not plowed', 'Lot full', 'Gate locked'])
+    await expect(chip(name)).toBeVisible();
+  // The lot can't be both, and a gate is no part of that.
+  chip('Not plowed').click();
+  await waitFor(() => expect(chip('Lot plowed')).not.toHaveAttribute('aria-pressed', 'true'));
+  await expect(chip('Gate locked')).toHaveAttribute('aria-pressed', 'true');
+  chip('Lot plowed').click();
+  await waitFor(() => expect(chip('Not plowed')).not.toHaveAttribute('aria-pressed', 'true'));
+};
+
+export const WhatTheyFound: StoryObj = {
+  render: () => <Sheet phone={false} body={SMALL} said={AT_STATE} />,
+  play: chips,
+};
+
+export const WhatTheyFoundOnAPhone: StoryObj = {
+  render: () => <Sheet phone body={SMALL} said={AT_STATE} />,
+  play: async (ctx) => {
+    await phoneScreen(390, 844);
+    await chips(ctx);
+  },
+};
+
+const byHand: StoryObj['play'] = async ({ canvasElement }) => {
+  const c = within(canvasElement);
+  const line = c.getByRole('textbox', { name: 'A line about where you got on' });
+  await expect(c.getByText(GETTING_ON_NOTE_HINT)).toBeVisible();
+  // All of a line that long, without scrolling the field.
+  await expect(line.scrollHeight).toBeLessThanOrEqual(line.clientHeight + 1);
+  await expect(c.queryByRole('button', { name: 'Lot plowed' })).toBeNull();
+};
+
+/** A spot they placed themselves: their own line, and how far it goes. */
+export const PlacedByHand: StoryObj = {
+  render: () => <Sheet phone={false} body={SMALL} said={BY_HAND} />,
+  play: byHand,
+};
+
+export const PlacedByHandOnAPhone: StoryObj = {
+  render: () => <Sheet phone body={SMALL} said={BY_HAND} />,
+  play: async (ctx) => {
+    await phoneScreen(390, 844);
+    await byHand(ctx);
+  },
+};
+
+/** What launches nobody named are called, and a lot at the shore beside them. */
+export const WhatLaunchesAreCalled: StoryObj = {
+  render: () => <Sheet phone={false} body={SMALL} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    c.getByRole('button', { name: 'Choose on the lake' }).click();
+    for (const name of ['Cummings Beach launch', 'South side launch', 'By Fishing Access'])
+      await expect(await c.findByRole('button', { name })).toBeVisible();
   },
 };

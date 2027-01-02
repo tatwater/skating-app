@@ -554,7 +554,7 @@ function wordless<T extends { note?: string; where?: Where }>({ note: _dropped, 
 /**
  * The free text on one report, or `null` if there is none left to clear.
  *
- * Seven places, and six are the easy ones to miss: every thickness reading carries its own `note`
+ * Eight places, and seven are the easy ones to miss: every thickness reading carries its own `note`
  * ("through the ridge, water in the hole"), and since A10 so does every located ice, surface or
  * sighting chip — prose in nested arrays rather than a column. (`sightings[].note` was the one
  * this function missed until the B03 build's agent S flagged it, 2026-11-07 — the same seam, added
@@ -564,7 +564,8 @@ function wordless<T extends { note?: string; where?: Where }>({ note: _dropped, 
  * the lake, the way `subAreaName` does.) **`where.words` doesn't**: it's a phrase of theirs. Where it was
  * all that said the chip was about part of the lake it's emptied, not taken off, or *Frozen over* seen in
  * one cove would read as the whole lake once they'd gone. An accident (D503) keeps what was picked, and loses what was
- * written: the two notes, and who helped, which may name someone who isn't leaving.
+ * written: the two notes, and who helped, which may name someone who isn't leaving. Their line about a
+ * put-in they placed (`gettingOnNote`, D742) goes whole; the spot itself stays.
  */
 export function reportRedaction(report: Doc<'reports'>): Partial<Doc<'reports'>> | null {
   const readings = report.iceThickness?.readings ?? [];
@@ -580,6 +581,7 @@ export function reportRedaction(report: Doc<'reports'>): Partial<Doc<'reports'>>
     whyNote !== undefined || gotOutNote !== undefined || rescue !== undefined;
   if (
     report.notes === undefined &&
+    report.gettingOnNote === undefined &&
     !hasReadingNotes &&
     !hasIceNotes &&
     !hasSurfaceNotes &&
@@ -589,6 +591,7 @@ export function reportRedaction(report: Doc<'reports'>): Partial<Doc<'reports'>>
     return null;
   return {
     notes: undefined,
+    gettingOnNote: undefined,
     ...(hasReadingNotes
       ? {
           iceThickness: {

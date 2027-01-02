@@ -181,7 +181,7 @@ export function AccessTab({ bodyId, lit = null, onLitChange }: BodyTabProps) {
       }
       // `putIns.promote`: the launch made official on its own row — its point, bay, lot and walk
       // kept. No name is sent: the control asks for none, and the name the row shows may be the
-      // server's compass fallback ("NW launch", `resolvePutInName`) or the tab's placeholder —
+      // server's own wording ("Northwest side launch", `resolvePutInName`) or the tab's placeholder —
       // neither is the launch's own, and sending it would store it as one.
       onMakeOfficial={
         can('body.access')

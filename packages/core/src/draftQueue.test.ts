@@ -934,6 +934,21 @@ describe('the condition alerts file after the Post (D197 / §7.2)', () => {
     expect(accessConditionFilings(observedSheet({ accessNote: 'Park on the left.' }))).toEqual([]);
   });
 
+  it('files a problem with the launch beside the rest, and Lot plowed against its lot (D743)', () => {
+    const s = (['gate_locked', 'lot_full', 'lot_plowed'] as const).reduce<ReportSheetState>(
+      (sheet, key) =>
+        sheetReducer(sheet, { type: 'select', field: 'accessConditions', key, value: key }),
+      observedSheet({ putInId: 'pi-1', parkingAreaId: 'lot-1' }),
+    );
+    expect(
+      accessConditionFilings(s).map((f) => [f.reason, f.putInId ?? null, f.parkingAreaId ?? null]),
+    ).toEqual([
+      ['gate_locked', 'pi-1', null],
+      ['lot_full', null, 'lot-1'],
+      ['lot_plowed', null, 'lot-1'],
+    ]);
+  });
+
   it('accessConditionFilings targets the put-in, the lot for lot-shaped reasons, nothing with no target', () => {
     const chips = (s: ReportSheetState) =>
       [
@@ -971,6 +986,11 @@ describe('the condition alerts file after the Post (D197 / §7.2)', () => {
         observedAt: NOW - 60_000,
       },
     ]);
+    // A report about an accident may have no time but that one: then it's when this was seen as well.
+    const at = NOW - 5_400_000;
+    const noEnd = chips(observedSheet({ putInId: 'pi-1', accident: { who: ['me'], at } }));
+    noEnd.fields.endTime.chips = [];
+    expect(accessConditionFilings(noEnd).map((f) => f.observedAt)).toEqual([at, at]);
     // Observed when the skater got off, not when the flush happens to run.
     expect(
       accessConditionFilings(chips(observedSheet({ putInId: 'pi-1', parkingAreaId: 'lot-1' }))),

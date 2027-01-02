@@ -12,6 +12,7 @@ import {
   humanizeEnum,
   iceTypeKeys,
   isActive,
+  type LatLng,
   profileRevealEnabled,
   resolveWeatherSubArea,
   revealEmptySections,
@@ -457,6 +458,7 @@ export function WaterBodyDetail({
                       Absent on the great majority of bodies OSM has never mapped access for. */}
             <AccessSection
               waterBodyId={result.body._id}
+              outline={result.body as { polygon?: unknown; interiorPoint?: LatLng }}
               {...(focusSubArea ? { subAreaId: focusSubArea._id } : {})}
             />
             {/* Which place on the lake the weather below is about — a scope line and chips on a

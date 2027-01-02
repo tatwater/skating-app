@@ -39,8 +39,9 @@
 
 import {
   ACCESS_REASON_LABELS,
-  type AccessConditionChoice,
-  isAccessConditionChoice,
+  type AccessReportChoice,
+  accessOppositeOf,
+  isAccessReportChoice,
 } from './accessAlert';
 import { ACCIDENT_QUESTIONS, type AccidentInput } from './accident';
 import { startWithEnd } from './endTimeChips';
@@ -206,7 +207,7 @@ export interface SheetFields {
   snowImpediment: ChipField<SnowImpediment>;
   snowDrifts: ChipField<SnowDrift>;
   thickness: ChipField<ThicknessReadingInput>;
-  accessConditions: ChipField<AccessConditionChoice>;
+  accessConditions: ChipField<AccessReportChoice>;
 }
 export type SheetFieldKey = keyof SheetFields;
 export type FieldValue<K extends SheetFieldKey> =
@@ -290,7 +291,10 @@ export interface ReportSheetState {
     /** The lot the skater parked at (A06d), when they chose one: kept on the report, and a target for
      *  lot-shaped conditions (D197). */
     parkingAreaId?: string;
-    /** The one-line access note that rides the condition alerts (D197). */
+    /**
+     * The one line about getting on. With a launch or a lot chosen it rides what they found there, onto the
+     * lake's page (D197). For a spot they placed by hand it's the report's own (`gettingOnNote`, D742).
+     */
     accessNote?: string;
     /** The per-report put-in opt-out (Phase 04 #7). `undefined` reads as shown, like the stored field. */
     showPutIn?: boolean;
@@ -772,8 +776,8 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
       return { ...state, waterBodyId: action.waterBodyId, fields, scalars };
     }
 
-    case 'select':
-      return withField(state, action.field, (field) => {
+    case 'select': {
+      const next = withField(state, action.field, (field) => {
         const chips = field.chips as SheetChip<unknown>[];
         const existing = chips.find((c) => c.key === action.key);
         const defaulted = action.defaulted === true ? true : undefined;
@@ -813,6 +817,16 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
         // A default is the sheet's doing, not the author's: the field stays untouched.
         return { ...field, chips: next, touched: defaulted ? field.touched : true } as typeof field;
       });
+      // The lot can't be plowed and not plowed on one report, so the last one pressed is the answer (D743).
+      const opposite =
+        action.field === 'accessConditions' ? accessOppositeOf(action.key) : undefined;
+      return opposite === undefined
+        ? next
+        : withField(next, 'accessConditions', (field) => ({
+            ...field,
+            chips: field.chips.filter((c) => c.key !== opposite),
+          }));
+    }
 
     case 'deselect':
       return withField(state, action.field, (field) => {
@@ -1225,6 +1239,8 @@ export interface SheetSeed {
   hazardIds?: readonly string[];
   /** What the report's author found at its launch and lot (D197), when that is known. */
   access?: { conditions: readonly string[]; note?: string };
+  /** The line kept on the report about a spot they placed by hand (D742). */
+  gettingOnNote?: string | null;
 }
 
 function solid<V>(key: string, value: V): SheetChip<V> {
@@ -1286,9 +1302,11 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     return solid(thicknessBandKey(band), reading);
   });
   f.accessConditions.chips = (seed.access?.conditions ?? [])
-    .filter(isAccessConditionChoice)
+    .filter(isAccessReportChoice)
     .map((reason) => solid(reason, reason));
 
+  // One line, wherever it's kept: with what they found at a launch or lot, else on the report.
+  const accessNote = seed.access?.note ?? seed.gettingOnNote ?? undefined;
   const scalars: ReportSheetState['scalars'] = {
     ...state.scalars,
     notes: seed.notes ?? '',
@@ -1303,7 +1321,7 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     ...(seed.point ? { point: seed.point } : {}),
     ...(seed.putInId !== undefined ? { putInId: seed.putInId } : {}),
     ...(seed.parkingAreaId ? { parkingAreaId: seed.parkingAreaId } : {}),
-    ...(seed.access?.note !== undefined ? { accessNote: seed.access.note } : {}),
+    ...(accessNote !== undefined ? { accessNote } : {}),
     ...(seed.conditions !== undefined ? { conditions: seed.conditions } : {}),
   };
   const touchedScalars: ReportSheetState['touchedScalars'] = {};
@@ -1618,6 +1636,45 @@ function sheetSnow(state: ReportSheetState): Snow {
   };
 }
 
+/** They marked where they got on themselves, and named no launch or lot the lake has (D742). */
+export const gotOnByHand = (state: ReportSheetState): boolean =>
+  state.scalars.point !== undefined &&
+  state.scalars.putInId === undefined &&
+  state.scalars.parkingAreaId === undefined;
+
+/**
+ * The line about a spot placed by hand, as the report keeps it. `null` takes off one that was there: it was
+ * emptied, or the spot it was about was taken back with nothing in its place. With a launch or a lot chosen
+ * the line is theirs, and this says nothing of it.
+ */
+function gettingOnNoteOf(state: ReportSheetState): string | null | undefined {
+  const { accessNote, point, putInId, parkingAreaId } = state.scalars;
+  const line = accessNote?.trim();
+  if (!line) return state.touchedScalars.accessNote ? null : undefined;
+  if (gotOnByHand(state)) return line;
+  const nowhere = point === undefined && putInId === undefined && parkingAreaId === undefined;
+  return nowhere && state.touchedScalars.point ? null : undefined;
+}
+
+/**
+ * What saving does with their line in an edit that can't file it at the launch or lot they've chosen, or
+ * that they've left nowhere. `kept` is the one the report had. `null` while there's nothing to say: no line,
+ * or one going up with the spot they placed.
+ */
+export function gettingOnNoteLeft(
+  state: ReportSheetState,
+  kept: string | undefined,
+): string | null {
+  const line = state.scalars.accessNote?.trim();
+  if (!line || gotOnByHand(state)) return null;
+  if (gettingOnNoteOf(state) === null)
+    return 'Nothing says where you got on, so saving leaves your line off this report. Mark the spot to keep it.';
+  if (line === kept) return 'Your line about the spot you placed stays on the report.';
+  return kept === undefined
+    ? 'Your line goes up only with a spot you place yourself, so saving leaves it off.'
+    : 'Your line goes up only with a spot you place yourself. The report keeps the one it had.';
+}
+
 /** Serialize the sheet to the validator's input. Solid and extracted chips only; ghosts never. */
 export function toReportInput(state: ReportSheetState): ReportInput {
   const s = state.scalars;
@@ -1632,6 +1689,7 @@ export function toReportInput(state: ReportSheetState): ReportInput {
   const snow = sheetSnow(state);
   const notes = s.notes.trim();
   const sameAs = saidSame(state);
+  const gettingOnNote = gettingOnNoteOf(state);
   const thinIceContext = thinIceContextFor(shownThinIceContext(s.thinIceContext, observedFrom), {
     thin: thinIceOf({ readings }) !== null,
     accident: s.accident !== undefined,
@@ -1672,6 +1730,7 @@ export function toReportInput(state: ReportSheetState): ReportInput {
       : state.touchedScalars.parkingAreaId
         ? { parkingAreaId: null }
         : {}),
+    ...(gettingOnNote !== undefined ? { gettingOnNote } : {}),
     // Only the opt-out travels — the stored field is optional-defaults-to-shown. Whether it was pressed goes
     // beside it: a switch left where it started is no word on where they'd like the next one to.
     ...(s.showPutIn === false ? { showPutIn: false } : {}),
@@ -1865,9 +1924,13 @@ export function sectionSummary(
       return [
         s.putInId !== undefined && 'Put-in chosen',
         s.parkingAreaId !== undefined && 'Parking chosen',
-        ...selectedValues(state, 'accessConditions').map((c) => ACCESS_REASON_LABELS[c]),
-        // With no launch or lot picked the line isn't sent (D620), so it isn't said as written.
-        (s.putInId !== undefined || s.parkingAreaId !== undefined) &&
+        gotOnByHand(state) && 'Put-in placed',
+        // For a spot placed by hand there's nothing to file them against, so they aren't said as going up.
+        ...(gotOnByHand(state)
+          ? []
+          : selectedValues(state, 'accessConditions').map((c) => ACCESS_REASON_LABELS[c])),
+        // With nowhere chosen the line isn't sent (D620), so it isn't said as written.
+        (s.putInId !== undefined || s.parkingAreaId !== undefined || s.point !== undefined) &&
           s.accessNote?.trim() &&
           'Note written',
       ]
