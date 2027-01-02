@@ -170,6 +170,10 @@ export const GETTING_ON_NOTE_KEPT_BACK =
 export const ACCESS_KEPT_BACK =
   'Other skaters aren’t shown where you got on or parked. You kept it off this report.';
 
+/** The same once they've written a line about it, which is kept off with the rest. */
+export const ACCESS_KEPT_BACK_WITH_LINE =
+  'Other skaters aren’t shown where you got on or parked, or what you wrote about it. You kept it all off this report.';
+
 /** And staff, who still see it. */
 export const ACCESS_KEPT_BACK_STAFF = 'The skater keeps this off their report. Only staff see it.';
 

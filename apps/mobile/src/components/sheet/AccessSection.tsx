@@ -201,7 +201,8 @@ export function AccessSection({
                     ? 'Tap the shore…'
                     : 'Somewhere else'
               }
-              tier={elsewhereSet || placing ? 'solid' : undefined}
+              // Solid is the answer in force, and while it waits for a tap that's still another one's.
+              tier={elsewhereSet ? 'solid' : undefined}
               onPress={() => {
                 if (elsewhereSet) {
                   dispatch({ type: 'setScalar', key: 'point', value: undefined });

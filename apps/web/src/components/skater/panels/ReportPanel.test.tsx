@@ -1,5 +1,6 @@
 import {
   ACCESS_KEPT_BACK,
+  ACCESS_KEPT_BACK_WITH_LINE,
   ACCIDENT_COMMENT_NOTE,
   ACCIDENT_MARK,
   ACCIDENT_OUTCOME_LABELS,
@@ -1181,6 +1182,20 @@ describe('ReportPanel', () => {
     expect(await view('u1')).toBe(false);
     expect(await view('mod', false)).toBe(false);
     expect(await view(null, false)).toBe(false);
+  });
+
+  it('tells its author that the line they wrote is kept back too', async () => {
+    seed({ showPutIn: false });
+    fakes.queries.set('profiles:current', { _id: 'u1' });
+    fakes.queries.set('accessAlerts:forReport', {
+      places: [],
+      notes: ['The pull-off past the bridge.'],
+      hidden: true,
+    });
+    renderPanel();
+    expect(await screen.findByText('The pull-off past the bridge.')).toBeInTheDocument();
+    expect(screen.getByText(ACCESS_KEPT_BACK_WITH_LINE)).toBeInTheDocument();
+    expect(screen.queryByText(ACCESS_KEPT_BACK)).toBeNull();
   });
 
   it('warns of one thin spot on a thicker lake, whoever its author says it is for', async () => {

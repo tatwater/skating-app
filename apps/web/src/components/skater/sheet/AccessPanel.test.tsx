@@ -590,6 +590,29 @@ describe('somewhere people get on that the lake has no launch at (D745)', () => 
     expect(get().sheet.scalars.point).toBeUndefined();
   });
 
+  it('waiting for a click on the shore leaves the launch in force as the one that’s lit', () => {
+    renderPanel({});
+    openPutIn();
+    fireEvent.click(screen.getByRole('button', { name: 'State launch' }));
+    const lit = (name: string) =>
+      screen.getByRole('button', { name }).getAttribute('aria-pressed') === 'true';
+    expect(lit('State launch')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Somewhere else' }));
+    expect(lit('State launch')).toBe(true);
+    expect(lit('Click the shore…')).toBe(false);
+  });
+
+  it('a phone offers somewhere else before a spot is placed, and its chip opens the map', () => {
+    const { get } = renderPanel({ instrument: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a launch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Somewhere else' }));
+    const mode = modeNow();
+    if (mode?.kind !== 'putIn') throw new Error('not asking');
+    act(() => mode.onPickShore(SPOT));
+    expect(get().sheet.scalars.point).toEqual(SPOT);
+    expect(screen.getByRole('button', { name: 'Somewhere else · set' })).toBeInTheDocument();
+  });
+
   it('is on the map a phone opens, chosen there by its pin', () => {
     const { get } = renderPanel({ body: withSpot, instrument: false });
     fireEvent.click(screen.getByRole('button', { name: 'Choose a launch' }));

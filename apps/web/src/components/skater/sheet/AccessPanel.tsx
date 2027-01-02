@@ -279,7 +279,9 @@ export function AccessPanel({
                       ? 'Click the shore…'
                       : 'Somewhere else'
                 }
-                {...(elsewhereSet || placing ? { tier: 'solid' as const } : {})}
+                // Solid is the answer in force, and while it waits for a click that's still another one's.
+                {...(elsewhereSet ? { tier: 'solid' as const } : {})}
+                emphasis={placing && !elsewhereSet}
                 onClick={() => {
                   if (elsewhereSet) {
                     dispatch({ type: 'setScalar', key: 'point', value: undefined });
@@ -287,10 +289,15 @@ export function AccessPanel({
                   } else setPlacing((p) => !p);
                 }}
               />
-            ) : elsewhereSet ? (
-              // On the map it can be seen, moved or cleared, so a stray tap here never drops it.
-              <SheetChip compact label="Somewhere else · set" tier="solid" onClick={askOnMap} />
-            ) : null}
+            ) : (
+              // The map is where a spot is placed, seen, moved or cleared, so a stray tap here never drops it.
+              <SheetChip
+                compact
+                label={elsewhereSet ? 'Somewhere else · set' : 'Somewhere else'}
+                {...(elsewhereSet ? { tier: 'solid' as const } : {})}
+                onClick={askOnMap}
+              />
+            )}
           </PinChoices>
         </QuestionBlock>
       ) : (
