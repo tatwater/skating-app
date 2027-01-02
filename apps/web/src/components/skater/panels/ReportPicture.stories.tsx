@@ -286,6 +286,56 @@ export const WhereItWasMeasured: Story = {
   },
 };
 
+const meet = (a: DOMRect, b: DOMRect) =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+/** Every photo's number can be read: nothing drawn over the photos is over one, nor is another number. */
+async function numbersShow(picture: Element) {
+  const boxes = (selector: string) =>
+    [...picture.querySelectorAll(selector)].map((el) => el.getBoundingClientRect());
+  const numbers = boxes('[data-slot="photo-pin-mark"] > text');
+  const over = boxes(
+    '[data-slot="hazard-mark"] > rect, [data-slot="reading-tag"] > span, [data-slot="reading-letter-dot"] > b, [data-slot="reading-dot"]',
+  );
+  for (const number of numbers)
+    for (const other of [...over, ...numbers])
+      if (other !== number) await expect(meet(number, other)).toBe(false);
+  return [...picture.querySelectorAll('[data-slot="photo-pin-mark"] > text')].map(
+    (el) => el.textContent,
+  );
+}
+
+/**
+ * Photos where something else is: one under a hazard, two that would hide each other, and one on the spot where the
+ * ice was measured. Each number can be read, and a stem goes back to where the photo was taken.
+ */
+export const PhotosUnderOtherMarks: Story = {
+  render: () => (
+    <SkaterPair height="48rem">
+      {() => {
+        const { water, hazards, ...drawn } = CROWDED_LAKES.photos;
+        return (
+          <Open
+            data={{ ...READ, thinIce: null }}
+            water={water}
+            hazards={hazards}
+            drawn={{ ...drawn, trackKey: null }}
+          />
+        );
+      }}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const picture = await pictureIn(quad);
+      const numbers = await numbersShow(picture);
+      await expect([...numbers].sort()).toEqual(['1', '2, 3', '4']);
+      await expect(picture).toHaveAccessibleName(/4 photos/);
+      await expect(picture.querySelectorAll('[data-slot="photo-stem"]').length).toBeGreaterThan(1);
+    }
+  },
+};
+
 /** Many marks close together: every figure is out from under the hazards, the thin one first. */
 function crowdedLake(kind: keyof typeof CROWDED_LAKES): Story {
   const { water, hazards, readings = null, photos, listed = new Set() } = CROWDED_LAKES[kind];
@@ -323,13 +373,8 @@ function crowdedLake(kind: keyof typeof CROWDED_LAKES): Story {
         await expect(marks.length).toBeGreaterThan(2);
         for (const plate of plates)
           for (const other of [...marks, ...plates])
-            if (other !== plate)
-              await expect(
-                plate.left < other.right &&
-                  other.left < plate.right &&
-                  plate.top < other.bottom &&
-                  other.top < plate.bottom,
-              ).toBe(false);
+            if (other !== plate) await expect(meet(plate, other)).toBe(false);
+        await numbersShow(picture);
       }
     },
   };

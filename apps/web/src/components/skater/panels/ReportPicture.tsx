@@ -12,7 +12,13 @@ import {
   useState,
 } from 'react';
 
-import { HazardMark, type HazardTone, MARK_BOX, PhotoPin } from '@/components/kit/map-marks';
+import {
+  HazardMark,
+  type HazardTone,
+  MARK_BOX,
+  PhotoPin,
+  PhotoStem,
+} from '@/components/kit/map-marks';
 import { ReadBoundary } from '@/components/kit/read-boundary';
 import { KeptWhole, Sentences } from '@/components/kit/sentences';
 import { PROVISIONAL_DASH_ARRAY } from '@/lib/hazardMap';
@@ -357,9 +363,18 @@ function Drawing({ picture, width, height }: { picture: Picture; width: number; 
         ))}
       </svg>
       {/* Photos and then readings, under every hazard, as on the lake's map. */}
-      {picture.photos.map(({ n, x, y, under }) => (
-        <Mark key={n} x={x} y={y}>
-          <PhotoPin n={n} stacked={under > 0} />
+      {picture.photos.flatMap(({ photos, x, y, at }) =>
+        at.x === 0 && at.y === 0
+          ? []
+          : photos.map((spot) => (
+              <Mark key={spot.n} x={spot.x} y={spot.y}>
+                <PhotoStem at={{ x: x + at.x - spot.x, y: y + at.y - spot.y }} />
+              </Mark>
+            )),
+      )}
+      {picture.photos.map(({ label, x, y, at }) => (
+        <Mark key={label} x={x + at.x} y={y + at.y}>
+          <PhotoPin n={label} />
         </Mark>
       ))}
       <ReadingMarks {...picture.readings} />

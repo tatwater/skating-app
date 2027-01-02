@@ -61,6 +61,7 @@ const h = vi.hoisted(() => ({
   capture: vi.fn(),
   openWebDoor: vi.fn(),
   postSheetOnWeb: vi.fn(),
+  slowPost: vi.fn(),
   toastRefusal: vi.fn(),
   openSkateDoor: vi.fn(),
   toast: vi.fn(),
@@ -167,6 +168,17 @@ vi.mock('./ReportSheet', async (importOriginal) => {
         </button>
         <button type="button" onClick={() => exits.onDone('rep-9')}>
           Done
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            // As the sheet posts: what it tells when that lands is this render's, the form closed or not.
+            void sendSheet(h.slowPost).then(
+              (r) => r.kind === 'posted' && r.stillOpen && exits.onDone(r.reportId),
+            )
+          }
+        >
+          Post, slowly
         </button>
         <button type="button" onClick={() => exits.onAsking(true)}>
           Cancel asks
@@ -1002,10 +1014,10 @@ describe('a new report opened over a page', () => {
   const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
   const pause = () => act(() => new Promise((r) => setTimeout(r, 50)));
   /** Latest, a page opened from it that knows its own way back, and *New report* pressed there. */
-  async function opened(kind: 'memory' | 'browser') {
+  async function opened(kind: 'memory' | 'browser', phone?: boolean) {
     h.openWebDoor.mockImplementation(async () => freshSheet('b1'));
     if (kind === 'browser') await pause();
-    const router = renderAt('/latest', kind);
+    const router = renderAt('/latest', kind, phone);
     await screen.findByText('Latest');
     const state = { ...panelLinkState('latest'), ...reportRowState() };
     await act(async () => router.history.push('/latest?report=r1', state));
@@ -1053,19 +1065,187 @@ describe('a new report opened over a page', () => {
     expect(window.location.search).toBe('?report=r1');
   });
 
-  it('a Post that lands while it asks is its own report, with the page it was over behind', async () => {
-    const { router } = await opened('browser');
+  it.each(['memory', 'browser'] as const)(
+    'posted, it’s the report, and Back is that page as it was, never an empty New report (%s)',
+    async (kind) => {
+      const { router, page } = await opened(kind);
+      act(() => updateSheet((p) => ({ ...p, title: 'Typed', dirty: true })));
+      press('Done');
+      await waitFor(() => expect(router.state.location.href).toBe('/report/rep-9'));
+      await pause();
+      expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
+      await act(async () => router.history.back());
+      await waitFor(() => expect(router.state.location.href).toBe('/latest?report=r1'));
+      expect(router.state.location.state).toEqual(page);
+      await pause();
+      expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
+      // And the next is the page that one was opened from.
+      await act(async () => router.history.back());
+      await waitFor(() => expect(router.state.location.href).toBe('/latest'));
+    },
+  );
+
+  describe.each([
+    ['on a laptop', undefined],
+    ['with a phone’s Back', true],
+  ])('a Post that lands while it asks, %s', (_, phone) => {
+    it.each([
+      ['Close', () => press('Close')],
+      ['the browser’s Back', () => window.history.back()],
+      ['a link', (router: Router) => void router.navigate({ to: '/' } as never)],
+    ] as const)(
+      'with %s held, is its own report, with the page it was over behind',
+      async (_, leave) => {
+        const { router, page } = await opened('browser', phone);
+        act(() => updateSheet((p) => ({ ...p, title: 'Typed', dirty: true })));
+        await act(async () => leave(router));
+        expect(await screen.findByText('Keep this draft?')).toBeInTheDocument();
+        await pause();
+        fireEvent.click(screen.getByRole('button', { name: 'Done', hidden: true }));
+        await waitFor(() => expect(router.state.location.pathname).toBe('/report/rep-9'));
+        await pause();
+        expect(window.location.pathname).toBe('/report/rep-9');
+        expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
+        await act(async () => window.history.back());
+        await waitFor(() => expect(router.state.location.href).toBe('/latest?report=r1'));
+        expect(router.state.location.state).toEqual(page);
+        await pause();
+        expect(window.location.search).toBe('?report=r1');
+      },
+    );
+  });
+});
+
+describe('a form closed while its Post is on its way', () => {
+  const pause = () => act(() => new Promise((r) => setTimeout(r, 50)));
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  /** Pressed, closed before it's out, and then it lands. */
+  async function postedAfterClosing(router: Router) {
+    let land = (_: unknown) => {};
+    h.slowPost.mockImplementation(() => new Promise((done) => (land = done)));
     act(() => updateSheet((p) => ({ ...p, title: 'Typed', dirty: true })));
+    press('Post, slowly');
     press('Close');
-    expect(await screen.findByText('Keep this draft?')).toBeInTheDocument();
-    await pause();
-    fireEvent.click(screen.getByRole('button', { name: 'Done', hidden: true }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/report/rep-9'));
-    await pause();
-    expect(window.location.pathname).toBe('/report/rep-9');
-    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
-    await act(async () => router.history.back());
     await waitFor(() => expect(router.state.location.href).toBe('/latest?report=r1'));
+    await pause();
+    expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
+    const page = router.state.location.state;
+    await act(async () => land({ kind: 'posted', postId: 'p1', reportId: 'rep-9' }));
+    await waitFor(() => expect(router.state.location.href).toBe('/report/rep-9'));
+    await pause();
+    return page;
+  }
+
+  it.each(['memory', 'browser'] as const)(
+    'opens the report over the page they closed it to, which Back is (%s)',
+    async (kind) => {
+      h.openWebDoor.mockImplementation(async () => freshSheet('b1'));
+      if (kind === 'browser') await pause();
+      const router = renderAt('/latest', kind);
+      await screen.findByText('Latest');
+      await act(async () =>
+        router.history.push('/latest?report=r1', {
+          ...panelLinkState('latest'),
+          ...reportRowState(),
+        }),
+      );
+      press('New report');
+      await screen.findByTestId('sheet');
+      const page = await postedAfterClosing(router);
+      expect(page).toMatchObject({ panelSource: 'latest', panelReport: 1 });
+      await act(async () => router.history.back());
+      await waitFor(() => expect(router.state.location.href).toBe('/latest?report=r1'));
+      expect(router.state.location.state).toEqual(page);
+      await pause();
+      expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(['memory', 'browser'] as const)(
+    'landed on by its address, leaves the page it closed to as it was (%s)',
+    async (kind) => {
+      h.openWebDoor.mockImplementation(async () => freshSheet('b1'));
+      if (kind === 'browser') await pause();
+      const router = renderAt('/latest?report=r1&post=new&postBody=b1', kind);
+      await screen.findByTestId('sheet');
+      const page = await postedAfterClosing(router);
+      await act(async () => router.history.back());
+      await waitFor(() => expect(router.state.location.href).toBe('/latest?report=r1'));
+      // The very entry: what the page knows of its own way back is with it.
+      expect(router.state.location.state).toEqual(page);
+    },
+  );
+
+  it.each(['memory', 'browser'] as const)(
+    'landed on by its address and opened again from the page, is in the history once (%s)',
+    async (kind) => {
+      h.openWebDoor.mockImplementation(async () => freshSheet('b1'));
+      let land = (_: unknown) => {};
+      h.slowPost.mockImplementation(() => new Promise((done) => (land = done)));
+      if (kind === 'browser') await pause();
+      const router = renderAt('/latest?report=r1&post=new&postBody=b1', kind);
+      await screen.findByTestId('sheet');
+      const first = router.state.location.state.__TSR_index;
+      act(() => updateSheet((p) => ({ ...p, title: 'Typed', dirty: true })));
+      press('Post, slowly');
+      press('Close');
+      await waitFor(() => expect(router.state.location.href).toBe('/latest?report=r1'));
+      const page = router.state.location.state;
+      press('New report');
+      await screen.findByTestId('sheet');
+      await act(async () => land({ kind: 'posted', postId: 'p1', reportId: 'rep-9' }));
+      await waitFor(() => expect(router.state.location.href).toBe('/report/rep-9'));
+      await pause();
+      // One step on from the page, and not two.
+      expect(router.state.location.state.__TSR_index).toBe(first + 1);
+      await act(async () => router.history.back());
+      await waitFor(() => expect(router.state.location.href).toBe('/latest?report=r1'));
+      expect(router.state.location.state).toEqual(page);
+    },
+  );
+});
+
+describe('a sheet landed on by its own address', () => {
+  const pause = () => act(() => new Promise((r) => setTimeout(r, 50)));
+  const done = async (url: string, kind: 'memory' | 'browser', edit: boolean) => {
+    h.openWebDoor.mockImplementation(async () =>
+      edit ? { ...freshSheet('b1'), mode: { kind: 'edit', reportId: 'rep-9' } } : freshSheet('b1'),
+    );
+    if (kind === 'browser') await pause();
+    const router = renderAt(url, kind);
+    await screen.findByTestId('sheet');
+    act(() => updateSheet((p) => ({ ...p, title: 'Typed', dirty: true })));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(router.state.location.href).toBe('/report/rep-9'));
+    await pause();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
+    return router;
+  };
+
+  it.each([
+    ['memory', '/latest?report=r1&post=new&postBody=b1', '/latest?report=r1', false],
+    ['browser', '/latest?report=r1&post=new&postBody=b1', '/latest?report=r1', false],
+    ['browser', '/?post=new', '/', false],
+    ['browser', '/latest?post=rep-9', '/latest', true],
+  ] as const)(
+    'posted or saved, leaves that page under the report (%s, %s)',
+    async (kind, url, page, edit) => {
+      const router = await done(url, kind, edit);
+      await act(async () => router.history.back());
+      await waitFor(() => expect(router.state.location.href).toBe(page));
+      await pause();
+      expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
+      if (kind === 'browser') {
+        expect(`${window.location.pathname}${window.location.search}`).toBe(page);
+      }
+    },
+  );
+
+  it('saved over the report’s own page, is that page, and not it twice', async () => {
+    const router = await done('/report/rep-9?post=rep-9', 'browser', true);
+    expect(router.history.canGoBack()).toBe(false);
+    expect(window.location.pathname).toBe('/report/rep-9');
+    expect(window.location.search).toBe('');
   });
 });
 

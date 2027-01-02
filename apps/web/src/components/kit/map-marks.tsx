@@ -227,15 +227,54 @@ function PhotoMark({ big = false, ...props }: SizedMarkProps) {
   );
 }
 
+/** Photos' numbers on one pin, as few words as say them all: "2, 3", "1–3, 5". Of many, the rest are counted. */
+function photoNumbers(numbers: readonly number[]): string {
+  const runs: number[][] = [];
+  for (const n of [...numbers].sort((a, b) => a - b)) {
+    const run = runs.at(-1);
+    if (run !== undefined && n === (run.at(-1) as number) + 1) run.push(n);
+    else runs.push([n]);
+  }
+  // Two in a row are as short with a comma, and plainer.
+  const parts = runs.flatMap((run) =>
+    run.length > 2 ? [{ text: `${run[0]}–${run.at(-1)}`, of: run.length }] : run.map(one),
+  );
+  let said = '';
+  let left = numbers.length;
+  for (const { text, of } of parts) {
+    const longer = said === '' ? text : `${said}, ${text}`;
+    const counted = `${said} +${left}`;
+    // The last is written where that's no longer than counting it.
+    const fits = longer.length <= MOST_NUMBERS || (of === left && longer.length <= counted.length);
+    if (said !== '' && !fits) return counted;
+    said = longer;
+    left -= of;
+  }
+  return said;
+}
+const one = (n: number) => ({ text: `${n}`, of: 1 });
+/** The longest list of numbers on a pin, in letters. */
+const MOST_NUMBERS = 9;
+
+/** How wide a pin with this on it is, px: round for a number, longer for several. */
+function photoPinWide(label: string): number {
+  if (label.length <= 2) return 16;
+  return [...label].reduce((wide, letter) => wide + (/[\d–+]/.test(letter) ? 6.6 : 3), 9);
+}
+
 /**
  * One of a report's photos on its map: a round pin with the photo's number, so it can be told from the square
- * marks and found in the report. `stacked`: others are on the same spot under it.
+ * marks and found in the report. `stacked`: others are on the same spot under it. Several that share a pin have
+ * their numbers on a longer one (`photoNumbers`).
  */
 function PhotoPin({
   n,
   stacked = false,
   ...props
-}: MarkSvgProps & { n: number; stacked?: boolean }) {
+}: MarkSvgProps & { n: number | string; stacked?: boolean }) {
+  const label = String(n);
+  const wide = photoPinWide(label);
+  const small = label.length === 2;
   return (
     <Mark slot="photo-pin-mark" kind="photo-pin" face={8} halo={false} {...props}>
       {stacked && (
@@ -248,17 +287,56 @@ function PhotoPin({
           className="fill-acc stroke-(--map-ground)"
         />
       )}
-      <circle r={10} className="fill-(--map-ground)" />
-      <circle r={8} className="fill-acc" />
+      {wide === 16 ? (
+        <>
+          <circle r={10} className="fill-(--map-ground)" />
+          <circle r={8} className="fill-acc" />
+        </>
+      ) : (
+        <>
+          <rect
+            x={-wide / 2 - 2}
+            y={-10}
+            width={wide + 4}
+            height={20}
+            rx={10}
+            className="fill-(--map-ground)"
+          />
+          <rect
+            data-slot="photo-pin-long"
+            x={-wide / 2}
+            y={-8}
+            width={wide}
+            height={16}
+            rx={8}
+            className="fill-acc"
+          />
+        </>
+      )}
       <text
-        y={n > 9 ? 3.4 : 3.8}
+        y={small ? 3.4 : 3.8}
         textAnchor="middle"
-        fontSize={n > 9 ? 9.5 : 11}
+        fontSize={small ? 9.5 : 11}
         fontWeight={700}
         className="fill-bg font-(family-name:--family-sans)"
       >
-        {n}
+        {label}
       </text>
+    </Mark>
+  );
+}
+
+/**
+ * Where a photo was taken, for a pin that's a little way off because something is over the spot: a dot on the very
+ * spot, and a stem to the pin's middle, which is drawn over it.
+ */
+function PhotoStem({ at, ...props }: MarkSvgProps & { at: { x: number; y: number } }) {
+  return (
+    <Mark slot="photo-stem" kind="photo-stem" face={3} halo={false} {...props}>
+      <line x2={at.x} y2={at.y} strokeWidth={4} className="stroke-(--map-ground)" />
+      <circle r={4.5} className="fill-(--map-ground)" />
+      <line x2={at.x} y2={at.y} strokeWidth={2} className="stroke-acc" />
+      <circle r={3} className="fill-acc" />
     </Mark>
   );
 }
@@ -663,11 +741,14 @@ export {
   type MarkState,
   PhotoMark,
   PhotoPin,
+  PhotoStem,
   PLACE_KEY_LABELS,
   PlaceMark,
   type PlaceMarkKind,
   type PlaceMarkProps,
   PutInMark,
+  photoNumbers,
+  photoPinWide,
   ReticleMark,
   type ReticleTone,
 };

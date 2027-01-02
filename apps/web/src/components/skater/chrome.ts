@@ -143,6 +143,22 @@ export function useNewReportHref(): (pathname: string, search: string) => string
 }
 
 /**
+ * Where a draft already begun is opened again, by what `?post=` calls it (`new`, or the report it edits):
+ * over this page, or over Explore from one with no sheet host, as New report is.
+ */
+export function useDraftHref(): (pathname: string, search: string, post: string) => string {
+  const hosted = useContext(SheetHostContext);
+  return useCallback(
+    (pathname: string, search: string, post: string) => {
+      const params = new URLSearchParams(hosted ? search : '');
+      params.set('post', post);
+      return `${hosted ? pathname : '/'}?${params.toString()}`;
+    },
+    [hosted],
+  );
+}
+
+/**
  * The current URL with `?post=new` added, keeping every other param: the New report sheet opens
  * over whatever page it was asked from (D242), so the page underneath stays where it was.
  */

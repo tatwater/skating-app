@@ -4,7 +4,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { UnitsProvider } from '@/lib/units';
 import { DOUBLE_PRESS_MS } from '../../kit/double-press';
 import { MapKey } from '../../kit/map-key';
-import { fingerPath, must, phoneScreen, realFinger, settled } from '../../kit/storyKit';
+import { fingerPath, must, phoneScreen, realFinger, settled, stopped } from '../../kit/storyKit';
 import { DepthKeyEntry } from './DepthLegend';
 import { MapDockControls } from './MapDockControls';
 import { MapMarksLayer } from './MapMarksLayer';
@@ -144,7 +144,7 @@ export const LayersScroll: Story = {
         await realFinger()(fingerPath({ x, y: box.bottom - 20 }, { x, y: box.top + 20 }), {
           over: 200,
         });
-        await wait(400);
+        await stopped(plate);
       }
       // The last switch is on screen, and a tap works it.
       const last = body.getByRole('switch', { name: /Favorites/ });

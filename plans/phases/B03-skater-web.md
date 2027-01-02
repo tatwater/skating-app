@@ -4117,10 +4117,46 @@ since has no part shaded, as its words name none (D615). The card is sent the na
 the report is stamped with (`bayNames`), so nothing more is read.
 
 **Not done.** A card's second sighting, in a bay that is neither shaded nor the report's own, still says "part of the lake", or only
-"north end" for the north of that bay: its name would be a read more. Back from a report just posted still opens an empty *New report*.
-Jumping two entries at once in the history, between two openings of one report, mixes up how far each was read.
-A lake's own card, raised on a phone, comes back at half height after a report is opened from it.
+"north end" for the north of that bay: its name would be a read more. ~~Back from a report just posted still opens an empty *New
+report*~~ (done, §8.67). Jumping two entries at once in the history, between two openings of one report, mixes up how far each was read.
+~~A lake's own card, raised on a phone, comes back at half height after a report is opened from it~~ (done, §8.67).
 **Not tried:** a real phone.
+
+### 8.67 Phone sheets and going back (2027-01-02)
+
+What §8.66 left, a flick that a busy phone ignored, and three findings of the scouts'. Web only. Nothing stored changes, and there's
+nothing to run. Decision: D759.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A quick flick down a sheet, on a busy page** | the sheet stayed where it was | it goes down a step |
+| **Back to a lake whose sheet was at full** | at half | at full |
+| **Back from a report just posted** | an empty *New report* | the page it was posted from |
+| ***Open the draft* at sign-out, on About** | the question closed, and nothing opened | the draft, over Explore |
+| **Two photos near each other on the small map** | one number, with the other behind it | "2, 3" |
+| **A photo under a hazard or a reading** | its number covered | its number beside it, on a stem |
+
+**The flick.** A browser hands a busy page all of a finger's moves as one, and the drawer measures a drag from the first move it hears. So
+a quick flick was a drag of no length. Where the first move is already a long way from where the finger came down, the drawer hears one a
+little way along first, and measures from that (`drawer-flick.ts`).
+
+**The lake's height.** The lake's sheet goes by the same name of its opening as a card's does (`useOpeningName`), so the word it was told
+when it held somewhere new (`view`) is gone: another lake, the imagery and the cameras each have a name of their own.
+
+**After posting.** With the page under it one entry back, the form's entry becomes the report's. Landed on by its address, the form's
+entry becomes the page under it, and the report is a page more. Those two are written to the browser one at a time (`flush`): two changes at
+once are written as one. A post that lands while the form is asking about its draft after the browser's Back is added as it was, since the
+browser is on the page under the form by then. So is one that lands after the form was closed.
+
+**The photos.** The readings are placed first, off the photos' spots where there's room, and then the photos (`photoSpots.ts`). One that can
+stay on its spot is never put off it by one that can't. With no clear place within 74 px it's on its spot, under what's there. A few pins
+have more numbers than fit, and count the rest ("1, 3, 5 +2").
+
+**Not done.** The full map still has one number on top of several that are close: it can be zoomed, and each pin can be pressed. The new report's
+own "Back to" its lake opens the lake on *Reports*, whichever tab the form was opened from; the browser's Back is that tab.
+
+**Tried** signed in at a desktop's size and a phone's, light and dark, before the last two small fixes: a report that lands after its form
+was closed, and a form opened by its address and opened again. Those two have tests only. **Not tried:** a real phone.
 
 ### 8.68 What an answer is about (2027-01-01)
 

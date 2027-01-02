@@ -5,7 +5,7 @@ import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
 import { useChromeStore } from '@/stores/chromeStore';
 import { DOUBLE_PRESS_MS } from '../../kit/double-press';
 import { FIVE } from '../../kit/photoFixtures';
-import { fingerPath, must, phoneScreen, realFinger, settled } from '../../kit/storyKit';
+import { fingerPath, must, phoneScreen, realFinger, settled, stopped } from '../../kit/storyKit';
 import { Dialog, DialogContent, DialogTitle } from '../../ui/dialog';
 import { ImagerySheet } from '../actions/ImagerySheet';
 import { LakeSidebar, LakeTabs } from '../lake/LakeSidebar';
@@ -215,6 +215,7 @@ export const CloseStaysInReach: Story = {
     await waitFor(() => expect(getComputedStyle(column).overflowY).toBe('auto'));
     await realFinger()(fingerPath({ x: 195, y: 700 }, { x: 195, y: 300 }), { over: 300 });
     await waitFor(() => expect(column.scrollTop).toBeGreaterThan(100));
+    await stopped(column);
     await waitFor(() => slot('phone-sheet-bar'));
     const close = body.getByRole('button', { name: 'Close Mascoma Lake' });
     reachable(close);
@@ -247,6 +248,32 @@ export const FlickFromFull: Story = {
       await expect(closed).not.toHaveBeenCalled();
     }
     await realFinger()(fingerPath({ x: 195, y: 460 }, { x: 195, y: 800 }, 5), { over: 60 });
+    await waitFor(() => expect(closed).toHaveBeenCalled());
+  },
+};
+
+/**
+ * A page busy for the whole of a flick hears it as one move, however far the finger went. It's the same
+ * flick: to half, to full, and off the page.
+ */
+export const FlickOnABusyPage: Story = {
+  render: () => (
+    <Page>
+      <LakeSheet />
+    </Page>
+  ),
+  play: async () => {
+    await phoneScreen(390, 844);
+    closed.mockClear();
+    await sheetAt('half');
+    const flick = (from: number, to: number) =>
+      realFinger()(fingerPath({ x: 195, y: from }, { x: 195, y: to }, 1), { hold: 90, over: 5 });
+    await flick(600, 450);
+    await sheetAt('full');
+    await flick(100, 250);
+    await sheetAt('half');
+    await expect(closed).not.toHaveBeenCalled();
+    await flick(460, 610);
     await waitFor(() => expect(closed).toHaveBeenCalled());
   },
 };

@@ -273,6 +273,25 @@ export async function settled(el: Element): Promise<void> {
   await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined)));
 }
 
+/** Scrolled nowhere for this long, a scroller has stopped, ms: several frames of a slow machine. */
+const STILL_MS = 200;
+
+/**
+ * Resolves once `scroller` has stopped. A finger lifted from a quick drag leaves it running for half a second
+ * or so, and a tap meanwhile may only stop it: where a browser takes it so, nothing is pressed.
+ */
+export async function stopped(scroller: Element): Promise<void> {
+  const place = () => `${scroller.scrollLeft} ${scroller.scrollTop}`;
+  let was = place();
+  let since = performance.now();
+  while (performance.now() - since < STILL_MS) {
+    await new Promise(requestAnimationFrame);
+    if (place() === was) continue;
+    was = place();
+    since = performance.now();
+  }
+}
+
 /**
  * What `read` says once the real pointer is over `target` and `watch`'s transitions have settled —
  * for a story that checks what CSS `:hover` does (and doesn't) change.

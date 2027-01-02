@@ -26,7 +26,7 @@ vi.mock('convex/react', () => convexReact);
 vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({ history: { push: fakes.push, replace: nav.replace } }),
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) =>
-    select({ location: fakes.location }),
+    select({ location: { state: {}, ...fakes.location } }),
   useBlocker: (options: typeof guard.options) => {
     guard.options = options;
   },
@@ -178,6 +178,90 @@ describe('the next lake, in the same sheet', () => {
     rerender(page('sunapee'));
     expect(snap()).toBe('half');
     expect(screen.getByRole('heading', { name: 'Lake Sunapee', level: 1 })).toBeInTheDocument();
+  });
+});
+
+describe('Back to a lake', () => {
+  const at = (key: string, search = '') => {
+    fakes.location = {
+      pathname: '/water/mascoma',
+      searchStr: search,
+      state: { __TSR_key: key },
+    } as typeof fakes.location;
+  };
+  const page = (search = '') => (
+    <LakePage
+      id="mascoma"
+      search={lakeSearchSchema.parse(Object.fromEntries(new URLSearchParams(search)))}
+    />
+  );
+  beforeEach(() => {
+    fakes.queries.set('waterBodies:get', {
+      available: true,
+      body: { _id: 'mascoma', name: 'Mascoma Lake', type: 'lakePond', states: ['NH'] },
+    });
+  });
+
+  it('from a report opened on it has its sheet as tall as it was left; opened afresh, at half', () => {
+    at('back-lake');
+    const first = render(page());
+    fireEvent.click(screen.getByRole('button', { name: 'Show more of Mascoma Lake' }));
+    // The report's card is another page, with a sheet of its own at half.
+    first.unmount();
+    act(() => useChromeStore.getState().setPhoneDrawerSnap('half'));
+    // Back. Its read starts over, and the sheet is up at once.
+    const lake = fakes.queries.get('waterBodies:get');
+    fakes.queries.delete('waterBodies:get');
+    const second = render(page());
+    expect(snap()).toBe('full');
+    fakes.queries.set('waterBodies:get', lake);
+    second.rerender(page());
+    expect(snap()).toBe('full');
+    second.unmount();
+    at('pressed-again');
+    render(page());
+    expect(snap()).toBe('half');
+  });
+
+  it('from its imagery, in the same sheet, too; and that opens at half', () => {
+    at('imagery-lake');
+    const { rerender } = render(page());
+    fireEvent.click(screen.getByRole('button', { name: 'Show more of Mascoma Lake' }));
+    at('imagery-open', '?act=imagery');
+    rerender(page('act=imagery'));
+    expect(snap()).toBe('half');
+    at('imagery-lake');
+    rerender(page());
+    expect(snap()).toBe('full');
+    // Closed instead, it's a page of its own in the history, and the lake is at half over its map.
+    at('imagery-closed');
+    rerender(page('act=imagery'));
+    at('imagery-closed-lake');
+    rerender(page());
+    expect(snap()).toBe('half');
+  });
+
+  it('keeps its height into a bay of it and out again, and Back to the bay does too', () => {
+    fakes.queries.set('subAreas:listForBody', [
+      { _id: 'bay1', name: 'Mascoma North', centroid: { lat: 43.64, lng: -72.15 }, removed: false },
+    ]);
+    at('bays-lake');
+    const first = render(page());
+    fireEvent.click(screen.getByRole('button', { name: 'Show more of Mascoma Lake' }));
+    at('bays-bay', '?sub=bay1');
+    first.rerender(page('sub=bay1'));
+    expect(screen.getByRole('button', { name: 'Show less of Mascoma North' })).toBeInTheDocument();
+    expect(snap()).toBe('full');
+    // The "part of" link, which is a page more.
+    at('bays-lake-again');
+    first.rerender(page());
+    expect(screen.getByRole('button', { name: 'Show less of Mascoma Lake' })).toBeInTheDocument();
+    expect(snap()).toBe('full');
+    first.unmount();
+    act(() => useChromeStore.getState().setPhoneDrawerSnap('half'));
+    at('bays-bay', '?sub=bay1');
+    render(page('sub=bay1'));
+    expect(snap()).toBe('full');
   });
 });
 

@@ -315,4 +315,19 @@ export const CROWDED_LAKES = {
     ],
     [],
   ),
+  // Photos where something else is: one under a hazard, two that would hide each other, one where the ice was measured.
+  photos: crowded(
+    box(0, 0, 200, 100),
+    [box(38, 40, 42, 44), box(120, 28, 126, 32)],
+    [
+      [4, [150, 60]],
+      [5, [80, 72]],
+    ],
+    [
+      [40, 42],
+      [90, 30],
+      [92, 31],
+      [150, 60],
+    ],
+  ),
 } as const;

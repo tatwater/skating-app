@@ -86,7 +86,7 @@ const NEARER_PX = 2;
 const ASTRAY_PX = 2_000;
 const UNREAD_PX = 50_000;
 /** Each way from its spot, in the order they're tried: over, under and beside it, and then between those. */
-const WAYS: readonly ReadingAt[] = [-90, 90, 0, 180]
+export const WAYS: readonly ReadingAt[] = [-90, 90, 0, 180]
   .concat([-45, -135, 45, 135], [-67.5, -112.5, 67.5, 112.5, -22.5, -157.5, 22.5, 157.5])
   .map((deg) => ({ x: Math.cos((deg * Math.PI) / 180), y: Math.sin((deg * Math.PI) / 180) }));
 
@@ -101,14 +101,14 @@ export const boxAround = ({ x, y }: Point, half: number): Box => ({
   bottom: y + half,
 });
 
-const overlap = (a: Box, b: Box) =>
+export const overlap = (a: Box, b: Box) =>
   a.left < b.right + GAP &&
   b.left < a.right + GAP &&
   a.top < b.bottom + GAP &&
   b.top < a.bottom + GAP;
 
 /** Whether the stem from this spot to its plate's middle goes through `box`. */
-function crosses({ x, y, at }: PlacedTag, box: Box): boolean {
+export function crosses({ x, y, at }: Pick<PlacedTag, 'x' | 'y' | 'at'>, box: Box): boolean {
   const steps = Math.ceil(Math.hypot(at.x, at.y) / 4);
   for (let i = 1; i < steps; i += 1) {
     const px = x + (at.x * i) / steps;
@@ -119,7 +119,7 @@ function crosses({ x, y, at }: PlacedTag, box: Box): boolean {
 }
 
 /** Where something this big is, `reach` px from its spot one way. */
-function hung(spot: Point, wide: number, tall: number, way: ReadingAt, reach: number) {
+export function hung(spot: Point, wide: number, tall: number, way: ReadingAt, reach: number) {
   const at = { x: way.x * (reach + wide / 2), y: way.y * (reach + tall / 2) };
   const left = spot.x + at.x - wide / 2;
   const top = spot.y + at.y - tall / 2;

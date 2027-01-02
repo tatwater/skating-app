@@ -95,6 +95,8 @@ const LOOKUP_MS = 3000;
  *   go back to. Only a sheet that was opened over the page just behind it closes by that step
  *   (`isOverPage`): *Edit report*, which saves to where it was opened too, and *New report* (`useOpenNewReport`).
  *   Cancel throws the draft away.
+ * - **Posted, it goes to the report**, which takes the sheet's place in the history: Back from it is the
+ *   page that was under the sheet.
  * - **Closing asks** what to do with a new report that has something in it: keep it here, throw it
  *   away, or go on writing (`KeepDraftDialog`). With nothing to keep it in (an edit, or a browser that
  *   wouldn't store it) it asks whether to lose it (`LeaveDialog`). The browser's Back and any link
@@ -233,16 +235,39 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       // A Post that went out has closed itself already, and what's stored by now may be another's.
       if (getSheet() !== null) setSheet(null);
       // Posted or saved: nothing is left to lose, whatever the last render's blocker still holds.
-      if (editing && overPage) {
-        // Saved with the leave question up over a Back: the browser has made that step already, and
-        // the router is holding it. It's let through, as a second would be a page further.
-        const { status, action, proceed } = guard.current;
-        if (status === 'blocked' && action !== 'PUSH' && action !== 'REPLACE') return proceed?.();
-        return stepBack(true);
-      }
-      void navigate({ to: '/report/$id', params: { id: reportId }, ignoreBlocker: true });
+      const { status, action, proceed } = guard.current;
+      // It landed with the leave question up over a Back: the browser has made that step already, and the
+      // router is holding it, so what's in front of it is the page under the sheet.
+      const steppedBack = status === 'blocked' && action !== 'PUSH' && action !== 'REPLACE';
+      const toReport = (replace: boolean) =>
+        void navigate({
+          to: '/report/$id',
+          params: { id: reportId },
+          replace,
+          ignoreBlocker: true,
+        });
+      // Closed while it was on its way: the entry they're on is a page's, and none of the sheet's to take.
+      const at = skaterRootSearchSchema.parse(router.latestLocation.search);
+      if (sheetDoorOf(at).kind === 'none') return toReport(false);
+      // Let through, as a second would be a page further.
+      if (editing && overPage) return steppedBack ? proceed?.() : stepBack(true);
+      // The sheet's entry doesn't stay behind the report: Back from it would open an empty New report.
+      if (steppedBack) return toReport(false);
+      // By the sheet that's up now: the one that sent it may have been closed, and this one opened since.
+      const over = router.history.canGoBack() && isOverPage(router.latestLocation.state);
+      if (over) return toReport(true);
+      // Landed on, so the page under the sheet has no entry but the sheet's: that one becomes the page.
+      const page = router.buildLocation({
+        to: '.',
+        search: (prev: Record<string, unknown>) => closedSearch(prev),
+      } as never);
+      router.history.replace(page.href, {}, { ignoreBlocker: true });
+      if (page.pathname === `/report/${reportId}`) return;
+      // Two changes at once are written to the browser as one, which would lose this one.
+      router.history.flush();
+      toReport(false);
     },
-    [navigate, overPage, stepBack],
+    [navigate, overPage, router, stepBack],
   );
 
   // ── Back, with something open over the sheet ───────────────────────────────────────────────────

@@ -21,10 +21,11 @@ const openings = new Map<string, string>();
  * either, as the same report opened again is at its top.
  *
  * `frame` is which of the two it's in: a report's full map, gone to from its drawer, is opened anew.
+ * `lake` is a lake itself, whose scrollers have names of their own (`LakeTabs`): this is for its height.
  * `leaving`: closed already and still sliding out, so this entry is another page's.
  */
 export function useOpeningName(
-  frame: 'card' | 'drawer',
+  frame: 'card' | 'drawer' | 'lake',
   returnKey: string,
   leaving = false,
 ): string {

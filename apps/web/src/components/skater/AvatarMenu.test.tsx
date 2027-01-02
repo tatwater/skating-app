@@ -35,6 +35,7 @@ import {
 import { tabsHub } from '@/test/tabsHub';
 import { useThemeChoice } from '../useThemeChoice';
 import { AvatarMenu } from './AvatarMenu';
+import { SheetHostContext } from './chrome';
 import { FeedbackHost } from './feedback/FeedbackHost';
 
 beforeEach(() => {
@@ -154,6 +155,38 @@ describe('AvatarMenu', () => {
       reportSheetOverPage: true,
     });
     await waitFor(() => expect(screen.queryByText('Sign out and discard your draft?')).toBeNull());
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  // About and a page that isn't there draw this menu with no report sheet under them.
+  it.each([
+    ['a new report', { kind: 'create' }, '/?post=new'],
+    ['an edit, which only this page holds', { kind: 'edit', reportId: 'r1' }, '/?post=r1'],
+  ])('opens the draft over Explore from a page that can’t show it: %s', async (_, mode, href) => {
+    sheet.value = {
+      draftId: 'd',
+      idempotencyKey: 'k',
+      title: '',
+      body: 'Black ice off the point',
+      reports: [{ bodyName: 'Mascoma Lake' }],
+      mode,
+      door: 'body',
+      openedAtMs: Date.now(),
+      dirty: true,
+    };
+    fakes.location = { pathname: '/about', searchStr: '?ref=x' };
+    act(() => useChromeStore.getState().setOverlay('avatar'));
+    render(
+      <SheetHostContext.Provider value={false}>
+        <AvatarMenu />
+      </SheetHostContext.Provider>,
+      { wrapper: FeedbackHost },
+    );
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open the draft' }));
+    // In the app, not a fresh load: an edit is only in this page's memory.
+    expect(fakes.push).toHaveBeenCalledExactlyOnceWith(href, {});
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(signOut).not.toHaveBeenCalled();
   });
 

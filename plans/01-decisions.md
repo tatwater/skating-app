@@ -18963,6 +18963,31 @@ to "Still true / Not any more", as cautions and notes ask. "Gate locked", "Road 
 
 ---
 
+## D759 — Back from a report just posted is the page it was posted from, and a photo's number on the small map can be read (B03; extends D690, D754)
+
+**Decided (2027-01-02; the founder approved the photos' shared pins and stems that day, from pictures):** four faults that were left
+over from D754, or seen beside it.
+
+- **A report that's been posted takes its form's place in the history.** Back from it is the page that was under the form, as
+  it was: the lake, the report over Latest, Explore. It was the form again, empty. A form opened by its address leaves the page under it
+  there, and so does an edit opened that way. A report that lands after its form was closed opens over the page they're on, and Back is that.
+- **A lake's sheet on a phone keeps its height,** as a report's card does, when somebody comes back to it from a report, its
+  cameras or its imagery. Opened afresh, a lake is at half, over its map (D652).
+- ***Open the draft*, asked as you sign out, opens it over Explore** from a page that has no report form, like About, as
+  *New report* does from there.
+- **On a report's small map, a photo's number can be read wherever there's room for it.** Photos that would hide one another share a pin with their
+  numbers on it ("2, 3", "1–3"). One whose spot is under a hazard or a reading has its number beside it, on a stem from a dot
+  on the very spot. Hazards and the readings' spots don't move, and both are drawn on top. A reading's plate is placed first, off the photos
+  where there's room, and a number goes round it. With no clear place near it, a number is on its spot as before, and may be covered. A
+  few pins can't show every number, and count the rest ("1, 3, 5 +2"). It's what D691 has for the readings' letters.
+
+**The other way for the photos:** one number on top with the rest behind it, as it was. It's quieter, and the report then has photos
+whose place nobody can find.
+
+**Related:** D652, D690, D691, D754, [`phase-B03`](./phases/B03-skater-web.md) §8.67.
+
+---
+
 ## D760 — A hazard is in every bay it's in, and the report form knows what the lake's page does (B03; extends D175, amends D690)
 
 **Decided (2027-01-02, from two faults found while D690's words were looked over; the founder can change it). The founder approved the
