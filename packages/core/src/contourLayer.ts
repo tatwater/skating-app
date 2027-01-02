@@ -118,13 +118,15 @@ export function contourBodyKey(externalId: string | undefined, fallbackId: strin
 }
 
 /**
- * The floor below which contours are not drawn, however open the drawer is.
+ * The floor below which contours are not drawn, however open the drawer is: the archive's own
+ * (`tile.sh --minimum-zoom`), since there is nothing to draw below it (D781).
  *
  * **A guard rail, not the mechanism.** D81 keeps contours off the browse map entirely, so there is
  * nothing here to fight `displayScore` for prominence. This exists only because a drawer can be open
- * while the camera is zoomed out, and a lake's isobaths at z6 are a smear that says nothing.
+ * while the camera is zoomed out, and a lake's isobaths at z6 are a smear that says nothing. It was 11,
+ * and a big lake opens wider than that: it looked as if nobody had ever surveyed it.
  */
-export const CONTOUR_MIN_ZOOM = 11;
+export const CONTOUR_MIN_ZOOM = 9;
 
 /** Per-app colors. One hue; only lightness varies. See D82 above for why that is not a preference. */
 export interface ContourPalette {
@@ -179,15 +181,33 @@ export function contourColorExpression(palette: ContourPalette, maxDepthFt: numb
   ];
 }
 
+/** From here in, the lines are at the weight they're drawn to be read at. Wider, they thin to the floor's. */
+export const CONTOUR_FULL_ZOOM = 11;
+
 /**
  * Line width by zoom.
+ *
+ * Below `CONTOUR_FULL_ZOOM` the same lines are packed ever closer, so they thin as they close up, or a
+ * steep shore would be one dark smear over its own depth color.
  *
  * Deliberately thin at every zoom. Under D82 the contour is the layer that loses when anything
  * competes for legibility, and a hairline is how that rule looks in a stylesheet rather than in a
  * document nobody re-reads.
  */
 export function contourWidthExpression(): unknown[] {
-  return ['interpolate', ['linear'], ['zoom'], CONTOUR_MIN_ZOOM, 0.5, 14, 1.1, 17, 1.6];
+  return [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    CONTOUR_MIN_ZOOM,
+    0.3,
+    CONTOUR_FULL_ZOOM,
+    0.5,
+    14,
+    1.1,
+    17,
+    1.6,
+  ];
 }
 
 /** Opacity when fully faded in. Below 1 so the basemap's labels stay readable underneath. */

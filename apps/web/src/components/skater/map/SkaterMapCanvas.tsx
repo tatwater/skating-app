@@ -50,6 +50,7 @@ import { footLine, LOADING_MAP } from '../panels/pictureModel';
 import { camMarks, camViewFeatures, camZoom } from './camMarks';
 import { camPan } from './camPan';
 import { DepthKeyEntry } from './DepthLegend';
+import { type Flights, keepFlights } from './flight';
 import { HazardChooser } from './HazardChooser';
 import { standsFor, wayIn } from './hazardCrowds';
 import { MapDockControls } from './MapDockControls';
@@ -85,6 +86,7 @@ import {
 import { mapPalette } from './mapPalette';
 import {
   bodyFit,
+  chosenAt,
   diffMapSpec,
   fitKey,
   type MapFit,
@@ -378,8 +380,18 @@ export default function SkaterMapCanvas() {
     };
     // What lies over the map is inside it (`MapOverlay`), so its presses come here too.
     leaveControls(map, () => keysMoveMap(specRef.current.interactions));
+    const flights = keepFlights(map, () => {
+      movedByHand.current = true;
+      takenInHand();
+    });
+    flightsRef.current = flights;
+    // Aimed at a map on its way somewhere, a press is of whatever slid under it. So is the second of a quick two
+    // over a search's list, which the first has put away, before the lake it chose is even known.
+    const aimless = ({ detail }: MouseEvent) =>
+      specRef.current.interactions.click === 'navigate' &&
+      (flights.pressedInFlight() || (aboutToFit.current && detail > 1));
     map.on('click', (e) => {
-      if (!onOpenMap(map, e.originalEvent)) return;
+      if (!onOpenMap(map, e.originalEvent) || aimless(e.originalEvent)) return;
       const current = specRef.current;
       const hits = hitsAt(e.point);
       const ours = (layer: string) => hits.filter((h) => h.layerId === layer);
@@ -426,7 +438,7 @@ export default function SkaterMapCanvas() {
     map.on('contextmenu', (e) => {
       if (!onOpenMap(map, e.originalEvent)) return;
       const current = specRef.current.interactions;
-      if (!current.requestLake || current.click !== 'navigate') return;
+      if (!current.requestLake || current.click !== 'navigate' || flights.underWay()) return;
       e.preventDefault();
       useSkaterMapStore.getState().setPendingMapClick({
         lng: e.lngLat.lng,
@@ -450,7 +462,8 @@ export default function SkaterMapCanvas() {
     map.on('movestart', (e) => {
       // What was pressed isn't there any more.
       setChoice(null);
-      if (e.originalEvent) {
+      // On its way to a lake, it's theirs only once they mean it (`keepFlights`).
+      if (e.originalEvent && !flights.underWay()) {
         movedByHand.current = true;
         takenInHand();
       }
@@ -459,7 +472,7 @@ export default function SkaterMapCanvas() {
     // for it to stop.
     for (const hold of ['mousedown', 'touchstart', 'wheel'] as const)
       map.on(hold, () => {
-        if (map.isMoving()) takenInHand();
+        if (map.isMoving() && !flights.underWay()) takenInHand();
       });
     // Camera → store, once it rests: this session's view, never the URL (D242).
     map.on('moveend', () => {
@@ -502,7 +515,11 @@ export default function SkaterMapCanvas() {
   const hands = useRef(0);
   /** The map last sent to a frame, which it may still be on its way to. */
   const framing = useRef<maplibregl.Map | null>(null);
+  const flightsRef = useRef<Flights | null>(null);
   const [pendingFit, setPendingFit] = useState<MapFit | null>(null);
+  const pendingFitRef = useLatest(pendingFit);
+  /** The last choice of a lake that framed it (`MapFit`'s `chosen`), so going Back to it doesn't again. */
+  const lastChosen = useRef(0);
   /** The same, as of this commit rather than the next. */
   const aboutToFit = useRef(false);
   /** The hazard the map is to show, and over how much of a sheet it last did. */
@@ -555,10 +572,18 @@ export default function SkaterMapCanvas() {
           break;
         case 'fit': {
           const key = fitKey(op.fit);
+          const waiting = pendingFitRef.current;
           if (key === null) lastFitKey.current = null;
-          else if (key !== lastFitKey.current) {
+          if (
+            key !== null &&
+            (key !== lastFitKey.current || chosenAt(op.fit) > lastChosen.current)
+          ) {
             aboutToFit.current = true;
             setPendingFit(op.fit);
+          } else if (waiting !== null && fitKey(waiting) !== key) {
+            // Still waiting for a lake they've since left for the one the map is on.
+            aboutToFit.current = false;
+            setPendingFit(null);
           }
           break;
         }
@@ -582,7 +607,7 @@ export default function SkaterMapCanvas() {
       }
     }
     appliedRef.current = spec;
-  }, [spec, liveMap]);
+  }, [spec, liveMap, pendingFitRef]);
 
   // A fit runs once its target is known: a body fit waits for the focus read.
   const { bayOnLake } = data;
@@ -591,11 +616,12 @@ export default function SkaterMapCanvas() {
     if (!map || !pendingFit) return;
     const key = fitKey(pendingFit);
     const first = lastFitKey.current === null && !useSkaterMapStore.getState().camera;
-    const animate = !first;
+    let animate = !first;
     // A phone's sheet covers the foot of the map: what's framed is framed in the part that shows.
     const cover = useMapCover.getState().bottom;
     const padding = fitPaddingFor(cover);
     const offset = middleOver(cover);
+    let go: () => void;
     switch (pendingFit.kind) {
       case 'body': {
         if (!focusBody || specRef.current.focus?.bodyId !== pendingFit.bodyId) return;
@@ -603,9 +629,12 @@ export default function SkaterMapCanvas() {
         if (bay === undefined) return;
         const back = leftAt.current;
         leftAt.current = null;
-        if (cover === 0 && back?.fit === fitKey(bodyFit(focusBody._id, bay?._id)))
-          map.flyTo({ center: back.center, zoom: back.zoom, animate });
-        else map.fitBounds(boundsForBody((bay ?? focusBody).bbox), { padding, animate });
+        const bounds = boundsForBody((bay ?? focusBody).bbox);
+        // Chosen by name, it's the lake they asked for, not where they'd wandered off to before the card.
+        const byName = chosenAt(pendingFit) > lastChosen.current;
+        if (!byName && cover === 0 && back?.fit === fitKey(bodyFit(focusBody._id, bay?._id)))
+          go = () => map.flyTo({ center: back.center, zoom: back.zoom, animate });
+        else go = () => map.fitBounds(bounds, { padding, animate });
         break;
       }
       case 'bounds':
@@ -618,26 +647,36 @@ export default function SkaterMapCanvas() {
               ? null
               : { fit: lastFitKey.current, center: [lng, lat], zoom: map.getZoom() };
         }
-        map.fitBounds(pendingFit.bounds, { padding, animate });
+        go = () => map.fitBounds(pendingFit.bounds, { padding, animate });
         break;
-      case 'point':
-        map.flyTo({
-          center: [pendingFit.lng, pendingFit.lat],
-          zoom: pendingFit.zoom ?? map.getZoom(),
-          ...(offset ? { offset } : {}),
-          animate,
-        });
+      case 'point': {
+        const zoom = pendingFit.zoom ?? map.getZoom();
+        go = () =>
+          map.flyTo({
+            center: [pendingFit.lng, pendingFit.lat],
+            zoom,
+            ...(offset ? { offset } : {}),
+            animate,
+          });
         break;
+      }
       case 'region':
-        map.flyTo({ center: INITIAL_CENTER, zoom: INITIAL_ZOOM, animate });
+        go = () => map.flyTo({ center: INITIAL_CENTER, zoom: INITIAL_ZOOM, animate });
         break;
     }
+    flightsRef.current?.begin(() => {
+      // What a brush of the map did on the way is undone by going on.
+      movedByHand.current = false;
+      go();
+      animate = true;
+    });
     // A body's frame is kept under its survivor's id, which is what the view names it by next; and one
     // asked of a bay that isn't there, as the lake's.
     lastFitKey.current =
       pendingFit.kind === 'body' && focusBody
         ? fitKey(bodyFit(focusBody._id, bayOnLake(pendingFit.subAreaId)?._id))
         : key;
+    lastChosen.current = Math.max(lastChosen.current, chosenAt(pendingFit));
     framing.current = map;
     movedByHand.current = false;
     kept.current = pendingFit.kind === 'body' && pendingFit.keep === true;

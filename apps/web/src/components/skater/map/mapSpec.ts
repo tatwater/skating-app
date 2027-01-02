@@ -60,6 +60,11 @@ export type MapFit =
        * somebody has the lake is where it stays (its cameras).
        */
       keep?: true;
+      /**
+       * When somebody chose it by name, ms. It's framed again for that even if the map was sent there already:
+       * they may have wandered off since, and they've asked for it. Once for each choice.
+       */
+      chosen?: number;
     }
   | { kind: 'bounds'; key: string; bounds: [[number, number], [number, number]] }
   | { kind: 'point'; key: string; lng: number; lat: number; zoom?: number }
@@ -78,6 +83,11 @@ export function fitKey(fit: MapFit | null): string | null {
     case 'point':
       return `${fit.kind}:${fit.key}`;
   }
+}
+
+/** When the lake a fit is of was chosen by name; 0 where it wasn't. */
+export function chosenAt(fit: MapFit | null): number {
+  return fit?.kind === 'body' ? (fit.chosen ?? 0) : 0;
 }
 
 /** The lake a view is about: drives selection, its hazards, put-ins, places, depth and tracks. */
@@ -264,13 +274,15 @@ export function bodyFit(bodyId: string, subAreaId?: string): MapFit & { kind: 'b
  * its sample points (`samples`, board 1.7).
  *
  * On a bay's page the bay is what's framed. `asked` is the bay the link names, stated before the bays
- * are read: the camera waits for it rather than flying to the lake and then to the bay.
+ * are read: the camera waits for it rather than flying to the lake and then to the bay. `chosen` is when
+ * it was picked in search ({@link MapFit}).
  */
 export function lakeMapSpec(
   bodyId: string,
   subAreaId?: string,
   samples: MapOverlay | null = null,
   asked: string | undefined = subAreaId,
+  chosen?: number,
 ): MapSpec {
   return defineMapSpec({
     id: 'lake',
@@ -278,7 +290,7 @@ export function lakeMapSpec(
     layers: ALL_LAYERS,
     overlays: { samples },
     interactions: { requestLake: true },
-    fit: bodyFit(bodyId, asked),
+    fit: { ...bodyFit(bodyId, asked), ...(chosen !== undefined ? { chosen } : {}) },
     dock: { zoom: true, layers: true, imagery: true, cams: true, legend: true },
   });
 }
@@ -535,7 +547,8 @@ export function diffMapSpec(prev: MapSpec | null, next: MapSpec): MapSpecOp[] {
   if (!prev || !sameInteractions(prev.interactions, next.interactions)) {
     ops.push({ kind: 'interaction', interactions: next.interactions });
   }
-  if (!prev || fitKey(prev.fit) !== fitKey(next.fit)) ops.push({ kind: 'fit', fit: next.fit });
+  if (!prev || fitKey(prev.fit) !== fitKey(next.fit) || chosenAt(prev.fit) !== chosenAt(next.fit))
+    ops.push({ kind: 'fit', fit: next.fit });
   for (const name of MAP_OVERLAYS) {
     const overlay = next.overlays[name];
     if (!prev || prev.overlays[name]?.key !== overlay?.key) {

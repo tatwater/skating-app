@@ -42,10 +42,8 @@ describe('tile.sh', () => {
   });
 
   it('tiles down to at least the zoom the client starts drawing at', () => {
-    // The two floors are deliberately different — the tiles go one step lower than the client draws,
-    // so the guard rail is the client's and not an absence of data. What must never happen is the
-    // reverse: a client floor BELOW the tile floor asks for tiles that were never generated, and the
-    // lake renders flat between the two.
+    // The two are the same today (D781). What must never happen is a client floor BELOW the tile floor:
+    // it asks for tiles that were never generated, and the lake renders flat between the two.
     expect(Number(flag('minimum-zoom'))).toBeLessThanOrEqual(CONTOUR_MIN_ZOOM);
   });
 
