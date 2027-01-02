@@ -18,7 +18,7 @@ import intersect from '@turf/intersect';
 import pointOnFeature from '@turf/point-on-feature';
 import truncate from '@turf/truncate';
 import union from '@turf/union';
-import type { Feature, LineString, MultiPolygon, Polygon, Position } from 'geojson';
+import type { Feature, LineString, MultiPolygon, Point, Polygon, Position } from 'geojson';
 
 /** A geographic point — mirrors the Convex `latLng` validator. */
 export interface LatLng {
@@ -265,6 +265,80 @@ export function polygonDistanceMeters(
   }
   if (bboxIntersects(polygonBBox(a), polygonBBox(b)) && ringsCross(a, b)) return 0;
   return min;
+}
+
+/** A drawing as its paths: a spot is a path of one place, there and back. */
+function pathsOf(geom: Point | LineString | Polygon | MultiPolygon): Position[][] {
+  if (geom.type === 'Point') return [[geom.coordinates, geom.coordinates]];
+  return geom.type === 'LineString' ? [geom.coordinates] : polygonRings(geom);
+}
+
+type Side = readonly [Position, Position];
+
+const sidesOf = (paths: readonly Position[][]): Side[] =>
+  paths.flatMap((path) => path.slice(1).map((to, i): Side => [path[i] as Position, to]));
+
+const sideIn =
+  (box: BBox) =>
+  ([a, b]: Side): boolean => {
+    const [ax, ay] = a as [number, number];
+    const [bx, by] = b as [number, number];
+    return (
+      Math.max(ax, bx) >= box.minLng &&
+      Math.min(ax, bx) <= box.maxLng &&
+      Math.max(ay, by) >= box.minLat &&
+      Math.min(ay, by) <= box.maxLat
+    );
+  };
+
+function sidesWithin(p: Side, q: Side, meters: number, origin: LatLng): boolean {
+  const [a, b, c, d] = [...p, ...q].map((at) => toLocalMeters(at as [number, number], origin)) as [
+    [number, number],
+    [number, number],
+    [number, number],
+    [number, number],
+  ];
+  return (
+    segmentsIntersect(a, b, c, d) ||
+    segmentDistanceMeters(...a, c, d) <= meters ||
+    segmentDistanceMeters(...b, c, d) <= meters ||
+    segmentDistanceMeters(...c, a, b) <= meters ||
+    segmentDistanceMeters(...d, a, b) <= meters
+  );
+}
+
+/**
+ * Is any of a drawing within `meters` of an area, or in it? What `polygonDistanceMeters` answers of two areas,
+ * as a yes or no of a spot, a line or an area, and quick enough to ask of a lake's every hazard: no clipper,
+ * and two sides are measured only when their boxes are that near.
+ *
+ * With no side of one that near a side of the other, each path is wholly in the area or wholly out of it, so
+ * one place of it says which; and an area drawn right round the other is asked the same the other way about.
+ */
+export function withinMeters(
+  drawn: Point | LineString | Polygon | MultiPolygon,
+  meters: number,
+  area: Polygon | MultiPolygon,
+): boolean {
+  const starts = (paths: readonly Position[][]): LatLng[] =>
+    paths.flatMap(([at]) => (at ? [{ lng: at[0] as number, lat: at[1] as number }] : []));
+  const paths = pathsOf(drawn);
+  const rings = polygonRings(area);
+  if (starts(paths).some((at) => pointInPolygon(at, area))) return true;
+  if (
+    (drawn.type === 'Polygon' || drawn.type === 'MultiPolygon') &&
+    starts(rings).some((at) => pointInPolygon(at, drawn))
+  ) {
+    return true;
+  }
+  // Only the shore by the drawing, and then only the shore by each side of it.
+  const reach = (positions: Position[]) =>
+    sideIn(expandBBox(polygonBBox({ type: 'LineString', coordinates: positions }), meters));
+  const near = sidesOf(rings).filter(reach(paths.flat()));
+  return sidesOf(paths).some((side) => {
+    const [[lng, lat]] = side as [[number, number], Position];
+    return near.filter(reach([...side])).some((at) => sidesWithin(side, at, meters, { lat, lng }));
+  });
 }
 
 /** Does any edge of `a` cross any edge of `b`? Raw lng/lat: crossing is topological (see `ringSelfIntersects`). */

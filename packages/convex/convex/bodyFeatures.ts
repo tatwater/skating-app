@@ -31,6 +31,7 @@ import { type MutationCtx, mutation, query } from './_generated/server';
 import { handMembersToJob, lastMemberList, membersHandedBy } from './featureMembers';
 import { writeAudit, writeSnapshot } from './lib/audit';
 import { requireCapability } from './lib/auth';
+import { inBay } from './lib/bayScope';
 import { resolveSurvivor } from './lib/bodies';
 import { syncPassTask, syncPassTasks } from './lib/corpusPass';
 import {
@@ -51,10 +52,9 @@ export const listForBody = query({
     waterBodyId: v.id('waterBodies'),
     /**
      * Narrow to one named bay (A09) — the bay view's list, the same scope `hazards.listForBody`
-     * takes. Filtered in memory off the row's stamp, like the hazards: the read is already bounded
-     * by body, and a feature's bay is its footprint center's. A spring in the next bay over is a
-     * standing fact about *that* bay, and listing it under this one would be the map's "known
-     * features" card claiming a hazard that is not on the ice the skater picked.
+     * takes, and by the same rule (D760, `inBay`): every one with any of it in the bay. A spring in the
+     * next bay over is a standing fact about *that* bay, and listing it under this one would be the
+     * map's "known features" card claiming a hazard that is not on the ice the skater picked.
      */
     subAreaId: v.optional(v.id('waterBodySubAreas')),
   },
@@ -65,7 +65,7 @@ export const listForBody = query({
       .query('bodyFeatures')
       .withIndex('by_water_body_active', (q) => q.eq('waterBodyId', body._id).eq('active', true))
       .collect();
-    return subAreaId === undefined ? rows : rows.filter((f) => f.subAreaId === subAreaId);
+    return rows.filter(await inBay(ctx, body._id, subAreaId));
   },
 });
 
