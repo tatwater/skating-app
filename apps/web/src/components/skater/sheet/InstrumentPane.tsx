@@ -3,7 +3,9 @@ import {
   asksForPlace,
   dayStartOf,
   type LatLng,
+  latestDaylightDay,
   lengthGiven,
+  noonOf,
   reportEndMs,
   type SheetReport,
   selectedValues,
@@ -115,8 +117,13 @@ export function InstrumentPane({
   const [arrivedAt] = useArrivedAt();
   // The ruler's *now* keeps time; what there is to tap on it was settled as they came to the sheet.
   const now = Math.max(useMinuteNow(), arrivedAt);
-  // The day they've said it was, before they say when: the ruler is that day's (`endDayMs`).
-  const dayMs = endMs === undefined ? sheet.endDayMs : undefined;
+  // The day they've said it was, before they say when: the ruler is that day's (`endDayMs`). With none
+  // said it's the last there was daylight on, the day *When* shows (D785): before sunrise, yesterday.
+  const shownDay = useMemo(() => {
+    const day = latestDaylightDay(now, timeZone, (ms) => body?.sunAt(ms) ?? null);
+    return day === dayStartOf(now, timeZone) ? undefined : noonOf(day, timeZone);
+  }, [now, timeZone, body]);
+  const dayMs = endMs === undefined ? (sheet.endDayMs ?? shownDay) : undefined;
   const sun = useMemo(() => body?.sunAt(endMs ?? dayMs ?? now) ?? null, [body, endMs, dayMs, now]);
   // D192's ladder as the ruler's ticks: the When panel's chips, the same instants (founder, 2026-11-07).
   const mobile = useCoarsePointer();
@@ -126,7 +133,7 @@ export function InstrumentPane({
     const { chips } = endChips({
       arrivedAt,
       now,
-      dayStartMs: dayStartOf(endMs ?? dayMs ?? arrivedAt, timeZone),
+      dayStartMs: dayStartOf(endMs ?? dayMs ?? now, timeZone),
       timeZone,
       sunAt: (ms) => body?.sunAt(ms) ?? null,
       coarsePointer: mobile,

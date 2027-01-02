@@ -13,6 +13,7 @@ import {
   floorToMinute,
   freshnessRefusal,
   instantForClockAtOrBefore,
+  latestDaylightDay,
   noonOf,
   openedInDaylight,
   precisionForChoice,
@@ -452,5 +453,70 @@ describe('startWithEnd — the start goes with the day', () => {
     expect(noonOf(at(16, 23), TZ)).toBe(noonOf(at(16, 1), TZ));
     expect(noonOf(at(16, 23), TZ)).not.toBe(noonOf(at(17, 1), TZ));
     expect(startWithEnd(at(16, 23), at(17, 1), at(17, 2), TZ)).toBe(at(16, 23));
+  });
+});
+
+describe('the day a sheet shows with none given (latestDaylightDay)', () => {
+  const sunIn = (zone: string) => (ms: number) => sunTimes(ms, LAT, LNG, zone);
+  const shown = (ms: number, zone = TZ) => {
+    const { year, month, day } = zonedParts(latestDaylightDay(ms, zone, sunIn(zone)), zone);
+    return `${year}-${month}-${day}`;
+  };
+
+  it('is yesterday until the sun is up, and today after', () => {
+    expect(shown(local(2027, 1, 1, 23, 59))).toBe('2027-1-1');
+    expect(shown(local(2027, 1, 2, 0, 0))).toBe('2027-1-1');
+    expect(shown(local(2027, 1, 2, 0, 30))).toBe('2027-1-1');
+    const rises = sunIn(TZ)(local(2027, 1, 2, 12, 0))?.sunriseMs as number;
+    expect(shown(rises - 1)).toBe('2027-1-1');
+    expect(shown(rises)).toBe('2027-1-2');
+    expect(shown(local(2027, 1, 2, 22, 0))).toBe('2027-1-2');
+  });
+
+  it('crosses a month and a year', () => {
+    expect(shown(local(2027, 1, 1, 0, 30))).toBe('2026-12-31');
+    expect(shown(local(2027, 3, 1, 5, 0))).toBe('2027-2-28');
+  });
+
+  it('is the day before, whole, over a day the clocks changed on', () => {
+    // 23 hours long, then 25.
+    for (const [month, day] of [
+      [3, 14],
+      [11, 7],
+    ] as const) {
+      const night = local(2027, month, day, 1, 30);
+      expect(shown(night)).toBe(`2027-${month}-${day - 1}`);
+      const after = local(2027, month, day + 1, 0, 30);
+      expect(shown(after)).toBe(`2027-${month}-${day}`);
+      expect(latestDaylightDay(after, TZ, sunIn(TZ))).toBe(local(2027, month, day, 0, 0));
+    }
+  });
+
+  it('goes by the lake’s clock, wherever it’s read', () => {
+    // 1:30 AM on the 2nd in New Hampshire is still the evening of the 1st in Montana.
+    const at = local(2027, 1, 2, 1, 30);
+    const montana = (ms: number) => sunTimes(ms, 47.9, -114.1, 'America/Denver');
+    expect(shown(at)).toBe('2027-1-1');
+    expect(latestDaylightDay(at, 'America/Denver', montana)).toBe(dayStartOf(at, 'America/Denver'));
+  });
+
+  it('is today with no sun to go by', () => {
+    const at = local(2027, 1, 2, 0, 30);
+    expect(latestDaylightDay(at, TZ, () => null)).toBe(dayStartOf(at, TZ));
+  });
+
+  it('is always a day the sun has come up on, and the last one', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: Date.UTC(2026, 9, 1), max: Date.UTC(2027, 4, 1) }),
+        fc.constantFrom('America/New_York', 'America/Chicago', 'UTC'),
+        (now, zone) => {
+          const day = latestDaylightDay(now, zone, sunIn(zone));
+          expect(sunIn(zone)(noonOf(day, zone))?.sunriseMs).toBeLessThanOrEqual(now);
+          const next = dayStartOf(noonOf(day, zone) + 24 * 60 * MINUTE, zone);
+          expect(sunIn(zone)(noonOf(next, zone))?.sunriseMs).toBeGreaterThan(now);
+        },
+      ),
+    );
   });
 });

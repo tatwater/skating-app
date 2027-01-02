@@ -7,6 +7,7 @@ import {
   formatSkateTime,
   freshnessRefusal,
   instantForClockAtOrBefore,
+  latestDaylightDay,
   precisionForChoice,
   resolveSkateWindow,
   SKATE_WINDOW_WORDS,
@@ -189,8 +190,10 @@ export function EndTimePanel({
     bringStart(wanted, { quiet: true });
   }, [mobile, untouched, wanted, chosenMs, dispatch, setReport, bringStart]);
 
-  // The day the end time is on (5.6/5.7): today unless the author picked another in the calendar.
-  const openDay = dayStartOf(Math.min(arrivedAt, now), timeZone);
+  // The day the end time is on (5.6/5.7): with none picked, the last there was daylight on, as the ruler
+  // has it (D785). In the small hours that's yesterday, which is shown and not chosen.
+  const openDay = latestDaylightDay(now, timeZone, sunAt);
+  const today = dayStartOf(now, timeZone);
   const day = dayStartOf(chosen?.ms ?? sheet.endDayMs ?? openDay, timeZone);
   const {
     row,
@@ -226,13 +229,15 @@ export function EndTimePanel({
       : offered;
   const offLadder = chosen !== undefined && !ladder.some((c) => c.ms === chosen.ms);
   const pickDay = (dayStartMs: number) => {
-    if (dayStartMs === day) return;
+    // The day it shows in the small hours, picked by hand, is theirs: it's today's it would be by morning.
+    const shown = chosen === undefined && sheet.endDayMs === undefined;
+    if (dayStartMs === day && !(shown && day !== today)) return;
     if (chosen !== undefined && chip?.defaulted !== true)
       return choose(endOnDay(chosen.ms, dayStartMs, timeZone), 'half_hour', true);
     // They've said which day and not when: the question stays open, on that day's times. Back on the
     // day the sheet has anyway, there's no day to remember, and a phone may guess again.
     const guessDay = guess === undefined ? openDay : dayStartOf(guess, timeZone);
-    const own = dayStartMs === openDay && guessDay === openDay;
+    const own = dayStartMs === today && openDay === today && guessDay === today;
     setReport(withoutGuess);
     dispatch({ type: 'pickEndDay', ...(own ? {} : { ms: dayStartMs + NOON_MS }) });
   };
@@ -273,16 +278,17 @@ export function EndTimePanel({
       photoEnd === undefined &&
       preMs !== undefined &&
       dayStartOf(preMs, timeZone) === day;
-    if (!back && day !== openDay) dispatch({ type: 'pickEndDay', ms: day + NOON_MS });
+    const dayStays = day !== openDay || openDay !== today;
+    if (!back && dayStays) dispatch({ type: 'pickEndDay', ms: day + NOON_MS });
     setReset({
       on: report.id,
       ms: back ? preMs : undefined,
       day,
       words: back
         ? `${words.reset} is ${clock(preMs, timeZone)} again.`
-        : day === openDay
-          ? `${words.reset} is off.`
-          : `${words.reset} is off. The day is still ${dayName(day + NOON_MS, timeZone)}.`,
+        : dayStays
+          ? `${words.reset} is off. The day is still ${dayName(day + NOON_MS, timeZone)}.`
+          : `${words.reset} is off.`,
     });
     if (back) {
       dispatch({
