@@ -4018,9 +4018,6 @@ places that goes right round a bay of 8,000. A test holds it to the clipper's an
 **The form asks only when it has to.** The weak spots and the accident are asked for where there's no hazard to ask about. A lake with some
 up makes no new read.
 
-**Not done.** ***The whole lake*, chosen in an edit, doesn't say that the mark the first answer made comes off when it's saved** (*L241*).
-D695 says the form says nothing of it, and the form can't tell that there's a mark, or whether somebody else has confirmed it and it will
-stay. It needs the author's own read of the report to say so, and the founder's word on what it says.
 **Not tried:** a real phone.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
