@@ -130,6 +130,8 @@ function Corner({ shows, now }: { shows: LakeCamView['shows']; now: number }) {
         </span>
       );
     case 'off':
-      return <span className={cn(type, 'text-fg3')}>Off</span>;
+      return (
+        <span className={cn(type, 'text-fg3')}>{shows.newUntil === undefined ? 'Off' : 'New'}</span>
+      );
   }
 }

@@ -80,6 +80,16 @@ describe('a camera that’s off', () => {
     );
   });
 
+  it('says of one just added that it’s new, and never that it’s off or doesn’t work', () => {
+    const { off, next } = offWords(
+      { as: 'off', lastSeenAt: null, newUntil: NOW + HOUR },
+      NOW,
+      'still',
+    );
+    expect(off).toBe('We’ve just added this one.');
+    expect(next).toBe('Its picture shows up once we can tell how fresh it is.');
+  });
+
   it('never says we keep checking one we only link to', () => {
     for (const lastSeenAt of [null, NOW - 19 * DAY]) {
       const { off, next } = offWords({ as: 'off', lastSeenAt }, NOW, 'link');

@@ -61,9 +61,12 @@ function lastSeenDay(at: number, now: number): string {
   return new Intl.DateTimeFormat('en-US', options).format(at);
 }
 
-/** A camera that's off: that it is, and that we're still looking, unless it's one we only link to and can't. */
+/**
+ * A camera that's off: that it is, and that we're still looking, unless it's one we only link to and can't.
+ * One just added is said to be that, and never off.
+ */
 export function offWords(
-  { lastSeenAt }: CamShowing<'off'>,
+  { lastSeenAt, newUntil }: CamShowing<'off'>,
   now: number,
   kind: LakeCamView['kind'],
 ): { off: string; next: string } {
@@ -74,6 +77,13 @@ export function offWords(
           ? 'This camera is off.'
           : `This camera is off. Last seen ${lastSeenDay(lastSeenAt, now)}.`,
       next: 'We can’t check this one ourselves. If it’s back on, let us know.',
+    };
+  }
+  // Not off as far as we know: its first picture is here, and could be years old.
+  if (newUntil !== undefined) {
+    return {
+      off: 'We’ve just added this one.',
+      next: 'Its picture shows up once we can tell how fresh it is.',
     };
   }
   return lastSeenAt === null
