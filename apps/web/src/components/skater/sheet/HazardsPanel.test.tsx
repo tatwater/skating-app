@@ -504,6 +504,32 @@ describe('HazardsPanel', () => {
     },
   );
 
+  it.each(['bodyFeatures:listForBody', 'accidents:forBody'])(
+    'says it couldn’t look them up when %s fails, and keeps the form',
+    (name) => {
+      fakes.queries.set(name, new Error('Server Error'));
+      renderPanel(bodyWith([]));
+      expect(screen.getByText(HAZARDS_NOT_READ)).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Mark one here' })).toBeVisible();
+    },
+  );
+
+  it('says it couldn’t look them up with no connection, and not that it’s still looking', () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    fakes.connected = false;
+    renderPanel({ ...bodyWith([]), loading: true, hazardsUnread: true });
+    expect(screen.getByText(HAZARDS_NOT_READ)).toBeVisible();
+    cleanup();
+    // What was read before the signal went still stands.
+    renderPanel(bodyWith([]));
+    expect(screen.getByText(NO_KNOWN_HAZARDS)).toBeVisible();
+    cleanup();
+    fakes.queries.delete('accidents:forBody');
+    renderPanel(bodyWith([]));
+    expect(screen.getByText(HAZARDS_NOT_READ)).toBeVisible();
+    online.mockRestore();
+  });
+
   it('never takes hazards that haven’t been read for none, on their way or not', () => {
     const unread = { ...bodyWith([]), hazardsUnread: true as const };
     renderPanel({ ...unread, loading: true });

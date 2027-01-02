@@ -15,12 +15,14 @@ vi.mock('@react-native-community/netinfo', () => ({
 }));
 vi.mock('convex/react', () => ({
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: phone.isAuthenticated }),
-  useQuery: (ref: never, args: unknown) => {
-    if (args === 'skip') return undefined;
-    const name = getFunctionName(ref);
-    phone.asked.push(name);
-    return phone.answers.get(name);
-  },
+  useQueries: (spec: Record<string, { query: never }>) =>
+    Object.fromEntries(
+      Object.entries(spec).map(([key, { query }]) => {
+        const name = getFunctionName(query);
+        phone.asked.push(name);
+        return [key, phone.answers.get(name)];
+      }),
+    ),
 }));
 
 const { useFormHazardLine } = await import('./useFormHazardLine');
@@ -84,6 +86,14 @@ describe('what the phone’s form says of a lake with no hazard to ask about', (
       phone.answers.delete(name);
       expect(lineFor(BARE)).toBe(LOOKING_UP_HAZARDS);
       phone.isConnected = false;
+      expect(lineFor(BARE)).toBe(HAZARDS_NOT_READ);
+    },
+  );
+
+  it.each(['bodyFeatures:listForBody', 'accidents:forBody'])(
+    'says it couldn’t look them up when %s fails, and doesn’t take the form with it',
+    (name) => {
+      phone.answers.set(name, new Error('Server Error'));
       expect(lineFor(BARE)).toBe(HAZARDS_NOT_READ);
     },
   );

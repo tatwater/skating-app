@@ -65,7 +65,7 @@ export const listForBody = query({
       .query('bodyFeatures')
       .withIndex('by_water_body_active', (q) => q.eq('waterBodyId', body._id).eq('active', true))
       .collect();
-    return rows.filter(await inBay(ctx, body._id, subAreaId));
+    return rows.filter(await inBay(ctx, body, subAreaId));
   },
 });
 

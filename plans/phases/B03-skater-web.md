@@ -4172,11 +4172,11 @@ it reaches is worked out as a bay's list is read (`inBay`): the lake's hazards a
 bays on each hazard would have been a new field, a backfill, and one more thing to do again whenever a bay is redrawn.
 
 **What it costs to work out.** Laying a footprint over the bay with the clipper took up to 90 ms for one long ridge, and a list may have
-hundreds. `withinMeters` measures what was drawn against the shore near it instead: under 1 ms for most, and about 20 ms for a line of 500
-places that goes right round a bay of 8,000. A test holds it to the clipper's answer on random drawings.
+hundreds. `withinMeters` measures only the part of the drawing by the bay against the shore by it: under 1 ms for most, and a few for an
+area clipped to a big lake's shore (2,700 points) beside a bay of 1,100. Tests hold it to the clipper's answer, and to measuring every side.
 
 **The form asks only when it has to.** The weak spots and the accident are asked for where there's no hazard to ask about. A lake with some
-up makes no new read.
+up makes no new read. The form is whole without either: one that fails, like no signal, is the line that it couldn't look them up.
 
 **Not tried:** a real phone.
 

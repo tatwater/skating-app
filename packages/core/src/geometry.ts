@@ -331,14 +331,19 @@ export function withinMeters(
   ) {
     return true;
   }
-  // Only the shore by the drawing, and then only the shore by each side of it.
+  // Only the shore by the drawing and the drawing by the shore, and then only the shore by each side of it: a
+  // hazard clipped to a big lake has thousands of sides, and a bay of it has thousands more.
   const reach = (positions: Position[]) =>
     sideIn(expandBBox(polygonBBox({ type: 'LineString', coordinates: positions }), meters));
   const near = sidesOf(rings).filter(reach(paths.flat()));
-  return sidesOf(paths).some((side) => {
-    const [[lng, lat]] = side as [[number, number], Position];
-    return near.filter(reach([...side])).some((at) => sidesWithin(side, at, meters, { lat, lng }));
-  });
+  return sidesOf(paths)
+    .filter(reach(rings.flat()))
+    .some((side) => {
+      const [[lng, lat]] = side as [[number, number], Position];
+      return near
+        .filter(reach([...side]))
+        .some((at) => sidesWithin(side, at, meters, { lat, lng }));
+    });
 }
 
 /** Does any edge of `a` cross any edge of `b`? Raw lng/lat: crossing is topological (see `ringSelfIntersects`). */

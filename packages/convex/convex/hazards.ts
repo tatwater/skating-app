@@ -898,7 +898,7 @@ export const listForBody = query({
     const inSeason = rows
       .filter((h) => h.moderationStatus === 'visible')
       .filter((h) => isInSeason(h.firstReportedAt, target));
-    const inScope = inSeason.filter(await inBay(ctx, body._id, subAreaId));
+    const inScope = inSeason.filter(await inBay(ctx, body, subAreaId));
     return listedFor(ctx, await renderInScope(ctx, inScope, now, inSeason));
   },
 });

@@ -6,6 +6,7 @@ import { touchesBay } from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
+import { liveSubAreaOf } from './bodies';
 import { drawnShapeOf } from './crossingTies';
 
 type Drawn = Pick<
@@ -24,13 +25,11 @@ type Drawn = Pick<
  */
 export async function inBay(
   ctx: QueryCtx,
-  waterBodyId: Id<'waterBodies'>,
+  body: Pick<Doc<'waterBodies'>, '_id'>,
   subAreaId: Id<'waterBodySubAreas'> | undefined,
 ): Promise<(row: Drawn) => boolean> {
-  const bay = subAreaId === undefined ? null : await ctx.db.get(subAreaId);
-  if (bay === null || bay.removedAt !== undefined || bay.waterBodyId !== waterBodyId) {
-    return () => true;
-  }
+  const bay = await liveSubAreaOf(ctx, body, subAreaId);
+  if (bay === null) return () => true;
   const shore = { polygon: bay.polygon as Polygon | MultiPolygon, bbox: bay.bbox };
   return (row) =>
     row.subAreaId === bay._id ||

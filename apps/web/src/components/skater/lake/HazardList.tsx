@@ -19,6 +19,8 @@ import { KeptWhole } from '@/components/kit/sentences';
 import { Skeleton } from '@/components/kit/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { useUnits } from '@/lib/units';
+
+import { useAccidentHere } from './AccidentHere';
 import { HazardRow } from './HazardRow';
 import {
   type HazardRowInput,
@@ -27,7 +29,6 @@ import {
   ONLY_OLDER_MARKERS,
   tellRowsApart,
 } from './lakeModel';
-import { useAccidentHere } from './useAccidentHere';
 import { useLakeSides } from './useLakeSides';
 
 export interface KnownFeature {
