@@ -5,6 +5,7 @@
  * needs one. Every lake in it would be megabytes carried across a phone's signal to draw one of them.
  */
 
+import { BAND_SOURCE_LAYER } from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
 import { boundsOfPolygon } from './render';
 
@@ -47,4 +48,25 @@ export function wideLakes(
   for (const [id, outline] of outlines)
     if (widestOpeningZoom(outline) < ALL_LAKES_MIN_ZOOM) wide.add(id);
   return wide;
+}
+
+/** Whether an archive has the depth bands, by the metadata `pmtiles show --metadata` prints. */
+export function archiveHasBands(metadata: string): boolean {
+  const layers = (JSON.parse(metadata) as { vector_layers?: { id: string }[] }).vector_layers;
+  // A guess of "none" would let lines be joined onto an archive that has them.
+  if (!Array.isArray(layers)) throw new Error('that archive doesn’t say which layers it has');
+  return layers.some(({ id }) => id === BAND_SOURCE_LAYER);
+}
+
+/**
+ * Whether the wide tiles are to have bands too. Without any built they're lines only, as the rest of a full
+ * build is, and as an archive with no bands is. Joined onto one that has them, a lake would lose its depth colors
+ * from zoom 9 out, so that stops.
+ */
+export function wantsWideBands(built: boolean, ontoHasBands: boolean): boolean {
+  if (!built && ontoHasBands)
+    throw new Error(
+      'that archive has depth bands and bands.geojsonl is missing or empty — run build-bands for the wide lakes first',
+    );
+  return built;
 }

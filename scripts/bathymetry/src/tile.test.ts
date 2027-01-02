@@ -78,6 +78,12 @@ describe('tile.sh', () => {
     expect(zooms(LINES)[1]).toBe(14);
   });
 
+  it('asks what the wide tiles need before it clears the last build, and says what they go onto', () => {
+    const asks = [...COMMANDS.matchAll(/run pick-wide(.*)$/gm)];
+    expect(asks.map((ask) => ask[1]?.trim())).toEqual(['--onto "$ONTO"', '']);
+    for (const ask of asks) expect(ask.index).toBeLessThan(COMMANDS.indexOf('rm -f'));
+  });
+
   it('drops none of a wide lake’s lines or bands', () => {
     for (const wide of [WIDE_LINES, WIDE_BANDS]) {
       expect(wide).not.toMatch(/--(drop|coalesce)-[a-z-]*as-needed/);

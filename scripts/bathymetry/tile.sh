@@ -51,7 +51,7 @@
 #   at each zoom is the clients' choice.
 # * They share no zoom with the rest, so `tile-join` passes z9–z14 through as it is. `--onto <archive>` takes those
 #   from an archive that exists instead of tiling them, for when its lines and bands haven't changed: then `bands.geojsonl`
-#   need only hold the wide lakes.
+#   need only hold the wide lakes. It does have to, if that archive has bands: without them the run stops.
 #
 # Prereqs: tippecanoe + pmtiles (brew install tippecanoe pmtiles).
 set -euo pipefail
@@ -83,6 +83,12 @@ if [ -n "$ONTO" ]; then
     || { echo "--onto: that archive doesn't start at zoom 9, so the wide tiles would meet its own" >&2; exit 1; }
 fi
 cd "$BUILD"
+# First, so that a run it stops has tiled nothing and the last archive is still there.
+if [ -n "$ONTO" ]; then
+  pnpm --dir "$HERE" run pick-wide --onto "$ONTO"
+else
+  pnpm --dir "$HERE" run pick-wide
+fi
 rm -f bathymetry.mbtiles bathymetry.{lines,bands,wide-lines,wide-bands}.mbtiles "$OUT"
 
 if [ -n "$ONTO" ]; then
@@ -118,7 +124,6 @@ else
   fi
 fi
 
-pnpm --dir "$HERE" run pick-wide
 echo "[bathymetry] tiling the wide lakes…"
 tippecanoe \
   --output=bathymetry.wide-lines.mbtiles \

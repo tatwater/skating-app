@@ -1,6 +1,12 @@
 import type { Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
-import { ALL_LAKES_MIN_ZOOM, wideLakes, widestOpeningZoom } from './wide';
+import {
+  ALL_LAKES_MIN_ZOOM,
+  archiveHasBands,
+  wantsWideBands,
+  wideLakes,
+  widestOpeningZoom,
+} from './wide';
 
 const box = (minLng: number, minLat: number, maxLng: number, maxLat: number): Polygon => ({
   type: 'Polygon',
@@ -37,5 +43,22 @@ describe('the wide tiles’ lakes', () => {
     ]);
     expect([...wide]).toEqual(['champlain', 'winnipesaukee']);
     expect(widestOpeningZoom(MASCOMA)).toBeGreaterThan(ALL_LAKES_MIN_ZOOM);
+  });
+});
+
+describe('whether the wide tiles have bands', () => {
+  it('reads it from an archive’s own list of layers', () => {
+    const metadata = (...ids: string[]) =>
+      JSON.stringify({ vector_layers: ids.map((id) => ({ id })) });
+    expect(archiveHasBands(metadata('bathymetry', 'bathymetry_bands'))).toBe(true);
+    expect(archiveHasBands(metadata('bathymetry'))).toBe(false);
+    expect(() => archiveHasBands('{}')).toThrow('which layers');
+  });
+
+  it('is lines only where none are built, but never under an archive that has them', () => {
+    expect(wantsWideBands(true, true)).toBe(true);
+    expect(wantsWideBands(true, false)).toBe(true);
+    expect(wantsWideBands(false, false)).toBe(false);
+    expect(() => wantsWideBands(false, true)).toThrow('bands.geojsonl is missing or empty');
   });
 });

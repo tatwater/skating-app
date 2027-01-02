@@ -126,7 +126,8 @@ the smallest phone, and `tile.sh` runs it. Nothing is dropped from them. Both wa
 | Heaviest tile, unpacked | 65 KB | 982 KB |
 
 **To change only these**, join them onto the archive that's live, which keeps its z9–z14 byte for byte. It has to be one without wide
-tiles of its own, as `dev/bathymetry-20261109.pmtiles` is; `bands.geojsonl` need hold only the lakes picked (`build-bands --only=…`):
+tiles of its own, as `dev/bathymetry-20261109.pmtiles` is; `bands.geojsonl` need hold only the lakes picked (`build-bands --only=…`). If that archive
+has bands and `bands.geojsonl` is missing or empty, the run stops: those lakes would lose their depth colors from zoom 9 out.
 
 ```bash
 curl -o live.pmtiles <that archive's URL>
