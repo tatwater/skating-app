@@ -58,6 +58,9 @@ const NO_LOTS: SheetAccessPoint[] = [];
  * kept on the report (D742). Some spots have a name already: what the lake's map marks from skaters' reports,
  * and a lot at the shore (D745). Choosing one places the spot, and no launch.
  */
+/** How near a launch's dot a tap is the launch, px, once they've said it's somewhere else: on the dot. */
+const PLACING_REACH = 8;
+
 export function AccessSection({
   report,
   body,
@@ -81,8 +84,8 @@ export function AccessSection({
   /** The named spot they're at, when where they got on is one the lake has no launch at. */
   const spot = putInId === undefined ? unlistedAt(body?.spots ?? [], point) : undefined;
   const chosenPutIn = putInId ?? spot?.id;
-  // A big lake has more than the list and the map here hold.
-  const notOffered = launchesNotOfferedWords(body?.leftOut);
+  // A big lake has more than the map here holds.
+  const notOffered = launchesNotOfferedWords(body?.leftOut, 'lit');
   const elsewhereSet = chosenPutIn === undefined && point !== undefined;
   const pins: LakeMapPin[] = useMemo(
     () => [
@@ -230,6 +233,8 @@ export function AccessSection({
               litPins
               onTapPin={(pin) => (pin.kind === 'putIn' ? choosePutIn(pin.id) : chooseLot(pin.id))}
               onTap={placing ? chooseShore : undefined}
+              // A launch nearby took a tap that was for the shore, and the report was filed at it.
+              pinReach={placing ? PLACING_REACH : undefined}
             />
           ) : null}
           <SheetHint>

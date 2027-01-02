@@ -18,6 +18,7 @@ import {
   groupFindings,
   launchesOnMapWords,
   MAX_ACCESS_PHOTOS,
+  midSentence,
   POSTED_ACCESS_TIMEZONE,
   postedAccessStateAt,
 } from '@skating/core';
@@ -611,7 +612,7 @@ export function AccessProblemPopover({
               render={
                 <Button
                   size="icon-sm"
-                  aria-label={`Report an access problem at ${putInName}`}
+                  aria-label={`Report an access problem at ${midSentence(putInName)}`}
                   data-attr="access-problem-open"
                   disabled={onPost === null}
                   className={cn('shrink-0', open && 'inset-ring-fg text-fg')}

@@ -929,6 +929,33 @@ describe('every launch and lot has a name of its own, and the answer says what i
     expect(after.leftOut).toBe(leftOut);
   });
 
+  test('one staff posted a rule at is never left out, since the rule is read and taken down there', async () => {
+    const t = convexTest(schema, modules);
+    const lake = await seedLake(t);
+    for (let i = 0; i < 70; i++) await seedLaunch(t, lake, round(i), { name: `Dock ${i}` });
+    const posted = await seedLaunch(t, lake, round(71), { postedAccess: { note: 'No dogs' } });
+    const walked = await seedLaunch(t, lake, round(72), { approachKindOverride: 'hike_in' });
+    const { putIns } = await access(t, lake);
+    expect(putIns.slice(0, 2).map((p) => p.id)).toEqual([posted, walked]);
+  });
+
+  test('docks in a bay are one place there, though the one that stands for them is outside it', async () => {
+    const t = convexTest(schema, modules);
+    const lake = await seedLake(t);
+    const bay = await seedBay(t, lake, 'Alton Bay', round(0));
+    await seedLaunch(t, lake, round(0), { name: 'Town Docks' });
+    const inside = [
+      await seedLaunch(t, lake, from(90, 30, round(0)), { subAreaId: bay }),
+      await seedLaunch(t, lake, from(90, 60, round(0)), { subAreaId: bay }),
+    ];
+    const { putIns, leftOut } = await access(t, lake, bay);
+    expect(putIns.map((p) => [p.id, p.sameAs, p.launchesHere])).toEqual([
+      [inside[0], undefined, 3],
+      [inside[1], inside[0], 3],
+    ]);
+    expect(leftOut).toBe(0);
+  });
+
   test('a place says how many launches it is, and a dock with a card of its own says it’s one', async () => {
     const t = convexTest(schema, modules);
     const lake = await seedLake(t);

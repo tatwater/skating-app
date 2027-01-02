@@ -6,6 +6,7 @@ import {
   type HazardType,
   type LatLng,
   launchesToOffer,
+  launchOffTheList,
   type PassableHazard,
   type SectorFrame,
   type SheetLandmark,
@@ -187,6 +188,7 @@ export function useSheetBody(report: SheetReport | undefined): SheetBody | null 
           }
         : null;
     const anchor = frame?.origin ?? (body?.centroid as LatLng | undefined);
+    const offList = access && launchOffTheList(markers, access.putIns, putInId);
     const hazards: SheetHazard[] = (hazardRows ?? [])
       .filter((h) => h.status === 'active')
       .map((h) => ({
@@ -221,14 +223,17 @@ export function useSheetBody(report: SheetReport | undefined): SheetBody | null 
           polygon: b.polygon as unknown as Polygon | MultiPolygon,
         })),
       landmarks: landmarkRows ?? [],
-      putIns: launchesToOffer(access?.putIns ?? [], putInId).map((p) => ({
+      putIns: [
+        ...launchesToOffer(access?.putIns ?? [], putInId),
+        ...(offList ? [{ id: offList.id, coord: offList.coord, name: offList.called }] : []),
+      ].map((p) => ({
         id: p.id,
         coord: p.coord,
         name: p.name ?? 'Launch',
         kind: 'putIn' as const,
       })),
       spots,
-      leftOut: access?.leftOut ?? 0,
+      leftOut: Math.max(0, (access?.leftOut ?? 0) - (offList ? 1 : 0)),
       parking: (access?.parking ?? []).map((lot) => ({
         id: lot.id,
         coord: lot.coord,
@@ -248,6 +253,7 @@ export function useSheetBody(report: SheetReport | undefined): SheetBody | null 
     bays,
     landmarkRows,
     access,
+    markers,
     putInId,
     spots,
     hazardRows,

@@ -1180,16 +1180,27 @@ export const accessForBody = query({
     // first, so a marina's twenty docks don't crowd the rest of the lake's launches out of the answer.
     const lake = new LakeNames(ctx, waterBodyId, body.interiorPoint ?? body.centroid);
     const { names, places } = await lake.launches(rows);
-    const shownIds = new Set<string>(visible.map((r) => r._id));
+    // On a bay's page the one that stands for a few docks can be outside it. One of those inside does, then.
+    const standing = new Map<string, string>();
+    for (const { _id } of visible) {
+      const at = places.get(_id) ?? _id;
+      if (at === _id || !standing.has(at)) standing.set(at, _id);
+    }
     const standsFor = (r: Doc<'putIns'>) => {
-      const id = places.get(r._id);
-      return id === undefined || id === r._id || !shownIds.has(id) ? undefined : id;
+      const id = standing.get(places.get(r._id) ?? r._id);
+      return id === r._id ? undefined : id;
     };
     // Then those of most use to somebody looking for one, since the import's own order left out Champlain's named
-    // launches for bare ones. Not those blocked: an answer to that would take a card out from under its reader.
+    // launches for bare ones. One staff posted a rule at, or said how to reach, is as good as set by them: the rule
+    // is read nowhere else, and taken down from this list. Not those blocked: an answer to that would take a card
+    // out from under its reader.
     const use = (r: Doc<'putIns'>) =>
       launchRank({
         ...launchToName(r),
+        official:
+          r.source === 'official' ||
+          r.postedAccess !== undefined ||
+          r.approachKindOverride !== undefined,
         hasLot: walkedFrom(r, visible, places).parkingAreaId !== undefined,
       });
     const stand = visible

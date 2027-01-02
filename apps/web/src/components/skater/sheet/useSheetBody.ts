@@ -9,6 +9,7 @@ import {
   type LatLng,
   lakePlace,
   launchesToOffer,
+  launchOffTheList,
   orderAccessPutIns,
   type PassableHazard,
   type SectorFrame,
@@ -229,6 +230,7 @@ export function useSheetBody(
     if (waterBodyId === undefined) return null;
     const anchor = frame?.origin ?? (body?.centroid as LatLng | undefined);
     const lots = new Set((access?.parking ?? []).map((lot) => lot.id as string));
+    const offList = access && launchOffTheList(markers, access.putIns, putInId);
     const hazards: SheetHazard[] = (hazardRows ?? [])
       .filter((h) => h.status === 'active')
       .map((h) => ({
@@ -274,18 +276,17 @@ export function useSheetBody(
       landmarks: landmarkRows ?? [],
       places,
       // As the lake's page lists them, whatever is said of a launch today: they've been, and got on.
-      putIns: orderAccessPutIns(
-        launchesToOffer(access?.putIns ?? [], putInId),
-        undefined,
-        lots,
-      ).map((p) => ({
+      putIns: [
+        ...orderAccessPutIns(launchesToOffer(access?.putIns ?? [], putInId), undefined, lots),
+        ...(offList ? [{ id: offList.id, coord: offList.coord, name: offList.called }] : []),
+      ].map((p) => ({
         id: p.id,
         coord: p.coord,
         name: p.name ?? UNNAMED_LAUNCH,
         kind: 'putIn' as const,
       })),
       spots,
-      leftOut: access?.leftOut ?? 0,
+      leftOut: Math.max(0, (access?.leftOut ?? 0) - (offList ? 1 : 0)),
       parking: (access?.parking ?? []).map((lot) => ({
         id: lot.id,
         coord: lot.coord,
@@ -310,6 +311,7 @@ export function useSheetBody(
     bays,
     landmarkRows,
     access,
+    markers,
     putInId,
     spots,
     hazardRows,

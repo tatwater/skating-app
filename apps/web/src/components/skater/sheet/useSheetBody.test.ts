@@ -166,6 +166,21 @@ describe('useSheetBody', () => {
     expect(leftOut()).toBe(75);
   });
 
+  it('keeps the launch a report says it got on at where the answer had no room for it, as the map calls it', () => {
+    answerAll();
+    const access = fakes.queries.get('accessPoints:accessForBody') as object;
+    fakes.queries.set('accessPoints:accessForBody', { ...access, leftOut: 75 });
+    fakes.queries.set('putIns:listForBody', [
+      { id: 'far', coord: { lat: 43.69, lng: -72.11 }, source: 'osm', called: 'East side launch' },
+    ]);
+    const body = (putInId?: string) =>
+      renderHook(() => useSheetBody('b1', undefined, { putInId })).result.current;
+    expect(body('far')?.putIns.at(-1)).toMatchObject({ id: 'far', name: 'East side launch' });
+    expect(body('far')?.leftOut).toBe(74);
+    expect(body('p1')?.putIns).toHaveLength(2);
+    expect(body()?.leftOut).toBe(75);
+  });
+
   it('is null for a sheet with no lake yet, and asks nothing', () => {
     const { result } = renderHook(() => useSheetBody(undefined));
     expect(result.current).toBeNull();

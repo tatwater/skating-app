@@ -19033,12 +19033,13 @@ of them Bow Lake's "Southeast side launch", and told others apart with words nob
 
 - **The bay, the landmark, the town and the side still come first, in that order**, and so do the lot and the place it's by.
 - **A side of the lake never takes a second compass word.** A bay, a town or a name still can: "Roberts Cove launch, northwest". "Far east"
-  is gone.
+  is gone, and so is a way for the one in the middle of the others.
 - **Else it's counted from a place with a name**: "Second launch west of Treasure Island". That's how somebody standing there would say it.
   It counts every launch that way, those with names too, or it would send somebody past one they can see. D756's rule against a number
   was about "2 of 5", which has nowhere to count from.
 - **It counts from the nearest place it's one of the first three from**, and from an island only where nothing ashore will do. A name that two
-  places far apart share is no place to count from. A lake with no named place at all counts from an end: "First launch from the north".
+  places far apart share is no place to count from, and a launch named for a landmark is counted from before the landmark. A lake with no named place at all counts from an end: "First launch from the north".
+- **Names that differ only in capitals are one name**, and are told apart.
 - **One with a name of its own keeps it in front**: "Town Dock, second launch south of Doe Point".
 - **Lots go by the same rule**: "Second lot west of Doe Point". A spot known only from reports is a "spot", and takes no launch's name.
 - **In a sentence it has its "the"**: "put in at the south side launch".
@@ -19059,8 +19060,10 @@ launches, its page listed 64 and the report's form 78, and neither said it was s
 
 - **The page says it over the cards**: "75 more launches are on the map."
 - **The form says it under the list, and what to do**: "12 more launches aren’t in this list. If you got on at one, choose “Somewhere else”,
-  then its spot on the map."
-- **The 64 are the ones of most use**: those staff set, then those with a name, then those with a lot, then the rest. It was the order they
+  then its spot on the map." The phone lists the nearest few and lights the rest, so there it's "aren’t lit here", and "tap its spot". Once somebody has
+  said it's somewhere else, a tap near a lit launch is the shore's, unless it's on the dot.
+- **A report keeps the launch it was filed at**, whether or not the answer holds it.
+- **The 64 are the ones of most use**: those staff set, posted a rule at or said how to reach, then those with a name, then those with a lot, then the rest. It was the order they
   were imported in, which left out 13 with names and 23 with a lot and kept 13 with neither. Within each, it's still that order.
 - **What's been found at one doesn't count**, since an answer would take a card away from under whoever gave it (D757).
 - **The cap stays at 64.**

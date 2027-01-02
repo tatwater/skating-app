@@ -91,16 +91,21 @@ function called(pin: PinToName, places: PlacesToNameBy, noun: Noun): string | un
 /** The only lot with no name of its own, which needs telling from no other. */
 export const ONE_LOT = 'Parking lot';
 
+const ORDINALS =
+  'first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth'.split(' ');
+
+/** How every name made here starts that's a description. Nobody's own name for a launch does, but by chance. */
+const DESCRIBED = new RegExp(
+  `^(?:parking lot\\b|(?:(?:north|south)(?:east|west)?|east|west) side (?:launch|parking|spot)\\b|(?:${ORDINALS.join('|')}|\\d+(?:st|nd|rd|th)) (?:launch|lot|spot) (?:(?:north|south|east|west)+ of|from the) )`,
+  'i',
+);
+
 /**
  * A name in the middle of a sentence: "put in at **the south side launch**", "park at **the second lot west of
  * Doe Point**". One named for a place keeps its capital and has no "the", and so does a name of its own.
  */
 export const midSentence = (called: string): string =>
-  /^(?:Parking lot\b|(?:(?:North|South)(?:east|west)?|East|West) side (?:launch|parking|spot)\b|(?:[A-Z][a-z]+|\d+(?:st|nd|rd|th)) (?:launch|lot|spot) (?:(?:north|south|east|west)+ of|from the) )/.test(
-    called,
-  )
-    ? `the ${called.charAt(0).toLowerCase()}${called.slice(1)}`
-    : called;
+  DESCRIBED.test(called) ? `the ${called.charAt(0).toLowerCase()}${called.slice(1)}` : called;
 
 /** What a lot is called, where that says more than that it's one: a sentence has "the lot" for the rest. */
 export const lotSaidAs = (called: string | undefined): string | undefined =>
@@ -136,6 +141,9 @@ export interface Held {
   coord: LatLng;
 }
 
+/** One nearer the middle than this share of the way to the farthest is in the middle, and lies no way from it. */
+const IN_THE_MIDDLE = 0.25;
+
 /** Which way each of `rest` lies from the middle of `all` that are called the same, where no other lies that way. */
 function waysOut(
   rest: readonly PinToName[],
@@ -145,8 +153,10 @@ function waysOut(
   const mean = (of: (pin: PinToName) => number) =>
     all.reduce((sum, p) => sum + of(p), 0) / all.length;
   const middle = { lat: mean((p) => p.coord.lat), lng: mean((p) => p.coord.lng) };
+  const farthest = Math.max(...all.map(({ coord }) => haversineMeters(middle, coord)));
   const byWay = new Map<string, string[]>();
   for (const { id, coord } of [...rest, ...held]) {
+    if (haversineMeters(middle, coord) < IN_THE_MIDDLE * farthest) continue;
     const way = wayFrom(middle, coord);
     byWay.set(way, [...(byWay.get(way) ?? []), id]);
   }
@@ -157,8 +167,6 @@ function waysOut(
   );
 }
 
-const ORDINALS =
-  'first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth'.split(' ');
 /** "third", and "21st" past what's said in words. */
 const ordinal = (n: number): string =>
   ORDINALS[n - 1] ??
@@ -176,7 +184,7 @@ const COUNTED_EASILY = 3;
  * it would send somebody past one they can see. From the nearest place it's one of the first few from, and an
  * island only where nothing ashore will do; with no named place at all, from the nearer end of the row.
  *
- * No two can be given the same: one place is so many along, that way, from any one place.
+ * No two can be given the same: one is so many along, that way, from any one place, and a name is one place.
  */
 class Row {
   private readonly counted = new Map<Near, ReadonlyMap<string, { n: number; way: string }>>();
@@ -191,9 +199,15 @@ class Row {
     const places = new Map<string, LatLng[]>();
     for (const { name, point } of near)
       places.set(key(name), [...(places.get(key(name)) ?? []), point]);
-    this.from = near.filter(({ name, point }) =>
-      places.get(key(name))?.every((other) => haversineMeters(other, point) <= LAUNCH_BY_M),
-    );
+    const from = new Map<string, Near>();
+    for (const place of near) {
+      const all = places.get(key(place.name)) ?? [];
+      // A landmark and the launch named for it are one place, and it's the launch: counting from both could
+      // give two launches the same words, and from the landmark the launch itself would be the first.
+      if (all.every((other) => haversineMeters(other, place.point) <= LAUNCH_BY_M))
+        from.set(key(place.name), place);
+    }
+    this.from = [...from.values()];
   }
 
   /** Is there a place here with a name to count from? */
@@ -263,16 +277,16 @@ class Row {
   }
 }
 
-/** Names for several that would all be called `name`: no two of them, or of the lake's others, by the same. */
+/** Names for several that would all be called `name`: none of them one that's in `used`, where each goes as it's given. */
 function toldApart(
   these: readonly LaunchToName[],
   name: string,
   by: Naming,
   held: readonly Held[],
+  used: Set<string>,
 ): Map<string, string> {
   const { near, row } = by;
   const names = new Map<string, string>();
-  const used = new Set(held.map((one) => key(one.name)));
   // Those that have this name already count for where each is, and keep it.
   const others = held
     .filter((one) => key(one.name) === key(name))
@@ -348,19 +362,28 @@ function namesOf(
   by: Naming,
   held: readonly Held[] = [],
 ): Map<string, string> {
-  const alike = new Map<string, LaunchToName[]>();
+  // "Boat launch" and "Boat Launch" are one name to anybody reading them.
+  const alike = new Map<string, { name: string; these: LaunchToName[] }>();
   for (const pin of pins) {
     const name = called(pin, places, by.noun);
-    if (name !== undefined) alike.set(name, [...(alike.get(name) ?? []), pin]);
+    if (name === undefined) continue;
+    const same = alike.get(key(name));
+    if (same === undefined) alike.set(key(name), { name, these: [pin] });
+    else same.these.push(pin);
   }
-  const taken = new Set(held.map(({ name }) => key(name)));
+  const used = new Set(held.map(({ name }) => key(name)));
   const names = new Map<string, string>();
-  for (const [name, these] of alike) {
+  const shared: { name: string; these: LaunchToName[] }[] = [];
+  for (const [words, { name, these }] of alike) {
     const [one, another] = these;
-    if (one !== undefined && another === undefined && !taken.has(key(name)))
+    if (one === undefined || another !== undefined || used.has(words)) shared.push({ name, these });
+    else {
       names.set(one.id, name);
-    else for (const [id, words] of toldApart(these, name, by, held)) names.set(id, words);
+      used.add(words);
+    }
   }
+  for (const { name, these } of shared)
+    for (const [id, words] of toldApart(these, name, by, held, used)) names.set(id, words);
   return names;
 }
 
@@ -495,6 +518,19 @@ export function launchesToOffer<P extends ListedLaunch>(
 }
 
 /**
+ * The launch a report says it got on at, where the lake's answer has no room for it: as the map marks it. With it
+ * left out of the form, the question read as never answered.
+ */
+export function launchOffTheList<M extends { id?: string | undefined }>(
+  marks: readonly M[] | undefined,
+  launches: readonly { id: string }[],
+  chosenId: string | undefined,
+): (M & { id: string }) | undefined {
+  if (chosenId === undefined || launches.some((p) => p.id === chosenId)) return undefined;
+  return marks?.find((m): m is M & { id: string } => m.id === chosenId);
+}
+
+/**
  * Said where a launch's name stands for more than one: launches a few steps apart are one place (`launchPlaces`),
  * and one of them with a card of its own says which place it's one of.
  */
@@ -519,10 +555,18 @@ export const launchesOnMapWords = (leftOut: number | undefined): string | undefi
       ? '1 more launch is on the map.'
       : `${leftOut} more launches are on the map.`;
 
-/** The same under the launches a report offers. Its own map has only those, so this says what to do instead. */
-export const launchesNotOfferedWords = (leftOut: number | undefined): string | undefined =>
-  !leftOut
-    ? undefined
-    : leftOut === 1
-      ? '1 more launch isn’t in this list. If you got on there, choose “Somewhere else”, then its spot on the map.'
-      : `${leftOut} more launches aren’t in this list. If you got on at one, choose “Somewhere else”, then its spot on the map.`;
+/**
+ * The same under the launches a report offers. Its own map has only those, so this says what to do instead. The
+ * phone lists the nearest few and lights the rest, so there it's of those it doesn't light.
+ */
+export const launchesNotOfferedWords = (
+  leftOut: number | undefined,
+  offered: 'listed' | 'lit' = 'listed',
+): string | undefined => {
+  if (!leftOut) return undefined;
+  const [not, then] =
+    offered === 'lit' ? ['lit here', 'tap its spot'] : ['in this list', 'its spot on the map'];
+  return leftOut === 1
+    ? `1 more launch isn’t ${not}. If you got on there, choose “Somewhere else”, then ${then}.`
+    : `${leftOut} more launches aren’t ${not}. If you got on at one, choose “Somewhere else”, then ${then}.`;
+};

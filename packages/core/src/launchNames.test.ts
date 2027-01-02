@@ -12,6 +12,7 @@ import {
   launchesToList,
   launchesToOffer,
   launchNames,
+  launchOffTheList,
   launchPlaces,
   lotSaidAs,
   midSentence,
@@ -137,8 +138,9 @@ describe('several that would be called the same (D756)', () => {
     const line = [0, 1_500, 2_400].map((m, i) => launch(`${i}`, at(0, m, SOUTH), bay));
     expect(said(line, lake([place('Doe Point', at(0, 3_500, SOUTH))]))).toEqual([
       'Meredith Bay launch, south',
+      // In the middle of them, and so no way from there.
       'Second launch south of Doe Point',
-      'First launch south of Doe Point',
+      'Meredith Bay launch, north',
     ]);
   });
 
@@ -179,6 +181,32 @@ describe('several that would be called the same (D756)', () => {
     // The launch and the landmark at it are one.
     const ramp = [...south, launch('r', at(180, 3_000), { name: 'Boat Ramp' })];
     expect(said(ramp, lake(two.slice(0, 1)))[0]).toBe('First launch south of Boat Ramp');
+  });
+
+  it('counts from the launch and not the landmark it’s named for, from where it would be the first', () => {
+    const landing = at(180, 5_000);
+    const pins = [
+      launch('l', landing, { name: 'Downing’s Landing' }),
+      launch('a', at(180, 1_000, landing)),
+      launch('b', at(180, 1_500, landing)),
+    ];
+    expect(said(pins, lake([place('Downings Landing', at(0, 200, landing))]))).toEqual([
+      'Downing’s Landing',
+      'First launch south of Downing’s Landing',
+      'Second launch south of Downing’s Landing',
+    ]);
+  });
+
+  it('tells two apart whose names differ only in their capitals', () => {
+    const pins = [
+      launch('a', SOUTH, { name: 'Boat Launch' }),
+      launch('b', NORTH, { name: 'Boat launch' }),
+      launch('c', at(90, 2_000), { name: 'Alton Bay Launch' }),
+      launch('d', at(90, 4_000), { bay: 'Alton Bay' }),
+    ];
+    const names = said(pins).map((name) => name?.toLowerCase());
+    expect(names.slice(0, 2)).toEqual(['boat launch, south', 'boat launch, north']);
+    expect(new Set(names).size).toBe(4);
   });
 
   it('counts from the nearer end of the row on a lake with no named place', () => {
@@ -359,7 +387,13 @@ describe('the spots from skaters’ reports, and the lots', () => {
       'the first lot from the north',
       'the 21st lot south of Doe Point',
     ]);
-    for (const name of ['Alton Bay parking', 'Town Docks', 'South Cove launch', 'Parking lot B2'])
+    for (const name of [
+      'Alton Bay parking',
+      'Town Docks',
+      'South Cove launch',
+      'Bristol launch north of town',
+      'Parking lot B2',
+    ])
       expect(midSentence(name)).toBe(name === 'Parking lot B2' ? 'the parking lot B2' : name);
   });
 
@@ -393,6 +427,20 @@ describe('the lists', () => {
   });
 });
 
+describe('launchOffTheList', () => {
+  const marks = [{ id: 'a' }, { id: 'far' }, { id: undefined }];
+
+  it('is the map’s mark for the launch a report has and the answer hasn’t', () => {
+    expect(launchOffTheList(marks, [{ id: 'a' }], 'far')).toBe(marks[1]);
+  });
+
+  it('is nothing for one that’s listed, one nobody may see, or none', () => {
+    for (const id of ['a', 'hidden', undefined])
+      expect(launchOffTheList(marks, [{ id: 'a' }], id)).toBeUndefined();
+    expect(launchOffTheList(undefined, [], 'far')).toBeUndefined();
+  });
+});
+
 describe('every name on a lake (property)', () => {
   const coord = fc
     .record({ bearing: fc.integer({ min: 0, max: 359 }), off: fc.integer({ min: 0, max: 3_000 }) })
@@ -402,7 +450,11 @@ describe('every name on a lake (property)', () => {
     .array(
       fc.record({
         coord,
-        name: fc.constantFrom(undefined, undefined, undefined, 'Town Docks', 'Boat Club'),
+        name: fc.constantFrom(
+          ...[undefined, undefined, undefined, undefined, 'Town Docks', 'Boat Club'],
+          // One in other capitals, two named for a landmark, and one as a bay's own would be.
+          ...['town docks', 'Point A', 'point b', 'Alton Bay Launch'],
+        ),
         bay: some,
         town: fc.constantFrom(undefined, 'Alton', 'Gilford'),
         lot: fc.constantFrom(undefined, 'Fishing Access', 'Public Parking'),
@@ -518,5 +570,9 @@ describe('what’s said where there’s more than one, or more than are listed',
     expect(launchesOnMapWords(75)).toBe('75 more launches are on the map.');
     expect(launchesNotOfferedWords(1)).toMatch(/^1 more launch isn’t in this list/);
     expect(launchesNotOfferedWords(75)).toMatch(/^75 more launches aren’t in this list/);
+    // The phone's own list is the nearest few, and its map has the rest.
+    expect(launchesNotOfferedWords(75, 'lit')).toBe(
+      '75 more launches aren’t lit here. If you got on at one, choose “Somewhere else”, then tap its spot.',
+    );
   });
 });
