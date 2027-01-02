@@ -3258,7 +3258,7 @@ a made-up lake with a 12,000-point outline, 70 islands and 120 hazards. It opens
 - **A bay's page said that nobody has reported a hazard on the lake**, though its list is only the bay's. It says so of the bay now:
   *No known hazards in this bay. That does not mean the ice is safe — only that nobody has reported one here.*
 - **Left: the report form doesn't know of an accident that another report tells of**, nor of the lake's spots that are weak every
-  season, so its hazards step can still say that none is known. Both would be new reads, on the web and the phone.
+  season, so its hazards step can still say that none is known. Both would be new reads, on the web and the phone. Done in §8.69.
 - **Left: where a desktop's map can't start, there's no key, so nothing says that none is known**, or what that doesn't mean.
 - **Left: a tall lake is small in the picture.** In a phone's 168 px strip one twice as tall as it's wide is about 70 px across. Going in to
   what the report drew would make the one that was looked at only a fifth bigger, since it lists hazards at both ends, and would put
@@ -3993,6 +3993,34 @@ the report is stamped with (`bayNames`), so nothing more is read.
 "north end" for the north of that bay: its name would be a read more. Back from a report just posted still opens an empty *New report*.
 Jumping two entries at once in the history, between two openings of one report, mixes up how far each was read.
 A lake's own card, raised on a phone, comes back at half height after a report is opened from it.
+**Not tried:** a real phone.
+
+### 8.69 What's known, in a bay and in the report form (2027-01-02)
+
+From the testers' *L224* and *L226*. Web, phone app and server. Nothing stored changes, and there's nothing to run. Decision: D760.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A ridge across a bay's mouth, its middle out on the lake** | not in the bay's list, and the bay could say no hazard was known in it | in the bay's list and its count, and the next bay's if it reaches that |
+| **A weak spot across the mouth** | the same | the same |
+| **The form, where another report tells of an accident** | "No known hazards" | "No hazards are marked on this lake now, but someone went through the ice." |
+| **The form, where a spot is weak every season** | "No known hazards" | "No hazards are marked on this lake now. Weak every season: spring / current." |
+| **The phone's form before the hazards are in, or with no signal** | "No known hazards" | it's looking them up, or couldn't |
+
+**Why no stored row changes.** A hazard keeps the one bay its middle is in (`subAreaId`), which is its name for where it is. Which bays
+it reaches is worked out as a bay's list is read (`inBay`): the lake's hazards are read already, so it costs the bay's own row. A list of
+bays on each hazard would have been a new field, a backfill, and one more thing to do again whenever a bay is redrawn.
+
+**What it costs to work out.** Laying a footprint over the bay with the clipper took up to 90 ms for one long ridge, and a list may have
+hundreds. `withinMeters` measures what was drawn against the shore near it instead: under 1 ms for most, and about 20 ms for a line of 500
+places that goes right round a bay of 8,000. A test holds it to the clipper's answer on random drawings.
+
+**The form asks only when it has to.** The weak spots and the accident are asked for where there's no hazard to ask about. A lake with some
+up makes no new read.
+
+**Not done.** ***The whole lake*, chosen in an edit, doesn't say that the mark the first answer made comes off when it's saved** (*L241*).
+D695 says the form says nothing of it, and the form can't tell that there's a mark, or whether somebody else has confirmed it and it will
+stay. It needs the author's own read of the report to say so, and the founder's word on what it says.
 **Not tried:** a real phone.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
