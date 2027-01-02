@@ -75,6 +75,11 @@ requests (§12), the tests (§13), and what is still open (§14).
 21. **Full screen keeps the way to the lake's other cameras,** with the same arrows and count as the card, and
     it takes every kind of camera (§3.1).
 22. ***It's my camera* is in the *Something's wrong* menu,** not an option of its own (§5).
+23. **When a server won't give us its picture, we find out why first.** An intentional block is respected, and
+    the camera becomes a link. A fault on the owner's side is worth trying hard to get past: spread-out
+    retries, a slower pace, a picture sent under the wrong type. A host's general filter, aimed at nobody in
+    particular, is neither, and comes to the founder with the evidence. In every case we say truthfully who
+    we are: no browser's name, no rented addresses, no solving challenges (§2.6).
 
 ## What the scoping checked (2027-01-01, late morning)
 
@@ -205,7 +210,7 @@ to write. A name or shape that has to change, changes here in the same commit.
 | `lakeCamStates` | its video, its picture, when it was last seen | the checker, only when what a skater sees changes, or hourly for a stream still live |
 | `lakeCamChecks` | every look, the last picture's hash, the pace. Staff only | the checker, each look |
 | `lakeCamTroubles` | spells of trouble. Staff only | the checker |
-| `lakeCamChannels` | a YouTube channel's name and its searches | the checker |
+| `lakeCamChannels` | a YouTube channel's name, its searches, and when its list was read and what that gave | the checker |
 | `lakeCamOpens` | opens a day, never who | `countOpen` |
 | `lakeCamsGone` | a camera staff deleted, so no load brings it back | `deleteCamera` |
 
@@ -222,6 +227,8 @@ to write. A name or shape that has to change, changes here in the same commit.
 - An open page ages what it was given: `cameraShowsNow(cam.shows, cameraClock(Date.now(), servedAt, receivedAt))`,
   where `receivedAt` is the page's own clock when the answer came.
 - `onlyALink` says all it can ever show is its owner's page, whether or not it's off: what an owner is offered depends on it.
+- An `off` with `newUntil` is a camera **just added**: we hold its first picture, and can't say how old that is until it
+  changes. It's said to be new and never to be off, on the map's mark and in the console too, for a day from that picture at most. `cameraShowsNow` drops it.
 - `pin` and `facing` are `null` while they're a guess (D739). A wedge needs the direction and the width both
   vouched for. A `privateHome` camera never has a mark, whoever placed it.
 
@@ -232,7 +239,7 @@ to write. A name or shape that has to change, changes here in the same commit.
 - **Whether a camera keeps its lake active** (D740): `cameraHoldsLake`, asked through `camsHoldingLake`.
 - **Writing a camera:** `readCamera(fields)` tidies and refuses, and gives the two keys. `readPlacement` does
   the same for its place, and `camRoomRefusal(ctx, lake, moving?)` for the caps: 24 a lake, 500 in all.
-- **A picture:** `keepPicture(ctx, cameraId, { fileId, changedAt })` replaces the last and deletes it, or
+- **A picture:** `keepPicture(ctx, cameraId, { fileId, changedAt, firstAt })` replaces the last and deletes it, or
   deletes the new one if the camera came down meanwhile. `dropPicture(ctx, cameraId)` is the takedown.
   `keepPicture` also copies the pace from `lakeCamChecks.usualIntervalMs` onto the state, so write the pace
   first: staff's list reads it there, and doesn't re-run at every look.
@@ -264,18 +271,20 @@ to write. A name or shape that has to change, changes here in the same commit.
   picture changes or ten minutes. A road feed's is never under thirty, staff's number or not. **Two visits to one
   server are 10 seconds apart,** whoever asks: it gives `at`, when to go, and writes that as `visitedAt`.
 - **`internal.lakeCamsChecker.eraseOldYouTube({})`**, daily and **on both deployments**, since dev holds YouTube's
-  data too. It clears `lakeCamStates.video` and `lakeCamChannels.title` once `youTubeDataIsDue`, at 28 days. It also does
+  data too. It clears `lakeCamStates.video` and `lakeCamChannels`' `title`, `lastList` and `lastSearch` once `youTubeDataIsDue`, at 28 days. It also does
   the schedule's tidying: marks that lapse by time alone, files owed, and files a cut-off run left. Both go 100
   cameras at a time.
   **It also deletes the rows of a camera that's gone,** files first: a refresh of dev replaces its cameras with
   production's, and leaves dev's own states, checks, troubles and opens behind (ids differ the first time).
 - **A stream:** `videos.list` on the ids held, 50 a call. One that stopped being live needs
-  `claimSearch(ctx, channelId, why, now)` before its `search.list`, where `why` is `schedule`, `newly_down` or
-  `staff`. It holds §2.1's budget and steps, counted over any 24 hours rather than from midnight Pacific, so no
+  `claimList(ctx, channelId, why, now, missing)` before its channel's `playlistItems.list`, where `why` is `schedule`, `newly_down` or
+  `staff`. It answers `go`, `wait`, or `just_read` (another look read it within the minute for the same cameras). What's still
+  missing needs `claimSearch`, with the same arguments, before its `search.list`, and `claimSearchPage` before each further page.
+  A reading that breaks off never picks a stream: another that fits may be in the rest. `claimSearch` holds §2.1's budget and steps, counted over any 24 hours rather than from midnight Pacific, so no
   day of YouTube's can go over. Match with `isCamerasStream(source, title)`; two that match are
   `unclear_match`, never a pick. Call `settleSearch` once every camera on the channel is found. A look that found
-  nothing is dropped when another look has found the camera's stream since. Only a search opens or settles
-  `unclear_match`. A stream that ends calls `searchSoon`: if that look may not search, the schedule does within
+  nothing is dropped when another look has found the camera's stream since. Only looking through its channel opens or settles
+  `unclear_match`. What a list and a search give are only ids: nothing is shown until `videos.list` says it's live. A stream that ends calls `searchSoon`: if that look may not search, the schedule does within
   the hour, whatever the channel's wait.
 - **A picture's time** is `pictureChangedAt({ previous, hash, takenAt, now })`, with `previous` from
   `lakeCamChecks.picture`, whose `seenAt` only a picture moves, never a failed look. Give `takenAt` for USGS
@@ -288,14 +297,22 @@ to write. A name or shape that has to change, changes here in the same commit.
   content type carries the camera and that time (`files.ts`), so one left between the two is found and deleted.
   `deleteCamera` refuses while `storing` holds anything: try again in a moment.
 - **`looksBlank(bytes)`** is trouble `tiny_file`: the picture isn't put up, and the last one ages.
-- **A look's own failure** is `why` on its row in `recent`, one of core's `LOOK_FAILURES`. What a look makes of a
-  camera's troubles is core's `stillTroubles`: *dark* is three failures in a row, dated from the first.
+- **A look's own failure** is `why` on its row in `recent`, one of core's `LOOK_FAILURES`, with `answer`, what came
+  instead: `{ status, type?, server?, bytes?, hint? }`. `hint` is a page's title or first words, cut to 120 characters. It's
+  a stranger's text, so staff alone see it, as plain text. `turned_away` is a server telling us no (401, 403, 451, or a page asking for proof
+  of a person). `cut_off` is a picture that stops short.
+- **A failed look is tried once more in the same turn,** 35 seconds or more later, through `claimRetry`, which waits for
+  that server's next turn. Only for what may be a bad moment (core's `worthARetry`), never after a "no" or a 404, and never
+  for a road feed or USGS. The two make one row in `recent`, with `retried: true` and the second one's time and answer. If that one
+  worked, `answer` is what the first got.
+- **What a look makes of a camera's troubles** is core's `stillTroubles`. *Dark* is three failures in a row, dated from the
+  first, **and** two hours since the last picture.
 - **A YouTube camera keeps no history:** no `recent`, `changes` or pace, and its trouble is deleted when it ends.
 - **`onSince`** is set when `cameraShows` starts to give a picture or a video, and cleared when it stops, also by
   time alone.
 - **Files owed:** retry `lakeCamStates.filesOwed` at each look.
 - **YouTube's units** are in `externalApiCalls` under the provider `youtube` (`YOUTUBE_PROVIDER`), one a
-  `videos.list`. Searches aren't in it: count them from `lakeCamChannels.searches`.
+  `videos.list` and one a `playlistItems.list`. Searches aren't in it: count them from `lakeCamChannels.searches`.
 - **In Health** both jobs are the family `lakeCams`, whose page is `/admin/machinery/lake-cams` (§6).
 
 #### `lakeCamsStaff.ts`
@@ -402,35 +419,43 @@ changes.
 
 - **On a schedule on production only** (D465). Dev checks a camera when staff press *Check now*, and never by
   itself, so an owner's server hears from us once and not twice.
-- **What it costs.** YouTube allows 10,000 units a day. One unit checks 50 streams, so 100 cameras
-  every ten minutes costs about 290.
-- **Each check asks `videos.list` about the video ids we hold.** That's the 290 above. A stream is down when
+- **Each check asks `videos.list` about the video ids we hold,** 50 for one unit. A stream is down when
   its video has ended, or YouTube no longer returns it.
-- **When a stream is down, we search its channel once:** `search.list` with that `channelId`, `type=video`,
-  `eventType=live` and `maxResults=50`. One search serves every camera on the channel. The launch list has no
-  video ids, so each channel is also searched once when its cameras are first added.
+- **When one is missing, we read its channel's own list of videos first:** `playlistItems.list`, one unit for 50, newest
+  first, its running streams among the rest. Up to ten pages, and `videos.list` is asked about each page. One
+  reading serves every camera on the channel. The launch list has no video ids, so each channel is also read
+  when its cameras are first added.
+- **What the list doesn't find, we search for:** `search.list` with that `channelId`, `type=video`, `eventType=live`
+  and `maxResults=50`, up to three pages. Its finds are added to the list's. **A search leaves live streams out:**
+  on 2027-01-01 one of Boston and Maine Live's missed three that were live (§2.6). Neither way can say a stream is off, so one we
+  don't find is *not found yet*, and both go on looking.
 - **A found stream is ours when its title has all of the camera's words** (`matchWords` in
-  `scripts/seed-lake-cams/cameras.json`) and no other live stream there does. `videos.list` then checks that it's
-  live and can be embedded. If none fits, or two do, or the camera has no words, it stays off and staff are asked.
-- **A channel that stays dark is searched less and less:** at once, then after 1, 2, 4 and 8 more hours, then
+  `scripts/seed-lake-cams/cameras.json`) and no other live stream there does. Only one that `videos.list` says is live
+  is ever shown. If none fits, or two do, or the camera has no words, it stays off and staff are asked.
+- **How often a list is read.** While other streams on the channel are live, at every look (ten minutes): the missing one is
+  likely ours to find. While none is, every half hour. A stream that just ended, or a staff press, doesn't wait.
+  Lists stop when the day's units reach 4,000, and the streams we hold are asked about all the same.
+- **A channel still missing one is searched less and less:** at once, then after 1, 2, 4 and 8 more hours, then
   every 12. That's 5 searches in its first day and 2 a day after that. Another camera going down there gets a
   search of its own, but never within an hour of the channel's last one, and doesn't restart the steps.
   Finding every camera does.
 - **Searches share one daily budget of 80.** YouTube allows a project 100 a day, counted apart from the 10,000
-  units, and starts again at midnight Pacific ([quota costs](https://developers.google.com/youtube/v3/determine_quota_cost),
+  units for everything else, and both start again at midnight Pacific
+  ([quota costs](https://developers.google.com/youtube/v3/determine_quota_cost),
   read 2027-01-01). The other 20 are for staff pressing *Check now*. When the budget runs short, the
   channels searched least that day go first. When it's spent, cameras wait for the next day.
-- **The launch list fits** (26 cameras on 13 channels; 5 of them, on 2 channels, are already off):
+- **The launch list fits** (26 cameras on 13 channels; 5 of them, on 2 channels, are already off). Units are out of
+  10,000, searches out of 100:
 
-  | Day | Searches |
-  | --- | --- |
-  | The day the list is loaded | 21 at most: 11 to find the live channels, 5 for each dark one |
-  | An ordinary one, with the two dark channels still dark | 4, and one for each restart |
-  | **A bad one:** all 13 channels go dark and stay dark | **65** |
-  | Worse: the same, with one channel's ten cameras going down an hour or more apart | 74 |
+  | Day | Units | Searches |
+  | --- | --- | --- |
+  | An ordinary one, with the two dark channels still dark | about 340: 150 to confirm what we hold, 190 for the two lists | 4 |
+  | The day the list is loaded | about 400: the same, and about 60 to read every channel once | 10, all for the two dark ones, and up to 3 more for each channel whose list leaves one out |
+  | **A bad one:** all 13 channels go dark and stay dark | about 2,700; lists stop at 4,000 | **65** |
 
-  At 5 searches each, 80 covers 16 channels going dark on one day. A stream that keeps dropping and coming
-  back can use more, and the budget is what stops it.
+  The units are worked out from one list of about 340 videos, one guessed to be like it, and short ones elsewhere. The 65 and the 624 lists behind the 2,700
+  are tested. One large channel with a camera missing while its others run is the dearest case: 14 units every ten minutes,
+  about 2,000 a day.
 - **The public feed isn't used.** YouTube's `robots.txt` disallows it (§11.7).
 - **The road feed is heavy.** It has no list of single pictures: it sends a whole state at once, 15.6 MB
   for Vermont. Every half hour in daylight is about 300 MB a day for Vermont alone. One camera can't be
@@ -452,6 +477,9 @@ The plan first had a Cloudflare Worker writing to R2. The governor changed that 
 
 **Why:** no new service, no new credential, no cache to purge, and the cleaner is shared infrastructure
 already. Skaters' phones still never hit a marina's server or a state's.
+
+**One failed look does nothing a skater can see.** It's tried once more in the same turn (§1.4). If that fails too, the
+last good picture stays, with its true age, and goes on aging.
 
 **What it costs:**
 
@@ -487,6 +515,8 @@ sees a skater's address. The builder picks, and the privacy notice follows.
   itself. After a week it's listed for staff, in case it has moved. Only staff remove one, when its owner
   says it's gone for good.
 - **One that has never worked for us says so:** *"This camera is off. We haven't seen it working yet."*
+- **One just added isn't called off.** We have its picture, and no way to tell how old it is until it changes: *"We've just
+  added this one. Its picture shows up once we can tell how fresh it is."* If it hasn't changed in a day, it's off.
 - **One we only link to can't be checked,** so once staff mark it off, it says that and asks to be told when it's back.
 - **A camera with no lake in view is a staff-only row** with the reason, so a suggestion of it is
   recognized. Skaters never see it.
@@ -508,7 +538,7 @@ III.E.4. We sign nobody in to YouTube, so everything we get from it is what they
 - **A channel's name comes with each of its streams,** so the build asks for it by no call of its own. While
   every stream there is off the name isn't refreshed, and goes at 28 days like the rest. A channel YouTube no
   longer knows shows as its cameras staying dark, which lists them for staff after a week.
-- **What a search returns is YouTube's data too,** under the same 30 days. The public feed isn't used (§2.1).
+- **What a channel's list or a search returns is YouTube's data too,** under the same 30 days, our counts of it as well. The public feed isn't used (§2.1).
 - **No new metrics made from its data** (§6), and each embedded video is looked up for *Made for Kids*.
 - **No extra projects for more quota.** One for dev and one for production is allowed.
 
@@ -543,7 +573,28 @@ Proven on a throwaway local backend, with the real Vermont feed saved and every 
 **A failed search still counts toward a channel's wait.** Starting the wait over would have every channel search hourly
 while a key is broken, and the day's budget would be gone when it's fixed. *Check now* searches at once.
 
-Not proven: real YouTube answers, which need the key, and a real certificate's end date.
+#### What the first looks on dev showed (2027-01-01)
+
+**A search left out three live streams** on Boston and Maine Live, and found others a try later. That channel's public page of videos
+had 9 of 10 of its running streams in the first 100, among about 340 videos, which is why its list is read
+first. The list as the API gives it is not yet seen.
+
+**We don't put stream ids in the launch data.** They're YouTube's, due for erasing by day 30, and a public repository's
+history never erases. The list makes them unneeded.
+
+**Three cameras answered only now and then,** and we don't know why yet. Each answers this Mac every time, asked by our own
+code under our own name.
+
+| Camera | On dev | What we know |
+| --- | --- | --- |
+| Lake Morey | 2 looks of 4 refused, in about 40 ms | A refusal that quick comes from the door, not the camera. `robots.txt` lets everybody in, 10 seconds apart, and no terms mention machines. Its replies look like SiteGround's, a host known for filtering by where a request comes from. Convex runs in a cloud and this Mac doesn't |
+| Ebeemee, Lake View Landing (one server) | 4 looks of 6 had no picture in them | The owner says you'll "get an occasional partial image", so a half-written file was the first guess. Against it: 48 looks at the files' sizes, across their rewrites, were all whole, and the bad answers came back quicker than good ones, as a short page would. Nothing there forbids us |
+
+Both are **unclear** under ruling 23, most likely a host's general filter. Dev had written down only that they failed. Each look
+now keeps what came instead, so the next failed one says: a status of 202 or 403, or a page asking for
+proof, is a filter. `cut_off` is the half-written file, which the retry is for.
+
+Not proven: a channel's list through the API.
 
 ## §3 — The lake page's viewer and the map mark
 
@@ -919,8 +970,8 @@ been looked at.
 - **The Monson camera looks at Lake Hebron.** It's at Lakeshore House, at the lake's east end.
 - **YouTube's `robots.txt` disallows `/feeds/videos.xml`,** the public feed, so nothing of ours fetches it.
   Its 15 videos also couldn't cover Boston and Maine Live, which had at least 23 streams live at once. §2.1
-  searches with our key instead. Whether a search lists every live stream, and how soon after a restart,
-  can't be tested until there is a key.
+  asks with our key instead. A search turned out to leave live streams out, so a channel's own
+  list goes first (§2.1).
 - **The road feed can't be asked for one camera.** Eight likely parameters changed nothing. One fetch of
   Vermont, 15.7 MB, serves all five cameras.
 - **Lake Morey's server drops a client that calls itself `Mozilla/5.0 (compatible; …)`,** and its
@@ -1002,8 +1053,11 @@ The launch list is loaded only once B10-3 is out. The phone (§9) is not among t
 
 ### §14.2 — Not checked
 
-- Whether `search.list` lists every live stream, and how soon after a restart. To be tested on dev once the
-  checker is there.
+- Whether `playlistItems.list` gives every live stream on a channel, as its public page does, and how soon after a
+  restart. Dev can say: press *Check now* on a missing camera, then read `lastList` and `lastSearch` in `lakeCamChannels`.
+  `search.list` was checked, and doesn't (§2.6).
+- What Lake Morey's server and Three Rivers' send our servers in place of a picture (§2.6). Dev can say: press *Check now* a
+  few times, then read `answer` in `lakeCamChecks.recent`.
 - How many listed lakes Windy covers. Needs a free key, which is a founder sign-up.
 - New York's and Massachusetts's road cameras.
 - What the good cameras show at night.

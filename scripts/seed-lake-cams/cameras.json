@@ -38,16 +38,16 @@
         "reason": "The stream's sponsor, the Golden Arrow resort on the west shore, as mapped. The picture has a large building's shadow on the ice."
       },
       "direction": {
-        "degrees": 20,
+        "degrees": 29,
         "source": "guess",
-        "confidence": "medium",
-        "reason": "It looks up the length of the lake, with the sun behind it."
+        "confidence": "high",
+        "reason": "The Mirror Lake Inn, at 10 degrees, is at the left, and Whiteface Mountain, at 36, is right of center."
       },
       "width": {
-        "degrees": 80,
+        "degrees": 50,
         "source": "guess",
-        "confidence": "low",
-        "reason": "Read off the picture."
+        "confidence": "medium",
+        "reason": "Two landmarks 27 degrees apart take up just over half of the picture."
       }
     },
     {

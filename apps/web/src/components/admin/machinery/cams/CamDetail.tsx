@@ -336,7 +336,9 @@ function Seen({
             {shows.as === 'link'
               ? 'A link to its owner’s page'
               : shows.as === 'off'
-                ? 'That it’s off'
+                ? shows.newUntil === undefined
+                  ? 'That it’s off'
+                  : 'That it’s just been added'
                 : 'Nothing at all'}
           </p>
         )}

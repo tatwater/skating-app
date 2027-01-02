@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { CamShows, LiveDot, type OpenCam, Says } from './CamParts';
 import { CAM_ROW, CamRow } from './CamRow';
 import { type CamPlace, COUNT, HeadButton } from './CamViewer';
-import { AGE_TONE, agoWords, ONE_VIEW, timeWords } from './camWords';
+import { AGE_TONE, agoWords, ONE_VIEW, offWord, timeWords } from './camWords';
 
 /**
  * A camera as large as the window takes it, whatever it shows, with the way to the lake's others: a bar
@@ -203,5 +203,5 @@ function Standing({ cam: { shows }, picture, now }: OpenCam) {
       </span>
     );
   }
-  return shows.as === 'off' ? <span className={type}>Off</span> : null;
+  return shows.as === 'off' ? <span className={type}>{offWord(shows)}</span> : null;
 }

@@ -18,6 +18,9 @@ describe('what skaters see of it', () => {
       'Nothing',
     ]);
     expect(seesWords({ shows: { as: 'off', lastSeenAt: null } }, CAM_NOW)).toBe('Off');
+    expect(
+      seesWords({ shows: { as: 'off', lastSeenAt: null, newUntil: CAM_NOW + 1 } }, CAM_NOW),
+    ).toBe('That it’s just been added');
   });
 
   it('ages on an open page', () => {

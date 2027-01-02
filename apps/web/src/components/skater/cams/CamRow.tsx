@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { CamDrawing, type LakeOutline } from './CamDrawing';
 import { LiveDot } from './CamParts';
-import { AGE_TONE, agoWords } from './camWords';
+import { AGE_TONE, agoWords, offWord } from './camWords';
 import type { LakeCamView } from './useLakeCams';
 
 /** A row of cameras: as tall as a finger, lit under a pointer. */
@@ -28,7 +28,7 @@ export function CamRow({
         <span
           className={cn(
             'block text-body leading-snug font-medium [overflow-wrap:anywhere]',
-            cam.shows.as === 'off' && 'text-fg3',
+            cam.shows.as === 'off' && offWord(cam.shows) === 'Off' && 'text-fg3',
           )}
         >
           {cam.name}
@@ -89,6 +89,8 @@ function Corner({ shows, now }: { shows: LakeCamView['shows']; now: number }) {
         </span>
       );
     case 'off':
-      return <span className={cn(type, 'text-fg3')}>Off</span>;
+      return (
+        <span className={cn(type, offWord(shows) === 'Off' && 'text-fg3')}>{offWord(shows)}</span>
+      );
   }
 }

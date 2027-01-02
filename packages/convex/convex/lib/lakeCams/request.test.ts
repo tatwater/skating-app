@@ -7,6 +7,8 @@ import { type Ask, askFor, CLIENT_NAME, isPublicIp, publicLookup, whyOf } from '
 
 const seen: http.IncomingMessage[] = [];
 const PICTURE = new Uint8Array(2_000).fill(7);
+const JPEG = new Uint8Array(2_000).fill(7);
+JPEG.set([0xff, 0xd8, 0xff]);
 const jpeg = { 'content-type': 'image/jpeg' };
 const routes: Record<string, RequestListener> = {
   '/cam.jpg': (_, res) => {
@@ -26,6 +28,39 @@ const routes: Record<string, RequestListener> = {
   '/nonsense.jpg': (_, res) => res.writeHead(302, { location: 'http://[' }).end(),
   '/page.html': (_, res) => res.writeHead(200, { 'content-type': 'text/html; x=1' }).end('hi'),
   '/packed.jpg': (_, res) => res.writeHead(200, { ...jpeg, 'content-encoding': 'gzip' }).end('x'),
+  '/no.jpg': (_, res) => res.writeHead(403, { 'content-type': 'text/html' }).end('<h1>No'),
+  '/proof.jpg': (_, res) => res.writeHead(202, { 'sg-captcha': 'challenge' }).end(),
+  '/one-moment.html': (_, res) =>
+    res
+      .writeHead(200, { 'content-type': 'text/html', server: 'Apache' })
+      .end(
+        `<html><head><title>One moment, please...</title><style>a{}</style></head><script>go()</script>`,
+      ),
+  '/no-cut.jpg': (_, res) => {
+    res.writeHead(403, { 'content-type': 'text/html', 'content-length': '5000' });
+    res.write('<h1>No', () => res.destroy());
+  },
+  '/gone-hangs.html': (_, res) => {
+    res.writeHead(404, { 'content-type': 'text/html' });
+    res.write('<h1>Gone');
+  },
+  '/robot.html': (_, res) =>
+    res.writeHead(200, { 'content-type': 'text/html' }).end('<title>Are you a robot?</title>'),
+  '/emoji.html': (_, res) =>
+    res
+      .writeHead(200, { 'content-type': 'text/html' })
+      .end(`<title>${'z'.repeat(119)}\u{1F600}</title>`),
+  '/busy.jpg': (_, res) =>
+    res
+      .writeHead(503, { 'content-type': 'text/html; charset=utf-8' })
+      .end(
+        `<style>p{}</style><script>x('<b>')</script><p>Too   busy\n\u0007now</p>${'z'.repeat(2_0000)}`,
+      ),
+  '/wrong-type.jpg': (_, res) => res.writeHead(200, { 'content-type': 'text/plain' }).end(JPEG),
+  '/hangs.html': (_, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.write('<title>Half a p');
+  },
   '/gone.jpg': (_, res) => res.writeHead(404, jpeg).end(),
   '/says-big.jpg': (_, res) => res.writeHead(200, { ...jpeg, 'content-length': '999999' }).end(),
   '/is-big.jpg': (_, res) => {
@@ -78,6 +113,7 @@ test('a picture, its server’s time for it, and one plain client name with no a
     ok: true,
     bytes: PICTURE,
     lastModified: Date.UTC(2027, 0, 1, 17),
+    answer: { status: 200, type: 'image/jpeg', bytes: PICTURE.length },
   });
   const headers = seen.at(-1)?.headers;
   expect(headers?.['user-agent']).toBe(CLIENT_NAME);
@@ -119,13 +155,64 @@ describe('what an owner’s server may not do', () => {
     ['/gone.jpg', 'refused'],
     ['/says-big.jpg', 'too_big'],
     ['/is-big.jpg', 'too_big'],
-    ['/cut.jpg', 'no_answer'],
+    ['/cut.jpg', 'cut_off'],
+    ['/no.jpg', 'turned_away'],
+    ['/proof.jpg', 'turned_away'],
+    ['/one-moment.html', 'turned_away'],
+    ['/busy.jpg', 'refused'],
+    ['/no-cut.jpg', 'turned_away'],
+    ['/robot.html', 'turned_away'],
   ])('%s is %s', async (path, expected) => {
     expect(await why(path)).toBe(expected);
   });
 
   test.each(['/silent.jpg', '/slow.jpg'])('%s runs out of time', async (path) => {
     expect(await why(path, { timeoutMs: 200 })).toBe('timed_out');
+  });
+
+  test('a no whose page never ends is still a no when our time runs out', async () => {
+    expect(await ask('/gone-hangs.html', { timeoutMs: 300 })).toMatchObject({
+      why: 'refused',
+      answer: { status: 404 },
+    });
+  });
+
+  test('a hint never ends in half an emoji, which Convex won’t store', async () => {
+    const got = await ask('/emoji.html');
+    expect(got.answer?.hint).toBe('z'.repeat(119));
+  });
+
+  test('what came instead is said in one short plain line, and no longer', async () => {
+    const answerTo = async (path: string) => (await ask(path)).answer;
+    expect(await answerTo('/one-moment.html')).toMatchObject({
+      status: 200,
+      type: 'text/html',
+      server: 'Apache',
+      hint: 'One moment, please...',
+    });
+    const busy = await answerTo('/busy.jpg');
+    expect(busy).toMatchObject({ status: 503, type: 'text/html' });
+    expect(busy?.hint).toMatch(/^Too busy now z+$/);
+    expect(busy?.hint).toHaveLength(120);
+    expect(await answerTo('/packed.jpg')).toMatchObject({ hint: 'Packed as gzip' });
+    expect(await answerTo('/gone.jpg')).toEqual({ status: 404, type: 'image/jpeg', bytes: 0 });
+    expect(await answerTo('/cut.jpg')).toMatchObject({ status: 200, bytes: PICTURE.length });
+  });
+
+  test('a page that never ends is given up on, and said', async () => {
+    const got = await ask('/hangs.html', { timeoutMs: 10_000 });
+    expect(got).toMatchObject({ ok: false, why: 'not_a_picture', answer: { hint: 'Half a p' } });
+  }, 10_000);
+
+  test('a picture under the wrong type is taken by its first bytes, and a page under any isn’t', async () => {
+    const sniffs = (start: Uint8Array) => start[0] === 0xff && start[1] === 0xd8;
+    expect(await ask('/wrong-type.jpg')).toMatchObject({ ok: false, why: 'not_a_picture' });
+    expect(await ask('/wrong-type.jpg', { sniffs })).toMatchObject({ ok: true, bytes: JPEG });
+    expect(await ask('/page.html', { sniffs })).toMatchObject({
+      why: 'not_a_picture',
+      answer: { hint: 'hi' },
+    });
+    expect(await why('/wrong-type.jpg', { sniffs, maxBytes: 100 })).toBe('too_big');
   });
 
   test('a reader that has enough stops the rest', async () => {

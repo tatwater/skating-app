@@ -449,6 +449,21 @@ describe('a camera that’s off', () => {
     expect(pane()).toHaveTextContent('This camera is off. Last seen December 28.');
     expect(pane()).not.toHaveTextContent('One view');
   });
+
+  it('only until its first picture can be dated is new, and nowhere called off', () => {
+    const shows = { as: 'off', lastSeenAt: null, newUntil: BOARD_NOON + 60_000 } as const;
+    open([STILL, { ...OFF, shows }]);
+    const row = within(pane()).getByRole('link', { name: /Town Beach/ });
+    expect(row).toHaveTextContent(/New$/);
+    fireEvent.click(row);
+    press('Full screen');
+    const full = screen.getByRole('dialog');
+    expect(full).toHaveTextContent('New');
+    expect(full).toHaveTextContent('We’ve just added this one.');
+    fireEvent.click(within(full).getByRole('button', { name: /Choose a camera/ }));
+    expect(within(full).getByRole('button', { name: /Town Beach.*New$/ })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/\boff\b/i);
+  });
 });
 
 describe('a camera taken down while it’s open', () => {

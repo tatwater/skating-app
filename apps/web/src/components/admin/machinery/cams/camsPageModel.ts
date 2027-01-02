@@ -1,6 +1,7 @@
 import type { api } from '@skating/convex/api';
 import {
   type CameraKind,
+  type CameraShows,
   type CameraTrouble,
   cameraShowsNow,
   type LookFailure,
@@ -41,6 +42,9 @@ export type CamsFigures = Record<'showing' | 'live' | 'pictures' | 'off' | 'sear
 const plays = ({ kind, shows }: Pick<StaffCamRow, 'kind' | 'shows'>) =>
   kind !== 'link' && (shows.as === 'picture' || shows.as === 'video' || shows.as === 'off');
 
+/** Off only until its first picture can be dated. */
+const isNew = (shows: CameraShows) => shows.as === 'off' && shows.newUntil !== undefined;
+
 /** The head's five figures, out of the cameras we may show. */
 export function figuresOf(list: CamsList, budget: number, at: number): CamsFigures {
   const cams = list.cams.map((cam) => ({ ...cam, shows: cameraShowsNow(cam.shows, at) }));
@@ -52,8 +56,12 @@ export function figuresOf(list: CamsList, budget: number, at: number): CamsFigur
   const fresh = shown.filter((s) => s.age === 'fresh').length;
   const aging = shown.filter((s) => s.age !== 'fresh');
   const links = cams.filter((c) => c.shows.as === 'link').length;
-  const off = cams.flatMap((c) => (c.shows.as === 'off' ? [c.shows] : []));
-  const offStills = stills.length - shown.length;
+  // One just added isn't off: its first picture is here, and has no age yet.
+  const off = cams.flatMap((c) =>
+    c.shows.as === 'off' && c.shows.newUntil === undefined ? [c.shows] : [],
+  );
+  const added = stills.filter((c) => isNew(c.shows)).length;
+  const offStills = stills.length - shown.length - added;
   const warns = (kind: CameraKind) =>
     playing.some((c) => c.kind === kind && c.needsALook) ? ({ tone: 'warn' } as const) : {};
   return {
@@ -79,7 +87,9 @@ export function figuresOf(list: CamsList, budget: number, at: number): CamsFigur
             )}`
           : offStills > 0
             ? `${offStills} off`
-            : 'None are old or off',
+            : added > 0
+              ? `${added} just added`
+              : 'None are old or off',
       ...warns('still'),
     },
     off: {
@@ -110,7 +120,13 @@ export function camLine(cam: StaffCamRow, at: number, timeZone?: string): CamLin
   const shows = cameraShowsNow(cam.shows, at);
   const showing = shows.as === 'picture' || shows.as === 'video';
   const what =
-    shows.as === 'off' ? 'Off' : shows.as === 'link' ? KIND_WORDS.link : KIND_WORDS[cam.kind];
+    shows.as === 'off'
+      ? isNew(shows)
+        ? 'New'
+        : 'Off'
+      : shows.as === 'link'
+        ? KIND_WORDS.link
+        : KIND_WORDS[cam.kind];
   return {
     tone: cam.needsALook ? 'warn' : showing ? 'quiet' : 'hollow',
     sub: [
@@ -127,11 +143,13 @@ export function camLine(cam: StaffCamRow, at: number, timeZone?: string): CamLin
             ? 'not shown'
             : shows.as === 'link'
               ? ''
-              : shows.lastSeenAt === null
-                ? 'never seen'
-                : sameDay(shows.lastSeenAt, at, timeZone)
-                  ? shortAge(at - shows.lastSeenAt)
-                  : dayOf(shows.lastSeenAt, at, timeZone),
+              : isNew(shows)
+                ? 'no age yet'
+                : shows.lastSeenAt === null
+                  ? 'never seen'
+                  : sameDay(shows.lastSeenAt, at, timeZone)
+                    ? shortAge(at - shows.lastSeenAt)
+                    : dayOf(shows.lastSeenAt, at, timeZone),
   };
 }
 
@@ -162,7 +180,7 @@ export function camState(
     case 'link':
       return { word: 'Link', tone: 'default' };
     case 'off':
-      return { word: 'Off', tone: 'dim' };
+      return { word: isNew(shows) ? 'New' : 'Off', tone: 'dim' };
     case 'hidden':
       return { word: 'Not shown', tone: 'dim' };
   }
@@ -303,10 +321,12 @@ const FAILURE_WORDS: Readonly<Record<LookFailure, string>> = {
   no_answer: 'no answer',
   timed_out: 'too slow',
   refused: 'with an error',
+  turned_away: 'told us no',
   bad_address: 'address we can’t use',
   certificate: 'certificate problem',
   too_big: 'file too big',
   not_a_picture: 'not a picture',
+  cut_off: 'half a picture',
   tiny_file: 'with a tiny file',
   feed_says_off: 'feed says it’s off',
 };

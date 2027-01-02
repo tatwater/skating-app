@@ -21,6 +21,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { deleteStoredBlob } from '../storageBlobs';
 import { deleteLeftBehind, isCameraFile } from './files';
+import type { Answer } from './request';
 import { checksOf, factsOf, keepPicture, mayVisit, stateOf } from './rows';
 import type { StreamLook } from './youtube';
 
@@ -29,7 +30,7 @@ export type StreamSeen =
   | StreamLook
   /** The stream it held isn't live. */
   | { found: 'ended' }
-  /** It holds none, and its channel's turn to be searched hasn't come. */
+  /** It holds none, and its channel hasn't been looked through to the end. */
   | { found: 'waiting' }
   /** YouTube didn't say, so nothing a skater sees changes. */
   | { found: 'no_answer' };
@@ -116,7 +117,9 @@ export interface PictureLook {
         /** Absent: it's the picture already kept. */
         fileId?: Id<'_storage'>;
       }
-    | { ok: false; why: LookFailure };
+    | { ok: false; why: LookFailure; answer?: Answer };
+  /** This is the second try: what the first one got. */
+  retried?: { answer?: Answer };
 }
 
 /** A look at a picture camera, written down; its picture put up when it's a new one. */
@@ -164,12 +167,12 @@ export async function recordPicture(ctx: MutationCtx, look: PictureLook): Promis
     });
     if (last?.hash !== got.hash && changedAt !== undefined)
       changes = withChange(changes, changedAt);
+    const since = last?.since ?? at;
     if (fileId !== undefined) {
       // `keepPicture` copies the pace from here.
       await ctx.db.patch(checks._id, { usualIntervalMs: usualIntervalMs(changes) ?? undefined });
-      stored = await keepPicture(ctx, cameraId, { fileId, changedAt });
+      stored = await keepPicture(ctx, cameraId, { fileId, changedAt, firstAt: since });
     }
-    const since = last?.since ?? at;
     unchangedSince = changedAt ?? since;
     sizeChanged = last !== undefined && (last.width !== got.width || last.height !== got.height);
     const { hash, bytes, width, height } = got;
@@ -177,12 +180,15 @@ export async function recordPicture(ctx: MutationCtx, look: PictureLook): Promis
   }
 
   const failuresInARow = got.ok ? 0 : checks.failuresInARow + 1;
+  // Of the look `why` is about, or of the first when the second worked. Never one's words by the other's reason.
+  const answer = got.ok ? look.retried?.answer : got.answer;
   const usual = usualIntervalMs(changes) ?? undefined;
   const sizeSpell = (await openTroubles(ctx, cameraId)).find((t) => t.trouble === 'size_changed');
   const troubles = stillTroubles({
     now: at,
     failure: got.ok ? undefined : got.why,
     failuresInARow,
+    lastPictureAt: picture?.from === from ? picture?.seenAt : undefined,
     unchangedSince,
     usualIntervalMs: usual,
     sizeChanged,
@@ -197,6 +203,8 @@ export async function recordPicture(ctx: MutationCtx, look: PictureLook): Promis
     ms,
     ...(trouble !== undefined ? { trouble } : {}),
     ...(got.ok ? {} : { why: got.why }),
+    ...(answer !== undefined ? { answer } : {}),
+    ...(look.retried !== undefined ? { retried: true } : {}),
   };
   const recent = [...checks.recent, check].slice(-MAX_KEPT_CHECKS);
   // Dark since the first of these failures, not since we made up our mind.
@@ -291,7 +299,7 @@ export async function recordStream(
     {
       dark: look.found !== 'live',
       embedding_off: look.found === 'no_embed',
-      // Only a search says whether two fit.
+      // Only looking through its channel says whether two fit.
       ...(look.found === 'waiting' ? {} : { unclear_match: look.found === 'unclear' }),
     },
     now,
@@ -333,10 +341,11 @@ export async function tidy(
   const paging = { numItems: CAMS_A_PASS, cursor };
   if (of === 'channels') {
     const channels = await ctx.db.query('lakeCamChannels').paginate(paging);
-    for (const { _id, title } of channels.page) {
-      if (title !== undefined && youTubeDataIsDue(title.fetchedAt, now)) {
-        await ctx.db.patch(_id, { title: undefined });
-      }
+    for (const { _id, title, lastList, lastSearch } of channels.page) {
+      const due = (at: number | undefined) => at !== undefined && youTubeDataIsDue(at, now);
+      if (due(title?.fetchedAt)) await ctx.db.patch(_id, { title: undefined });
+      if (due(lastList?.at)) await ctx.db.patch(_id, { lastList: undefined });
+      if (due(lastSearch?.at)) await ctx.db.patch(_id, { lastSearch: undefined });
     }
     return { turnedOff: 0, next: channels.isDone ? null : { of, cursor: channels.continueCursor } };
   }

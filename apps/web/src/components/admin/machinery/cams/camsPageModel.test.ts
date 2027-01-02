@@ -44,6 +44,9 @@ const pictureAged = (ms: number, rest: Partial<StaffCam> = {}): StaffCam => ({
   ...rest,
 });
 
+/** Its first picture is here, and has no age yet. */
+const ADDED: StaffCam = { ...OFF, shows: { as: 'off', lastSeenAt: null, newUntil: NOW + HOUR } };
+
 describe('across the top', () => {
   it('counts each out of the cameras we may show, and links apart', () => {
     const f = figures(CAMS);
@@ -77,6 +80,9 @@ describe('across the top', () => {
 
   it('says how many pictures are off when none are old, and how long the worst has waited', () => {
     expect(figures([SHOWING, OFF]).pictures.sub).toBe('1 off');
+    const added = figures([SHOWING, ADDED]);
+    expect(added.pictures).toMatchObject({ value: '1 / 2', sub: '1 just added' });
+    expect(added.off.value).toBe('0');
     const two = figures([pictureAged(7 * HOUR), pictureAged(30 * HOUR)]);
     // The least either has gone without: true of both.
     expect(two.pictures.sub).toBe('2 haven’t changed in 7 h');
@@ -122,6 +128,18 @@ describe('a camera’s row', () => {
 
   it('calls a stream we last saw live hours ago off, on a page left open', () => {
     expect(camLine(LIVE, NOW + 4 * HOUR, ZONE)).toMatchObject({ tone: 'hollow', when: '4 h' });
+  });
+});
+
+describe('a camera just added', () => {
+  it('is new until its picture has an age, and then it’s off', () => {
+    expect(camLine(ADDED, NOW, ZONE)).toMatchObject({
+      sub: 'New · Schoodic Lake · 1 open',
+      when: 'no age yet',
+    });
+    const quiet = { ...ADDED, needsALook: false, troubles: [], pace: 'unknown' as const };
+    expect(camState(quiet, NOW).word).toBe('New');
+    expect(camState(quiet, NOW + HOUR).word).toBe('Off');
   });
 });
 
@@ -295,6 +313,9 @@ describe('its health', () => {
     expect(marks(open('size_changed'))['Picture size']).toBe('!changed suddenly');
     expect(marks({ ...SHOWING, recent: [{ at: NOW, ok: true }] }).Answers).toBe('yes');
     expect(marks({ ...SHOWING, recent: [{ at: NOW, ok: false }] }).Answers).toBe('!no');
+    const failed = (why: 'turned_away' | 'cut_off') =>
+      marks({ ...SHOWING, recent: [{ at: NOW, ok: false, why }] }).Answers;
+    expect([failed('turned_away'), failed('cut_off')]).toEqual(['!told us no', '!half a picture']);
     expect(
       marks({ ...SHOWING, pace: 'late', shows: { as: 'off', lastSeenAt: null } }),
     ).toMatchObject({ 'Picture changes': '!late' });

@@ -61,9 +61,12 @@ function lastSeenDay(at: number, now: number): string {
   return new Intl.DateTimeFormat('en-US', options).format(at);
 }
 
-/** A camera that's off: that it is, and that we're still looking, unless it's one we only link to and can't. */
+/**
+ * A camera that's off: that it is, and that we're still looking, unless it's one we only link to and can't.
+ * One just added is said to be that, and never off.
+ */
 export function offWords(
-  { lastSeenAt }: CamShowing<'off'>,
+  { lastSeenAt, newUntil }: CamShowing<'off'>,
   now: number,
   kind: LakeCamView['kind'],
 ): { off: string; next: string } {
@@ -76,6 +79,13 @@ export function offWords(
       next: 'We can’t check this one ourselves. If it’s back on, let us know.',
     };
   }
+  // Not off as far as we know: its first picture is here, and could be years old.
+  if (newUntil !== undefined) {
+    return {
+      off: 'We’ve just added this one.',
+      next: 'Its picture shows up once we can tell how fresh it is.',
+    };
+  }
   return lastSeenAt === null
     ? {
         off: 'This camera is off. We haven’t seen it working yet.',
@@ -86,6 +96,10 @@ export function offWords(
         next: 'We know about it and keep checking. It comes back here by itself.',
       };
 }
+
+/** The one word for it, where there's room for no more: one just added isn't off. */
+export const offWord = ({ newUntil }: CamShowing<'off'>): 'Off' | 'New' =>
+  newUntil === undefined ? 'Off' : 'New';
 
 /** "lakemoreyresort.com": whose site a link goes to. */
 export const siteOf = (url: string): string => new URL(url).hostname.replace(/^www\./, '');

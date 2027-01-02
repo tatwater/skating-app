@@ -125,6 +125,11 @@ export const OffAndNeverSeen: Story = {
   render: () => viewer({ ...OFF, shows: { as: 'off', lastSeenAt: null } }),
 };
 
+export const JustAdded: Story = {
+  render: () =>
+    viewer({ ...OFF, shows: { as: 'off', lastSeenAt: null, newUntil: BOARD_NOON + 1 } }),
+};
+
 export const Many: Story = {
   render: () =>
     pair(() => (
