@@ -7,6 +7,7 @@
 
 import {
   ACCESS_ALERT_NOTE_MAX_CHARS,
+  ACCESS_NOTE_ABOUT,
   ACCESS_NOTE_NEEDED,
   ACCESS_REPORT_PROBLEMS,
   type AccessAlertVote,
@@ -18,6 +19,7 @@ import {
   deriveAccessAlertLifecycle,
   isAccessReportReason,
   isMinor,
+  type ReportAccess,
   seasonEndMs,
   seasonOf,
   tooLongMessage,
@@ -37,10 +39,16 @@ export const MAX_ALERTS_PER_REPORT = 32;
 export const keepsPutInBack = (report: Pick<Doc<'reports'>, 'showPutIn'>): boolean =>
   report.showPutIn === false;
 
+/** Did they mark where they got on themselves, at no launch the lake lists? */
+export const gotOnByHand = (report: Pick<Doc<'reports'>, 'pointPlaced' | 'putInId'>): boolean =>
+  report.pointPlaced === true && report.putInId === undefined;
+
 /** What an edit says they found getting on: all of it, or none. Absent leaves what is there alone. */
 export const reportAccessArgs = v.object({
   conditions: v.array(literals(ACCESS_REPORT_REASONS)),
   note: v.optional(v.string()),
+  /** What the note is about. Absent from an app from before this was asked. */
+  noteAbout: v.optional(literals(ACCESS_NOTE_ABOUT)),
   /**
    * What the sheet had a chip for, so an app from before one never takes off what it couldn't show: a locked
    * gate its author never saw there. Absent, it knew the ones there were before this was asked.
@@ -185,9 +193,7 @@ export async function followReportAccess(
   profile: Doc<'profiles'>,
   report: Doc<'reports'>,
   was: Doc<'reports'>,
-  access:
-    | { conditions: AccessReportReason[]; note?: string; offers?: AccessReportReason[] }
-    | undefined,
+  access: (Omit<ReportAccess, 'noteAbout'> & { noteOfSpot: boolean }) | undefined,
   now: number,
 ): Promise<void> {
   const dayOnly = keepsPutInBack(report);
@@ -207,6 +213,7 @@ export async function followReportAccess(
   if (note === undefined && access.conditions.some(accessReasonNeedsNote))
     throw new ConvexError(ACCESS_NOTE_NEEDED);
 
+  const words = { note, noteOfSpot: access.noteOfSpot ? (true as const) : undefined };
   const offered = new Set([...(access.offers ?? OFFERED_BEFORE), ...access.conditions]);
   const sameNote = note === accessNoteOf(standing);
   const wanted = new Map(
@@ -232,7 +239,7 @@ export async function followReportAccess(
       await takeOff(ctx, alert, dayOnly, now);
     else {
       wanted.delete(key);
-      await ctx.db.patch(alert._id, { note });
+      await ctx.db.patch(alert._id, words);
       await followDay(ctx, alert, at, now);
     }
   }
@@ -248,7 +255,7 @@ export async function followReportAccess(
       waterBodyId: report.waterBodyId,
       reason,
       kind: accessAlertKindOf(reason),
-      note,
+      ...words,
       createdByUserId: profile._id,
       reportId: report._id,
       dayOnly,

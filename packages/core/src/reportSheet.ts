@@ -39,6 +39,7 @@
 
 import {
   ACCESS_REASON_LABELS,
+  type AccessNoteAbout,
   type AccessReportChoice,
   accessOppositeOf,
   isAccessReportChoice,
@@ -1710,6 +1711,10 @@ function lineAbout(state: ReportSheetState): 'spot' | 'place' | undefined {
   if (boxLine(state) === '') return undefined;
   return state.lineFor ?? (spotByHand(state) || tookSpotBack(state) ? 'spot' : 'place');
 }
+
+/** What the line that's filed with what they found is about, for the server to know it by (D746). */
+export const filedLineAbout = (state: ReportSheetState): AccessNoteAbout | undefined =>
+  lineAbout(settleLine(state));
 
 /** The box holding `words`, about `lineFor`, and the two lines kept out of it as given. */
 function withLines(

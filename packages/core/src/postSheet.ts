@@ -17,7 +17,7 @@
  */
 
 import type { MultiPolygon, Polygon } from 'geojson';
-import type { AccessReportReason } from './accessAlert';
+import type { ReportAccess } from './accessAlert';
 import {
   type AccessPhotoTarget,
   accessConditionFilings,
@@ -168,24 +168,23 @@ export type SheetMode =
 export function filedAccess(sheet: ReportSheetState): string {
   return JSON.stringify(
     accessConditionFilings(sheet)
-      .map(({ observedAt: _when, ...filing }) => filing)
+      .map(({ observedAt: _when, noteAbout: _about, ...filing }) => filing)
       .sort((a, b) => (a.reason < b.reason ? -1 : 1)),
   );
 }
 
 /** What an edit found getting on, when it isn't what the Report said already; else `undefined`. */
-export function editedAccess(
-  post: PostSheet,
-): { conditions: AccessReportReason[]; note?: string } | undefined {
+export function editedAccess(post: PostSheet): ReportAccess | undefined {
   const [report] = post.reports;
   if (post.mode.kind !== 'edit' || post.mode.access === undefined || report === undefined)
     return undefined;
   if (filedAccess(report.sheet) === post.mode.access) return undefined;
   const filings = accessConditionFilings(report.sheet);
-  const note = filings[0]?.note;
+  const { note, noteAbout } = filings[0] ?? {};
   return {
     conditions: filings.map(({ reason }) => reason),
     ...(note !== undefined ? { note } : {}),
+    ...(noteAbout !== undefined ? { noteAbout } : {}),
   };
 }
 

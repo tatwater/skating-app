@@ -38,9 +38,11 @@
 import {
   ACCESS_ALERT_NOTE_MAX_CHARS,
   ACCESS_ALERT_TTL_MS,
+  ACCESS_NOTE_ABOUT,
   ACCESS_NOTE_NEEDED,
   type AccessAlertKind,
   type AccessAlertVote,
+  type AccessNoteAbout,
   type AccessReportReason,
   accessAlertExpiryFor,
   accessAlertIsLive,
@@ -53,13 +55,13 @@ import {
   isAccessReportReason,
   isMinor,
   noonOf,
+  noteIsOfSpot,
   type PartOfDay,
   partOfDay,
   RETRACT_REFUSALS,
   seasonEndMs,
   seasonOf,
   tooLongMessage,
-  withoutSpotLine,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
@@ -93,7 +95,13 @@ import { enqueueModeratorDecision } from './lib/notificationQueue';
 import { ownContentRefusal } from './lib/ownContent';
 import { type LaunchLandmarks, launchNameOf } from './lib/putInNames';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
-import { accessNoteOf, alertsOfReport, keepsPutInBack, pinnedEver } from './lib/reportAccess';
+import {
+  accessNoteOf,
+  alertsOfReport,
+  gotOnByHand,
+  keepsPutInBack,
+  pinnedEver,
+} from './lib/reportAccess';
 import { canSeePutIn, getViewableReport } from './lib/reportVisibility';
 import { signedOut } from './lib/signedIn';
 import { literals } from './lib/validators';
@@ -136,6 +144,21 @@ async function recomputeAlert(
 }
 
 /**
+ * Is a note filed after its report the line about a spot its author placed by hand? An app from before they said
+ * is taken to mean the spot where the report has one. So is a note that waited while the report was edited: what
+ * it's about may be off the report since.
+ */
+const filedNoteIsOfSpot = (
+  report: Doc<'reports'>,
+  note: string | undefined,
+  about: AccessNoteAbout | undefined,
+): boolean =>
+  noteIsOfSpot(note, about, {
+    lines: [report.gettingOnNote],
+    unsaid: gotOnByHand(report) || report.editedAt !== undefined,
+  });
+
+/**
  * Post an access alert on a put-in or a parking area — a blocker from the access layer, or a
  * condition from the report sheet (A10 / D197): the same row, so a plank and a locked gate decay
  * and corroborate the same way, and only `blockedIds` tells them apart.
@@ -151,13 +174,15 @@ export const create = mutation({
     parkingAreaId: v.optional(v.id('parkingAreas')),
     reason: literals(ACCESS_REASONS),
     note: v.optional(v.string()),
+    /** With a report: what the note is about (D746). Absent from an app from before this was asked. */
+    noteAbout: v.optional(literals(ACCESS_NOTE_ABOUT)),
     observedAt: v.optional(v.number()),
     /** The author's own Report this was filed from (A10 §7.2) — provenance the reader can see. */
     reportId: v.optional(v.id('reports')),
     /** The offline queue's dedup key (A10 §9.1): a replayed flush returns the same row. */
     idempotencyKey: v.optional(v.string()),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<Id<'accessAlerts'>> => {
     const profile = await requireContributor(ctx);
     const now = Date.now();
 
@@ -249,13 +274,18 @@ export const create = mutation({
     }
 
     const given = args.note?.trim().slice(0, ACCESS_ALERT_NOTE_MAX_CHARS) || undefined;
-    // What a report that hides its launch says of the spot isn't said on the lake's page (D746).
-    const { note } =
-      report && keepsPutInBack(report)
-        ? withoutSpotLine({ conditions: [], ...(given ? { note: given } : {}) }, [
-            report.gettingOnNote,
-          ])
-        : { note: given };
+    const noteOfSpot = report !== null && filedNoteIsOfSpot(report, given, args.noteAbout);
+    // What a report that hides its launch says of the spot isn't said on the lake's page (D746): it stays on the
+    // report. Nor is it once an edit has taken that spot off, which this was waiting to be sent through.
+    const spotGone =
+      args.noteAbout === 'spot' && report?.editedAt !== undefined && !gotOnByHand(report);
+    const kept = noteOfSpot && (spotGone || keepsPutInBack(report));
+    if (kept && !spotGone && report.gettingOnNote === undefined)
+      await ctx.db.patch(report._id, { gettingOnNote: given });
+    const note = kept ? undefined : given;
+    // All there was to file, and it's where it belongs, so nothing is refused. There's no row to name: only a note
+    // sent after its report comes here, from the apps' queue, which doesn't read the answer.
+    if (kept && accessReasonNeedsNote(args.reason)) return null as unknown as Id<'accessAlerts'>;
     if (note === undefined && accessReasonNeedsNote(args.reason))
       throw new ConvexError(ACCESS_NOTE_NEEDED);
     // Clamped rather than trusted: a future timestamp is device skew, or a client trying to freeze an
@@ -273,6 +303,7 @@ export const create = mutation({
       reason: args.reason,
       kind: accessAlertKindOf(args.reason),
       note,
+      ...(noteOfSpot && !kept ? { noteOfSpot: true as const } : {}),
       createdByUserId: profile._id,
       ...(report ? { reportId: report._id, dayOnly: keepsPutInBack(report) } : {}),
       ...(args.idempotencyKey !== undefined ? { idempotencyKey: args.idempotencyKey } : {}),

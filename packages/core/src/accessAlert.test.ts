@@ -31,6 +31,7 @@ import {
   isAccessCondition,
   isAccessReportChoice,
   isAccessReportReason,
+  noteIsOfSpot,
   withoutSpotLine,
 } from './accessAlert';
 import { seasonEndMs, seasonOf } from './season';
@@ -66,6 +67,21 @@ describe('withoutSpotLine', () => {
       { conditions: offers, note: ' ' },
     ])
       expect(withoutSpotLine(access, [...lines, ' '])).toBe(access);
+  });
+});
+
+describe('noteIsOfSpot', () => {
+  const spot = { lines: ['I parked at the bend.', undefined], unsaid: false };
+  test('goes by the report’s own line first, then by what the sheet says, then by the report', () => {
+    expect(noteIsOfSpot(' I parked  at the bend. ', 'place', spot)).toBe(true);
+    expect(noteIsOfSpot('Two cars fit.', 'spot', spot)).toBe(true);
+    expect(noteIsOfSpot('Two cars fit.', 'place', { ...spot, unsaid: true })).toBe(false);
+    for (const unsaid of [true, false])
+      expect(noteIsOfSpot('Two cars fit.', undefined, { ...spot, unsaid })).toBe(unsaid);
+  });
+  test('nothing written is about nothing', () => {
+    for (const note of [undefined, '  '])
+      expect(noteIsOfSpot(note, 'spot', { lines: [note], unsaid: true })).toBe(false);
   });
 });
 

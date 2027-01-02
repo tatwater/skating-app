@@ -611,7 +611,7 @@ describe('a report that hides its launch keeps the line to itself, whatever is e
       expect((await w.row(reportId))?.gettingOnNote).toBe(LINE);
     });
 
-    test('one filed by itself, after its report, is refused when it’s all there is', async () => {
+    test('one filed by itself, after its report, files nothing when it’s all there is', async () => {
       const w = await world();
       const parkingAreaId = await w.lot();
       const reportId = await w.post({ showPutIn: false, parkingAreaId });
@@ -623,11 +623,161 @@ describe('a report that hides its launch keeps the line to itself, whatever is e
           reason,
           note,
         });
-      await expect(file('other_condition', LINE)).rejects.toThrow(ACCESS_NOTE_NEEDED);
+      expect(await file('other_condition', LINE)).toBeNull();
       await file('icy_lot', LINE);
-      await file('other_condition', 'Two cars fit.');
-      expect((await w.alerts()).map(({ note }) => note)).toEqual([undefined, 'Two cars fit.']);
+      expect((await w.alerts()).map(({ note }) => note)).toEqual([undefined]);
+      expect((await w.row(reportId))?.gettingOnNote).toBe(LINE);
+      // With nothing written it's still no finding at all.
+      await expect(file('other_condition', ' ')).rejects.toThrow(ACCESS_NOTE_NEEDED);
     });
+  });
+});
+
+/**
+ * What was found at a lot goes up after its report, by itself, and can wait for a signal: by then the report may
+ * have been edited from another device. Newer apps say what the note is about; older ones don't (D746).
+ */
+describe('a note filed after its report', () => {
+  type World = Awaited<ReturnType<typeof world>>;
+  const SAYS = ['spot', 'place', 'nothing'] as const;
+  const TWO_CARS = 'Two cars fit.';
+  const send = (
+    w: World,
+    reportId: Id<'reports'>,
+    parkingAreaId: Id<'parkingAreas'>,
+    about: (typeof SAYS)[number],
+    note = LINE,
+    reason: 'icy_lot' | 'other_condition' = 'other_condition',
+  ) =>
+    w.author.as.mutation(api.accessAlerts.create, {
+      targetType: 'parking_area',
+      reportId,
+      parkingAreaId,
+      reason,
+      note,
+      idempotencyKey: `${reportId}:${reason}`,
+      ...(about === 'nothing' ? {} : { noteAbout: about }),
+    });
+  /** As the apps post one with a lot picked: the line isn't on the report, since it goes up with the lot. */
+  const posted = async (over: Parameters<World['post']>[0] = {}) => {
+    const w = await world();
+    const parkingAreaId = await w.lot();
+    const reportId = await w.post({ gettingOnNote: undefined, parkingAreaId, ...over });
+    return { w, parkingAreaId, reportId };
+  };
+
+  test('with the launch shown, one about the spot is filed, and marked as that', async () => {
+    for (const [about, marked] of [
+      ['spot', true],
+      ['place', undefined],
+      // A spot placed by hand, and an app that can't say: it may be about the spot.
+      ['nothing', true],
+    ] as const) {
+      const { w, parkingAreaId, reportId } = await posted();
+      await send(w, reportId, parkingAreaId, about, TWO_CARS);
+      const [alert] = await w.alerts();
+      expect(alert).toMatchObject({ note: TWO_CARS, parkingAreaId });
+      expect(alert?.noteOfSpot).toBe(marked);
+      expect(await w.row(reportId)).not.toHaveProperty('gettingOnNote');
+    }
+  });
+
+  test('with the launch hidden, the words stay on the report, and what else was found goes up', async () => {
+    for (const about of ['spot', 'nothing'] as const) {
+      const { w, parkingAreaId, reportId } = await posted({ showPutIn: false });
+      await send(w, reportId, parkingAreaId, about, LINE, 'icy_lot');
+      expect(await send(w, reportId, parkingAreaId, about)).toBeNull();
+      const [alert, ...rest] = await w.alerts();
+      expect(rest).toEqual([]);
+      expect(alert).toMatchObject({ reason: 'icy_lot', parkingAreaId });
+      expect(alert).not.toHaveProperty('note');
+      expect((await w.row(reportId))?.gettingOnNote).toBe(LINE);
+    }
+  });
+
+  test('an older app’s words for a lot still go up where no spot was placed, or a launch was picked', async () => {
+    const w = await world();
+    const parkingAreaId = await w.lot();
+    for (const over of [{ point: undefined }, { putInId: await w.launch() }]) {
+      const reportId = await w.post({
+        gettingOnNote: undefined,
+        parkingAreaId,
+        showPutIn: false,
+        ...over,
+      });
+      await send(w, reportId, parkingAreaId, 'nothing', TWO_CARS);
+      const filed = (await w.alerts()).filter((alert) => alert.reportId === reportId);
+      expect(filed).toMatchObject([{ note: TWO_CARS }]);
+      expect(filed[0]).not.toHaveProperty('noteOfSpot');
+    }
+  });
+
+  test('sent again after the launch was hidden from somewhere else, it isn’t filed', async () => {
+    for (const about of ['spot', 'nothing'] as const) {
+      const { w, parkingAreaId, reportId } = await posted();
+      await w.edit(reportId, { parkingAreaId, showPutIn: false });
+      await send(w, reportId, parkingAreaId, about);
+      expect(await w.alerts()).toEqual([]);
+      expect((await w.row(reportId))?.gettingOnNote).toBe(LINE);
+    }
+  });
+
+  test('sent after the spot was taken off somewhere else, it goes with the spot', async () => {
+    for (const showPutIn of [undefined, false]) {
+      const { w, parkingAreaId, reportId } = await posted();
+      await w.edit(reportId, { point: null, parkingAreaId, showPutIn });
+      await send(w, reportId, parkingAreaId, 'spot');
+      expect(await w.alerts()).toEqual([]);
+      expect(await w.row(reportId)).not.toHaveProperty('gettingOnNote');
+    }
+    // One that can't say is about the lot, for all anybody knows: with the launch hidden, its words are kept.
+    const { w, parkingAreaId, reportId } = await posted();
+    await w.edit(reportId, { point: null, parkingAreaId, showPutIn: false });
+    await send(w, reportId, parkingAreaId, 'nothing', TWO_CARS);
+    expect(await w.alerts()).toEqual([]);
+    expect((await w.row(reportId))?.gettingOnNote).toBe(TWO_CARS);
+  });
+});
+
+describe('a note sent with an edit by an app that can’t say what it’s about', () => {
+  const NOTE = { conditions: ['other_condition' as const], note: 'By the gray barn.' };
+
+  test('with the launch hidden and a spot placed by hand, it stays on the report', async () => {
+    const w = await world();
+    const parkingAreaId = await w.lot();
+    const reportId = await w.post({ showPutIn: false });
+    // The one box opened on the line, and it was typed over.
+    await w.edit(reportId, { showPutIn: false, parkingAreaId, access: NOTE });
+    expect(await w.alerts()).toEqual([]);
+    expect((await w.row(reportId))?.gettingOnNote).toBe(NOTE.note);
+  });
+
+  test('with words of theirs about the lot up already, it’s about the lot', async () => {
+    const w = await world();
+    const parkingAreaId = await w.lot();
+    const reportId = await w.post({ showPutIn: false });
+    const edit = (access: FunctionArgs<typeof api.reports.update>['access']) =>
+      w.edit(reportId, { showPutIn: false, parkingAreaId, access });
+    await edit({ ...NOTE, note: 'Two cars fit.', noteAbout: 'place' });
+    await edit({ ...NOTE, note: 'Three cars fit.' });
+    expect(await w.alerts()).toMatchObject([{ note: 'Three cars fit.' }]);
+    expect((await w.row(reportId))?.gettingOnNote).toBe(LINE);
+  });
+
+  test('with the launch shown it’s filed, marked as maybe the spot’s, until a newer app says it isn’t', async () => {
+    const w = await world();
+    const parkingAreaId = await w.lot();
+    const reportId = await w.post();
+    await w.edit(reportId, { parkingAreaId, access: NOTE });
+    expect(await w.alerts()).toMatchObject([{ note: NOTE.note, noteOfSpot: true }]);
+    expect(await w.row(reportId)).not.toHaveProperty('gettingOnNote');
+    await w.edit(reportId, {
+      parkingAreaId,
+      access: { ...NOTE, note: 'Two cars fit.', noteAbout: 'place' },
+    });
+    const [alert] = await w.alerts();
+    expect(alert).toMatchObject({ note: 'Two cars fit.' });
+    expect(alert).not.toHaveProperty('noteOfSpot');
   });
 });
 

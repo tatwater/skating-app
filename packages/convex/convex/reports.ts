@@ -26,6 +26,7 @@ import {
   locatedSubAreaIds,
   memberSubAreaIds,
   namedSpotsAreSamePlace,
+  noteIsOfSpot,
   RECOMMENDED_MIN_PHOTOS,
   RECOMMENDED_RECENCY_HOURS,
   type RecommendableReport,
@@ -35,6 +36,7 @@ import {
   type Season,
   type Sighting,
   type SurfaceTag,
+  sameLine,
   seasonEndMs,
   seasonOf,
   seasonStartMs,
@@ -83,7 +85,13 @@ import {
 } from './lib/photoAccess';
 import { keepAndWithdrawHeld } from './lib/photoWithdraw';
 import { refreshPostLatestSkateEnd, refreshPostSearchText, syncPostPhotos } from './lib/postSync';
-import { followReportAccess, reportAccessArgs } from './lib/reportAccess';
+import {
+  accessNoteOf,
+  alertsOfReport,
+  followReportAccess,
+  gotOnByHand,
+  reportAccessArgs,
+} from './lib/reportAccess';
 import { marksCache, type RowMarks, rowMarks } from './lib/reportMarks';
 import { followReport } from './lib/reportPins';
 import { syncReportSubAreas } from './lib/reportSubAreas';
@@ -789,23 +797,45 @@ export const update = mutation({
     // it's about the spot, so it goes when that does: a lot chosen or not, whatever the app says of the line.
     // While the launch is hidden it never goes up, whatever app sends it, so it's kept (D746).
     const hides = args.showPutIn === false;
+    const point = placed ?? (cleared && body !== null ? body.centroid : existing.point);
+    const pointPlaced = placed !== undefined || (existing.pointPlaced === true && !cleared);
+    const sent = args.access;
+    const standing = sent?.note === undefined ? [] : await alertsOfReport(ctx, args.reportId);
+    const lines = [
+      existing.gettingOnNote,
+      n.gettingOnNote,
+      ...standing.flatMap((alert) => (alert.noteOfSpot ? [alert.note] : [])),
+    ];
+    // An app from before they said opens its one box on what was filed at the launch or lot, so what it sends is
+    // about that. With nothing of theirs there, and a spot placed by hand, it may be about the spot.
+    const noteOfSpot = noteIsOfSpot(sent?.note, sent?.noteAbout, {
+      lines,
+      unsaid:
+        (gotOnByHand(existing) || gotOnByHand({ pointPlaced, putInId })) &&
+        accessNoteOf(standing.filter((alert) => !alert.noteOfSpot)) === undefined,
+    });
+    const knownAsSpots =
+      noteOfSpot && noteIsOfSpot(sent?.note, sent?.noteAbout, { lines, unsaid: false });
+    const line = noteOfSpot ? sent?.note?.trim() : undefined;
     const filedNow =
       !hides &&
-      args.access !== undefined &&
+      line !== undefined &&
       (putInId !== undefined || parkingAreaId !== undefined) &&
-      (args.gettingOnNote === undefined || args.access.note?.trim() === n.gettingOnNote);
+      (args.gettingOnNote === undefined || line === n.gettingOnNote);
     const gettingOnNote =
       filedNow || cleared
         ? undefined
-        : args.gettingOnNote === undefined
-          ? existing.gettingOnNote
-          : n.gettingOnNote;
-    const access =
-      args.access !== undefined && (hides || cleared)
-        ? withoutSpotLine(args.access, [existing.gettingOnNote, n.gettingOnNote])
-        : args.access;
-    const point = placed ?? (cleared && body !== null ? body.centroid : existing.point);
-    const pointPlaced = placed !== undefined || (existing.pointPlaced === true && !cleared);
+        : args.gettingOnNote !== undefined
+          ? n.gettingOnNote
+          : hides && line !== undefined && !sameLine(line, existing.gettingOnNote)
+            ? line
+            : existing.gettingOnNote;
+    const access = sent && {
+      ...(noteOfSpot && (hides || (cleared && knownAsSpots))
+        ? withoutSpotLine(sent, [sent.note])
+        : sent),
+      noteOfSpot,
+    };
     const place = await resolvePlaceForCoord(ctx, point);
     // Moving the put-in pin can move the report into (or out of) a bay, so the membership is
     // re-resolved alongside `place` — through the same rule as create, so an activity-sourced

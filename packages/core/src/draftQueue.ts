@@ -31,6 +31,7 @@
 
 import {
   type AccessAlertTarget,
+  type AccessNoteAbout,
   type AccessReportReason,
   accessConditionTarget,
   isAccessReportChoice,
@@ -48,6 +49,7 @@ import {
 } from './report';
 import { buildReportInput, formCreateRefusal, type ReportFormState } from './reportForm';
 import {
+  filedLineAbout,
   type ReportSheetState,
   reviveSheetState,
   selectedValues,
@@ -581,6 +583,8 @@ export interface AccessConditionFiling {
   parkingAreaId?: string;
   reason: AccessReportReason;
   note?: string;
+  /** What the note is about, for the server to keep one about a spot with that spot (D746). */
+  noteAbout?: AccessNoteAbout;
   /** When the skater saw it — the Report's end time, so a flush days later does not read as fresh. */
   observedAt?: number;
 }
@@ -589,6 +593,7 @@ export function accessConditionFilings(written: ReportSheetState): AccessConditi
   const sheet = settleLine(written);
   const { putInId, parkingAreaId } = sheet.scalars;
   const note = sheet.scalars.accessNote?.trim() || undefined;
+  const noteAbout = filedLineAbout(sheet);
   // As the report is dated (`toReportInput`): one about an accident may have no time but that one.
   const seenAt = selectedValues(sheet, 'endTime')[0]?.ms ?? sheet.scalars.accident?.at;
   const picked = selectedValues(sheet, 'accessConditions').filter(isAccessReportChoice);
@@ -605,6 +610,7 @@ export function accessConditionFilings(written: ReportSheetState): AccessConditi
         ...target,
         reason,
         ...(note !== undefined ? { note } : {}),
+        ...(noteAbout !== undefined ? { noteAbout } : {}),
         ...(seenAt !== undefined ? { observedAt: seenAt } : {}),
       },
     ];

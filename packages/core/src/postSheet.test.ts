@@ -2310,13 +2310,13 @@ describe('what was found getting on, in an edit (D538)', () => {
     const post = opened({ conditions: ['icy_lot', 'plank_needed'], note: 'By the ramp' });
     expect(
       editedAccess(change(post, { type: 'deselect', field: 'accessConditions', key: 'icy_lot' })),
-    ).toEqual({ conditions: ['plank_needed'], note: 'By the ramp' });
+    ).toEqual({ conditions: ['plank_needed'], note: 'By the ramp', noteAbout: 'place' });
     expect(
       editedAccess(change(post, { type: 'setScalar', key: 'accessNote', value: ' ' })),
     ).toEqual({ conditions: ['icy_lot', 'plank_needed'] });
     expect(
       editedAccess(change(post, { type: 'setScalar', key: 'putInId', value: 'pi-2' })),
-    ).toEqual({ conditions: ['icy_lot', 'plank_needed'], note: 'By the ramp' });
+    ).toEqual({ conditions: ['icy_lot', 'plank_needed'], note: 'By the ramp', noteAbout: 'place' });
     // Nowhere to say it of: there is nothing left to keep.
     expect(
       editedAccess(
@@ -2343,6 +2343,7 @@ describe('what was found getting on, in an edit (D538)', () => {
     expect(editedAccess(change(post, say('Park on the road.')))).toEqual({
       conditions: ['other_condition'],
       note: 'Park on the road.',
+      noteAbout: 'place',
     });
     expect(editedAccess(change(post, say('')))).toEqual({ conditions: [] });
     // A condition picked beside it takes the line over.
@@ -2355,7 +2356,7 @@ describe('what was found getting on, in an edit (D538)', () => {
           value: 'walk_in',
         }),
       ),
-    ).toEqual({ conditions: ['walk_in'], note: 'Park on the left.' });
+    ).toEqual({ conditions: ['walk_in'], note: 'Park on the left.', noteAbout: 'place' });
   });
 
   it('is left as it was filed once the report names no launch or lot: the phone moved it', () => {

@@ -6678,6 +6678,11 @@ export default defineSchema({
     kind: literals(ACCESS_ALERT_KINDS),
     /** Free text, and the one place in this phase it is allowed — bounded by the row's own expiry. */
     note: v.optional(v.string()),
+    /**
+     * Its `note` is the report's line about a spot its author placed by hand, filed with what they found at a lot or
+     * launch (D746). Set as it's filed. Absent, it's about the launch or lot, or came with no note.
+     */
+    noteOfSpot: v.optional(v.literal(true)),
     createdByUserId: v.id('profiles'),
     /**
      * The Report this alert was filed from (A10 / D197) — a condition chip on the sheet lands here
