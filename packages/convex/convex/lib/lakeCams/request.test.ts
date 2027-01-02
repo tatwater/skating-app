@@ -19,6 +19,8 @@ const routes: Record<string, RequestListener> = {
   '/signed.jpg': (_, res) => res.writeHead(302, { location: '/moved.jpg' }).end(),
   '/slash.jpg': (_, res) => res.writeHead(308, { location: '/slash.jpg/' }).end(),
   '/slash.jpg/': (_, res) => res.writeHead(200, jpeg).end(PICTURE),
+  '/timed.jpg': (_, res) => res.writeHead(301, { location: '/timed.jpg?1735800000' }).end(),
+  '/timed.jpg?1735800000': (_, res) => res.writeHead(200, jpeg).end(PICTURE),
   '/loop.jpg': (_, res) => res.writeHead(302, { location: '/loop.jpg' }).end(),
   '/inside.jpg': (_, res) =>
     res.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data' }).end(),
@@ -130,7 +132,7 @@ describe('an address that leads elsewhere', () => {
       ok: true,
       movedTo: `http://cams.example:${port}/cam.jpg`,
     });
-    for (const path of ['/signed.jpg', '/slash.jpg']) {
+    for (const path of ['/signed.jpg', '/slash.jpg', '/timed.jpg']) {
       const got = await ask(path);
       expect(got.ok).toBe(true);
       expect(got).not.toHaveProperty('movedTo');

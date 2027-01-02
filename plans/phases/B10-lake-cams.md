@@ -317,7 +317,7 @@ to write. A name or shape that has to change, changes here in the same commit.
 - **`looksBlank(bytes)`** is trouble `tiny_file`: the picture isn't put up, and the last one ages.
 - **A look's own failure** is `why` on its row in `recent`, one of core's `LOOK_FAILURES`, with `answer`, what came
   instead: `{ status, type?, server?, bytes?, hint? }`. `hint` is a page's title or first words, cut to 120 characters. It's
-  a stranger's text, so staff alone see it, as plain text. `turned_away` is a server telling us no (401, 403, 451, or a page asking for proof
+  a stranger's text, so staff alone see it, as plain text. `turned_away` is a server telling us no (401, 403, 429, 451, or a page asking for proof
   of a person). `cut_off` is a picture that stops short.
 - **A failed look is tried once more in the same turn,** 35 seconds or more later, through `claimRetry`, which waits for
   that server's next turn. Only for what may be a bad moment (core's `worthARetry`), never after a "no" or a 404, and never
@@ -640,10 +640,12 @@ owners for work. Nothing of ours asks their servers for anything, and that goes 
 View Landing's server as well (§11.5). Their permission stays *nothing found against it*, because that's the truth. If a host or an owner lets
 our server in, each picture's address and pace are in its `notes`, and its pin and direction are still on its row.
 
-**A link is still known by the picture it showed before** (`lakeCams.pictureWas`, which gives it its `sourceKey`). A time
-the page put after its address doesn't count (`keyWithoutTime`), and anything else there does. Somebody who
+**A link is still known by the picture it showed before** (`lakeCams.pictureWas`, which gives it its `sourceKey`). Somebody who
 pastes that address is told we have it, and staff can't add a camera there, which would start the requests again. The launch list gives it for
 these three and for the two marked off on the same server. Staff who turn a picture camera into a link don't have to: it keeps its address by itself.
+
+**A time after a picture's address doesn't count, for any camera** (`keyWithoutTime`). Pages put one there so that a browser asks
+again. So one whose owner said no, or that staff hid, is recognized when its address comes back with another. Anything else there does count.
 
 **A channel's list through the API has its running streams.** Boston and Maine Live's gave 426 videos, 80 of them live, and a
 camera that had lost its stream found it there without a search, for about 20 units. How soon a restarted stream joins the list isn't known.
@@ -1171,6 +1173,17 @@ with the camera.
 - Anything from a list of unsecured cameras.
 - Copying video through our servers. YouTube forbids it, and elsewhere it's the expensive part.
 - Automatic import from any directory.
+
+### §14.5 — Left over from the last reviews (2027-01-02)
+
+- **A skater can't tell us a camera is back on.** With a choice for it under *Something's wrong*, the card for one we can't check can
+  say "If it's back on, let us know" again. The founder's to rule.
+- **A link remembers one old picture address,** and the console doesn't show it. Only an undo takes off a wrong one.
+- **Two people who send one picture with different times after it make two asks.** The second has to be declined once the first is approved.
+- **`Retry-After` isn't read.** It needs a field of its own from the request to the next visit.
+- **A new address on the same server starts the longer wait over,** and a road camera unhidden can skip its feed's once.
+- **A road feed we've slowed for still starts a run every 5 minutes,** which asks the feed nothing.
+- **Staff can't mark a stream we have no words for as off or on.** The launch list has none.
 
 ## §15 — A day back (D759)
 

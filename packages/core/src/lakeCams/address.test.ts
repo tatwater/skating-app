@@ -4,9 +4,9 @@ import {
   addressKey,
   cameraSourceKey,
   isCamerasStream,
-  isOldPicture,
   isWebAddress,
   isYouTubeChannelId,
+  keyWithoutTime,
   mayBeSameStream,
   parseYouTubeAddress,
   toWebAddress,
@@ -122,30 +122,34 @@ describe('addressKey', () => {
   });
 });
 
-describe('isOldPicture', () => {
-  const link = (pictureWas: string) => ({
-    pictureWas,
-    sourceKey: cameraSourceKey({ kind: 'link' }, pictureWas) as string,
-  });
-  it('knows a link’s old picture whatever time its page put after it, on either side', () => {
-    for (const was of ['https://a.com/b.jpg', 'https://a.com/b.jpg?1735800000']) {
-      for (const now of ['', '?1735900000', '?t=1735900000123', '?_=1735900000', '?0.8234']) {
-        expect(isOldPicture(link(was), addressKey(`http://www.a.com/b.jpg${now}`))).toBe(true);
-      }
-      for (const now of ['a.com/c.jpg', 'a.com/b.jpg?id=2', 'a.com/b.jpg?2', 'a.com/b.jpg?t=2']) {
-        expect(isOldPicture(link(was), addressKey(now))).toBe(false);
-      }
-      expect(isOldPicture(link(was), null)).toBe(false);
+describe('a time after a picture’s address', () => {
+  const still = (url: string) => cameraSourceKey({ kind: 'still', from: 'address', url });
+  it('doesn’t count, for a picture we show and for one a link showed before', () => {
+    const times = [
+      '1735900000',
+      't=1735900000123',
+      '_=1735900000',
+      'rnd=0.8234',
+      'ts=1735900000.12',
+      '0.8234',
+      '.8234',
+      'rand=482910573',
+      't=20270102153045',
+      'nocache=638713456789012345',
+      'x=1735900000123',
+    ];
+    for (const time of ['', ...times.map((t) => `?${t}`)]) {
+      const url = `http://www.a.com/b.jpg${time}`;
+      expect(still(url)).toBe('a.com/b.jpg');
+      expect(cameraSourceKey({ kind: 'link' }, url)).toBe('a.com/b.jpg');
+      expect(keyWithoutTime(addressKey(url) as string)).toBe('a.com/b.jpg');
     }
   });
-  it('tells cameras apart by the rest of what’s after it', () => {
-    const one = link('https://a.com/get?cam=1&t=1735800000');
-    expect(isOldPicture(one, addressKey('a.com/get?t=1735900000&cam=1'))).toBe(true);
-    expect(isOldPicture(one, addressKey('a.com/get?cam=2'))).toBe(false);
-    expect(isOldPicture(one, addressKey('a.com/get'))).toBe(false);
-  });
-  it('is only for a link that had one', () => {
-    expect(isOldPicture({ sourceKey: 'a.com/b.jpg' }, 'a.com/b.jpg')).toBe(false);
+  it('leaves everything else there, which may say which camera it is', () => {
+    expect(still('https://a.com/get?t=1735800000&cam=1')).toBe('a.com/get?cam=1');
+    for (const rest of ['cam=1', 'id=1735900000', 't=2', '100200301=', '2075551234=']) {
+      expect(still(`https://a.com/get?${rest}`)).toBe(`a.com/get?${rest}`);
+    }
   });
 });
 

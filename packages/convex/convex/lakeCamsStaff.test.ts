@@ -454,6 +454,40 @@ describe('edit', () => {
     );
   });
 
+  test.each([
+    ['whose owner said no', { ownerNo: { how: 'asked', at: NOW } }, ' Its owner said no'],
+    ['staff hid', { hidden: { reason: 'owner_wants_no_link', at: NOW } }, ' It’s hidden'],
+  ] as const)('refuses a picture %s, whatever time is after its address', async (_, row, why) => {
+    const { t, body, as } = await start();
+    const url = 'https://library.example/cam.jpg';
+    const source = (time = '') => ({ kind: 'still', from: 'address', url: url + time }) as const;
+    // It was added with a time of its own, too.
+    const { cameraId } = await as.mutation(
+      api.lakeCamsStaff.add,
+      fresh(body, { name: 'Their cam', source: source('?1735700000') }),
+    );
+    await t.run((ctx) => ctx.db.patch(cameraId, row));
+    for (const time of ['', '?1735800000', '?t=1735800000123']) {
+      await expect(
+        as.mutation(
+          api.lakeCamsStaff.add,
+          fresh(body, { name: 'New', pageUrl: 'https://elsewhere.example/', source: source(time) }),
+        ),
+      ).rejects.toThrow(`We already have that camera: Their cam.${why}`);
+    }
+  });
+
+  test('a link to a picture itself is known by it, whatever time is after its address', async () => {
+    const { t, body, as } = await start();
+    const at = (time: string) =>
+      fresh(body, { source: LINK, pageUrl: `https://library.example/cam.jpg?${time}` });
+    const { cameraId } = await as.mutation(api.lakeCamsStaff.add, at('1735700000'));
+    expect((await read(t, cameraId)).pageKey).toBe('library.example/cam.jpg');
+    await expect(as.mutation(api.lakeCamsStaff.add, at('1735800000'))).rejects.toThrow(
+      /already have that camera/,
+    );
+  });
+
   test('refuses an edit into a camera we have', async () => {
     const { t, body, as } = await start();
     await as.mutation(api.lakeCamsStaff.add, fresh(body));

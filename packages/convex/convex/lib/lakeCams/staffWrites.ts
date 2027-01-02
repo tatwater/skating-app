@@ -14,7 +14,6 @@ import {
   agoMs,
   type CameraHiddenReason,
   cameraStanding,
-  isOldPicture,
   MAX_CAMERA_NOTE_CHARS,
   MAX_CHECK_EVERY_MS,
   MIN_CHECK_EVERY_MS,
@@ -164,7 +163,6 @@ async function clashRefusal(
   const twin = others.find(
     (c) =>
       (camera.sourceKey !== undefined && c.sourceKey === camera.sourceKey) ||
-      isOldPicture(c, camera.sourceKey) ||
       // A page can hold several cameras, so a link is the same one only by its name too.
       (camera.source.kind === 'link' &&
         camera.pageKey !== undefined &&

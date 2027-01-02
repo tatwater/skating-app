@@ -15,6 +15,7 @@ import type { TLSSocket } from 'node:tls';
 import {
   addressKey,
   isWebAddress,
+  keyWithoutTime,
   type LookFailure,
   MAX_ANSWER_HINT_CHARS,
   MAX_CAMERA_ADDRESS_CHARS,
@@ -300,6 +301,9 @@ function askOnce(address: string, ask: Ask, signal: AbortSignal): Promise<Once> 
   });
 }
 
+/** A picture sent on to itself with a new time after it hasn't moved. */
+const keyOf = (url: string) => keyWithoutTime(addressKey(url) ?? '');
+
 /** Ask once, following a few redirects. Never throws. */
 export async function askFor(address: string, ask: Ask): Promise<Got> {
   const signal = AbortSignal.timeout(ask.timeoutMs);
@@ -313,7 +317,7 @@ export async function askFor(address: string, ask: Ask): Promise<Got> {
         return { ok: false, why: 'bad_address' };
       const got = await askOnce(at, ask, signal);
       if (!('redirect' in got)) {
-        const moved = movedTo !== undefined && addressKey(movedTo) !== addressKey(address);
+        const moved = movedTo !== undefined && keyOf(movedTo) !== keyOf(address);
         return { ...got, ...(moved ? { movedTo } : {}) };
       }
       if (hops === MAX_REDIRECTS) {

@@ -67,7 +67,7 @@ export const LOOK_FAILURES = [
   'timed_out',
   /** It answered with an error. */
   'refused',
-  /** It answered that we may not have it, or with a page that asks for proof of being a person. */
+  /** It answered that we may not have it or ask too often, or with a page that asks for proof of being a person. */
   'turned_away',
   /** Its address, or where that sent us, is one we never ask: private, local, or not on the web. */
   'bad_address',

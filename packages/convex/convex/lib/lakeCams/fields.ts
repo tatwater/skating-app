@@ -7,6 +7,7 @@ import {
   cameraSourceKey,
   isWebAddress,
   isYouTubeChannelId,
+  keyWithoutTime,
   MAX_CAMERA_ADDRESS_CHARS,
   MAX_CAMERA_CREDIT_CHARS,
   MAX_CAMERA_NAME_CHARS,
@@ -99,7 +100,8 @@ export function readCamera<F extends CameraFields>(
     return refuse('The picture it used to show isn’t a web address.');
   }
   const sourceKey = cameraSourceKey(fields.source, fields.pictureWas) ?? undefined;
-  const pageKey = (fields.pageUrl && addressKey(fields.pageUrl)) || undefined;
+  // A link's page may be the picture itself, and then a time after it doesn't count either.
+  const pageKey = keyWithoutTime((fields.pageUrl && addressKey(fields.pageUrl)) ?? '') || undefined;
   return { ok: true, fields: { ...fields, sourceKey, pageKey } };
 }
 
