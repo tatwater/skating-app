@@ -15,6 +15,7 @@
  */
 
 import { MINIMUM_SIGNUP_AGE } from './age';
+import { termsChangesSince } from './legal/terms';
 import {
   DISPLAY_NAME_MAX_LENGTH,
   givenNameOf,
@@ -22,6 +23,7 @@ import {
   type NameRefusalReason,
   namePartProblem,
   nameRefusal,
+  needsProfileSetup,
   normalizeNamePart,
   USERNAME_MAX_LENGTH,
   USERNAME_MIN_LENGTH,
@@ -70,6 +72,15 @@ export const ONBOARDING_COPY = {
     step: 2,
     heading: 'Read the terms',
     lede: 'The checkbox below unlocks once you’ve read the full terms.',
+    /**
+     * Above the lede for somebody who accepted an earlier version (`termsChangeNote`): `changed`, then
+     * `whatsNew` and the one version's line from `TERMS_CHANGES`, or `whatsNewList` above a list of
+     * them for somebody who skipped versions.
+     */
+    changed: 'The terms have changed since you agreed to them.',
+    whatsNew: 'What’s new:',
+    /** Not "What's new:", since each version's line leaves its smaller changes out. */
+    whatsNewList: 'The main changes:',
     /** Appended to the meta line's version once the end has been on screen. */
     readToEnd: 'Read to the end',
     openFullScreen: 'Open in full-screen',
@@ -264,6 +275,37 @@ export function termsUnchangedSince(termsVersion: string): string {
 /** The season card's questions row: "Last answered Nov 16, 2026", in the skater's zone. */
 export function questionsLastAnswered(lastAt: number, timeZone: string): string {
   return `Last answered ${formatCardDay(lastAt, timeZone)}`;
+}
+
+/** Why the terms are asking again, for somebody who accepted an earlier version. */
+export interface TermsChangeNote {
+  changed: string;
+  /** The whole sentence when one thing changed; the words above the list when more did. */
+  whatsNew: string;
+  /** What changed, newest first, when it's more than one thing; else empty. */
+  items: readonly string[];
+}
+
+/**
+ * What the Terms step says above the terms to somebody who accepted an earlier version (D753), and
+ * `null` for everyone else, who sees the step without it: a newcomer, a canceled deletion's emptied
+ * account (its next acceptance is a first one again), an account with no version on it or one this
+ * build doesn't know, and a profile still loading.
+ */
+export function termsChangeNote(
+  profile:
+    | { displayName?: string; deletionRequestedAt?: number; termsVersion?: string }
+    | null
+    | undefined,
+): TermsChangeNote | null {
+  if (!profile || needsProfileSetup(profile)) return null;
+  const changes = termsChangesSince(profile.termsVersion);
+  const { changed, whatsNew, whatsNewList } = ONBOARDING_COPY.terms;
+  if (changes.length === 0) return null;
+  if (changes.length === 1) return { changed, whatsNew: `${whatsNew} ${changes[0]}`, items: [] };
+  // A line starts small, to follow "What's new:"; on its own in the list it starts a sentence.
+  const items = changes.map((line) => line.charAt(0).toUpperCase() + line.slice(1));
+  return { changed, whatsNew: whatsNewList, items };
 }
 
 /** What the receipt knows about the emailed copy (`consent.latestTermsReceipt`). */

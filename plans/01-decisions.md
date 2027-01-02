@@ -18695,3 +18695,30 @@ a live camera is asking to see it, so its YouTube player now starts on its own, 
 - **The lawyer looks at the parameter** with the *Made for Kids* question (the plan's §14.1).
 
 **Related:** D29, D736, [`phase-B10`](./phases/B10-lake-cams.md) §3.1, §14.1.
+
+---
+
+## D753 — New terms say what changed, to somebody who agreed to earlier ones (B03; extends D295)
+
+**Decided 2027-01-01 (founder).** A new version of the terms asks every skater to read them again, and nothing said why: it looked
+like a newcomer's first visit. Somebody who agreed to an earlier version now reads, above the terms, that they've changed and what's new.
+
+- **Only when we know they agreed before.** A newcomer, an emptied account that came back, an account with no version on it or one the
+  app doesn't know, and a profile still loading see the page as it was.
+- **A line for each version since theirs, newest first** (`TERMS_CHANGES`, beside `TERMS_HASHES`). One is a sentence; more are a list. A
+  test fails for a version with no line, and says what to add. The first version has none: nobody can have agreed to anything before it.
+- **A line isn't part of the terms.** Their text, version and hash don't change for it, nor what's recorded as accepted, nor that all of
+  it is read first. So a line can be corrected without asking everybody again.
+
+**The words (founder, 2027-01-01).** They start "The terms have changed since you agreed to them."
+- **Missed only the newest version:** "What's new: lake camera video comes from YouTube, so by using Gli you also agree to YouTube's
+  terms." It says what the terms themselves do.
+- **Missed more than one:** "The main changes:", then the list. December's two versions changed smaller things as well, which their lines
+  leave out, so the list doesn't claim to be all of it.
+- **2026-12-21:** "As far as the law allows, the companies whose services Gli uses, like maps and weather, aren't liable for any injury or
+  loss, and they give no warranty." It doesn't name Garmin, which that version added to the services a skater can connect: connecting
+  it is by invitation for now.
+- **2026-12-13:** "As far as the law allows, nobody who runs Gli or posts on it is liable for any injury or loss, even from their own
+  negligence, and a launch on the map isn't permission to use it."
+
+**Related:** D295, D298, [`phase-B03`](./phases/B03-skater-web.md) §8.64.

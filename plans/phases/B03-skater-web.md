@@ -3874,6 +3874,31 @@ over the lake's own labels.
 
 **Not tried:** a signed-in app, or a real phone.
 
+### 8.64 What changed in the terms (2027-01-01)
+
+Since the terms became version 2027-01-01, everybody with an account is stopped at *Read the terms* with nothing saying why. Web and
+phone; the server and what's stored don't change. Decision: D753, which has every line.
+
+| Who | Before | Now |
+| --- | --- | --- |
+| **Agreed to the version before** | the page a newcomer sees | "The terms have changed since you agreed to them. What's new: lake camera video comes from YouTube, so by using Gli you also agree to YouTube's terms." |
+| **Skipped versions** | the same | the first sentence, then "The main changes:" and a line for each version since theirs, newest first |
+| **A newcomer, an emptied account that came back, no version on the profile, or one the app doesn't know** | the same | the same |
+
+It's under the heading and above the line about the checkbox, so a screen reader says it before the terms. On a phone it scrolls off with
+the page.
+
+**What the build found.**
+- **There's no flash, because the way in waits.** Both apps hold the page until the profile has loaded, so the first frame has the line
+  or never will.
+- **An acceptance reaches the profile before its own answer does.** The line is read from the profile as it was before *Record
+  acceptance*, so it doesn't vanish from above the terms in the moment before the receipt.
+- **The terms scrolled sideways on a narrow phone at larger text**, from before this. The address of YouTube's terms had nowhere to
+  break: 392 px of page on a 320 px phone at 150%. A word longer than its line breaks now, here and on the terms' public page, and so
+  does the line that says it's the end. The terms' words don't change.
+
+**Tried** signed in, on the web at a desk's size and a phone's, before the last of the words. **Not tried:** a real phone. The phone app has no tests that draw a screen; the rule it shares with the web is core's.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
