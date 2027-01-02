@@ -5,7 +5,13 @@
 
 import { sunTimes } from '../solar';
 import { agoMs } from './age';
-import { DAY_EVERY_HEAVY_MS, DAY_EVERY_MS, DAY_HEAVY_BYTES, DAY_KEEP_MS } from './settings';
+import {
+  DARK_AFTER_SUNSET_MS,
+  DAY_EVERY_HEAVY_MS,
+  DAY_EVERY_MS,
+  DAY_HEAVY_BYTES,
+  DAY_KEEP_MS,
+} from './settings';
 
 /** Whether a picture that changed then may still be kept and shown. An unsure time is too old. */
 export function inTheDay(changedAt: number, now: number): boolean {
@@ -66,8 +72,8 @@ export function daylightBetween(
 }
 
 /**
- * The last picture from before the sun went down, for somebody looking after dark: `null` while it's
- * light there, when the newest is itself from before sunset, or when that day left us none.
+ * The last picture from before the sun went down, for somebody looking once it's dark there
+ * (`DARK_AFTER_SUNSET_MS`): `null` while it isn't, when the newest is itself from before sunset, or when that day left us none.
  */
 export function beforeSunset<P extends { changedAt: number }>(
   earlier: readonly P[],
@@ -75,8 +81,10 @@ export function beforeSunset<P extends { changedAt: number }>(
   lake: { lat: number; lng: number },
   now: number,
 ): P | null {
-  const last = daylightBetween(lake, now - DAY_MS, now).at(-1);
-  if (last === undefined || now < last.sunsetMs || newestAt <= last.sunsetMs) return null;
+  // As long before the sun's up as after it's down, it's light: that day is then the last one.
+  const last = daylightBetween(lake, now - DAY_MS, now + DARK_AFTER_SUNSET_MS).at(-1);
+  if (last === undefined || now < last.sunsetMs + DARK_AFTER_SUNSET_MS) return null;
+  if (newestAt <= last.sunsetMs) return null;
   const lit = earlier.filter(
     ({ changedAt }) => changedAt >= last.sunriseMs && changedAt <= last.sunsetMs,
   );

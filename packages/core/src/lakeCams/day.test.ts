@@ -130,6 +130,18 @@ describe('before sunset', () => {
     expect(beforeSunset(pictures(3, 2), early, CHAMPLAIN, early)?.changedAt).toBe(NOW - 3 * HOUR);
   });
 
+  it('it isn’t dark till half an hour after sunset, nor from half an hour before sunrise', () => {
+    const [, today] = daylightBetween(CHAMPLAIN, NOW - 30 * HOUR, NOW + 12 * HOUR);
+    const set = today?.sunsetMs as number;
+    const rise = (today?.sunriseMs as number) + 24 * HOUR;
+    const lit = [{ changedAt: set - 10 * MIN }];
+    const at = (now: number) => beforeSunset(lit, now - MIN, CHAMPLAIN, now);
+    expect(at(set + 29 * MIN)).toBeNull();
+    expect(at(set + 31 * MIN)).toEqual(lit[0]);
+    expect(at(rise - 35 * MIN)).toEqual(lit[0]);
+    expect(at(rise - 25 * MIN)).toBeNull();
+  });
+
   it('there’s none by day, from a camera that stopped before dark, or with nothing from while it was light', () => {
     const noon = NOW - 7 * HOUR;
     expect(beforeSunset(pictures(8, 9), noon, CHAMPLAIN, noon)).toBeNull();

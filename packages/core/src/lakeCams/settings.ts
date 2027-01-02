@@ -37,6 +37,8 @@ export const DAY_EVERY_HEAVY_MS = HOUR;
 export const DAY_HEAVY_BYTES = 400_000;
 /** The most earlier pictures one camera has: any 24 hours touch this many half hours of the clock. */
 export const MAX_DAY_PICTURES = DAY_KEEP_MS / DAY_EVERY_MS + 1;
+/** Dusk, and dawn: how long after the sun has set we say it's dark there, and before it rises we stop. */
+export const DARK_AFTER_SUNSET_MS = 30 * MINUTE;
 
 // --- How the checker behaves (visits.ts, pace.ts, trouble.ts)
 /** How often we visit an owner's server, unless the camera's row says otherwise, and its bounds. */
