@@ -28,8 +28,6 @@ import {
   crossedName,
   type DrawnShore,
   type deriveHazardFreshness,
-  drawnExtent,
-  drawnShore,
   FUTURE_HAZARD_MESSAGE,
   FUTURE_SIGHTING_MESSAGE,
   freshnessRefusal,
@@ -42,6 +40,7 @@ import {
   type HazardShape,
   hasLivingName,
   hazardPlace,
+  hazardSize,
   heldByLake,
   initialLifecycleState,
   isInSeason,
@@ -1258,7 +1257,10 @@ export interface ReportHazard extends HazardPlace {
   /** The pin the map draws for it: its own, or the one it was folded into. */
   id: Id<'hazards'>;
   type: Doc<'hazards'>['type'];
-  /** Its middle, the kind of drawing it is and how big: what tells it from another of its kind there. */
+  /**
+   * Its middle, the kind of drawing it's said to be and how big (`saidSize`: with another folded into it that goes
+   * past it, an area): what tells it from another of its kind there.
+   */
   coord: { lat: number; lng: number };
   geometryKind: Doc<'hazards'>['geometryKind'];
   extentMeters?: number;
@@ -1300,11 +1302,6 @@ export async function listedHazard(
   /** Whose sighting it's dated by, when that isn't the pin the map draws for it. */
   seen: Pick<Doc<'hazards'>, 'firstReportedAt' | 'createdAt' | 'createdByUserId'> = live,
 ): Promise<ListedHazard> {
-  const drawn = drawnShapeOf(live);
-  const [extentMeters, shore] = [
-    drawnExtent(drawn),
-    drawnShore(drawn, live.clippedFootprint as Polygon | MultiPolygon | undefined),
-  ];
   const expired = isPassageExpired(live.type, live.lastConfirmedAt, now);
   const noRidge = await ridgeGone(ctx, live);
   // Off the map says nothing of having moved, and neither does one folded into somebody else's: it was
@@ -1319,9 +1316,7 @@ export async function listedHazard(
     type: live.type,
     ...placeOfPin(live, near),
     coord: centerOf(live),
-    geometryKind: live.geometryKind,
-    ...(extentMeters !== undefined ? { extentMeters } : {}),
-    ...(shore !== undefined ? { shore } : {}),
+    ...hazardSize(live.type, drawnShapeOf(live), live.clippedFootprint),
     firstReportedAt: seen.firstReportedAt,
     createdAt: seen.createdAt,
     retired: live.status === 'archived',

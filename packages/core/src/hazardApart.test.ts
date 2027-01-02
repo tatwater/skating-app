@@ -401,6 +401,8 @@ describe('tellHazardsApart', () => {
     expect(drawn(box(0, 25))).toMatch(
       /^A stretch of shore about 8[78]\d ft long, reaching about 80 ft out$/,
     );
+    // Somebody else's folded into it, 60 m deep: the map shows that, and it said 80 ft (D616).
+    expect(drawn(box(0, 60))).toMatch(/^An area about [89]\d\d ft across$/);
     // All of it out on the lake: a lead that shape, and no word of a shore to somebody looking for it.
     expect(drawn()).toMatch(/^An area about \d+ ft across$/);
     // Whatever else was stored there is no outline to go by.
