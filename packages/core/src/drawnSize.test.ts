@@ -157,6 +157,94 @@ describe('an area drawn as a stretch of shore', () => {
     expect(known / asked).toBeGreaterThan(0.6);
   });
 
+  /** A straight shore with a square-cornered cove in it, or a point when `deep` is less than nothing. */
+  const coveLake = (wide: number, deep: number) =>
+    area([
+      at(-1000, 0),
+      at(0, 0),
+      at(0, -deep),
+      at(wide, -deep),
+      at(wide, 0),
+      at(1000, 0),
+      at(1000, 900),
+      at(-1000, 900),
+    ]).geometry;
+
+  const coveBand = (lake: ReturnType<typeof coveLake>, from: number, to: number, half: number) => {
+    const drawn = deriveShoreBand(lake, at(from, 0), at(to, 0), { halfWidthMeters: half });
+    if (!drawn.ok) throw new Error('this shore makes a band');
+    return shoreOf(drawn.band.vertices, lake);
+  };
+
+  it('never takes a side along the shore for an end, when it’s as long as another band is wide', () => {
+    // CI's, seed 160603492: both ends were left round, and a side 119 m long said it reached 60 m.
+    const pond = lakeOf(457, 0, 0, 24);
+    const [a, b] = [22, 0].map((i) => {
+      const [lng = 0, lat = 0] = pond.coordinates[0]?.[i] ?? [];
+      return { lng, lat };
+    }) as [LatLng, LatLng];
+    const round = deriveShoreBand(pond, a, b, { halfWidthMeters: 40 });
+    if (!round.ok) throw new Error('a round pond makes a band');
+    expect(shoreOf(round.band.vertices, pond)).toBeUndefined();
+    // Round a small point, 60 m deep: it was said to reach 40.
+    expect(coveBand(coveLake(80, -40), -10, 90, 60)).toBeUndefined();
+  });
+
+  it('never takes two ends in a line for one end of a deeper band', () => {
+    // A point and a cove no wider than the band, marked from one corner to the other: 25 m deep, and said to
+    // reach 40; 40 deep, and said to reach 60. Only where the lake is tells them from a band that does.
+    expect(coveBand(coveLake(30, -60), 0, 30, 25)).toBeUndefined();
+    expect(coveBand(coveLake(30, 30), 0, 30, 25)).toBeUndefined();
+    expect(coveBand(coveLake(40, -80), 0, 40, 40)).toBeUndefined();
+  });
+
+  it('still says it of one whose outline on the lake goes on past its ends', () => {
+    const lake = area([at(0, 0), at(2000, 0), at(2000, 1500), at(0, 1500)]).geometry;
+    const drawn = area([at(500, -25), at(768, -25), at(768, 25), at(500, 25)]);
+    const said = { alongMeters: expect.closeTo(268, -1), outMeters: 25 };
+    // Somebody else's, along the same shore and past its end, folded into it.
+    const both = area([at(500, 0), at(800, 0), at(800, 25), at(500, 25)]).geometry;
+    expect(drawnShore(drawn, both)).toEqual(said);
+    // One from when they were grown by 10 m all round.
+    const grown = heldByLake({ ...drawn, bufferMeters: 10 }, lake)?.clippedFootprint;
+    if (!grown) throw new Error('some of it is on land');
+    expect(drawnShore(drawn, grown)).toEqual(said);
+  });
+
+  it('never says another depth round a square cove or point (property)', {
+    timeout: 60_000,
+  }, () => {
+    let known = 0;
+    let asked = 0;
+    const tens = (min: number, max: number) => fc.integer({ min, max }).map((n) => n * 10);
+    fc.assert(
+      fc.property(
+        fc.record({
+          wide: tens(3, 16),
+          deep: fc.oneof(tens(3, 16), tens(-16, -3)),
+          before: tens(0, 15),
+          after: tens(0, 15),
+          halfWidthMeters: fc.constantFrom(...HAZARD_BUFFER_STEPS_M),
+        }),
+        ({ wide, deep, before, after, halfWidthMeters }) => {
+          const lake = coveLake(wide, deep);
+          const drawn = deriveShoreBand(lake, at(-before, 0), at(wide + after, 0), {
+            halfWidthMeters,
+          });
+          fc.pre(drawn.ok);
+          if (!drawn.ok) return;
+          asked++;
+          const shore = shoreOf(drawn.band.vertices, lake);
+          if (shore === undefined) return;
+          known++;
+          expect(shore.outMeters).toBe(halfWidthMeters);
+        },
+      ),
+      { numRuns: 300 },
+    );
+    expect(known / asked).toBeGreaterThan(0.6);
+  });
+
   it('is no word for an area out on the lake, however like a band it’s drawn', () => {
     const lake = area([at(0, 0), at(2000, 0), at(2000, 1500), at(0, 1500)]).geometry;
     // 50 m by 300 m: as wide as a band 25 m deep is, and square at both ends.
