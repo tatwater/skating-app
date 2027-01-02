@@ -3786,7 +3786,7 @@ nothing to run. Decision: D746.
 | **Moving a photo that carries its own location** | nobody can: it's on the map at the one spot it has, or off it |
 | **The same photo once a watch's track has gone with its author's account** | no spot, for anybody: it came off as the track was erased. The report's other photos keep theirs |
 | **The spot, the launch and the line of a report whose place staff have hidden** | its author's and staff's alone, until the hide is taken back |
-| **The line about a spot they placed** | with the switch off, the form keeps it on the report while the spot is there, and doesn't send it to the lake's page. Turned off later, a line that was filed comes off that page and stays on the report (the founder, 2027-01-01) |
+| **The line about a spot they placed** | with the switch off, the form keeps it on the report while the spot is there, and doesn't send it to the lake's page. Turned off later, a line filed from this version on comes off that page and stays on the report (the founder, 2027-01-01) |
 
 **One way out.** `servedReportPhotos` (`lib/reportVisibility.ts`) is how a report's photos leave the server, for the report's page and
 for the group email. It asks `photoSpotWithheld` in core of each. `resolvePhotoUrls` won't run without being told which places are
@@ -3871,11 +3871,17 @@ them, and any pin or answer stays. Showing the launch again changes none of that
 
 **A place staff have hidden** covers the reports of it too (`lib/hiddenSpot.ts`). `spotHidden` asks it of a report's spot, of where that
 spot's mark is on the shore, and of the launch its author picked. `redactPutIn` then hands everybody but the author and staff the report
-with no spot given, and the card, the group email's map, what the report says of getting on, the lake's page and the search of Latest ask the same
+without its point, its launch and its line, and the card, the group email's map, what the report says of getting on, the lake's page and the search of Latest ask the same
 thing. Search reads stored words, so hiding a place has `putIns.refreshLineSearch` put the lake's right; whatever takes a hide back has to schedule it
 too. `hiddenSpot.test.ts` holds all of them to the same report with no spot given, and to what it was once the hide is gone.
 
-**Not done:** with a line about the spot and words about a lot, taking the lot off drops the lot's words, and the form doesn't say so.
+**Not done:**
+
+- With a line about the spot and words about a lot, taking the lot off drops the lot's words, and the form doesn't say so.
+- Once a report has been erased, what it filed on the lake's page no longer follows it.
+- An edit on the phone that takes the spot off while the launch is shown leaves what was filed at the lot as it was.
+- A note that waited to be sent can put back on the report a line its author has emptied since.
+- A line about a spot is dropped without a word when its author picks a launch from the list before it's sent.
 
 **A card in Latest marks a launch only when the report gives one**, as the lake's markers and the group email do.
 
@@ -3889,7 +3895,7 @@ request's preview talks to dev, so until this is merged a photo placed by hand c
   transaction may read, with enough of the longest tracks.
 - The author isn't told, on the report or in the sheet, which of their photos others see without a spot.
 
-**Not tried:** a signed-in app, or a real phone.
+**Not tried:** a real phone.
 
 ### 8.61 Saying where, again (2027-01-01)
 

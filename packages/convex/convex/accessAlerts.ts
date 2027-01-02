@@ -868,7 +868,8 @@ const canSeeHidden = (
 /**
  * Of these findings, the ones whoever is asking is told of: one at a launch or lot a moderator has hidden is
  * its author's and staff's to see (D770). **The one place that's decided**, for every read that hands a finding
- * to a skater. Who is asking is read only where something is hidden: the lake's answer is one copy for
+ * to a skater. Whether a line filed at a place still shown is about a spot staff have hidden is another question,
+ * and `lessHiddenSpotLines` answers it first: it can leave a finding out, and the answers here go by position. Who is asking is read only where something is hidden: the lake's answer is one copy for
  * everybody until then.
  */
 async function toldOf(
@@ -1346,6 +1347,13 @@ export const leftByReport = query({
       const placeId = alert.parkingAreaId ?? alert.putInId;
       const place = placeId === undefined ? null : await ctx.db.get(placeId);
       if (place?.status !== 'visible' || (await atHiddenPlace(ctx, alert, names))) continue;
+      // Nothing but a line about a spot staff have hidden, which nobody else reads there either.
+      if (
+        alert.noteOfSpot &&
+        accessReasonNeedsNote(alert.reason) &&
+        (await spotHidden(ctx, report))
+      )
+        continue;
       left.count += 1;
       if (await pinnedEver(ctx, alert)) left.kept += 1;
     }

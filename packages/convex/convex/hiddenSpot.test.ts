@@ -392,6 +392,65 @@ describe('a report whose spot staff have hidden', () => {
     expect(await read(MOD)).toEqual(whole);
   });
 
+  test('a finding at a hidden launch is still marked so for its author beside a line that isn’t there for them', async () => {
+    const t = convexTest(schema, modules);
+    const world = await seedWorld(t);
+    const line = { reason: 'other_condition' as const, about: 'spot' as const };
+    const [spotReport, launchReport] = (await seedReports(t, world, [
+      { at: { kind: 'spot', step: 0, outM: 0 }, line: false, found: line, shows: true },
+      { at: { kind: 'launch', step: 1 }, line: false, found: null, shows: true },
+    ])) as [Id<'reports'>, Id<'reports'>];
+    const atLaunch = await t.run(async (ctx) => {
+      const report = await ctx.db.get(launchReport);
+      if (report?.putInId === undefined) throw new Error('no launch');
+      // Older than the line, so it comes after it in the lake's answer.
+      return ctx.db.insert('accessAlerts', {
+        targetType: 'put_in',
+        putInId: report.putInId,
+        waterBodyId: world.lake,
+        reason: 'plank_needed',
+        kind: 'condition',
+        reportId: launchReport,
+        season: seasonOf(T0),
+        confirmCount: 0,
+        denyCount: 0,
+        status: 'active',
+        createdByUserId: report.authorId,
+        createdAt: T0 - 60_000,
+        expiresAt: Date.now() + 86_400_000,
+      });
+    });
+    const ofLake = async (who: string) =>
+      (
+        await t
+          .withIdentity({ subject: who })
+          .query(api.accessAlerts.listForBody, { waterBodyId: world.lake })
+      ).map(({ id, note, hidden }) => [id === atLaunch ? 'launch' : 'line', note, hidden]);
+    const LINE = 'quagga0 past the sign';
+    expect(await ofLake('author 1')).toEqual([
+      ['line', LINE, undefined],
+      ['launch', undefined, undefined],
+    ]);
+    const left = () =>
+      t
+        .withIdentity({ subject: 'author 0' })
+        .query(api.accessAlerts.leftByReport, { reportId: spotReport });
+    expect(await left()).toEqual({ count: 1, kept: 0 });
+
+    await hideAt(t, world.lake, along(0));
+    expect(await ofLake('author 1')).toEqual([['launch', undefined, true]]);
+    expect(await ofLake('author 0')).toEqual([['line', LINE, undefined]]);
+    expect(await ofLake('reader')).toEqual([]);
+    // What a report's own page says keeps each mark with its place too.
+    expect(
+      await t
+        .withIdentity({ subject: 'author 1' })
+        .query(api.accessAlerts.forReport, { reportId: launchReport }),
+    ).toMatchObject({ places: [{ reasons: ['plank_needed'], hidden: true }] });
+    // And nobody else reads the line there, so deleting its report leaves nothing up.
+    expect(await left()).toEqual({ count: 0, kept: 0 });
+  });
+
   test('the words search is put right for reports past the first page of them', async () => {
     vi.useFakeTimers({ now: T0 + 3_600_000 });
     const t = convexTest(schema, modules);
