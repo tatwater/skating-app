@@ -32,6 +32,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { apiCallDayMs } from '../apiMeter';
 import { closeFlagsUnder, openFlagsOn } from '../inboxFlags';
+import { mapRowFor } from '../mapRows';
 import { deleteStoredBlob } from '../storageBlobs';
 
 /** The units spent on YouTube, in `externalApiCalls`. Searches are counted on their channels. */
@@ -115,6 +116,13 @@ export async function factsFrom(
     ...(pictureFileId !== undefined ? { firstPictureAt } : {}),
     ...(url !== null ? { pictureUrl: url } : {}),
   };
+}
+
+/** Whether skaters see a lake's cameras: on the map, and not one that was taken off it. */
+export async function showsCams(ctx: QueryCtx, waterBodyId: Id<'waterBodies'>): Promise<boolean> {
+  // The map's short row, never the body: a body carries its whole outline.
+  const row = await mapRowFor(ctx, waterBodyId);
+  return row !== null && row.standing !== 'removed';
 }
 
 /** Every camera on a lake, staff-only ones too. Past the per-lake cap only after a merge. */

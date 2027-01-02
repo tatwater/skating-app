@@ -1396,6 +1396,44 @@ describe('contributions — one rule for every contributors figure', () => {
     });
   });
 
+  test('a suggested camera counts once approved, in what is counted after that', async () => {
+    const t = harness();
+    const body = await seedBody(t, 'Mascoma Lake');
+    const suggest = async (name: string, status: 'open' | 'approved' | 'declined') => {
+      const { id } = await seedUser(t, name);
+      return await t.run((ctx) =>
+        ctx.db.insert('waterBodyRequests', {
+          kind: 'suggest_camera' as const,
+          status,
+          requesterId: id,
+          waterBodyId: body,
+          coord: { lat: 43.6, lng: -72.1 },
+          camera: { address: 'https://library.example/cam' },
+          createdAt: NOW - HOUR,
+        }),
+      );
+    };
+    await suggest('ap', 'approved');
+    await suggest('de', 'declined');
+    const waiting = await suggest('op', 'open');
+    const figures = async () => {
+      await t.mutation(internal.analyticsRollup.rollupPulseDayJob, { date: TODAY });
+      await t.mutation(internal.analyticsRollup.rollupActivityJob, {});
+      await walkReach(t);
+      const reach = (await readSnapshot(t, 'season_reach', TODAY))?.meta as {
+        people: { contributors: number };
+      };
+      return [
+        (await readSnapshot(t, 'daily_contributors', TODAY))?.scalar,
+        (await readSnapshot(t, 'active_contributors', TODAY))?.scalar,
+        reach.people.contributors,
+      ];
+    };
+    expect(await figures()).toEqual([1, 1, 1]);
+    await t.run((ctx) => ctx.db.patch(waiting, { status: 'approved' }));
+    expect(await figures()).toEqual([2, 2, 2]);
+  });
+
   test('the season walk counts every kind once per person, and only reports by state', async () => {
     const t = harness();
     const body = await seedBody(t, 'Mascoma Lake');

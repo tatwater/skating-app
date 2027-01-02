@@ -75,7 +75,7 @@ export const lakeSearchSchema = z
       .optional()
       .catch(() => undefined),
     ask: z
-      .enum(['wrong', 'mine'])
+      .enum(['wrong', 'mine', 'suggest'])
       .optional()
       .catch(() => undefined),
     hazard: z

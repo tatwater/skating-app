@@ -64,6 +64,7 @@ const OTHER_TABLES: Record<string, string> = {
   'accessPoints.ts:setOfficialParkingImpl': 'a parking lot',
   'adminAreas.ts:importCanonical': 'a boundary',
   'lakeCamsChecker.ts:keepChannelName': 'a YouTube channel’s name for itself',
+  'lib/contentPurge.ts:redactAgedContent': 'what a departed skater called a camera, cleared',
   'putIns.ts:promotePutInImpl': 'a launch',
   'putIns.ts:demotePutInImpl': 'a launch',
   'reports.ts:update': 'a Report’s point',

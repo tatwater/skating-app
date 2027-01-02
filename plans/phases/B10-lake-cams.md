@@ -371,8 +371,10 @@ changes.
 | `flag` | `cameraId`, `reason`: a `CAMERA_FLAG_REASONS` but `my_camera`, `note?` | `contentFlags`, new target type `lakeCam` |
 | `itsMyCamera` | `cameraId`, `message` (may be empty), `wants: 'link_only' \| 'nothing'`, `replyTo?` | `supportTickets`, with a new optional `lakeCamId` and `replyToEmail` |
 | `suggest` | `waterBodyId`, `address`, `name?`, `point?`, `bearingDeg?`, `widthDeg?`, `note?` | `waterBodyRequests`, new kind `suggest_camera`, with an optional `camera` object |
-| `approveSuggestion` | `requestId`, what `add` takes | `{ cameraId }`. Placed by the staff member, `person` |
-| `declineSuggestion` | `requestId`, `reason`, `note?` | `null` |
+| `checkLink` (an action) | `waterBodyId`, `address` | Nothing. What the form says of a link before it's sent. YouTube isn't asked once 2,000 of the day's units are spent, and the form says what it does when YouTube doesn't answer |
+| `suggestion` (staff) | `requestId` | Nothing. A `SuggestionView`: the link, where the skater put it, what YouTube said, what we have `onFile`. Where the newest ask has no pin, another's for the same camera, open or answered with it, by its `requestId` |
+| `lookAgain` (staff, an action) | `requestId` | YouTube's answer about the link, fetched again |
+| `approveSuggestion` | `requestId`, what `add` takes | `{ cameraId }` and what every Inbox decision answers. Placed by the staff member, `person` |
 
 - `itsMyCamera`'s `replyTo` is where an owner wants the answer, kept on the ticket as `replyToEmail` only when it
   isn't the account's own, and never on the camera. It goes with the ticket, by any door that erases one, and
@@ -388,9 +390,18 @@ changes.
   already down to its link still takes an ask.
 - `deleteCamera` closes every open flag on the camera as handled, *The camera was removed*, and no undo puts one
   back. An owner's ticket stays open.
-- `suggest` answers `{ did: 'sent' } | { did: 'have_it'; cameraId } | { did: 'known' }`. `known` is one staff keep
-  hidden: it's recognized, and nothing about it is told. It looks for `sourceKey` and `pageKey`, and sends no
-  request of ours to any address but YouTube's.
+- `suggest` answers `{ did: 'sent' } | { did: 'have_it'; cameraId; waterBodyId; otherLake; off } | { did: 'known' }`.
+  `known` is one staff keep hidden: it's recognized, and nothing about it is told. It looks for `sourceKey`, `pageKey`
+  and the video a camera shows now, and sends no request of ours to any address but YouTube's. A page or a channel can
+  hold several cameras, so those two count only on the same lake.
+- `checkLink` answers the same two, `{ did: 'not_a_link' }`, or `{ did: 'new'; looks }`: `plays`, `link_only`,
+  `not_live`, `youtube` (YouTube's, and we can't say more) or `page`. It asks YouTube about a video only, 40 times a day
+  for one person. Past that it says `youtube`, and never stops anybody sending.
+- **A suggestion is declined with every other request,** by `corpusRequests.decline`, whose note the skater reads. It
+  needs nothing of its own, so there's no `declineSuggestion`.
+- Two people's asks with one link on one lake are one question, answered together. A person may have 10 waiting, apart
+  from their asks for lakes, and shares the day's 20 with them.
+- Approving takes `inbox.request` and `body.cameras`. Its undo takes the camera off again and reopens the asks.
 - Anything YouTube answered about a suggestion carries its `fetchedAt`, and goes at 28 days like the rest.
 - Approving one that matches a camera whose owner said no changes nothing on that camera.
 
@@ -750,6 +761,26 @@ has none (D735).
 5. **The skater hears back,** as with any request.
 
 One look by a person stays: does the picture show the lake, and not somebody's yard?
+
+**As built (2027-01-01):**
+
+- **Only a pin somebody moved is sent,** by dragging it or pressing the map. Left alone it says nothing,
+  and staff read *left the spot to us*. The direction goes with a moved pin, never alone.
+- **On a phone the sheet covers the map while somebody types,** so the form has *Show the map*.
+- **One press of *Approve* is enough** for a live stream whose title names the lake, a stream that may not
+  play here (it goes up as a link to its channel), and a page (a link). Anything else opens the camera form,
+  filled in. A picture always does: somebody has to have read its site's `robots.txt`.
+- **A camera we have is found even on another lake,** and *Show me* goes there. A page or a channel counts
+  only on the same lake, since one can hold several. So does a link to a stream's channel, for a stream
+  that can't play here.
+- **The form is a question asked of a lake's cameras** (`act=cams&ask=suggest`), and has their place while
+  it's open, since the pin needs the map. Closing it goes back to the camera or the list it was opened
+  from, or to the lake where there are none.
+- **An approved suggestion is its skater's contribution** (the founder, 2027-01-01; D253), dated by when
+  they sent it in. A waiting or declined one isn't. It goes on counting if the camera goes dark or its
+  owner has it taken down.
+- **Two people can send in the same camera.** Staff read the newest ask, with the pin of whoever placed
+  one, and can leave out a pin that's wrong.
 
 ## §8 — The whole-map switch
 

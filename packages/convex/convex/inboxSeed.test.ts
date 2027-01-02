@@ -790,6 +790,7 @@ describe('the seed, end to end', () => {
           restore: 1,
           contest_access: 1,
           takedown: 1,
+          suggest_camera: 0,
         },
         placesAsked: { open: 4, all: 4, bays: 2, landmarks: 2 },
         drawnBodies: { open: 2, all: 2, overlap: 2, newWater: 0 },

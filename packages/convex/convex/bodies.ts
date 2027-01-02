@@ -837,7 +837,7 @@ async function previewAsks(ctx: QueryCtx, waterBodyId: Id<'waterBodies'>): Promi
     const key =
       r.kind === 'name_landmark'
         ? r._id
-        : `${r.kind}\u0001${r.kind === 'name_bay' ? requestKeyOf(r) : ''}`;
+        : `${r.kind}\u0001${r.kind === 'name_bay' || r.kind === 'suggest_camera' ? requestKeyOf(r) : ''}`;
     let counted = askers.get(key);
     if (counted === undefined) {
       if (r.kind === 'name_landmark') {

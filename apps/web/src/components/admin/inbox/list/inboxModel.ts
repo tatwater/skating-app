@@ -9,6 +9,7 @@ import {
   andMore,
   askedBy,
   byAuthor,
+  cameraOn,
   catalogChip,
   DECISION_WORDS,
   DOWN_CHIP,
@@ -215,7 +216,10 @@ function openFacts(row: InboxRowView): Pick<RowView, 'chips' | 'title' | 'sub'> 
       chips.push({ label: requestChip(row.requestKind), tone: 'default' });
       return {
         chips,
-        title: row.body?.name ?? row.candidate?.name ?? UNTITLED,
+        title:
+          row.requestKind === 'suggest_camera' && row.body !== null
+            ? cameraOn(row.body.name)
+            : (row.body?.name ?? row.candidate?.name ?? UNTITLED),
         sub: join(
           row.body?.place,
           row.resolveError === null

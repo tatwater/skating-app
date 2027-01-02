@@ -60,6 +60,7 @@ export function subjectOf(item: Pick<RequestItem, 'body' | 'candidate'>): string
 
 /** The pane head's kicker: 2.3's *Admit a body*, else the kind's founder-approved name. */
 export function headTitle(kind: RequestKind): string {
+  if (kind === 'suggest_camera') return W.cameraHead;
   return kind === 'admit' ? W.admitHead : kindName(kind);
 }
 
@@ -208,6 +209,8 @@ export function ifBlocks(
       // A bay or a landmark ask is a place item, never a request's; drawn plainly if one comes.
       case 'name_bay':
       case 'name_landmark':
+      // A camera's is drawn by its own view (`cams/SuggestedCamView`).
+      case 'suggest_camera':
         return [closes];
     }
   })();
@@ -236,6 +239,7 @@ const APPROVE_KEY: Record<RequestKind, RequestBarItem['hotkey']> = {
   takedown: 'T',
   name_bay: 'A',
   name_landmark: 'A',
+  suggest_camera: 'A',
 };
 
 /** Whether the item allows `verb`: it answers `null`. An absent verb isn't a choice here at all. */

@@ -45,6 +45,7 @@ export const REQUEST_HANDLER_WORDS = {
    * name ({@link kindName}: *Activation*, *Restoration*, *Access contested*, *Takedown*).
    */
   admitHead: 'Admit a body',
+  cameraHead: 'Add a lake camera',
   /** The *Then* rows' future: what each lever does, by kind (2.3's *Admitting it* is the board's). */
   ifApproved: {
     admit: 'Admitting it',
@@ -54,6 +55,7 @@ export const REQUEST_HANDLER_WORDS = {
     takedown: 'Taking it down',
     name_bay: 'Approving it',
     name_landmark: 'Approving it',
+    suggest_camera: 'Approving it',
   } satisfies Record<RequestKind, string>,
   ifDeclined: 'Declining it',
   ifLookedUp: 'Looking it up again',
@@ -66,6 +68,7 @@ export const REQUEST_HANDLER_WORDS = {
     takedown: 'Take it down',
     name_bay: 'Approve',
     name_landmark: 'Approve',
+    suggest_camera: 'Approve',
   } satisfies Record<RequestKind, string>,
   lookUpAgain: 'Look up again',
   /** Each button's tooltip (the bar has no explaining line). */
@@ -77,6 +80,7 @@ export const REQUEST_HANDLER_WORDS = {
     takedown: 'Removes the body at its owner’s request. Asks a reason the asker reads.',
     name_bay: 'Records that the bay drawn answers the ask.',
     name_landmark: 'Records that the landmark answers the ask.',
+    suggest_camera: 'Adds the camera, and tells everyone who sent it in.',
   } satisfies Record<RequestKind, string>,
   whatDecline: 'Closes every ask for it, each asker told with your note. Asks the note.',
   whatLookUp: 'Asks the catalog again at the ask’s point.',
@@ -151,6 +155,7 @@ export const REQUEST_HANDLER_WORDS = {
     takedown: 'Taken down',
     name_bay: 'Approved',
     name_landmark: 'Approved',
+    suggest_camera: 'Camera added',
   } satisfies Record<RequestKind, string>,
   declined: 'Declined',
   lookingUp: 'Looking it up again',

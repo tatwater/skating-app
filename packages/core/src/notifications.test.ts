@@ -492,6 +492,7 @@ describe('describeNotification — a moderator’s decision (D285)', () => {
       restore: 'Gli put Lake Morey back on the map',
       contest_access: 'Gli marked Lake Morey as having public access',
       takedown: 'Gli took Lake Morey off the map, as you asked',
+      suggest_camera: 'Gli added the camera you found on Lake Morey',
       name_bay: 'Gli added the bay you named on Lake Morey',
       name_landmark: 'Gli added the place you named on Lake Morey',
     });

@@ -184,8 +184,11 @@ export const create = mutation({
     const openBayAsks = open.filter((r) => r.kind === 'name_bay').length;
     // Landmark proposals (D202) are filed by the report write on a budget of their own, and never
     // count against the asks a skater makes from the drawer.
+    // So are suggested cameras (`lakeCamsAsks.suggest`).
     const openLakeAsks =
-      open.length - openBayAsks - open.filter((r) => r.kind === 'name_landmark').length;
+      open.length -
+      openBayAsks -
+      open.filter((r) => r.kind === 'name_landmark' || r.kind === 'suggest_camera').length;
     if (
       kind === 'name_bay'
         ? openBayAsks >= MAX_OPEN_BAY_REQUESTS_PER_USER
@@ -521,17 +524,20 @@ export const listMineForBody = query({
       .take(50);
     // A landmark proposal is filed by the report write, not asked from the drawer (D202): the
     // drawer's "you asked" line is about the lake, and a proposal must not stand in for it.
-    return rows
-      .filter((r) => r.kind !== 'name_landmark')
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .map((r) => ({
-        _id: r._id,
-        kind: r.kind,
-        status: r.status,
-        createdAt: r.createdAt,
-        ...(r.decidedAt !== undefined ? { decidedAt: r.decidedAt } : {}),
-        ...(r.decisionNote !== undefined ? { decisionNote: r.decisionNote } : {}),
-      }));
+    return (
+      rows
+        // Nor is a camera.
+        .filter((r) => r.kind !== 'name_landmark' && r.kind !== 'suggest_camera')
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map((r) => ({
+          _id: r._id,
+          kind: r.kind,
+          status: r.status,
+          createdAt: r.createdAt,
+          ...(r.decidedAt !== undefined ? { decidedAt: r.decidedAt } : {}),
+          ...(r.decisionNote !== undefined ? { decisionNote: r.decisionNote } : {}),
+        }))
+    );
   },
 });
 
@@ -574,6 +580,8 @@ export const openCountsForBody = query({
     const counts: Partial<Record<RequestKind, number>> = {};
     for (const kind of REQUEST_KINDS) {
       if (kind === 'admit') continue; // an admit has no body
+      // Two people's cameras are two questions: a count of them says nothing.
+      if (kind === 'suggest_camera') continue;
       const rows = await ctx.db
         .query('waterBodyRequests')
         .withIndex('by_water_body', (q) =>
@@ -590,6 +598,9 @@ export const openCountsForBody = query({
 });
 
 // ── Decide ─────────────────────────────────────────────────────────────────────────────────────
+
+/** A camera is approved by adding it (`lakeCamsAsks.approveSuggestion`): this hasn't its fields. */
+export const APPROVED_BY_ADDING = 'Open it in the Inbox to add the camera.';
 
 /**
  * Moderator: approve a request — and perform what it asks, through the verb that already exists.
@@ -625,6 +636,7 @@ export const approve = mutation({
     );
     if (request.status === 'retracted') throw new ConvexError(WITHDRAWN_BY_ASKER);
     if (request.status !== 'open') throw new ConvexError(DECIDED_REFUSAL);
+    if (request.kind === 'suggest_camera') throw new ConvexError(APPROVED_BY_ADDING);
     const now = Date.now();
     // Who may decide it (D289: an ask of their own, here or among those the answer closes) — before
     // the ask's own preconditions and the act, in the Inbox rule's order (B01-5d): a staffer who

@@ -2,10 +2,10 @@ import type { CameraPlacement } from '@skating/core';
 import fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { bearingOnScreen, wholeBearing } from '@/lib/mapHold';
 import { MASCOMA_POLYGON } from '../../body/frame/mascomaFixtures';
 import { placeFrame } from './placeFrame';
 import {
-  bearingOnScreen,
   facingOf,
   keepDraft,
   keptDraft,
@@ -15,7 +15,6 @@ import {
   previousOf,
   turnedTo,
   whatToSave,
-  wholeBearing,
   widenedTo,
   widthToEdge,
   withNew,
