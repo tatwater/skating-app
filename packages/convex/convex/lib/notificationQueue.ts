@@ -242,8 +242,8 @@ export function settleReadCost(trigger: NotificationTrigger): number {
   // (`dropInvitationBellRows`).
   const bell = trigger.kind === 'activity' && trigger.reminder === true ? INVITE_BELL_READ : 0;
   // Each flag, the stamp of the decision that closed it, and whether that was undone: the undo, whether that
-  // was undone in turn, and whether what it's about is down. Then the one the notice is for, once more.
-  const flags = trigger.kind === 'flag_resolved' ? 6 + 6 * (trigger.others?.length ?? 0) : 0;
+  // was undone in turn, and whether what it's about is down.
+  const flags = trigger.kind === 'flag_resolved' ? 5 + 6 * (trigger.others?.length ?? 0) : 0;
   // Each report or comment also reads back through its own decisions, for what its author was told.
   const told = trigger.kind === 'content_moderated' ? triggerCount(trigger) * TOLD_ROWS_READ : 0;
   return 1 + triggerCount(trigger) + flags + bell + told;
@@ -666,16 +666,17 @@ export async function settleTrigger(
     }
     case 'flag_resolved': {
       const standing: FlagDecision[] = [];
+      const saidBack = new Set<Id<'contentFlags'>>();
       for (const decided of flagDecisions(trigger)) {
         const flag = await ctx.db.get(decided.flagId);
         if (flag?.status === decided.resolution && !(await decisionUndone(ctx, flag))) {
           standing.push(decided);
+          if (flag.reason === 'its_back') saidBack.add(flag._id);
         }
       }
       if (standing.length === 0) return null;
       const { flagId, resolution } = flagsResolved(standing);
-      const stillOff =
-        resolution === 'dismissed' && (await ctx.db.get(flagId))?.reason === 'its_back';
+      const stillOff = resolution === 'dismissed' && saidBack.has(flagId);
       return { kind: 'flag_resolved', flagId, resolution, ...(stillOff && { stillOff }) };
     }
     case 'bounty_request': {
