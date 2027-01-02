@@ -182,12 +182,17 @@ async function authorFor(
   return author;
 }
 
+interface CardBay {
+  name: string;
+  ring: LngLat[] | null;
+}
+
 /** Per-query enrichment caches shared across a page of feed cards (body info + author attribution). */
 export interface FeedCardCaches {
   bodyInfo: Map<string, BodyInfo>;
   authors: Map<string, FeedAuthor>;
-  /** A named bay's ring at card scale, per bay id; `null` caches a bay that is gone (A10 §12.3). */
-  bayRings?: Map<string, LngLat[] | null>;
+  /** A named bay and its ring at card scale, per bay id; `null` caches a bay that is gone (A10 §12.3). */
+  bays?: Map<string, CardBay | null>;
   /** The viewer, for the put-in rule (Phase 04 #7): author and moderators see it regardless. */
   viewer?: Doc<'profiles'> | null;
   /** A put-in's display name, per put-in id; `null` caches one that is gone or hidden (B03 §11). */
@@ -304,6 +309,8 @@ export async function toFeedCard(
     isFavorite: isFavoriteReport(sets.favorites, r),
     ...(body.accessKind !== undefined ? { accessKind: body.accessKind } : {}),
     ...(await silhouetteFieldFor(ctx, r, body, caches)),
+    // After the silhouette, which has read the bay it shades.
+    ...bayNamesFor(r, caches),
     // The B03 card (§11): the readings at a glance, the start of the notes, the two tallies and the
     // put-in's name. The excerpt is author content and rides only because the card does — a card is
     // only ever built for a visible report, the same gate the full report sits behind.
@@ -428,21 +435,46 @@ async function silhouetteFor(
   const where = reportWhereSummary(r);
   if (where.sector !== undefined) out.sector = where.sector;
   if (where.subAreaId !== undefined) {
-    if (!caches.bayRings) caches.bayRings = new Map();
-    const bayRings = caches.bayRings;
-    let ring = bayRings.get(where.subAreaId);
-    if (ring === undefined) {
+    caches.bays ??= new Map();
+    const bays = caches.bays;
+    let shaded = bays.get(where.subAreaId);
+    if (shaded === undefined) {
       const bayId = ctx.db.normalizeId('waterBodySubAreas', where.subAreaId);
       const bay = bayId ? await ctx.db.get(bayId) : null;
-      ring =
+      shaded =
         bay && bay.removedAt === undefined
-          ? (silhouetteRings(bay.polygon as never).rings[0] ?? null)
+          ? { name: bay.name, ring: silhouetteRings(bay.polygon as never).rings[0] ?? null }
           : null;
-      bayRings.set(where.subAreaId, ring);
+      bays.set(where.subAreaId, shaded);
     }
-    if (ring) out.bayRing = ring;
+    if (shaded?.ring) out.bayRing = shaded.ring;
   }
   return out;
+}
+
+/**
+ * `{ bayNames }`: the bays its sightings name that are known without another read. That's the one the
+ * silhouette has just shaded, so the card's words name what its map shades, and the report's own, stamped
+ * on it with their names. Another is still "part of the lake" (`describeSightingPlace`).
+ */
+function bayNamesFor(
+  r: Doc<'reports'>,
+  caches: FeedCardCaches,
+): { bayNames?: Record<string, string> } {
+  const stamped = new Map<string, string | undefined>(
+    (r.subAreaIds ?? []).map((id, i) => [id, r.subAreaNames?.[i]]),
+  );
+  if (r.subAreaId !== undefined) stamped.set(r.subAreaId, r.subAreaName);
+  const shaded = reportWhereSummary(r).subAreaId;
+  const names: Record<string, string> = {};
+  for (const { where } of sightingsOf(r)) {
+    const id = where?.subAreaId;
+    if (id === undefined) continue;
+    const read = id === shaded ? caches.bays?.get(id) : undefined;
+    const name = read === undefined ? stamped.get(id) : read?.name;
+    if (name !== undefined) names[id] = name;
+  }
+  return Object.keys(names).length > 0 ? { bayNames: names } : {};
 }
 
 /**
@@ -506,7 +538,7 @@ export async function loadFeedViewer(ctx: QueryCtx, rawFilters: unknown): Promis
     home: origin,
     filters: withUsableRadius(sanitizeFeedFilters(rawFilters), origin),
     now,
-    caches: { bodyInfo: new Map(), authors: new Map(), bayRings: new Map(), viewer },
+    caches: { bodyInfo: new Map(), authors: new Map(), bays: new Map(), viewer },
     weatherCaches: { bayCells: new Map(), digests: new Map() },
     ...(asksLeftOut(rawFilters) ? { leftOut: [] } : {}),
     bayNames: new Map(),

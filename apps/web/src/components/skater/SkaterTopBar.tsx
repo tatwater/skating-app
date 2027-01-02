@@ -9,8 +9,7 @@ import { activeTopLevel } from './chrome';
 import { GlobalSearch } from './GlobalSearch';
 import { NotificationsMenu } from './NotificationsMenu';
 import { SkaterTopBarView } from './SkaterTopBarView';
-import { useNewReportHere } from './sheet/newReportHere';
-import { reportSheetLinkState } from './sheet/sheetHostModel';
+import { useNewReportHere, useOpenNewReport } from './sheet/newReportHere';
 
 /**
  * The skater top bar, wired: the lit link follows the route, New report opens the sheet over the
@@ -23,6 +22,7 @@ export function SkaterTopBar() {
   const location = useRouterState({ select: (s) => s.location });
   const { pathname, searchStr } = location;
   const newReportHref = useNewReportHere(pathname, searchStr);
+  const openNewReport = useOpenNewReport();
 
   // A new page (not a new query on the same one) leaves no overlay hanging over it.
   const lastPath = useRef(pathname);
@@ -38,8 +38,7 @@ export function SkaterTopBar() {
       onNavigate={(href) => router.history.push(href)}
       onNewReport={() => {
         // The door records itself, and says so in the state so the sheet's host doesn't count it again.
-        capture('report_sheet_opened', { entry: 'top_bar' });
-        router.history.push(newReportHref, reportSheetLinkState());
+        if (openNewReport(newReportHref)) capture('report_sheet_opened', { entry: 'top_bar' });
       }}
       search={<GlobalSearch />}
       notifications={<NotificationsMenu />}

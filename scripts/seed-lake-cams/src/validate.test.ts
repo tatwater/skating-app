@@ -19,7 +19,7 @@ describe('the launch list', () => {
   });
   test('is the 56 cameras of the plan, and the 36 kept for staff', () => {
     const count = (s: Camera['standing']) => list.cameras.filter((c) => c.standing === s).length;
-    expect([count('show'), count('link'), count('off')]).toEqual([37, 6, 13]);
+    expect([count('show'), count('link'), count('off')]).toEqual([34, 9, 13]);
     expect(list.notGoingIn.reduce((n, row) => n + row.covers, 0)).toBe(36);
   });
   test('gives one point for each lake, so a lake never resolves two ways', () => {
@@ -43,6 +43,10 @@ describe('the launch list', () => {
     const directions = list.cameras.filter((c) => c.direction?.source === 'published');
     expect(directions.map((c) => c.key)).toEqual(['rich-lake-goodnow-mountain']);
   });
+  test('asks nothing of a server whose check page we got in place of a picture', () => {
+    const asked = list.cameras.filter((c) => c.source.type === 'picture');
+    expect(JSON.stringify(asked.map((c) => c.source))).not.toMatch(/trcwebcams|lakemoreyresort/);
+  });
   test('holds no database id', () => {
     expect(JSON.stringify(list)).not.toMatch(/"_id"|waterBodyId/);
   });
@@ -51,7 +55,7 @@ describe('the launch list', () => {
 const YT = 'island-pond';
 const ROAD = 'champlain-us2-milton';
 const USGS = 'champlain-port-henry';
-const PICTURE = 'morey-resort';
+const PICTURE = 'stillwater-reservoir';
 const LINK = 'champlain-point-bay-marina';
 const HOME = 'west-pond-ebeemee';
 const bad = (value: unknown) => value as never;
@@ -236,7 +240,7 @@ describe('each rule', () => {
     ],
     [
       'a refused picture, even when off',
-      'schoodic-north-end',
+      'rich-lake-goodnow-mountain',
       (c) => {
         c.permission.basis = 'ownerForbids';
       },

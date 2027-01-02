@@ -19,9 +19,17 @@ vi.mock('@/lib/analytics', async (load) => ({
   useAnalytics: () => ({ capture: vi.fn() }),
 }));
 
+import { HazardLink } from './HazardLink';
 import { InsetCard, PanelColumn } from './InsetCard';
 import { PanelDrawer, PanelDrawerHost } from './PanelDrawer';
-import { panelTriggerProps, pinLinkState, useClosePanel, usePanelDoor } from './panelNavigation';
+import {
+  panelLinkState,
+  panelTriggerProps,
+  pinLinkState,
+  useClosePanel,
+  usePanelDoor,
+  useReportBehind,
+} from './panelNavigation';
 import { polyfillAnimate } from './panelTestMocks';
 import { ReportPictureView } from './ReportPicture';
 
@@ -60,6 +68,12 @@ function Latest() {
             <Link to="/u/$username" params={{ username: 'noreen' }}>
               Noreen
             </Link>
+            <HazardLink hazardId="h1" attr="a">
+              Pressure ridge
+            </HazardLink>
+            <HazardLink hazardId="h2" attr="a">
+              Open water
+            </HazardLink>
           </PanelDrawer>
         ) : undefined
       }
@@ -111,10 +125,14 @@ function Card() {
   // A hazard on this lake is in whatever bay the card was opened from (`useBayBehind`).
   const lake = pathname === '/hazard/h3' ? { bodyId: 'w2' } : (behind ?? LAKE);
   const close = useClosePanel(lake, behind);
+  const report = useReportBehind();
   return (
-    <button type="button" onClick={close}>
-      Close {pathname}
-    </button>
+    <>
+      <button type="button" onClick={close}>
+        Close {pathname}
+      </button>
+      <p>Back to {report ?? 'the lake'}</p>
+    </>
   );
 }
 
@@ -184,6 +202,39 @@ it('a pin pressed over a linked card has no lake’s page to go back to, and ope
   await press('Close /hazard/h2');
   await screen.findByText('The lake');
   await waitFor(() => expect(router.state.location.href).toBe('/water/w1'));
+});
+
+it('a pin’s card pressed over a report closes to the report, and that to the lake, as it was', async () => {
+  const router = open(['/', '/water/w1?tab=reports']);
+  await screen.findByText('The lake');
+  router.history.push('/report/r1', panelLinkState('water_body', LAKE) as never);
+  await screen.findByText('The full map');
+  const { key } = router.state.location.state;
+  for (const pins of [['Pin 1'], ['Pin 1', 'Pin 2']]) {
+    for (const pin of pins) {
+      await press(pin);
+      await screen.findByRole('button', { name: `Close /hazard/h${pin.at(-1)}` });
+      expect(screen.getByText('Back to the report')).toBeInTheDocument();
+    }
+    await press(`Close /hazard/h${pins.at(-1)?.at(-1)}`);
+    await screen.findByText('The full map');
+    expect(router.state.location.state.key).toBe(key);
+  }
+  router.history.back();
+  await screen.findByText('The lake');
+  expect(router.state.location.href).toBe('/water/w1?tab=reports');
+});
+
+it('a hazard opened from a report over Latest closes to it there, with focus on the link pressed', async () => {
+  polyfillAnimate();
+  const router = open(['/latest', '/latest?report=r1']);
+  const row = () => screen.findByRole('link', { name: 'Open water' });
+  fireEvent.click(await row());
+  await screen.findByText('Back to the report');
+  await press('Close /hazard/h2');
+  const again = await row();
+  expect(router.state.location.href).toBe('/latest?report=r1');
+  await waitFor(() => expect(again).toHaveFocus());
 });
 
 it('Back from a report’s full map has focus on the picture that led to it, and only then', async () => {

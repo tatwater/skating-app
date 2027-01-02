@@ -50,7 +50,8 @@ export type CameraSource =
 
 /**
  * - `writtenTerms`: terms that allow it.
- * - `nothingForbids`: we looked and found nothing either way.
+ * - `nothingForbids`: we looked and found nothing either way. A link has this too when it's a filter on the
+ *   way, and not its owner, that stops us: staff read `linkOnly` as "we may only link to it".
  * - `linkOnly`: nothing forbids it, but there is nothing of theirs we can show.
  * - `ownerForbids`: the owner, or its video host, says no. Only ever a link.
  */

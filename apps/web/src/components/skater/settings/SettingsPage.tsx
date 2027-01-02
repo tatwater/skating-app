@@ -32,6 +32,7 @@ import { Skeleton } from '../../kit/skeleton';
 import { toast } from '../../kit/toast';
 import { useAnalyticsAnswer } from '../analytics/useAnalyticsAnswer';
 import { readConsentRefusal, toastSaveRefusal } from '../onboarding/consentRefusal';
+import { useOpenReportSheet } from '../sheet/newReportHere';
 import { toastSupportRefusal } from '../supportRefusal';
 import { useUnsentWords } from '../unsentWords';
 import { AccountSection, type StravaState } from './AccountSection';
@@ -90,6 +91,7 @@ export function SettingsPage({
 }) {
   const profile = useCurrentProfile();
   const guard = useGuardedSignOut();
+  const openSheet = useOpenReportSheet();
   const leaving = isLeaving(profile);
   // Whatever section the Strava callback lands on, what it said is a toast.
   useStravaCallbackToast();
@@ -121,7 +123,7 @@ export function SettingsPage({
         {...guard.dialog}
         onOpenDraft={(draft) => {
           guard.dialog.onOpenChange(false);
-          onNavigate(
+          openSheet(
             `/settings${shown === null ? '' : `/${shown}`}?${new URLSearchParams({ post: draft.post })}`,
           );
         }}

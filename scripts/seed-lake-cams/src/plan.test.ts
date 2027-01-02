@@ -22,7 +22,7 @@ describe('planLoad', () => {
 
   test('adds what has a lake and what is kept for staff, and holds the rest', () => {
     expect(describePlan(first)).toEqual([
-      '62 to add: 37 to show, 5 links, 13 off, 7 for staff only',
+      '62 to add: 34 to show, 8 links, 13 off, 7 for staff only',
       '0 already there, left alone',
       '0 deleted by staff, not brought back',
       '2 held',
@@ -50,9 +50,9 @@ describe('planLoad', () => {
   test('leaves a camera staff added by hand alone, known by its source', () => {
     const plan = planLoad(list, everyLake, {
       ...nothing,
-      here: [{ sourceKey: 'lakemoreyresort.com/upload/webcam/image.jpg' }, {}],
+      here: [{ sourceKey: 'oldforge.net/stillwater/webcam.jpg' }, {}],
     });
-    expect(plan.there).toEqual(['morey-resort']);
+    expect(plan.there).toEqual(['stillwater-reservoir']);
   });
 
   test('knows a camera whose lake is gone, and holds one whose lake was never there', () => {

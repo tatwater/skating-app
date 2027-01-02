@@ -41,6 +41,8 @@ describe('SkaterTopBar', () => {
     expect(fakes.capture).toHaveBeenCalledWith('report_sheet_opened', { entry: 'top_bar' });
     expect(fakes.push).toHaveBeenCalledWith('/water/w1?tab=weather&post=new', {
       reportSheetEntryRecorded: true,
+      // Closed, it's the step back to the page under it.
+      reportSheetOverPage: true,
     });
   });
 
@@ -51,6 +53,7 @@ describe('SkaterTopBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New report' }));
     expect(fakes.push).toHaveBeenLastCalledWith('/water/w1?post=new&postBody=w1', {
       reportSheetEntryRecorded: true,
+      reportSheetOverPage: true,
     });
     fakes.location = { pathname: '/latest', searchStr: '' };
     rerender(<SkaterTopBar />);
