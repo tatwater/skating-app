@@ -156,6 +156,11 @@ describe('diffMapSpec / applyMapSpecOps', () => {
     const lake = lakeMapSpec('m');
     const panel = panelMapSpec('m', { hazardId: 'h' });
     expect(diffMapSpec(lake, panel).some((op) => op.kind === 'fit')).toBe(false);
+    // The same lake chosen by name again is to be framed again; not for the page losing track of the choice.
+    const picked = (at?: number) => lakeMapSpec('m', undefined, null, undefined, at);
+    expect(picked(2).fit).toEqual({ kind: 'body', bodyId: 'm', chosen: 2 });
+    expect(diffMapSpec(picked(1), picked(2))).toEqual([{ kind: 'fit', fit: picked(2).fit }]);
+    expect(diffMapSpec(picked(2), picked(2))).toEqual([]);
     expect(diffMapSpec(lake, lakeMapSpec('n'))).toContainEqual({
       kind: 'fit',
       fit: { kind: 'body', bodyId: 'n' },

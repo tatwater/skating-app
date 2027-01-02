@@ -39,6 +39,7 @@ import { MapFloatContext } from '../map/MapFloat';
 import { useBountyLakeId, useHazardLakeId, useReportLakeId } from '../panels/panelLake';
 import { LakeBehind } from './LakeBehind';
 import { LakePage } from './LakePage';
+import { chosenState } from './lakeNav';
 import { lakeSearchSchema } from './lakeSearch';
 import { resetWaterBodyOpenSource } from './openSource';
 
@@ -413,6 +414,19 @@ describe('a bay (1.10) and an inactive lake (1.13)', () => {
       bodyId: 'mascoma',
       subAreaId: 'bay1',
     });
+  });
+
+  it('tells the map when the lake was picked by name, and nothing of the kind otherwise', () => {
+    const fit = { kind: 'body', bodyId: 'mascoma' };
+    const { rerender } = renderLake();
+    expect(useSkaterMapStore.getState().specs.view?.fit).toEqual(fit);
+    fakes.location = { ...fakes.location, ...{ state: chosenState(7) } };
+    rerender(<LakePage id="mascoma" search={lakeSearchSchema.parse({})} />);
+    expect(useSkaterMapStore.getState().specs.view?.fit).toEqual({ ...fit, chosen: 7 });
+    // History keeps what it's given, and it may not have been given by us.
+    fakes.location = { ...fakes.location, ...{ state: { lakeChosen: 'x' } } };
+    rerender(<LakePage id="mascoma" search={lakeSearchSchema.parse({ tab: 'reports' })} />);
+    expect(useSkaterMapStore.getState().specs.view?.fit).toEqual(fit);
   });
 
   it('shades the bay on the map before the bays are read, as it was left', () => {
