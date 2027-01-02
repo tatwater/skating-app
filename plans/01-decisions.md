@@ -19181,6 +19181,7 @@ import refuses one, and takes off the ones already loaded, as it does a closed l
 **Decided (founder, 2027-01-02).** An island whose only link is a ferry across the same lake the launch is on counts as having no access:
 when there's ice to skate on, that ferry isn't crossing it. That's Frye Island on Sebago Lake, and 7 launches.
 
-- **A launch on a pond on the island keeps it, if a ferry lands there.** The pond can be frozen while the ferry still runs.
+- **A launch on a pond on the island keeps it, if a ferry lands there.** The pond can be frozen while the ferry still runs. One that only
+  passes the island doesn't land there, however close it comes.
 
 **Related:** D788, [`phase-B03`](./phases/B03-skater-web.md) §8.76.

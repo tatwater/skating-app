@@ -48,7 +48,7 @@ export const BRIDGE_MAY_BE_MISSING_M = 50;
  */
 export const SMALLEST_ISLAND_SQ_M = 500;
 
-/** How near an island a ferry's line ends, when it is that island's ferry. */
+/** How near an island a ferry stops, when it is that island's ferry. */
 const FERRY_LANDS_WITHIN_M = 150;
 
 /**
@@ -253,12 +253,21 @@ export interface IslandVerdict {
  * frozen. One to an island with its own pond still is, for that pond.
  */
 export function judgeIslandLaunches(
+  /** This run's features, which may be one state's: a named launch that isn't among them isn't cut off. */
+  features: readonly AccessFeature[],
   landings: readonly Landing[],
   ways: readonly LinkWay[],
   /** Whether we hold this place's roads: is it in one of our states? */
   covered: (point: LatLng) => boolean,
 ): IslandVerdict {
-  const verdict: IslandVerdict = { cutOff: new Set(CUT_OFF_BY_NAME.keys()), unsure: [] };
+  const named = features.filter(
+    (f) => f.kind === 'put_in' && f.refused === undefined && CUT_OFF_BY_NAME.has(f.externalId),
+  );
+  const verdict: IslandVerdict = {
+    cutOff: new Set(named.map((f) => f.externalId)),
+    unsure: [],
+  };
+  const stops = ferryStops(ways);
   const joinedOn = new Map<IslandLake, ReadonlySet<number>>();
   for (const { launch, lake, at } of landings) {
     let joined = joinedOn.get(lake);
@@ -279,25 +288,47 @@ export function judgeIslandLaunches(
       continue;
     }
     const onThisLake = islands.some((i) => launchReaches(launch, i.ring, AT_SHORE_M));
-    if (!onThisLake && islands.some((i) => hasFerry(i, ways))) continue;
+    if (!onThisLake && islands.some((i) => hasFerry(i, ways, stops))) continue;
     verdict.cutOff.add(externalId);
   }
   return verdict;
 }
 
-function hasFerry(island: IslandLake['islands'][number], ways: readonly LinkWay[]): boolean {
-  const near = expandBBox(island.box, FERRY_LANDS_WITHIN_M);
-  return ways.some(
-    (way) =>
-      way.kind === 'ferry' &&
-      bboxIntersects(near, way.box) &&
-      way.coords.some((c) => {
-        const corner = cornerOf(c);
-        return (
-          pointInPolygon(corner, island.ring) ||
-          distanceToShorelineMeters(corner, island.ring) <= FERRY_LANDS_WITHIN_M
-        );
-      }),
+/**
+ * Where the ferries stop: each end of a line, and a point partway along that a pier or a road shares,
+ * which is how one line with several stops is drawn. An end out on the water in the middle of another
+ * line is where a route forks off it (Winnipesaukee's cruises do), and nobody gets off there.
+ */
+function ferryStops(ways: readonly LinkWay[]): Position[] {
+  const walked = new Set<string>();
+  const partway = new Set<string>();
+  for (const { kind, coords } of ways)
+    for (const c of kind === 'way' ? coords : coords.slice(1, -1))
+      (kind === 'way' ? walked : partway).add(pointKey(c));
+  return ways.flatMap(({ kind, coords }) =>
+    kind === 'way'
+      ? []
+      : coords.filter((c, i) => {
+          const isEnd = i === 0 || i === coords.length - 1;
+          return walked.has(pointKey(c)) || (isEnd && !partway.has(pointKey(c)));
+        }),
+  );
+}
+
+/** Does a ferry land on the island: stop beside it, or have any of its line on it? One that only passes doesn't. */
+function hasFerry(
+  island: IslandLake['islands'][number],
+  ways: readonly LinkWay[],
+  stops: readonly Position[],
+): boolean {
+  const onIt = (c: Position) => pointInPolygon(cornerOf(c), island.ring);
+  return (
+    stops.some(
+      (c) => distanceToShorelineMeters(cornerOf(c), island.ring) <= FERRY_LANDS_WITHIN_M,
+    ) ||
+    ways.some(
+      (way) => way.kind === 'ferry' && bboxIntersects(island.box, way.box) && way.coords.some(onIt),
+    )
   );
 }
 

@@ -4311,6 +4311,8 @@ share a point are one way through, and an island they join to the shore, itself 
   island here. The smallest with a launch of its own on a lake we list is about 900 m².
 - **A launch within 30 m of the mainland is the mainland's**, whatever island it's also near.
 - **A way drawn partway across the water leads nowhere**, as a path along a dock does.
+- **A ferry's line can pass an island, or fork beside one.** It lands where it ends, where it has a point on the island, or where it shares a
+  point with a pier or a road partway along. Winnipesaukee's cruises fork out on the water, and that end is no stop. No launch today turns on this.
 - **Québec's and Ontario's roads aren't in our extracts**, so an island there looks cut off whether or not it is.
 
 **What it does to the others' names (§8.73).** Nothing has to be worked out again: no name or group of launches is stored, so the next read

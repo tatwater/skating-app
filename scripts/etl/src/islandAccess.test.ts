@@ -56,16 +56,15 @@ const ISLAND = square(0, 0, 100);
 const ON_IT = launch(at(95, 0));
 const everywhere = () => true;
 
-/** What the rule says of the launches, `CUT_OFF_BY_NAME` aside. */
+/** What the rule says of the launches, which are all this run has. */
 function judge(
   launches: AccessFeature[],
   lakes: ReturnType<typeof water>,
   ways: LinkWay[] = [],
   covered: (p: LatLng) => boolean = everywhere,
 ) {
-  const verdict = judgeIslandLaunches(landingsOnIslands(launches, lakes), ways, covered);
-  const cutOff = [...verdict.cutOff].filter((id) => !CUT_OFF_BY_NAME.has(id));
-  return { cutOff, unsure: verdict.unsure };
+  const verdict = judgeIslandLaunches(launches, landingsOnIslands(launches, lakes), ways, covered);
+  return { cutOff: [...verdict.cutOff], unsure: verdict.unsure };
 }
 const GONE = { cutOff: ['way/launch'], unsure: [] };
 const STAYS = { cutOff: [], unsure: [] };
@@ -212,6 +211,34 @@ describe('a launch on an island in a lake', () => {
   });
 });
 
+describe('a ferry to an island with a pond of its own', () => {
+  const big = water(square(0, 0, 400));
+  const onPond = launch(at(0, 0));
+  const ferry = (...coords: Position[]) => way(coords, { route: 'ferry' });
+
+  it('is no way there when it only goes by, however close', () => {
+    const passes = ferry(pos(-900, 440), pos(0, 420), pos(900, 440));
+    expect(judge([onPond], big, [passes])).toEqual(GONE);
+  });
+
+  it('is one where the line stops partway along: at a pier’s point, or on the island', () => {
+    const line = ferry(pos(-900, 440), pos(0, 420), pos(900, 440));
+    const pier = way([pos(0, 390), pos(0, 420)], { man_made: 'pier' });
+    expect(judge([onPond], big, [line, pier])).toEqual(STAYS);
+    expect(judge([onPond], big, [ferry(pos(-900, 440), pos(0, 395), pos(900, 440))])).toEqual(
+      STAYS,
+    );
+  });
+
+  it('is no way there where another line forks off it out on the water, and is at a shared dock', () => {
+    const fork = pos(0, 450);
+    const main = ferry(pos(-900, 600), fork, pos(900, 600));
+    const branch = ferry(fork, pos(0, 950));
+    expect(judge([onPond], big, [main, branch])).toEqual(GONE);
+    expect(judge([onPond], big, [ferry(pos(-900, 600), fork), branch])).toEqual(STAYS);
+  });
+});
+
 describe('what is left alone', () => {
   it('a launch on the mainland, and one within reach of it beside an island', () => {
     expect(judge([launch(at(1_010, 0))], water(ISLAND))).toEqual(STAYS);
@@ -251,17 +278,15 @@ describe('what is left alone', () => {
 });
 
 describe('refusing them', () => {
-  it('takes the named ones whatever the rule says, and only those', () => {
-    const named = launch(at(860, 0), { externalId: 'way/250816265' });
+  it('takes a named one whatever the rule says, where this run has it', () => {
     const lake = water(square(900, 0, 55));
-    const verdict = judgeIslandLaunches(landingsOnIslands([named], lake), [], everywhere);
-    expect([...verdict.cutOff].sort()).toEqual([
-      'way/250816265',
-      'way/250816266',
-      'way/436775475',
-      'way/436775476',
-    ]);
-    expect(verdict.unsure).toEqual([]);
+    const unsure = launch(at(860, 0));
+    const named = { ...unsure, externalId: 'way/250816265' };
+    expect(judge([named], lake)).toEqual({ cutOff: ['way/250816265'], unsure: [] });
+    // Named, and this run has none of them (one state's), or its tags refuse it already: not counted.
+    expect(CUT_OFF_BY_NAME.size).toBe(4);
+    expect(judge([unsure], lake).cutOff).toEqual([]);
+    expect(judge([{ ...named, refused: 'closed' }], lake).cutOff).toEqual([]);
   });
 
   it('marks a launch, drops its outline, and touches nothing else', () => {

@@ -353,7 +353,7 @@ async function refuseOnIslands(
   if (landings.length > 0 && ways.length === 0) {
     throw new Error('no roads were read around the islands; run again with --refresh');
   }
-  const verdict = judgeIslandLaunches(landings, ways, (point) =>
+  const verdict = judgeIslandLaunches(features, landings, ways, (point) =>
     outlines.some((outline) => pointInPolygon(point, outline)),
   );
   log(
