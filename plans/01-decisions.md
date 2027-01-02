@@ -18856,3 +18856,27 @@ to "Still true / Not any more", as cautions and notes ask. "Gate locked", "Road 
   the map, hazards too.
 
 **Related:** D745, [`phase-B03`](./phases/B03-skater-web.md) §8.65.
+
+---
+
+## D759 — Back from a report just posted is the page it was posted from, and a photo's number is never under another mark (B03; extends D690, D754)
+
+**Decided (2027-01-02, the builder's call, with the founder to confirm):** four faults that were left over from D754, or seen
+beside it.
+
+- **A report that's been posted takes its form's place in the history.** Back from it is the page that was under the form, as
+  it was: the lake, the report over Latest, Explore. It was the form again, empty. A form opened by its address leaves the page under it
+  there, and so does an edit opened that way.
+- **A lake's sheet on a phone keeps its height,** as a report's card does, when somebody comes back to it from a report, its
+  cameras or its imagery. Opened afresh, a lake is at half, over its map (D652).
+- ***Open the draft*, asked as you sign out, opens it over Explore** from a page that has no report form, like About, as
+  *New report* does from there.
+- **On a report's small map, every photo's number can be read.** Photos that would hide one another share a pin with each
+  number on it ("2, 3", "1–3"). One whose spot is under a hazard or a reading has its number beside it, on a stem from a dot
+  on the very spot. Hazards and readings stay put and on top: a number moves for them, and never the other way. It's what D691 has for the
+  readings' letters.
+
+**The other way for the photos:** one number on top with the rest behind it, as it was. It's quieter, and the report then has photos
+whose place nobody can find.
+
+**Related:** D652, D690, D691, D754, [`phase-B03`](./phases/B03-skater-web.md) §8.67.
