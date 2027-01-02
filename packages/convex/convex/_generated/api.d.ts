@@ -133,6 +133,7 @@ import type * as lib_authorDeletion from "../lib/authorDeletion.js";
 import type * as lib_authorView from "../lib/authorView.js";
 import type * as lib_autoFlag from "../lib/autoFlag.js";
 import type * as lib_bayHolders from "../lib/bayHolders.js";
+import type * as lib_bayScope from "../lib/bayScope.js";
 import type * as lib_bodies from "../lib/bodies.js";
 import type * as lib_bodyGeo from "../lib/bodyGeo.js";
 import type * as lib_bodyLibrary from "../lib/bodyLibrary.js";
@@ -583,6 +584,7 @@ declare const fullApi: ApiFromModules<{
   "lib/authorView": typeof lib_authorView;
   "lib/autoFlag": typeof lib_autoFlag;
   "lib/bayHolders": typeof lib_bayHolders;
+  "lib/bayScope": typeof lib_bayScope;
   "lib/bodies": typeof lib_bodies;
   "lib/bodyGeo": typeof lib_bodyGeo;
   "lib/bodyLibrary": typeof lib_bodyLibrary;
