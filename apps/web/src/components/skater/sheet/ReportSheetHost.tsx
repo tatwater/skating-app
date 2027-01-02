@@ -1,7 +1,13 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { type PostSheet, postCreateSent, sectionsFilled } from '@skating/core';
-import { useBlocker, useNavigate, useRouterState } from '@tanstack/react-router';
+import {
+  useBlocker,
+  useCanGoBack,
+  useNavigate,
+  useRouter,
+  useRouterState,
+} from '@tanstack/react-router';
 import { useConvex, useConvexAuth, useQuery } from 'convex/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
@@ -38,6 +44,7 @@ import { type SkaterRootSearch, skaterRootSearchSchema } from '@/lib/skaterSearc
 import { useConnection } from '@/lib/useConnection';
 import { cn } from '@/lib/utils';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
+import { CLOSING_MS } from '../panels/panelNavigation';
 import { type DraftAnswer, DraftQuestion } from './DraftQuestion';
 import { KeepDraftDialog } from './KeepDraftDialog';
 import { LeaveDialog, ReportSheet } from './ReportSheet';
@@ -48,6 +55,7 @@ import {
   doorKey,
   draftIsElsewhere,
   entryRecorded,
+  isOverPage,
   lakelessSearch,
   leaveAsks,
   parseAbandonMarker,
@@ -84,7 +92,8 @@ const LOOKUP_MS = 3000;
  * - **A lake the draft isn't about asks first** (`draftIsElsewhere`): a draft someone has begun is
  *   never dropped for a new door, and never opened as if it were about the lake on screen either.
  * - **Closing removes the params** (`replace`), never `history.back()` — a deep link has nothing to
- *   go back to. Cancel throws the draft away.
+ *   go back to. Only a sheet that was opened over the page just behind it closes by that step
+ *   (`isOverPage`): *Edit report*, which saves to where it was opened too. Cancel throws the draft away.
  * - **Closing asks** what to do with a new report that has something in it: keep it here, throw it
  *   away, or go on writing (`KeepDraftDialog`). With nothing to keep it in (an edit, or a browser that
  *   wouldn't store it) it asks whether to lose it (`LeaveDialog`). The browser's Back and any link
@@ -99,6 +108,8 @@ export function ReportSheetHost() {
 
 function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   const navigate = useNavigate();
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
   const convex = useConvex();
   const { isAuthenticated } = useConvexAuth();
   const profile = useQuery(api.profiles.current, isAuthenticated ? {} : 'skip');
@@ -144,6 +155,18 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   if (firstDoor.current === null) firstDoor.current = key;
 
   // ── Closing ───────────────────────────────────────────────────────────────────────────────────
+  const overPage = canGoBack && isOverPage(navState);
+  /** When it last asked to step back: a second press before the browser has would be a page further. */
+  const steppedAt = useRef(Number.NEGATIVE_INFINITY);
+  const stepBack = useCallback(
+    (settled: boolean) => {
+      const now = Date.now();
+      if (now - steppedAt.current < CLOSING_MS) return;
+      steppedAt.current = now;
+      router.history.back({ ignoreBlocker: settled });
+    },
+    [router],
+  );
   /**
    * Remove the sheet's params. `settled`: the author already answered the leave question (Cancel's
    * own dialog) or the sheet just went out — so the blocker is skipped. It has to be: the blocker
@@ -152,6 +175,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
    */
   const leaveTo = useCallback(
     (settled: boolean) => {
+      if (overPage) return stepBack(settled);
       void navigate({
         to: '.',
         search: (prev: Record<string, unknown>) => closedSearch(prev),
@@ -159,7 +183,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         ...(settled ? { ignoreBlocker: true } : {}),
       } as never);
     },
-    [navigate],
+    [navigate, overPage, stepBack],
   );
   const close = useCallback(() => leaveTo(false), [leaveTo]);
   // *Save it for later* is Close with its question answered: the draft stays, and it says where. When
@@ -199,9 +223,10 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       // A Post that went out has closed itself already, and what's stored by now may be another's.
       if (getSheet() !== null) setSheet(null);
       // Posted or saved: nothing is left to lose, whatever the last render's blocker still holds.
+      if (editing && overPage) return stepBack(true);
       void navigate({ to: '/report/$id', params: { id: reportId }, ignoreBlocker: true });
     },
-    [navigate],
+    [navigate, overPage, stepBack],
   );
 
   // ── Back, with something open over the sheet ───────────────────────────────────────────────────
@@ -338,9 +363,15 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     return () => window.removeEventListener('beforeunload', ask);
   }, [filesOnTheWay]);
 
+  // It has stepped back, or been asked about instead: the next press of Close is a new one.
+  const held = blocker.status === 'blocked';
+  useEffect(() => {
+    if (held || !open) steppedAt.current = Number.NEGATIVE_INFINITY;
+  }, [held, open]);
+
   // A Back or a link while Cancel's question is up: held (leaving would lose the draft) but not asked
   // again — the question already up is the one that answers it.
-  const heldUnderCancel = blocker.status === 'blocked' && sheetAsking;
+  const heldUnderCancel = held && sheetAsking;
   useEffect(() => {
     if (heldUnderCancel) blocker.reset?.();
   }, [heldUnderCancel, blocker]);

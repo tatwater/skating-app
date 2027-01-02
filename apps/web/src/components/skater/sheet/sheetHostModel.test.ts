@@ -6,8 +6,10 @@ import {
   doorKey,
   draftIsElsewhere,
   entryRecorded,
+  isOverPage,
   lakelessSearch,
   leaveAsks,
+  overPageState,
   parseAbandonMarker,
   postRedirectSearch,
   reportPinsOut,
@@ -128,6 +130,14 @@ describe('navigation state', () => {
     expect(entryRecorded(null)).toBe(false);
     expect(entryRecorded({ reportSheetEntryRecorded: 'yes' })).toBe(false);
   });
+});
+
+it('a sheet over its page says so beside what the page’s own state has, and nothing else does', () => {
+  const page = { panelSource: 'latest' };
+  expect(overPageState(page)).toMatchObject(page);
+  expect(isOverPage(overPageState(page))).toBe(true);
+  for (const state of [page, {}, null, undefined, { reportSheetOverPage: 'yes' }])
+    expect(isOverPage(state)).toBe(false);
 });
 
 describe('sheetOpenEntry', () => {

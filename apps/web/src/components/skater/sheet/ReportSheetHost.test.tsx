@@ -13,6 +13,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useRouterState,
 } from '@tanstack/react-router';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,6 +43,8 @@ import {
 } from '@/lib/sheetStore.fixtures';
 import { skaterRootSearchSchema } from '@/lib/skaterSearch';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
+import { OwnActions } from '../panels/OwnActions';
+import { panelLinkState } from '../panels/panelNavigation';
 import { SENT_LEAVE_WORDS } from './LeaveQuestion';
 import { ReportSheetHost } from './ReportSheetHost';
 import { SHEET_FRAME } from './sheetFrame';
@@ -75,8 +78,14 @@ vi.mock('@/lib/sheetStore', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/sheetStore')>()),
   useSheetPhotosNotKept: () => h.photosNotKept,
 }));
-vi.mock('@/lib/analytics', () => ({ useAnalytics: () => ({ capture: h.capture }) }));
-vi.mock('@/lib/useConnection', () => ({ useConnection: () => ({ status: h.status }) }));
+vi.mock('@/lib/analytics', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/analytics')>()),
+  useAnalytics: () => ({ capture: h.capture }),
+}));
+vi.mock('@/lib/useConnection', () => ({
+  useConnection: () => ({ status: h.status }),
+  useBrowserOnline: () => true,
+}));
 vi.mock('@/lib/limitToast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/limitToast')>()),
   toastRefusal: (...args: unknown[]) => h.toastRefusal(...args),
@@ -96,6 +105,7 @@ vi.mock('convex/react', async () => {
       ),
     useQuery: (_ref: unknown, args: unknown) =>
       args === 'skip' ? undefined : { showPutInDefault: true },
+    useMutation: () => async () => null,
   };
 });
 vi.mock('@/lib/sheetDoors', async (importOriginal) => ({
@@ -170,6 +180,19 @@ function browserAt(url: string) {
   return createBrowserHistory();
 }
 
+/** A report open on the page, its author's own, with the way to edit it. */
+function OwnReport() {
+  const report = useRouterState({
+    select: (s) => (s.location.search as { report?: string }).report,
+  });
+  return (
+    <>
+      <p>Latest</p>
+      {report !== undefined && <OwnActions reportId={report} leaves={null} />}
+    </>
+  );
+}
+
 function renderAt(url: string, kind: 'memory' | 'browser' = 'memory') {
   const root = createRootRoute({
     validateSearch: skaterRootSearchSchema,
@@ -181,7 +204,11 @@ function renderAt(url: string, kind: 'memory' | 'browser' = 'memory') {
     ),
   });
   const page = (path: string, text: string) =>
-    createRoute({ getParentRoute: () => root, path, component: () => <p>{text}</p> });
+    createRoute({
+      getParentRoute: () => root,
+      path,
+      component: path === '/latest' ? OwnReport : () => <p>{text}</p>,
+    });
   const router = createRouter({
     routeTree: root.addChildren([
       page('/', 'Explore'),
@@ -843,6 +870,67 @@ describe('the leave guard (5.31)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(search(router).post).toBeUndefined());
     expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
+  });
+});
+
+describe('an edit opened from a report over Latest', () => {
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const pause = () => act(() => new Promise((r) => setTimeout(r, 50)));
+  /** Latest, a report opened from it, and *Edit report* pressed there. */
+  async function editing(kind: 'memory' | 'browser') {
+    h.openWebDoor.mockImplementation(async () => ({
+      ...freshSheet('b1'),
+      mode: { kind: 'edit', reportId: 'r1' },
+    }));
+    if (kind === 'browser') await pause();
+    const router = renderAt('/latest', kind);
+    await screen.findByText('Latest');
+    await act(async () => router.history.push('/latest?report=r1', panelLinkState('latest')));
+    const report = router.state.location.state;
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit report' }));
+    await screen.findByTestId('sheet');
+    expect(router.state.location.href).toBe('/latest?report=r1&post=r1');
+    return { router, report };
+  }
+
+  it.each([
+    ['Close', 'memory'],
+    ['Done', 'memory'],
+    ['Discard', 'memory'],
+    ['Close', 'browser'],
+    ['Done', 'browser'],
+    ['Discard', 'browser'],
+  ] as const)('%s is the step back to it, as it was opened (%s)', async (name, kind) => {
+    const { router, report } = await editing(kind);
+    if (name !== 'Close') act(() => updateSheet((p) => ({ ...p, title: 'Changed', dirty: true })));
+    const button = screen.getByRole('button', { name });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(router.state.location.href).toBe('/latest?report=r1'));
+    await pause();
+    // The very entry, with what closes it to Latest: not another in its place, nor a page further.
+    expect(router.state.location.state).toEqual(report);
+    expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
+    // And it can be edited again at once.
+    press('Edit report');
+    await screen.findByTestId('sheet');
+    press('Close');
+    await waitFor(() => expect(router.state.location.state).toEqual(report));
+  });
+
+  it('asks before it closes a touched one: Keep writing stays, Leave is the step back', async () => {
+    const { router, report } = await editing('browser');
+    act(() => updateSheet((p) => ({ ...p, title: 'Changed', dirty: true })));
+    press('Close');
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Keep writing/ }));
+    await waitFor(() => expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument());
+    await pause();
+    expect(search(router).post).toBe('r1');
+    press('Close');
+    fireEvent.click(await screen.findByRole('button', { name: 'Leave without saving' }));
+    await waitFor(() => expect(router.state.location.state).toEqual(report));
   });
 });
 
