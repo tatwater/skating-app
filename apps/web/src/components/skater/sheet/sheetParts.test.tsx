@@ -28,7 +28,7 @@ import { BOARD_NOW_NH } from '@/test/boardNow';
 import { DayCalendar } from './DayCalendar';
 import { EndTimePanel } from './EndTimePanel';
 import { LakeNameSearch, NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
-import { REMOVE_PHOTO_HINT, SheetWords, TRACK_PLACED_HINT, titleHint } from './SheetWords';
+import { REMOVE_PHOTO_HINT, SheetWords, titleHint } from './SheetWords';
 import { ReportHazardButton, SheetSlotsProvider } from './sheetSlots';
 import { WhichLakeCards } from './WhichLakeCards';
 import { NUDGE_ADD, NUDGE_ADDED, NUDGE_DEBOUNCE_MS } from './WritingNudges';
@@ -237,42 +237,62 @@ describe('SheetWords — the words and photos', () => {
     expect(document.querySelectorAll('[data-slot="photo-tile"]')).toHaveLength(1);
   });
 
-  it('says which photos the track placed, and how to move one or take it off (D478)', () => {
-    const post = openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Morey' }, NOW, mint);
-    const first = post.reports[0];
-    if (first === undefined) throw new Error('no report');
-    const tile = (id: string, over: Partial<DraftPhoto>): DraftPhoto => ({
-      id,
-      fullUri: `${id}:full`,
-      thumbUri: `${id}:thumb`,
-      placeOnMap: false,
-      ...over,
-    });
-    setSheet({
-      ...post,
-      reports: [
-        {
-          ...first,
-          photos: [
-            tile('own', { placeOnMap: true, coord: { lat: 43.6, lng: -72.1 } }),
-            tile('track', {
-              placeOnMap: true,
-              placement: 'track',
-              coord: { lat: 43.6, lng: -72.1 },
-            }),
-            tile('none', {}),
-          ],
-        },
-      ],
-    });
-    render(<Connected />);
-    expect(screen.getByRole('img', { name: 'Placed on the lake' })).toBeInTheDocument();
-    expect(
-      screen.getByRole('img', { name: 'Placed on the lake from your track' }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Not placed on the lake' })).toBeInTheDocument();
-    expect(screen.getByText(TRACK_PLACED_HINT)).toBeInTheDocument();
-  });
+  it.each([
+    ['says nothing of where it was taken', [{}], 'move one or take it off the map.'],
+    [
+      'says where, and can’t be moved (D746)',
+      [{ fileCoord: { lat: 43.7, lng: -72.3 } }],
+      'take it off the map.',
+    ],
+    [
+      'is one of each',
+      [{ fileCoord: { lat: 43.7, lng: -72.3 } }, {}],
+      'move one or take it off the map.',
+    ],
+  ])(
+    'says the track placed photos, and what can be done with one that %s (D478)',
+    (_, track, can) => {
+      const post = openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Morey' }, NOW, mint);
+      const first = post.reports[0];
+      if (first === undefined) throw new Error('no report');
+      const tile = (id: string, over: Partial<DraftPhoto>): DraftPhoto => ({
+        id,
+        fullUri: `${id}:full`,
+        thumbUri: `${id}:thumb`,
+        placeOnMap: false,
+        ...over,
+      });
+      setSheet({
+        ...post,
+        reports: [
+          {
+            ...first,
+            photos: [
+              tile('own', { placeOnMap: true, coord: { lat: 43.6, lng: -72.1 } }),
+              ...track.map((over, i) =>
+                tile(`track-${i}`, {
+                  placeOnMap: true,
+                  placement: 'track',
+                  coord: { lat: 43.6, lng: -72.1 },
+                  ...over,
+                }),
+              ),
+              tile('none', {}),
+            ],
+          },
+        ],
+      });
+      render(<Connected />);
+      expect(screen.getByRole('img', { name: 'Placed on the lake' })).toBeInTheDocument();
+      expect(
+        screen.getAllByRole('img', { name: 'Placed on the lake from your track' }),
+      ).toHaveLength(track.length);
+      expect(screen.getByRole('img', { name: 'Not placed on the lake' })).toBeInTheDocument();
+      expect(document.querySelector('[data-slot="photo-track-hint"]')).toHaveTextContent(
+        `Check they’re in the right spot. Open a photo’s menu to ${can}`,
+      );
+    },
+  );
 
   it('says nothing about the track when it placed nothing', () => {
     setSheet(openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Morey' }, NOW, mint));

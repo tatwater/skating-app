@@ -23,7 +23,7 @@ import {
   resolvePx,
   sameColor,
 } from './measure';
-import { closeWithEscape, KICKER, must, openWith, useQuadOpen } from './storyKit';
+import { closeWithEscape, KICKER, must, openWith, settled, useQuadOpen } from './storyKit';
 
 const meta = {
   title: 'Kit/DropdownMenu',
@@ -59,7 +59,10 @@ function CopyMenu({
   modal,
   container,
   onOpenChangeComplete,
+  allKey,
 }: {
+  /** A key for the row that can't be pressed, where its cap is what's looked at. */
+  allKey?: string;
   /** Only a four-up quad controls it (`useQuadOpen`); every other story leaves it to the trigger. */
   open?: boolean;
   onOpenChange?: (open: boolean, details: { reason: string; event?: Event }) => void;
@@ -99,7 +102,7 @@ function CopyMenu({
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <DropdownMenuLabel>Every run</DropdownMenuLabel>
-          <DropdownMenuItem disabled onClick={() => chose('all')}>
+          <DropdownMenuItem disabled kbd={allKey} onClick={() => chose('all')}>
             Copy all logs
           </DropdownMenuItem>
         </DropdownMenuGroup>
@@ -242,9 +245,9 @@ export const Danger: Story = {
   },
 };
 
-/** A disabled item keeps its place, dimmed; choosing it does nothing and the menu stays. */
+/** A disabled item keeps its place, dimmed, under the pointer too; choosing it does nothing and the menu stays. */
 export const DisabledItem: Story = {
-  render: () => <CopyMenu />,
+  render: () => <CopyMenu allKey="A" />,
   beforeEach: () => chose.mockClear(),
   play: async ({ canvasElement }) => {
     await openWith(canvasElement, 'Copy log');
@@ -253,9 +256,44 @@ export const DisabledItem: Story = {
     await expect(getComputedStyle(all).color).toEqual(
       sameColor(computedColor(all, 'var(--fg-disabled)')),
     );
+    // The pointer lights the row above it, and not this one.
+    const lit = async (el: HTMLElement) => {
+      await userEvent.hover(el, { pointerEventsCheck: 0 });
+      await waitFor(() => expect(el).toHaveAttribute('data-highlighted'));
+      await settled(el);
+      const { backgroundColor, color } = getComputedStyle(el);
+      return { backgroundColor, color };
+    };
+    const unlit = 'rgba(0, 0, 0, 0)';
+    const dim = computedColor(all, 'var(--fg-disabled)');
+    const above = await lit(item('Copy a diagnosis prompt'));
+    await expect(above.backgroundColor).not.toBe(unlit);
+    const under = await lit(all);
+    await expect(under.backgroundColor).toBe(unlit);
+    await expect(under.color).toEqual(sameColor(dim));
     await userEvent.click(all, { pointerEventsCheck: 0 });
     await expect(chose).not.toHaveBeenCalled();
     await expect(popup()).not.toBeNull();
+    // The keyboard stops on it too, since a menu keeps its rows in order: it's ringed there, and not lit.
+    await userEvent.keyboard('{Home}{End}');
+    await highlighted('Copy all logs');
+    await waitFor(() => expect(all).toHaveFocus());
+    await settled(all);
+    const cap = (row: HTMLElement) =>
+      getComputedStyle(must(row.querySelector('[data-slot="dropdown-menu-kbd"] > *')))
+        .backgroundColor;
+    await expect(cap(all)).toEqual(cap(item('Copy the whole log')));
+    const reached = getComputedStyle(all);
+    await expect(reached.boxShadow).toContain('inset');
+    await expect(reached.boxShadow).not.toMatch(/0px 0px 0px 0px inset$/);
+    await expect(reached.backgroundColor).toBe(unlit);
+    await expect(reached.color).toEqual(sameColor(dim));
+    await userEvent.keyboard('{Enter}');
+    await expect(chose).not.toHaveBeenCalled();
+    // The cap of a row that can be pressed lights with it.
+    await userEvent.keyboard('{Home}');
+    await highlighted('Copy the whole log');
+    await waitFor(() => expect(cap(item('Copy the whole log'))).not.toEqual(cap(all)));
     await closeWithEscape(popup);
   },
 };

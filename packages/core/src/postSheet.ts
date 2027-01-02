@@ -17,7 +17,7 @@
  */
 
 import type { MultiPolygon, Polygon } from 'geojson';
-import type { AccessReportReason } from './accessAlert';
+import type { ReportAccess } from './accessAlert';
 import {
   type AccessPhotoTarget,
   accessConditionFilings,
@@ -67,12 +67,14 @@ import {
 import type { SentPin } from './sightingHazards';
 import { SKATE_WINDOW_WORDS, skateWindowTrouble } from './skateWindow';
 import {
+  canJudgeByTrack,
   heldOff,
   hiddenPutInPlacement,
-  placedByHandAt,
+  ownLocation,
   placementKnownFor,
   placementTrack,
   placeOnReportLake,
+  putOnTheMap,
   takenOffTheMap,
 } from './trackPlacement';
 import { ACCESS_LINE_MAX_CHARS } from './writeCaps';
@@ -174,24 +176,23 @@ export type SheetMode =
 export function filedAccess(sheet: ReportSheetState): string {
   return JSON.stringify(
     accessConditionFilings(sheet)
-      .map(({ observedAt: _when, ...filing }) => filing)
+      .map(({ observedAt: _when, noteAbout: _about, ...filing }) => filing)
       .sort((a, b) => (a.reason < b.reason ? -1 : 1)),
   );
 }
 
 /** What an edit found getting on, when it isn't what the Report said already; else `undefined`. */
-export function editedAccess(
-  post: PostSheet,
-): { conditions: AccessReportReason[]; note?: string } | undefined {
+export function editedAccess(post: PostSheet): ReportAccess | undefined {
   const [report] = post.reports;
   if (post.mode.kind !== 'edit' || post.mode.access === undefined || report === undefined)
     return undefined;
   if (filedAccess(report.sheet) === post.mode.access) return undefined;
   const filings = accessConditionFilings(report.sheet);
-  const note = filings[0]?.note;
+  const { note, noteAbout } = filings[0] ?? {};
   return {
     conditions: filings.map(({ reason }) => reason),
     ...(note !== undefined ? { note } : {}),
+    ...(noteAbout !== undefined ? { noteAbout } : {}),
   };
 }
 
@@ -919,6 +920,16 @@ function onReport(
 const sameCoord = (a: LatLng | undefined, b: LatLng | undefined) =>
   a?.lat === b?.lat && a?.lng === b?.lng;
 
+/** `replaced` for a photo with a location of its own. */
+function ownReplaced(p: DraftPhoto, candidate: AssignCandidate): DraftPhoto | undefined {
+  if (heldOff(p) && p.placement !== 'off') return undefined;
+  const byTrack = !sameCoord(p.coord, ownLocation(p));
+  // The track's, and the track or the lake's zone isn't here to judge it again: it stays put.
+  if (byTrack && !canJudgeByTrack(p, candidate)) return undefined;
+  const next = placeOnReportLake(p, candidate);
+  return sameCoord(next.coord, p.coord) && next.placeOnMap === p.placeOnMap ? undefined : next;
+}
+
 /**
  * One photo on a Report, brought in line with what this device now knows of the lake and the track
  * (D478): `undefined` when it stays as it is.
@@ -933,17 +944,21 @@ const sameCoord = (a: LatLng | undefined, b: LatLng | undefined) =>
  *   it is" is its point and whether it is placed, as `hiddenPutInPlacement` reads it: one a lake
  *   change unplaced comes back placed when the lake it was placed on is picked again.
  * - A photo the app left unplaced is placed when the rule says so, and only then: by its own
- *   location on the water, else along the track — as when it was added, so one a lake change
+ *   location on the water, or along the track — as when it was added, so one a lake change
  *   unplaced comes back on a return to the lake it was on.
+ * - One with a location of its own has one spot, the rule's (D478, D746), and nobody picks it: the track's,
+ *   for one by the shore nobody has put on the map. One off it learns that spot, for when it's put back. One
+ *   the author pressed onto the map by the shore stays where it was taken, whatever a track says since.
  * - An unplaced photo is placed again only when it carries the app's mark (`unplacedByApp`). One
  *   without it is the author's call (`heldOff`) — their take-off, or one from a draft saved before
  *   the mark existed, whose take-off left no `off` — and nothing here touches it.
  */
 function replaced(p: DraftPhoto, candidate: AssignCandidate): DraftPhoto | undefined {
   const polygon = candidate.polygon;
+  if (ownLocation(p) !== undefined) return ownReplaced(p, candidate);
   if (p.placement === 'off' || heldOff(p)) return undefined;
   if (p.placement === 'hand') {
-    return !p.placeOnMap && onWater(p.coord, polygon) ? placedByHandAt(p) : undefined;
+    return !p.placeOnMap && onWater(p.coord, polygon) ? putOnTheMap(p, polygon) : undefined;
   }
   if (p.placement === 'track') {
     if (candidate.track === undefined) return undefined;
@@ -1116,15 +1131,24 @@ export function dropPhoto(post: PostSheet, photoId: string): PostSheet {
 }
 
 /**
- * The author placed a photo on the lake by hand (place-mode): its location is the click, and it is
- * placed — theirs from now on, so no track or outline arriving later moves it.
+ * The author put a photo on its lake's map (`putOnTheMap`): at the one spot it has there (`outline`), when it
+ * says where it was taken, or at `coord`, the spot they pressed, when it doesn't — theirs from now on, so no
+ * track or outline arriving later moves it.
  */
-export function placePhotoByHand(post: PostSheet, photoId: string, coord: LatLng): PostSheet {
+export function placePhotoOnLake(
+  post: PostSheet,
+  photoId: string,
+  outline: Polygon | MultiPolygon | null | undefined,
+  coord?: LatLng,
+): PostSheet {
   const found = findPhoto(post, photoId);
   if (!found || found.reportId === null) return post;
+  const lake = post.reports.find((r) => r.id === found.reportId)?.sheet.waterBodyId;
+  const placed = putOnTheMap(found.photo, outline, coord, lake);
+  if (placed === found.photo) return post;
   return updateReport(post, found.reportId, (r) => ({
     ...r,
-    photos: r.photos.map((p) => (p.id === photoId ? placedByHandAt(p, coord) : p)),
+    photos: r.photos.map((p) => (p.id === photoId ? placed : p)),
   }));
 }
 

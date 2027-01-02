@@ -985,6 +985,8 @@ describe('the claim’s map and facts', () => {
     bare = false,
     moderated = false,
     watch?: { deviceModel: string },
+    /** What the one placed photo's row says, where a case needs its own. */
+    placedPhoto: Partial<Doc<'photos'>> = {},
   ) {
     const { postId, reportIds } = await post(w);
     const reportId = reportIds[0] as Id<'reports'>;
@@ -1074,7 +1076,7 @@ describe('the claim’s map and facts', () => {
             thumbStorageId,
             uploaderId: w.pat.id,
             placeOnMap,
-            ...(placeOnMap ? { coord: { lat: 43.622, lng: -72.155 } } : {}),
+            ...(placeOnMap ? { coord: { lat: 43.622, lng: -72.155 }, ...placedPhoto } : {}),
             createdAt: NOW,
           }),
         );
@@ -1127,6 +1129,7 @@ describe('the claim’s map and facts', () => {
         putInId,
         point: { lat: 43.62, lng: -72.18 },
         pointPlaced: true,
+        gettingOnNote: 'I parked at the pull-off north of the bridge.',
         place: { town: 'Enfield', state: 'NH' } as Doc<'reports'>['place'],
         showPutIn,
       });
@@ -1182,6 +1185,45 @@ describe('the claim’s map and facts', () => {
     const trimmed = (shown.trackMiles ?? 0) - (hidden.trackMiles ?? 0);
     expect(trimmed).toBeGreaterThan(0.1);
     expect(trimmed).toBeLessThan(0.35);
+  });
+
+  test('a hidden put-in’s email lists a photo taken near it with no pin; one placed by hand keeps its own', async () => {
+    const w = await world();
+    const atLaunch = { lat: 43.6203, lng: -72.1795 };
+    const pinsOf = async (showPutIn: boolean, over: Partial<Doc<'photos'>> = {}) => {
+      const section = await full(w, showPutIn, false, false, undefined, {
+        coord: atLaunch,
+        ...over,
+      });
+      // Both photos are in the email either way.
+      expect(section.photos).toBe(2);
+      expect(section.thumbs).toHaveLength(2);
+      // What they wrote of the spot says where as plainly as a pin, and no email has it (D742).
+      expect(JSON.stringify(section)).not.toContain('pull-off');
+      return section.map?.input.photos;
+    };
+    const pin = [{ at: [atLaunch.lng, atLaunch.lat], n: 1 }];
+    expect(await pinsOf(true)).toEqual(pin);
+    expect(await pinsOf(false)).toEqual([]);
+    expect(await pinsOf(false, { placedByHand: true })).toEqual(pin);
+  });
+
+  test('a put-in staff have hidden is neither drawn nor named', async () => {
+    const w = await world();
+    const at = { lat: 43.62, lng: -72.18 };
+    expect((await full(w, true)).map?.input.putIn).toEqual([at.lng, at.lat]);
+    await w.t.run((ctx) =>
+      ctx.db.insert('putIns', {
+        waterBodyId: w.mascoma,
+        coord: at,
+        source: 'derived',
+        status: 'hidden',
+        createdAt: NOW,
+      }),
+    );
+    const section = await full(w, true);
+    expect(section.map?.input.putIn).toBeNull();
+    expect(section.facts.map((f) => f.label)).not.toContain('Put-in');
   });
 
   test('a watch’s skate names its device on the byline, in the map’s plate and in its alt text', async () => {

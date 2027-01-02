@@ -1,10 +1,14 @@
 import {
   emptySheet,
   GETTING_ON_NOTE_HINT,
+  SHOW_PUT_IN_LABEL,
+  SHOW_PUT_IN_OFF_LINE,
+  SHOW_PUT_IN_OFF_NOTE,
   type SheetAction,
   type SheetReport,
   sectorFrame,
   sheetReducer,
+  showPutInExplainer,
 } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ConvexProviderWithAuth, ConvexReactClient } from 'convex/react';
@@ -91,10 +95,12 @@ function Sheet({
   phone,
   body = BODY,
   said = [],
+  editing = false,
 }: {
   phone: boolean;
   body?: SheetBody;
   said?: readonly SheetAction[];
+  editing?: boolean;
 }) {
   const [report, setReport] = useState<SheetReport>(() => {
     const sheet = said.reduce(sheetReducer, emptySheet(NOW, 'big'));
@@ -131,7 +137,7 @@ function Sheet({
                 }
                 setReport={(update) => setReport(update)}
                 gaps={new Set()}
-                editing={false}
+                editing={editing}
                 timeZone="America/New_York"
               />
               <div className="h-svh shrink-0" />
@@ -185,6 +191,51 @@ export const OnAPhone: StoryObj = {
     more.click();
     await expect(await c.findByRole('searchbox')).toHaveFocus();
     await expect(await c.findByRole('searchbox')).toBeVisible();
+  },
+};
+
+/** The switch over where they got on, and all that's printed under it, in one look at the narrowest phone. */
+export const TheSwitchOnANarrowPhone: StoryObj = {
+  render: () => <Sheet phone />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(320, 568);
+    const c = within(canvasElement);
+    const box = c.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL });
+    const row = must(box.closest<HTMLElement>('[data-slot="show-put-in"]'));
+    row.scrollIntoView({ block: 'start' });
+    await drawn();
+    const was = box.getBoundingClientRect().top;
+    await expect(c.getByText(showPutInExplainer(false))).toBeVisible();
+    box.click();
+    await drawn();
+    // Off, with the second note under it: the switch hasn't moved, and both are on the screen with it.
+    await expect(Math.abs(box.getBoundingClientRect().top - was)).toBeLessThan(1);
+    const note = c.getByText(SHOW_PUT_IN_OFF_NOTE).getBoundingClientRect();
+    // Short of the 568, for the sheet's own top and foot.
+    await expect(note.bottom - row.getBoundingClientRect().top).toBeLessThan(400);
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+  },
+};
+
+/** The same beside a map, where the words are a tip: off, one line of it is printed and the switch stays put. */
+export const TheSwitchBesideAMap: StoryObj = {
+  render: () => <Sheet phone={false} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const box = c.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL });
+    must(box.closest<HTMLElement>('[data-slot="show-put-in"]')).scrollIntoView({ block: 'start' });
+    await drawn();
+    const was = box.getBoundingClientRect().top;
+    await expect(c.queryByText(SHOW_PUT_IN_OFF_LINE)).toBeNull();
+    box.click();
+    await drawn();
+    await expect(Math.abs(box.getBoundingClientRect().top - was)).toBeLessThan(1);
+    const line = c.getByText(SHOW_PUT_IN_OFF_LINE);
+    await expect(line).toBeVisible();
+    // Next under the switch, before what off doesn't do.
+    await expect(line.getBoundingClientRect().top).toBeLessThan(
+      c.getByText(SHOW_PUT_IN_OFF_NOTE).getBoundingClientRect().top,
+    );
   },
 };
 
@@ -300,6 +351,51 @@ export const PlacedByHandOnAPhone: StoryObj = {
     await byHand(ctx);
   },
 };
+
+/** What an edit says becomes of their line, by what they've done since with the spot it's about (D746). */
+const OFF: SheetAction = { type: 'setScalar', key: 'point', value: undefined };
+const A_LOT: SheetAction = { type: 'setScalar', key: 'parkingAreaId', value: 'lot' };
+const HIDDEN: SheetAction = { type: 'setScalar', key: 'showPutIn', value: false };
+const A_LAUNCH: SheetAction[] = [
+  { type: 'setScalar', key: 'putInId', value: 'state' },
+  { type: 'setScalar', key: 'point', value: { lat: 43.52, lng: -71.41 } },
+];
+const TOOK_OFF =
+  'You took off the spot you placed, so saving leaves your line about it off this report. Mark the spot again to keep it.';
+
+const lineStory = (phone: boolean, since: readonly SheetAction[], words: string): StoryObj => ({
+  render: () => <Sheet phone={phone} editing body={SMALL} said={[...BY_HAND, ...since]} />,
+  play: async ({ canvasElement }) => {
+    if (phone) await phoneScreen(390, 844);
+    const c = within(canvasElement);
+    const said = c.getByText(words);
+    said.scrollIntoView({ block: 'center' });
+    await drawn();
+    await expect(said).toBeVisible();
+    // All of it, in the column.
+    const [at, frame] = [said.getBoundingClientRect(), column().getBoundingClientRect()];
+    await expect(at.left).toBeGreaterThanOrEqual(frame.left);
+    await expect(at.right).toBeLessThanOrEqual(frame.right);
+    await expect(said.scrollWidth).toBeLessThanOrEqual(said.clientWidth);
+    // Out of the box, where there's still one: that's for what they say of the lot or launch.
+    for (const box of c.queryAllByRole('textbox', { name: /^A line about/ }))
+      await expect(box).toHaveValue('');
+  },
+});
+
+const NOWHERE =
+  'Nothing says where you got on, so saving leaves your line off this report. Mark the spot to keep it.';
+const KEPT =
+  'Your line about the spot you placed stays on the report, and only you and our moderators see it.';
+
+export const LineSpotTakenOff = lineStory(false, [OFF], NOWHERE);
+export const LineSpotTakenOffOnAPhone = lineStory(true, [OFF], NOWHERE);
+export const LineSpotTakenOffWithALot = lineStory(false, [OFF, A_LOT], TOOK_OFF);
+export const LineSpotTakenOffWithALotOnAPhone = lineStory(true, [OFF, A_LOT], TOOK_OFF);
+export const LineSwappedForALaunch = lineStory(false, [HIDDEN, ...A_LAUNCH], TOOK_OFF);
+export const LineSwappedForALaunchOnAPhone = lineStory(true, [HIDDEN, ...A_LAUNCH], TOOK_OFF);
+export const LineLaunchHiddenWithALot = lineStory(false, [HIDDEN, A_LOT], KEPT);
+export const LineLaunchHiddenWithALotOnAPhone = lineStory(true, [HIDDEN, A_LOT], KEPT);
 
 /** What launches nobody named are called, and a lot at the shore beside them. */
 export const WhatLaunchesAreCalled: StoryObj = {

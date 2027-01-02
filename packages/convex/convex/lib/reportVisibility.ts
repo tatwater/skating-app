@@ -11,10 +11,19 @@
  * concern the read paths annotate, not a gate). `loadBlockSets` below is the single source of both sets.
  */
 
-import { accidentForReaders, canViewReport, isLeaving } from '@skating/core';
+import {
+  accidentForReaders,
+  canViewReport,
+  type HiddenPlaces,
+  hiddenLaunchPlaces,
+  isLeaving,
+} from '@skating/core';
+import type { LineString } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { hasCapability } from './auth';
+import { lessHiddenSpot } from './hiddenSpot';
+import { type ResolvedPhoto, resolvePhotoUrls } from './photoAccess';
 import { defaultSampleAnchor } from './sampling';
 
 /** A viewer's two block sets. Only `byViewer` may ever be *shown*: nobody is told who blocked them. */
@@ -147,15 +156,19 @@ export function canSeePutIn(
  * body" consumer uses, so a redacted report lands where the lake's own forecast does. A report whose
  * body is gone (a dangling ref) keeps its point: there is nothing to substitute, and the row is
  * unreachable from any surface anyway.
+ *
+ * A spot staff have hidden goes the same way, whatever its author chose (`lib/hiddenSpot`).
  */
 export async function redactPutIn(
   ctx: QueryCtx,
-  report: Doc<'reports'>,
+  row: Doc<'reports'>,
   viewer: Pick<Doc<'profiles'>, '_id' | 'role'> | null,
   /** The report's body when the caller already holds it, so the substitute costs no second read. */
   loadedBody?: Doc<'waterBodies'> | null,
 ): Promise<Doc<'reports'>> {
-  if (report.showPutIn !== false || canSeePutIn(viewer, report)) return report;
+  if (canSeePutIn(viewer, row)) return row;
+  const report = await lessHiddenSpot(ctx, row, loadedBody);
+  if (report.showPutIn !== false) return report;
   // The launch's id is its place to anyone who looks it up, and the lot says where as plainly. So does what
   // they wrote of a spot they placed: "the pull-off north of the bridge".
   const { putInId: _launch, parkingAreaId: _lot, gettingOnNote: _line, ...rest } = report;
@@ -163,6 +176,69 @@ export async function redactPutIn(
   if (body === null) return rest;
   // Only getting there: a thickness reading's `coord` stays, by founder call (D58 amendment, 2026-11-07).
   return { ...rest, point: defaultSampleAnchor(body) };
+}
+
+/**
+ * **A report's photos as anyone may be handed them**: the one way out of the server for a report's
+ * photos and where each was (D746). With `showPutIn === false`, everyone but the author and staff gets
+ * a photo taken near the launch, the lot or either end of the track without its spot, unless its author
+ * picked that spot on the map. With none of those known, that's every photo nobody picked one for. It comes
+ * as any photo that was never placed, so nothing says one was kept back. A `null` viewer is someone who
+ * may see nothing more: a reader with no account, or an email.
+ */
+export async function servedReportPhotos(
+  ctx: QueryCtx,
+  report: Doc<'reports'>,
+  viewer: Pick<Doc<'profiles'>, '_id' | 'role'> | null,
+  /** The report's track when the caller already holds it, so its ends cost no second read. */
+  loadedTrack?: Doc<'gpsActivities'> | null,
+): Promise<ResolvedPhoto[]> {
+  if (report.showPutIn !== false || canSeePutIn(viewer, report)) {
+    return resolvePhotoUrls(ctx, report.photoIds, []);
+  }
+  const track =
+    loadedTrack !== undefined
+      ? loadedTrack
+      : report.activityId !== undefined
+        ? await ctx.db.get(report.activityId)
+        : null;
+  return resolvePhotoUrls(ctx, report.photoIds, await hiddenPlacesOf(ctx, report, track));
+}
+
+/**
+ * Where a report that hides its launch keeps its photos away from (D746), its track in hand (`null`: it
+ * has none). Asked as the report is read, and once more as an account's deletion erases the track.
+ *
+ * The launch is measured from both where the report puts it and where the lake has it: a track's first
+ * point can be a way along the shore from the launch it was matched to. A `point` nobody placed is the
+ * lake's default, where nobody got on, so it isn't one. The lot they parked at says where as plainly.
+ *
+ * `unknown`, so that every photo is held back, when there's nothing to measure from, or something it
+ * names is gone: a launch or a lot taken off the lake's list, or a track. A spot that was held back must
+ * not come out because of that. A watch skate that was only ever kept without its points isn't a track
+ * gone: its row is here and has none, and nothing takes a row's points off and leaves it. Once the photos were checked as the track was erased
+ * (`trackPhotosChecked`), what's left was already shown, and stays so.
+ */
+export async function hiddenPlacesOf(
+  ctx: QueryCtx,
+  report: Doc<'reports'>,
+  track: Doc<'gpsActivities'> | null,
+): Promise<HiddenPlaces> {
+  const launch = report.putInId !== undefined ? await ctx.db.get(report.putInId) : undefined;
+  const lot =
+    report.parkingAreaId !== undefined ? await ctx.db.get(report.parkingAreaId) : undefined;
+  const path = track?.path?.type === 'LineString' ? (track.path as LineString) : undefined;
+  const places = hiddenLaunchPlaces(
+    [report.pointPlaced === true ? report.point : undefined, launch?.coord, lot?.coord],
+    path,
+  );
+  if (report.trackPhotosChecked === true) return places;
+  const trackGone =
+    report.source === 'activity' &&
+    path === undefined &&
+    (track === null || track.path !== undefined);
+  const gone = launch === null || lot === null || trackGone;
+  return gone || places.length === 0 ? 'unknown' : places;
 }
 
 /**
@@ -190,6 +266,7 @@ export async function servedReport(
     answeredAgain: _again,
     movedThenTakenBack: _gone,
     hazardIdsLeftOut: _unticked,
+    trackPhotosChecked: _checked,
     ...rest
   } = shown;
   return accident === undefined ? rest : { ...rest, accident: accidentForReaders(accident) };

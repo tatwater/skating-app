@@ -3,7 +3,8 @@
  *
  * A report always names its water body; what this governs is the **precise spot** — the pin the map
  * draws from `reports.point`, and, for a report published from a recorded track, whether the ends of
- * that path are clipped near the shore (D58's put-in-gated clipping reads the same flag). Both are
+ * that path are clipped near the shore (D58's put-in-gated clipping reads the same flag), and whether
+ * a photo nobody picked a spot for, taken near there, keeps its place for other people (D746). All are
  * "hide a marker, never scrub a location" (the schema note on `reports.showPutIn`): the coarse place
  * label stays, the report stays public, only the launch stops being pinpointed.
  *
@@ -23,16 +24,24 @@ export const SHOW_PUT_IN_HEADING = 'Put-ins on your reports';
 /** The switch's label — on the report form and on settings. "On" means shown, matching the field. */
 export const SHOW_PUT_IN_LABEL = 'Display where I got on the ice';
 
-/** What the switch does and doesn't do, on the report form. */
+/**
+ * What the switch does and doesn't do, on the report form. More can be hidden than it says (with no launch, lot
+ * or path, every spot the app placed; a spot picked before the app kept who picked it), never less. The
+ * privacy notice has all of it.
+ */
 export const SHOW_PUT_IN_EXPLAINER =
-  "Off keeps the exact spot you got on off the map — the report still names the water body, and a skate path posted with it is trimmed near the shore. Use it for private property or a launch you'd rather not advertise.";
+  "Turn this off for private property, or a launch you'd rather not advertise. Your report still names the lake, but other people won't see where you got on or parked, the ends of your path, or where photos near those were taken. A spot you pick yourself for a photo still shows.";
 
 /** Posting a new report remembers the switch. Changing one that's up is about that report alone. */
-export const SHOW_PUT_IN_REMEMBERED = 'Remembered for your next report.';
+export const SHOW_PUT_IN_REMEMBERED = 'We’ll remember this for your next report.';
 
 /** The words by the switch on a new report, or on one being changed. */
 export const showPutInExplainer = (editing: boolean): string =>
   editing ? SHOW_PUT_IN_EXPLAINER : `${SHOW_PUT_IN_EXPLAINER} ${SHOW_PUT_IN_REMEMBERED}`;
+
+/** Under the switch while it's off, where the words above are only a tip: a tip is easy to miss. */
+export const SHOW_PUT_IN_OFF_LINE =
+  "Other people won't see where you got on, or where photos near there were taken.";
 
 /**
  * Under the switch while it's off: what they found at the launch is still filed under that launch, for the

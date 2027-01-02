@@ -130,6 +130,23 @@ describe('taking a file’s track off its report (`withoutTrack`)', () => {
     expect(byHand).toEqual(photo('hand', { placement: 'hand' }));
   });
 
+  it('takes the track’s spot from one that says where it was taken, on the map or off it (D746)', () => {
+    const before = withFile(onMascoma());
+    const bank = { lat: 43.5, lng: -72.15 };
+    const along = { fileCoord: bank, coord: { lat: 43.65, lng: -72.15 } };
+    const p = updateReport(before, first(before).id, (r) => ({
+      ...r,
+      photos: [
+        photo('on', { ...along, placeOnMap: true, placement: 'track' }),
+        photo('off', { ...along, placeOnMap: false, placement: 'off' }),
+      ],
+    }));
+    const [on, offIt] = first(off(p)).photos;
+    expect(on).toMatchObject({ coord: bank, placeOnMap: false, unplacedByApp: true });
+    expect(on?.placement).toBeUndefined();
+    expect(offIt).toMatchObject({ coord: bank, placeOnMap: false, placement: 'off' });
+  });
+
   it('a track on no lake we know: the lake they picked stays', () => {
     const p = withFile(blank(), null);
     const picked = setReportBody(p, first(p).id, mascoma);

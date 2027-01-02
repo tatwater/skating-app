@@ -2,14 +2,16 @@ import {
   canReadLibrary,
   type DraftPhoto,
   type LibraryAccess,
-  onWater,
   photoWindow,
   placeAlongTracks,
+  putOnTheMap,
   reportCandidate,
   reportEndMs,
   reportsInTimeOrder,
   sameDayWindow,
   selectedValues,
+  spotRule,
+  TAKEN_TOO_FAR,
 } from '@skating/core';
 import { randomUUID } from 'expo-crypto';
 import { useRouter } from 'expo-router';
@@ -29,7 +31,7 @@ import {
   readLibraryAccess,
   readLibraryPhoto,
 } from '../../lib/photoLibrary';
-import { placedByHand, takenOffMap } from '../../lib/photoPlacement';
+import { putOnMap, takenOffMap } from '../../lib/photoPlacement';
 import { toDraftPhoto } from '../../lib/sheetPhotos';
 import { updateSheet, useSheet } from '../../lib/sheetStore';
 import { trackPointsFor } from '../../lib/trackPoints';
@@ -481,20 +483,31 @@ export function PhotosSection({
                 />
               ) : null}
             </YStack>
-            <XStack gap={4}>
-              <SheetChip
-                compact
-                label={photo.placeOnMap ? 'Placed' : 'Place'}
-                tier={photo.placeOnMap ? 'solid' : undefined}
-                onPress={() => {
-                  if (photo.placeOnMap) {
-                    setReport((r) => ({ ...r, photos: takenOffMap(r.photos, photo.id) }));
-                  } else if (onWater(photo.coord, outline)) {
-                    setReport((r) => ({ ...r, photos: placedByHand(r.photos, photo.id) }));
-                  } else setPlacing(placing === photo.id ? null : photo.id);
-                }}
-              />
-            </XStack>
+            {/* Nothing to press until the lake's outline says which a photo's own location is. */}
+            {photo.placeOnMap || ['own', 'pick'].includes(spotRule(photo, outline)) ? (
+              <XStack gap={4}>
+                <SheetChip
+                  compact
+                  label={photo.placeOnMap ? 'Placed' : 'Place'}
+                  tier={photo.placeOnMap ? 'solid' : undefined}
+                  onPress={() => {
+                    if (photo.placeOnMap) {
+                      setReport((r) => ({ ...r, photos: takenOffMap(r.photos, photo.id) }));
+                    } else if (putOnTheMap(photo, outline).placeOnMap) {
+                      const lake = report.sheet.waterBodyId;
+                      setReport((r) => ({
+                        ...r,
+                        photos: putOnMap(r.photos, photo.id, outline, undefined, lake),
+                      }));
+                    } else setPlacing(placing === photo.id ? null : photo.id);
+                  }}
+                />
+              </XStack>
+            ) : spotRule(photo, outline) === 'none' ? (
+              <Text color="foregroundMuted" fontSize={11} textAlign="center">
+                {TAKEN_TOO_FAR}
+              </Text>
+            ) : null}
             <XStack gap={8}>
               <Text
                 color="danger"
@@ -523,7 +536,10 @@ export function PhotosSection({
             point={placingPhoto.coord}
             height={190}
             onTap={(coord) => {
-              setReport((r) => ({ ...r, photos: placedByHand(r.photos, placingPhoto.id, coord) }));
+              setReport((r) => ({
+                ...r,
+                photos: putOnMap(r.photos, placingPhoto.id, outline, coord),
+              }));
               setPlacing(null);
             }}
           />
