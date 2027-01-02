@@ -46,6 +46,7 @@ import { camsHref } from '../cams/camsNav';
 import { askForPutIn } from '../lake/access/putInAsked';
 import { useLakeSides } from '../lake/useLakeSides';
 import { pinLinkState } from '../panels/panelNavigation';
+import { footLine, LOADING_MAP } from '../panels/pictureModel';
 import { camMarks, camViewFeatures, camZoom } from './camMarks';
 import { camPan } from './camPan';
 import { DepthKeyEntry } from './DepthLegend';
@@ -56,6 +57,7 @@ import { inWindow, MapMarksLayer, type PutInMarkModel } from './MapMarksLayer';
 import { leaveControls, MapOverlay, onOpenMap, stepZoom } from './MapOverlay';
 import { coveredFoot, fitPaddingFor, middleOver, useMapCover } from './mapCover';
 import {
+  hazardsInView,
   hitProperty,
   isUnlistedWater,
   labelAt,
@@ -94,6 +96,7 @@ import {
 } from './mapSpec';
 import { forgetPress, pressOpened } from './openedPress';
 import { photoPinsOf } from './photoPins';
+import { onReading, type PlacedTag, readingsOf } from './readingSpots';
 import { onceStill, showOnMap } from './showOnMap';
 import { activeMapHandlers, publishMapInstance, useLatest } from './useMapSpec';
 import { useSkaterMapData, type ViewportQuery } from './useSkaterMapData';
@@ -195,6 +198,7 @@ export default function SkaterMapCanvas() {
   const contourCreditLine = useSkaterMapStore((s) => s.contourCredit);
 
   const placedLabels = useRef<ReadonlyMap<string, LabelPlacement>>(new Map());
+  const placedReadings = useRef<readonly PlacedTag[]>([]);
   const initialCamera = useSkaterMapStore.getState().camera;
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [zoomBounds, setZoomBounds] = useState({ atMax: false, atMin: false });
@@ -350,11 +354,12 @@ export default function SkaterMapCanvas() {
       const isWater = (at: { x: number; y: number }) => isUnlistedWater(hitsAt([at.x, at.y]));
       return near && waterBetween(point, near.shore, isWater) ? near.id : undefined;
     };
-    // On or beside a pin or the track the view draws for itself, by what's pressing.
+    // On or beside a pin, a reading or the track the view draws for itself, by what's pressing.
     const onReportsOwn = (at: { x: number; y: number }): boolean => {
       const { photos, track } = specRef.current.overlays;
       const finger = window.matchMedia('(pointer: coarse)').matches;
       const pin = finger ? 2 * TOUCH_SLOP : TOUCH_SLOP;
+      if (onReading(placedReadings.current, at, pin)) return true;
       const near = photoPinsOf(photos).some(({ lng, lat }) => {
         const { x, y } = map.project([lng, lat]);
         return Math.hypot(x - at.x, y - at.y) <= pin;
@@ -489,6 +494,8 @@ export default function SkaterMapCanvas() {
   const appliedRef = useRef<MapSpec | null>(null);
   const lastFitKey = useRef<string | null>(null);
   const movedByHand = useRef(false);
+  /** Beside a column, where somebody had the map on a lake's page before a card took it in to its part: that page's again after. */
+  const leftAt = useRef<{ fit: string; center: [number, number]; zoom: number } | null>(null);
   /** Its lake's cameras have been opened over this frame, which is then left as it was (`keep`). */
   const kept = useRef(false);
   /** How often somebody has moved the map themselves, or stopped it on its way. */
@@ -556,8 +563,8 @@ export default function SkaterMapCanvas() {
           break;
         }
         case 'overlay': {
-          // A report's photos are marks to press, drawn by the React tree below.
-          if (op.name === 'photos') break;
+          // A report's photos and readings are marks, drawn by the React tree below.
+          if (op.name === 'photos' || op.name === 'readings') break;
           const source = map.getSource(OVERLAY_SOURCES[op.name]) as
             | maplibregl.GeoJSONSource
             | undefined;
@@ -566,6 +573,8 @@ export default function SkaterMapCanvas() {
         }
         case 'id':
         case 'trackKey':
+        case 'hazardWords':
+        case 'countsHazards':
         case 'mode':
         case 'dock':
           // Read straight off the spec by the React tree below.
@@ -592,10 +601,23 @@ export default function SkaterMapCanvas() {
         if (!focusBody || specRef.current.focus?.bodyId !== pendingFit.bodyId) return;
         const bay = bayOnLake(pendingFit.subAreaId);
         if (bay === undefined) return;
-        map.fitBounds(boundsForBody((bay ?? focusBody).bbox), { padding, animate });
+        const back = leftAt.current;
+        leftAt.current = null;
+        if (cover === 0 && back?.fit === fitKey(bodyFit(focusBody._id, bay?._id)))
+          map.flyTo({ center: back.center, zoom: back.zoom, animate });
+        else map.fitBounds(boundsForBody((bay ?? focusBody).bbox), { padding, animate });
         break;
       }
       case 'bounds':
+        // One card after another leaves it be. Not over a phone's sheet, whose height was part of it, nor on its
+        // way somewhere, which is nowhere anybody left it.
+        if (cover > 0 || lastFitKey.current?.startsWith('body:')) {
+          const { lng, lat } = map.getCenter();
+          leftAt.current =
+            cover > 0 || lastFitKey.current === null || map.isMoving()
+              ? null
+              : { fit: lastFitKey.current, center: [lng, lat], zoom: map.getZoom() };
+        }
         map.fitBounds(pendingFit.bounds, { padding, animate });
         break;
       case 'point':
@@ -995,6 +1017,40 @@ export default function SkaterMapCanvas() {
     camDrawn,
   ]);
 
+  // How many of the open lake's hazards there are while none can be seen, for a report whose map went in to a part
+  // of it with none. Asked of where the map has stopped, and again wherever it's moved to.
+  const [unseen, setUnseen] = useState(0);
+  const { hazardFeatures, hazardMarks } = data;
+  const countsHazards = spec.countsHazards;
+  const lakeId = focusBody?._id;
+  useEffect(() => {
+    const map = liveMap();
+    const marks = countsHazards ? hazardMarks.filter((m) => m.bodyId === lakeId) : [];
+    if (!map || marks.length === 0) return setUnseen(0);
+    const look = () => {
+      const { clientWidth: width, clientHeight: height } = map.getContainer();
+      const from = map.unproject([0, 0]);
+      const to = map.unproject([width, Math.max(0, height - cover)]);
+      const view = { minLng: from.lng, maxLng: to.lng, minLat: to.lat, maxLat: from.lat };
+      const all = marks.reduce((n, mark) => n + (mark.memberIds?.length ?? 1), 0);
+      setUnseen(hazardsInView(marks, hazardFeatures, view) ? 0 : all);
+    };
+    map.on('moveend', look);
+    const callOff = pendingFit || aboutToFit.current ? undefined : onceStill(map, look);
+    return () => {
+      map.off('moveend', look);
+      callOff?.();
+    };
+  }, [countsHazards, hazardMarks, hazardFeatures, lakeId, pendingFit, liveMap, cover]);
+
+  // Whether the open lake has been drawn, by its id. Once is enough: off the edge of the map it isn't loading.
+  const [drawnLake, setDrawnLake] = useState<string | null>(null);
+  const lakeDrawn = drawnLake !== null && drawnLake === lakeId;
+  useEffect(() => {
+    if (lakeId === undefined || !loaded) return;
+    if (data.water.features.some((f) => f.properties?._id === lakeId)) setDrawnLake(lakeId);
+  }, [data.water, lakeId, loaded]);
+
   // The key names what is drawn: the put-ins under their switch, the hazards by tone, the
   // community tracks' marks, and one report's own track.
   const putInsShown = spec.layers.putIns && data.putInMarks.length > 0;
@@ -1027,6 +1083,7 @@ export default function SkaterMapCanvas() {
   const frame = useLakeSides(focusBody);
   const map = mapRef.current;
   const photoPins = useMemo(() => photoPinsOf(spec.overlays.photos), [spec.overlays.photos]);
+  const readings = useMemo(() => readingsOf(spec.overlays.readings), [spec.overlays.readings]);
   const handlers = activeMapHandlers();
   const focusId = spec.focus?.bodyId;
   const focusSub = spec.focus?.subAreaId;
@@ -1044,6 +1101,7 @@ export default function SkaterMapCanvas() {
             labels={data.labels}
             putIns={spec.layers.putIns ? data.putInMarks : []}
             photos={photoPins}
+            readings={readings}
             onOpenPhoto={(id, pin) => activeMapHandlers().onOpenPhoto?.(id, pin)}
             cams={camSpots}
             openCamId={openCamId}
@@ -1072,11 +1130,14 @@ export default function SkaterMapCanvas() {
             page={pathname}
             imagery={imageryOn}
             placedLabels={placedLabels}
+            placedReadings={placedReadings}
           />
         )}
         {map && loaded && spec.visible && (
           <MapKey
             kinds={keyKinds}
+            // Whose it is, and that its ends are hidden: beside a column the card over the map says so.
+            track={phone ? spec.trackKey?.title : undefined}
             // Along itself under one finger, where it's longer than the map; never the page's pinch.
             className="touch-pan-x bottom-[var(--map-cover,0px)]"
           >
@@ -1129,6 +1190,13 @@ export default function SkaterMapCanvas() {
             depthShown={depthDrawn}
             depthBands={bands}
             trackKey={spec.trackKey}
+            hazardWords={
+              // Nothing is said of a lake's hazards over an empty field with no lake on it.
+              countsHazards && !lakeDrawn
+                ? LOADING_MAP
+                : (spec.hazardWords ??
+                  footLine({ shown: 0, outside: unseen, unsure: false }, 'view'))
+            }
             onReturnToRegion={() =>
               byButton((map) =>
                 map.flyTo({ center: INITIAL_CENTER, zoom: INITIAL_ZOOM, duration: 900 }),

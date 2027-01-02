@@ -1,3 +1,5 @@
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faArrowRight } from '@fortawesome/sharp-solid-svg-icons';
 import { ACCIDENT_READ } from '@skating/core';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
@@ -62,60 +64,73 @@ const NEXT = [
   { tab: 'access', label: LAKE_TAB_LABELS.access },
 ] as const satisfies readonly { tab: LakeTab; label: string }[];
 
-/**
- * **The lake a report is about**, straight under its head and ruled off from everything its author said:
- * what's here is the lake's as it is now, and Gli's to say. Its last row leads on to the lake's page.
- */
-export function ReportLake({ lake }: { lake: ReportLakeData }) {
-  const { bodyId, others, accident } = lake;
+/** Someone went through the ice there lately, as another report tells: a warning, so it's with the report's own. */
+export function ReportLakeAccident({ accident }: { accident: ReportLakeData['accident'] }) {
+  if (accident === null) return null;
   return (
-    <section
-      data-slot="report-lake"
-      aria-label="This lake now"
-      // Against the head's own rule, so the two read as one block about the place.
-      className="-mx-(--card-pad) -mt-(--space-5_5) flex flex-col border-0 border-b border-solid border-line"
+    <AccidentLine
+      line={accident.line}
+      className="ps-[calc(var(--card-pad)-var(--stroke-note))] pe-(--card-pad)"
     >
-      {accident !== null && (
-        <AccidentLine
-          line={accident.line}
-          className="ps-[calc(var(--card-pad)-var(--stroke-note))] pe-(--card-pad)"
-        >
-          <Link
-            to="/report/$id"
-            params={{ id: accident.reportId }}
-            data-attr="report-lake-accident"
-            {...panelTriggerProps('report', accident.reportId)}
-            className={ACCIDENT_LINK}
-          >
-            {ACCIDENT_READ}
-          </Link>
-        </AccidentLine>
-      )}
-      <div className="flex flex-col gap-(--space-2_5) px-(--card-pad) py-(--space-3) text-assist pointer-coarse:gap-0 pointer-coarse:py-0">
-        {others !== null && (
-          // The whole lake's, as they were counted.
-          <ToReportLake
-            lake={{ bodyId }}
-            attr="report-lake-hazards"
-            className={cn(QUIET_LINK, 'self-start text-fg1')}
-          >
-            {others}
-          </ToReportLake>
-        )}
-        <nav aria-label="More about this lake" className="flex flex-wrap gap-x-(--space-4_5)">
-          {NEXT.map(({ tab, label }) => (
-            <ToReportLake
-              key={tab}
-              lake={lake}
-              tab={tab}
-              attr={`report-lake-${tab}`}
-              className={QUIET_LINK}
-            >
-              {label}
-            </ToReportLake>
-          ))}
-        </nav>
-      </div>
+      <Link
+        to="/report/$id"
+        params={{ id: accident.reportId }}
+        data-attr="report-lake-accident"
+        {...panelTriggerProps('report', accident.reportId)}
+        className={ACCIDENT_LINK}
+      >
+        {ACCIDENT_READ}
+      </Link>
+    </AccidentLine>
+  );
+}
+
+/** What else is known on the lake now: Gli's to say and not the author's, so never among their own hazards. */
+export function ReportLakeHazards({ lake: { bodyId, others } }: { lake: ReportLakeData }) {
+  if (others === null) return null;
+  return (
+    <section data-slot="report-lake" aria-label="This lake now" className="flex text-assist">
+      {/* The whole lake's, as they were counted. */}
+      <ToReportLake
+        lake={{ bodyId }}
+        attr="report-lake-hazards"
+        className={cn(QUIET_LINK, 'text-fg1')}
+      >
+        {others}
+      </ToReportLake>
     </section>
+  );
+}
+
+/** **The ways on from a report**, at its end (D693): the lake's page, and what a reader wants next there. */
+export function ReportLakeFoot({ lake }: { lake: ReportLakeData }) {
+  return (
+    <nav
+      data-slot="report-foot"
+      aria-label="More about this lake"
+      className="-mx-(--card-pad) flex flex-col gap-(--space-2_5) border-0 border-t border-solid border-line px-(--card-pad) pt-(--space-4_5) text-assist pointer-coarse:gap-0 pointer-coarse:pt-(--space-2)"
+    >
+      <ToReportLake
+        lake={lake}
+        attr="report-lake-detail"
+        className={cn(QUIET_LINK, 'self-start text-row font-medium text-fg')}
+      >
+        Open lake detail
+        <FontAwesomeIcon icon={faArrowRight} aria-hidden="true" className="ms-1.5 h-[0.75em]" />
+      </ToReportLake>
+      <div className="flex flex-wrap gap-x-(--space-4_5)">
+        {NEXT.map(({ tab, label }) => (
+          <ToReportLake
+            key={tab}
+            lake={lake}
+            tab={tab}
+            attr={`report-lake-${tab}`}
+            className={QUIET_LINK}
+          >
+            {label}
+          </ToReportLake>
+        ))}
+      </div>
+    </nav>
   );
 }

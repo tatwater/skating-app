@@ -9,9 +9,9 @@ import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
 import { StoryRouter } from './storyRouter';
 
 /**
- * The lake under an open report: its name leads there, and so does the row below the head, one link for
- * each thing a reader wants next. Someone who went through the ice there, and the lake's other hazards,
- * are said above it.
+ * The lake under an open report: its name leads there, and so does the report's foot, with one link for
+ * each thing a reader wants next. Someone who went through the ice there is said with the warnings, and the
+ * lake's other hazards under the report's own.
  */
 const meta = {
   title: 'Skater/Panels/The lake under a report',
@@ -62,7 +62,7 @@ function Card({ data }: { data: ReportPanelData }) {
     <StoryRouter>
       <PanelColumn>
         <InsetCard backTo="Mascoma Lake" onClose={() => {}} returnKey="story" label="Report">
-          <ReportPanelView data={data} />
+          <ReportPanelView data={data} comments={<p className="m-0">The comments</p>} />
         </InsetCard>
       </PanelColumn>
     </StoryRouter>
@@ -79,6 +79,7 @@ async function checkLinks(card: HTMLElement) {
       .getAllByRole('link')
       .map((a) => [a.textContent, a.getAttribute('href')]),
   ).toEqual([
+    ['Open lake detail', '/water/w1?sub=s1'],
     ['More reports', '/water/w1?tab=reports&sub=s1'],
     ['Weather', '/water/w1?tab=weather&sub=s1'],
     ['Getting there', '/water/w1?tab=access&sub=s1'],
@@ -86,21 +87,18 @@ async function checkLinks(card: HTMLElement) {
   return { name, row };
 }
 
-/** Nothing else to tell: the row alone, under the head and over whoever wrote it. */
+/** Nothing else to tell: the foot alone, after everything the report has. */
 export const TheWayOn: Story = {
   render: () => <SkaterPair height="60rem">{() => <Card data={PAT} />}</SkaterPair>,
   play: async ({ canvasElement }) => {
     for (const quad of pairQuads(canvasElement)) {
       const { row } = await checkLinks(quad);
-      const head = must(quad.querySelector<HTMLElement>('[data-slot="card-head"]'));
-      const byline = must(quad.querySelector<HTMLElement>('[data-slot="report-byline"]'));
-      const box = row.getBoundingClientRect();
-      await expect(box.top).toBeGreaterThanOrEqual(head.getBoundingClientRect().bottom);
-      await expect(box.bottom).toBeLessThan(byline.getBoundingClientRect().top);
-      // It names no hazard, and says of none that there is none.
-      await expect(quad.querySelector('[data-slot="report-lake"]')).not.toHaveTextContent(
-        /hazard/i,
+      const comments = within(quad).getByText('The comments');
+      await expect(row.getBoundingClientRect().top).toBeGreaterThan(
+        comments.getBoundingClientRect().bottom,
       );
+      // It says nothing of a lake with no other hazard known: not that there is none (D3).
+      await expect(quad.querySelector('[data-slot="report-lake"]')).toBeNull();
     }
   },
 };
@@ -115,9 +113,10 @@ export const WithMoreThere: Story = {
       await expect(
         lake.getByRole('link', { name: '4 more known hazards on Mascoma Lake' }),
       ).toHaveAttribute('href', '/water/w1');
-      await expect(lake.getByRole('link', { name: 'Read what happened' })).toHaveAttribute(
-        'href',
-        '/report/r8',
+      const happened = within(quad).getByRole('link', { name: 'Read what happened' });
+      await expect(happened).toHaveAttribute('href', '/report/r8');
+      await expect(happened.getBoundingClientRect().bottom).toBeLessThan(
+        must(quad.querySelector('[data-slot="report-words"]')).getBoundingClientRect().top,
       );
       await expect(
         within(quad).getByRole('heading', { name: 'Also marked by Pat Lacasse' }),
@@ -126,14 +125,15 @@ export const WithMoreThere: Story = {
   },
 };
 
-/** One line of links a thumb can hit, and nothing wider than the phone. */
+/** Links a thumb can hit, and nothing wider than the phone. */
 async function checkPhone(canvasElement: HTMLElement) {
   const { row } = await checkLinks(canvasElement.ownerDocument.body);
   const links = [...row.querySelectorAll('a')].map((a) => a.getBoundingClientRect());
-  for (const link of links) {
+  for (const [i, link] of links.entries()) {
     // Measured on a card still rising, 44 can read 43.99997.
     await expect(link.height).toBeGreaterThanOrEqual(44 - 0.5);
-    await expect(link.top).toBe(must(links[0]).top);
+    // The lake's page, then its tabs on a line of their own.
+    if (i > 0) await expect(link.top).toBe(must(links[1]).top);
     await expect(link.right).toBeLessThanOrEqual(window.innerWidth);
   }
   await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
