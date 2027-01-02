@@ -2,6 +2,7 @@ import {
   ACCIDENT_QUESTIONS,
   OBSERVED_FROM_LABELS,
   openPostSheet,
+  SIGHTING_LABELS,
   SKATE_QUALITY_LABELS,
   SUITABILITY_LABELS,
 } from '@skating/core';
@@ -157,10 +158,8 @@ const spaced = (size: Size): Story => ({
     const under = words.bottom - 1 - photos.bottom;
     await expect(Math.abs(over - under)).toBeLessThan(1);
     // The line, then the first question's heading: the same group of things, so close under it.
-    const heading = document.createRange();
-    heading.selectNodeContents(must(sheet().getByText('How did you see it?')));
-    const gap = heading.getBoundingClientRect().top - words.bottom;
-    await expect(gap).toBeGreaterThanOrEqual(14);
+    const gap = box(must(sheet().getByText('How did you see it?'))).top - words.bottom;
+    await expect(gap).toBeGreaterThanOrEqual(16);
     await expect(gap).toBeLessThanOrEqual(18);
   },
 });
@@ -233,3 +232,41 @@ const refused = (size: Size): Story => ({
 });
 export const RefusedAtADesk = refused('laptop');
 export const RefusedOnAPhone = refused('phone');
+
+/**
+ * *Where was the open water?*, asked in the first of the three, and its *Done* pressed from far down it: they're
+ * back at *How did you see it?*, whole, and not among the questions after it (D766).
+ */
+const doneFarDown = (size: Size): Story => ({
+  play: async () => {
+    await openAt(size);
+    const first = () => question(THREE[0] as string);
+    const press = async (name: string | RegExp) =>
+      userEvent.click(await within(first()).findByRole('button', { name }));
+    await press(OBSERVED_FROM_LABELS.on_ice);
+    await press(new RegExp(`^${SIGHTING_LABELS.open}`));
+    const head = await waitFor(() => inside(first(), '[data-slot="question-head"]'));
+    const asked = must(head.parentElement);
+    // Whatever comes into view as it opens has, and a press isn't somebody's second one anymore.
+    await new Promise((done) => setTimeout(done, 1200));
+    const column = must(
+      size === 'laptop'
+        ? slot('sheet-sections').closest<HTMLElement>('.overflow-y-auto')
+        : slot('sheet-column'),
+    );
+    await waitFor(async () => {
+      column.scrollTop += box(asked).bottom - box(column).top - box(head).height - 40;
+      await expect(box(asked).top).toBeLessThan(box(column).top - 1);
+      await expect(Math.abs(box(head).top - box(column).top)).toBeLessThan(2);
+    });
+    await userEvent.click(within(head).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(asked).not.toBeInTheDocument());
+    await waitFor(async () => {
+      const { top, bottom } = box(first());
+      await expect(top).toBeGreaterThanOrEqual(box(column).top - 1);
+      await expect(bottom).toBeLessThanOrEqual(box(slot('sheet-foot')).top + 1);
+    });
+  },
+});
+export const DoneFarDownAtADesk = doneFarDown('laptop');
+export const DoneFarDownOnAPhone = doneFarDown('phone');
