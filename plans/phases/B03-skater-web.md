@@ -3969,7 +3969,7 @@ changes, and there's nothing to run. Decision: D770.
 - **The box that asks before a finding is taken back** says what becomes of the line written with it.
 
 **Not built:** on the web, the lake's page has no place for a finding whose launch isn't on it, so its author reads it on their report and
-staff in the console; the phone lists it. **Not tried:** a real phone, or a signed-in app.
+staff in the console; the phone lists it on the lake's page, and not on a bay's. **Not tried:** a real phone, or a signed-in app.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

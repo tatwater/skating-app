@@ -25,10 +25,10 @@ describe('accessFound', () => {
   it('says who else sees what was found at a place a moderator has hidden', () => {
     const places = [{ name: 'The launch', reasons: ['icy_lot'], hidden: true as const }];
     expect(accessFound({ places }, true)[0]?.onlySeenBy).toBe(
-      'A moderator has hidden this spot. Only you and our moderators see what you said about it.',
+      'A moderator has hidden this spot. Only you and our moderators see what you found there.',
     );
     expect(accessFound({ places }, false)[0]?.onlySeenBy).toBe(
-      'A moderator has hidden this spot. Only the skater who wrote this and staff see it.',
+      'A moderator has hidden this spot. Only the skater who found this and staff see it.',
     );
   });
 });

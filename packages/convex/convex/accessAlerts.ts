@@ -24,7 +24,9 @@
  *
  * **An alert annotates; it never suppresses.** A blocked launch on a lake with three others must not
  * silence the lake in drive-time notifications, for the same reason a hazard never hides a body. Every
- * read here returns alerts *alongside* access points — nothing in this module filters one out.
+ * read here returns alerts *alongside* access points, and none goes missing for being about a blocked one. The
+ * one thing that keeps a finding back is its launch or lot being hidden, and then from everyone but its author
+ * and staff: {@link toldOf}, which every read handing findings to a skater goes through (D770).
  *
  * ## How long a withdrawn claim is kept
  *
@@ -1224,7 +1226,7 @@ export interface AccessLeftUp {
 
 /**
  * What stays on the lake's page if the caller deletes this report, for *Delete this report?* to say. Its
- * author's alone. One at a launch or lot that is no longer up is on no page, so it isn't counted.
+ * author's alone. One at a launch or lot that is no longer up is on no page others read, so it isn't counted.
  */
 export const leftByReport = query({
   args: { reportId: v.id('reports') },

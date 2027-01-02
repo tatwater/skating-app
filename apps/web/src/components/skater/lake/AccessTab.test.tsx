@@ -410,7 +410,7 @@ describe('AccessTab', () => {
     };
     const wrote = { ...snowed, note: 'Park by the hall' };
     expect(await asked([wrote])).toContain(
-      'you can’t bring it back. What you wrote goes too, unless something else from the same report is still up. If it was true',
+      'you can’t bring it back. What you wrote goes too, unless something else on your report still has it. If it was true',
     );
     expect(await asked([wrote, { ...wrote, id: 'two', reason: 'icy_lot' }])).toContain(
       'What you wrote stays with the other things you found, and goes with the last of them.',

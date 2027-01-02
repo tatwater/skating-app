@@ -18840,16 +18840,16 @@ at one a moderator has hidden is told to whoever wrote it and to staff, as a put
 line can name the place, and a finding nobody can locate isn't useful.
 
 - **It holds in every answer**: a lake's page and a bay's, a report's page, and what's in the way at a launch. The lot's own findings from
-  the same report stay, with the line that went with them.
+  the same report stay, with the line that went with them: a report says its one line of everything it found (D742).
 - **Somebody who isn't told of it can't answer it.** The server says it isn't there, as it says of one that never was.
 - **For its author and staff it stands in nobody's way in**, so which launch comes first is the same for everybody.
-- **Its author is told who sees it**: "A moderator has hidden this spot. Only you and our moderators see what you said about it." Staff read:
-  "A moderator has hidden this spot. Only the skater who wrote this and staff see it."
+- **Its author is told who sees it**: "A moderator has hidden this spot. Only you and our moderators see what you found there." Staff read:
+  "A moderator has hidden this spot. Only the skater who found this and staff see it."
 - **A launch put back has its findings back**, where they're still live. Nothing is stored.
 
 **Taking one back (*R400*).** The question before it now says what becomes of the line: "What you wrote stays with the other things you found,
-and goes with the last of them.", or for one that stands by itself, "What you wrote goes too, unless something else from the same report is
-still up." With nothing written, it says nothing of it.
+and goes with the last of them.", or for one that stands by itself, "What you wrote goes too, unless something else on your report
+still has it." With nothing written, it says nothing of it.
 
 **Not chosen:** taking them down for good, which a hide that's undone couldn't give back.
 

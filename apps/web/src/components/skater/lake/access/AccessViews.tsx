@@ -292,7 +292,7 @@ export function AccessFindings({
 
 /** What becomes of the words with a finding that's taken back: one line goes with everything a report found. */
 const TAKE_BACK_NOTE = {
-  alone: 'What you wrote goes too, unless something else from the same report is still up.',
+  alone: 'What you wrote goes too, unless something else on your report still has it.',
   shared: 'What you wrote stays with the other things you found, and goes with the last of them.',
 } as const;
 
