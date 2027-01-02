@@ -298,6 +298,25 @@ describe('HazardPanel', () => {
     expect(openOverLake(<HazardPanel hazardId="h1" />).at(-1)).toEqual(PANEL_LOADING_SPEC);
   });
 
+  it.each([
+    ['read', () => seed()],
+    ['still loading', () => fakes.queries.delete('hazards:get')],
+    ['gone', () => fakes.queries.set('hazards:get', null)],
+  ])('opened from a report and %s, goes back to the report and says so', async (_, as) => {
+    seed();
+    as();
+    panelFakes.canGoBack = true;
+    panelFakes.state = {
+      ...panelLinkState('map', { bodyId: 'w1' }),
+      panelSteps: 3,
+      panelReport: 2,
+    };
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: /^Back to the report/ }));
+    expect(panelFakes.back).toHaveBeenCalledExactlyOnceWith(-2);
+    expect(panelFakes.navigate).not.toHaveBeenCalled();
+  });
+
   describe('opened from a bay', () => {
     const from = (sub = 's1') => openOverLake(<HazardPanel hazardId="h1" />, 'w1', sub);
     beforeEach(() => {

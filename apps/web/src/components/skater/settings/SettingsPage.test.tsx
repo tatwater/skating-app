@@ -15,7 +15,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { ConvexError } from 'convex/values';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { convexReact, fakes, resetFakes } from '../testMocks';
+import { convexReact, fakes, resetFakes, router } from '../testMocks';
 
 const m = vi.hoisted(() => ({
   signOut: vi.fn(async () => undefined),
@@ -33,6 +33,7 @@ vi.mock('@/lib/analyticsClient', async (load) => ({
   allowAnalytics: () => m.order.push('allow'),
 }));
 
+vi.mock('@tanstack/react-router', () => router);
 vi.mock('convex/react', () => ({ ...convexReact, useAction: () => m.suggest }));
 vi.mock('../../kit/toast', async (original) => ({
   ...(await original<typeof import('../../kit/toast')>()),
@@ -206,6 +207,7 @@ describe('the frame', () => {
 
   it('asks before signing out over a draft, and can open the draft instead', async () => {
     m.draft = true;
+    fakes.location = { pathname: '/settings/account', searchStr: '' };
     page('account');
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(m.signOut).not.toHaveBeenCalled();
@@ -214,11 +216,15 @@ describe('the frame', () => {
       screen.getByRole('button', { name: 'Sign out', pressed: true, hidden: true }),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open the draft' }));
-    expect(navigate).toHaveBeenCalledWith('/settings/account?post=new');
+    // Over this page, so closing it is the step back here.
+    expect(fakes.push).toHaveBeenCalledWith('/settings/account?post=new', {
+      reportSheetOverPage: true,
+    });
   });
 
   it('is the list alone with no section: none lit, and the draft opens over the list', () => {
     m.draft = true;
+    fakes.location = { pathname: '/settings', searchStr: '' };
     page(null);
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Settings' });
@@ -229,7 +235,7 @@ describe('the frame', () => {
     expect(screen.queryByRole('link', { name: 'Back to Settings' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     fireEvent.click(screen.getByRole('button', { name: 'Open the draft' }));
-    expect(navigate).toHaveBeenCalledWith('/settings?post=new');
+    expect(fakes.push).toHaveBeenCalledWith('/settings?post=new', { reportSheetOverPage: true });
   });
 
   it('goes back to the list its own way when given one, else to its address', () => {

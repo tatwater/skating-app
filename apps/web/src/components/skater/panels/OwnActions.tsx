@@ -24,10 +24,12 @@ import {
 import { Button } from '../../kit/button';
 import { toast } from '../../kit/toast';
 import { StillWaiting } from '../StillWaiting';
+import { overPageState } from '../sheet/sheetHostModel';
 import { DELETE_OWN_POST_WORDS, type LeftUp, staysUpWords } from './deleteWords';
 
 /**
- * The author's own: Edit opens the report sheet over this card (`?post=<id>`, D242); Delete is
+ * The author's own: Edit opens the report sheet over this card, on whatever page it's on (`?post=<id>`,
+ * D242), and closes to it as it was (`overPageState`); Delete is
  * soft and audited (A10-3) — it takes the report off the lake and the feed, so it asks first, and
  * it's red only once armed. What the report put up elsewhere doesn't go with it, and the question says so.
  */
@@ -66,10 +68,11 @@ export function OwnActions({
         disabled={saving}
         onClick={() =>
           void navigate({
-            to: '/report/$id',
-            params: { id: reportId },
-            search: (prev) => ({ ...prev, post: reportId }),
-          })
+            to: '.',
+            search: (prev: Record<string, unknown>) => ({ ...prev, post: reportId }),
+            state: overPageState,
+            resetScroll: false,
+          } as never)
         }
       >
         <FontAwesomeIcon icon={faPen} aria-hidden="true" className="h-[0.8125rem]" />

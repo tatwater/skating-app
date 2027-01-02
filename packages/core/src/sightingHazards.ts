@@ -43,10 +43,16 @@ import {
 } from './hazardGeometry';
 import { type LakeAxis, type PartitionSector, tooLongForParts } from './lakeParts';
 import { hazardOnWater } from './pinPlacement';
-import { sightingsOf } from './reportFields';
+import { type ChipInput, sightingsOf } from './reportFields';
 import { SIGHTING_LABELS } from './reportView';
 import { type SectorFrame, sectorFrame, sectorPolygon } from './sectorGeometry';
-import { HAZARD_TYPE_LABELS, HAZARD_TYPES, type HazardType, type Sighting } from './types';
+import {
+  HAZARD_TYPE_LABELS,
+  HAZARD_TYPES,
+  type HazardType,
+  type Sector,
+  type Sighting,
+} from './types';
 import {
   describeSighting,
   describeWhere,
@@ -173,6 +179,42 @@ export function describeSightings(
   return [...lines].map(([line, { said, spots }]) =>
     spots.size < 2 ? line : describeSighting(said, bayNames, undefined, spots.size),
   );
+}
+
+/**
+ * The `where` the highlight draws, for a report whose chips may each say a different place: the
+ * **first located chip's `where`, whole** — its sector and its bay together, as that one
+ * observation stated them. Never a sector from one chip beside a bay from another: "black ice,
+ * south end" plus a thickness reading in North Bay is not "the south end of North Bay", and a card
+ * that drew both would compose a place no one claimed. One highlight per card — a report that says
+ * "black ice north, slush south" is a report the reader opens. A chip located by a point alone is
+ * not one the card can draw.
+ *
+ * **What was seen, not skated, is the one place a card puts in words** ("Frozen over, north end"), so
+ * where there is one the highlight is its, or nobody's: another chip's place beside those words reads
+ * as theirs. One whose hazard was moved since has no part to draw, as it has none to say (D615).
+ */
+export function reportWhereSummary(report: {
+  iceTypes: readonly { where?: Where }[];
+  surfaceTags: readonly { where?: Where }[];
+  iceThickness?: { readings: readonly { where?: Where }[] };
+  sightings?: readonly ChipInput<Sighting>[];
+  sighting?: Sighting;
+  movedSightings?: readonly string[];
+}): { sector?: Sector; subAreaId?: string } {
+  const seen = sightingsOf(report);
+  const moved = new Set(report.movedSightings);
+  const chips: readonly { where?: Where }[] =
+    seen.length > 0
+      ? seen.filter((sighting) => !moved.has(sightingKey(sighting)))
+      : [...report.iceTypes, ...report.surfaceTags, ...(report.iceThickness?.readings ?? [])];
+  const located = chips.find(
+    (c) => c.where?.sector !== undefined || c.where?.subAreaId !== undefined,
+  )?.where;
+  return {
+    ...(located?.sector !== undefined ? { sector: located.sector } : {}),
+    ...(located?.subAreaId !== undefined ? { subAreaId: located.subAreaId } : {}),
+  };
 }
 
 /** How a hazard made from an answer describes itself: with the answer, which is nothing anybody wrote. */

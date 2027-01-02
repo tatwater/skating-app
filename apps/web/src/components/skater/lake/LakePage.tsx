@@ -40,7 +40,7 @@ import { useMapSpec } from '../map/useMapSpec';
 import { toastSaveRefusal } from '../onboarding/consentRefusal';
 import { panelLinkState } from '../panels/panelNavigation';
 import { PhoneLakeDrawer } from '../phone/PhoneLakeDrawer';
-import { reportSheetLinkState } from '../sheet/sheetHostModel';
+import { useOpenNewReport } from '../sheet/newReportHere';
 import { AboutTab } from './AboutTab';
 import { AccessTab } from './AccessTab';
 import { AccidentHere } from './AccidentHere';
@@ -483,6 +483,7 @@ function ConnectedHeader({
   const active = isActive(lake);
   const lakeName = waterBodyDisplayName(lake.name);
   const newReportHref = withNewReport(nav.pathname, nav.search, lakeId);
+  const openNewReport = useOpenNewReport();
 
   const props: LakeHeaderProps = {
     kicker: lakeKicker(bay ? 'bay' : lake.type, lake.states),
@@ -523,11 +524,9 @@ function ConnectedHeader({
     ),
     newReport: leaving
       ? null
-      : nav.link(
-          newReportHref,
-          () => capture('report_sheet_opened', { entry: 'water_body' }),
-          reportSheetLinkState(),
-        ),
+      : nav.link(newReportHref, undefined, undefined, (href) => {
+          if (openNewReport(href)) capture('report_sheet_opened', { entry: 'water_body' });
+        }),
     reportHazard: leaving ? null : nav.link(nav.with({ act: 'hazard' })),
     postBounty: leaving || !active ? null : nav.link(nav.with({ act: 'bounty' })),
     directions: coord

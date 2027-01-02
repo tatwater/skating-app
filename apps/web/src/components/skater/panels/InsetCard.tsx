@@ -26,6 +26,7 @@ import { blockingModalOpen } from '../chrome';
 import { useHoldMap } from '../map/useMapSpec';
 import { Carried } from '../phone/Carried';
 import { PhoneLakeSheet, useCarriedSheet } from '../phone/PhoneLakeDrawer';
+import { useOpeningName } from './openingName';
 import {
   escBelongsElsewhere,
   type FocusReturn,
@@ -274,7 +275,8 @@ function CardTitle({ children }: { children: ReactNode }) {
  * anything armed in the card.
  *
  * What it holds belongs to neither (`Carried`): the phone turned, the same card is in the other
- * frame, with what was being typed and the photo that was open.
+ * frame, with what was being typed and the photo that was open. Gone on from and come back to, it's where
+ * it was read to, and on a phone as high (`useOpeningName`).
  */
 export function InsetCard({
   backTo,
@@ -292,6 +294,7 @@ export function InsetCard({
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [titleId, setTitleId] = useState<string>();
   const place = phone ? sheet.content.to : slot;
+  const opening = useOpeningName('card', returnKey);
   const { popupRef, armed, registerEscape, onOpenChange, disarm } = useCardMechanics(
     onClose,
     returnKey,
@@ -348,6 +351,7 @@ export function InsetCard({
                 <CardTitleContext.Provider value={setTitleId}>
                   <div
                     data-slot="inset-card-body"
+                    data-scroll-restoration-id={opening}
                     data-sheet-scroller={phone ? '' : undefined}
                     // Report text, names and comments: never autocaptured (D240).
                     className={cn(
@@ -439,6 +443,7 @@ export function InsetCard({
           titleId={titleId}
           escapes={!armed}
           onClose={onClose}
+          opening={opening}
           {...sheet.frame}
         />
       )}

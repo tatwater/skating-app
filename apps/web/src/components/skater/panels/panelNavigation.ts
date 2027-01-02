@@ -23,7 +23,8 @@ import { useChromeStore } from '@/stores/chromeStore';
  *   sidebar or a pin on its map, that is a step back in history (its bay and its tab with it), past
  *   any card whose lake's next pin was pressed; anything else — a deep link above all — navigates to
  *   the lake with `replace`, never back, which would leave the app or land on a page that isn't the
- *   one the bar names. A card still loading goes back to the lake it opened over.
+ *   one the bar names. A card still loading goes back to the lake it opened over. A hazard opened from a
+ *   report goes back to that report, and the bar says so (`stepsToReport`).
  * - **Where focus goes after.** The card's opener unmounted when the route changed, so focus is put
  *   back by hand on the row that opened it (`data-panel-trigger`), or on the lake's sidebar, or on
  *   the page. A card left for another page, by its author's name say, was never closed: that page may
@@ -35,6 +36,7 @@ interface PanelLinkState {
   panelSource?: unknown;
   panelLake?: unknown;
   panelSteps?: unknown;
+  panelReport?: unknown;
   panelOver?: unknown;
   panelListBehind?: unknown;
 }
@@ -121,18 +123,46 @@ export function useEntryKey(): string {
   return useRouterState({ select: ({ location }) => location.state.__TSR_key ?? location.href });
 }
 
+/** A count of steps back that could have been taken, or 0. */
+const stepsIn = (steps: unknown): number =>
+  typeof steps === 'number' && Number.isInteger(steps) && steps > 0 ? steps : 0;
+
 /** How many steps back the lake's page is, or 0 if the door wasn't on it. */
 function stepsToLake(state: unknown): number {
   if (panelSourceOf(state) === 'water_body') return 1;
   if (panelLakeOf(state) === null) return 0;
-  const steps = (state as PanelLinkState).panelSteps;
-  return typeof steps === 'number' && Number.isInteger(steps) && steps > 0 ? steps : 0;
+  return stepsIn((state as PanelLinkState).panelSteps);
+}
+
+/** How many steps back the report a hazard was opened from is, or 0 if it was from none. */
+function stepsToReport(state: unknown): number {
+  return stepsIn((state as PanelLinkState | null | undefined)?.panelReport);
+}
+
+/** The state a hazard's row in a report passes: the report is where its Back goes, over its lake or over Latest. */
+export function reportRowState(): HistoryState {
+  return { panelReport: 1 } as HistoryState;
+}
+
+/** What a hazard's bar calls the report it was opened from, which is where its close goes ({@link useClosePanel}). */
+export const REPORT_BEHIND = 'the report';
+
+/** That, if it was opened from one. Once the page is another's, it's still what it was. */
+export function useReportBehind(): string | null {
+  const canGoBack = useCanGoBack();
+  const { pathname, state } = useRouterState({ select: (s) => s.location });
+  const [card] = useState(pathname);
+  const behind = useRef<string | null>(null);
+  if (pathname === card)
+    behind.current = canGoBack && stepsToReport(state) > 0 ? REPORT_BEHIND : null;
+  return behind.current;
 }
 
 /**
  * The state a pin on the map passes. The map is the same one under every page, so what the pin was
  * pressed over is read from the page: a lake's own (`focus` is the lake and bay its map is on), or a
- * card that knows the way back to one, which the next card then does too, a step further.
+ * card that knows the way back to one, which the next card then does too, a step further. Over a report,
+ * or a hazard opened from one, it knows the way back to the report as well.
  */
 export function pinLinkState(
   page: { pathname: string; state: unknown },
@@ -140,9 +170,16 @@ export function pinLinkState(
 ): HistoryState {
   const steps = stepsToLake(page.state);
   const lake = steps > 0 ? panelLakeOf(page.state) : null;
+  const report = stepsToReport(page.state);
+  const toReport: PanelLinkState = page.pathname.startsWith('/report/')
+    ? { panelReport: 1 }
+    : report > 0
+      ? { panelReport: report + 1 }
+      : {};
   if (lake !== null)
-    return { ...panelLinkState('map', lake), panelSteps: steps + 1 } as HistoryState;
-  if (focus === null || !page.pathname.startsWith('/water/')) return panelLinkState('map');
+    return Object.assign(panelLinkState('map', lake), { panelSteps: steps + 1 }, toReport);
+  if (focus === null || !page.pathname.startsWith('/water/'))
+    return Object.assign(panelLinkState('map'), toReport);
   const { bodyId, subAreaId } = focus;
   const behind = { bodyId, ...(subAreaId !== undefined ? { subAreaId } : {}) };
   return { ...panelLinkState('map', behind), panelSteps: 1 } as HistoryState;
@@ -214,6 +251,8 @@ function sameLake(a: PanelLake, b: PanelLake | null): boolean {
  * The close: back to the page of the lake (and the bay) the bar names, when the card was opened from
  * there, with history to pop; otherwise a `replace` navigation there.
  *
+ * A hazard opened from a report goes back to the report, past any whose next pin was pressed.
+ *
  * `lake` is the card's own: `undefined` while it loads, which means `behind`, the lake it was opened
  * over; `null` when it has none (it resolved to nothing), which means Explore, as the bar says. With `over`,
  * it's a step back to that page, whatever the lake.
@@ -229,6 +268,7 @@ export function useClosePanel(
   const state = useRouterState({ select: (s) => s.location.state });
   const closedAt = useRef(Number.NEGATIVE_INFINITY);
   const steps = stepsToLake(state);
+  const toReport = stepsToReport(state);
   return useCallback(() => {
     // Already leaving, with the page behind still on its way: a second Esc would step past it. Held
     // off for a moment only, so a close that somehow didn't land can always be tried again.
@@ -238,6 +278,10 @@ export function useClosePanel(
     cardClosedAt = now;
     if (over !== null && canGoBack) {
       router.history.back();
+      return;
+    }
+    if (toReport > 0 && canGoBack) {
+      router.history.go(-toReport);
       return;
     }
     const to = lake === undefined ? behind : lake;
@@ -255,7 +299,7 @@ export function useClosePanel(
       search: to.subAreaId !== undefined ? { sub: to.subAreaId } : {},
       replace: true,
     });
-  }, [lake, behind, over, steps, canGoBack, navigate, router]);
+  }, [lake, behind, over, steps, toReport, canGoBack, navigate, router]);
 }
 
 /**

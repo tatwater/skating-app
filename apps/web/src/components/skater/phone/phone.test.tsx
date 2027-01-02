@@ -213,7 +213,9 @@ describe('PhoneMenuSheet', () => {
     });
     expect(signOut).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', { name: 'Open the draft' }));
-    expect(fakes.push).toHaveBeenCalledWith(expect.stringMatching(/^\/latest\?report=r1&post=/));
+    expect(fakes.push).toHaveBeenCalledWith(expect.stringMatching(/^\/latest\?report=r1&post=/), {
+      reportSheetOverPage: true,
+    });
   });
 
   it('has Send feedback right after About, a button and not a link (it opens a dialog)', () => {

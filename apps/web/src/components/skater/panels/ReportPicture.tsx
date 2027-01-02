@@ -21,7 +21,8 @@ import { useConnection } from '@/lib/useConnection';
 import type { MapTrackKey } from '../map/mapSpec';
 import { ReadingMarks } from '../map/ReadingTags';
 import { TrackKey } from '../map/TrackKey';
-import { useEntryKey, usePictureLinkState } from './panelNavigation';
+import { useCameBack } from './cameBack';
+import { usePictureLinkState } from './panelNavigation';
 import {
   drawPicture,
   footLine,
@@ -128,29 +129,6 @@ function PictureLink({
   );
 }
 
-/** The history entry a full map was last gone to from. */
-let leftAt: string | null = null;
-
-/** Back from the full map, focus is on the picture that led to it, so Tab goes on from there. */
-function useBackFromMap() {
-  const ref = useRef<HTMLAnchorElement>(null);
-  const entry = useEntryKey();
-  const cameTo = useRef(entry);
-  useLayoutEffect(() => {
-    const back = leftAt === cameTo.current;
-    leftAt = null;
-    const link = ref.current;
-    const active = document.activeElement;
-    // Nobody has gone on to anything else: focus is on the page, or on the card as it opened.
-    if (back && link && (active === null || active.contains(link)))
-      link.focus({ preventScroll: true });
-  }, []);
-  const onClick = () => {
-    leftAt = entry;
-  };
-  return { ref, onClick };
-}
-
 function ToFullMap({
   reportId,
   over,
@@ -162,7 +140,7 @@ function ToFullMap({
   label: string;
   children: ReactNode;
 }) {
-  const back = useBackFromMap();
+  const back = useCameBack('map');
   const state = usePictureLinkState(over);
   return (
     <Link

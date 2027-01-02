@@ -18348,13 +18348,15 @@ somebody did. A report from shore was still asked *Did it hold you?*
 terms that forbid it. Silence doesn't.
 
 - **All 37 cameras on the launch list show in full at launch,** including the nine pictures with no terms found
-  against them, because the takedown ships at the same time.
+  against them, because the takedown ships at the same time. It came to 34: three of the
+  nine are links, because their servers mostly turned ours away (the rule below, and B10 §2.6).
 - **The lawyer isn't a gate.** Legal advice comes later, in one batch with the other open questions.
 - **A camera we may not show is still listed,** as a link that opens its owner's site in a new tab. That
   covers a "no" we found and one that comes later.
 - **When a server won't give us its picture, we find out why first** (the founder, later the same day). An
   intentional block is a "no", and the camera becomes a link. A fault on the owner's side we try hard to get past. A
-  host's general filter is neither, and comes to the founder. We always say truthfully who we are.
+  host's general filter is neither, and comes to the founder. We always say truthfully who we are. The three cameras it
+  has happened to are links, and nothing on them says their owner said no.
 - **The way to ask ships with the first cameras:** a *Camera owners* section on the support page, and *It's my
   camera* on the flag in the app. Both reach the Inbox's Support lane.
 - **The picture comes down first, and staff check who asked after.** A wrong takedown costs one picture for a
@@ -18761,6 +18763,30 @@ like a newcomer's first visit. Somebody who agreed to an earlier version now rea
   negligence, and a launch on the map isn't permission to use it."
 
 **Related:** D295, D298, [`phase-B03`](./phases/B03-skater-web.md) §8.64.
+
+---
+
+## D754 — Back from a card is to what it was opened from, as it was left (B03; amends D242, extends D641, D690)
+
+**Decided (2027-01-01, the builder's call, with the founder to confirm):** a report's card forgot where it was read to once
+a hazard had been opened from it, the hazard's own button skipped the report for the lake, and editing a report from Latest
+lost both places.
+
+- **A report's card over the map keeps its place** while something opened from it is looked at, as the report over Latest
+  does. On a phone it keeps its height too. Opened afresh, it starts at its top, and at half. The report over Latest and its card
+  over the map are two places, each kept: however far it was read over Latest, its small map opens the card with the map in view.
+- **A hazard opened from a report goes back to that report,** and its button says "Back to the report". That's by its line in
+  the report or by a pin pressed while the report was open, and past any other pin pressed on the way. Opened from the lake,
+  it's the lake. Until now a pin pressed over a report opened from a lake went to the lake.
+- **The focus comes back to the line that was pressed,** as it does to the small map.
+- **Closing or saving an edit is the step back to the page it was opened on,** and so is closing *New report*. From Latest that's
+  the same report over the same list. A sheet opened by its address still closes by taking its words out of it (D242), since an
+  address that was pasted or emailed has nothing behind it.
+- **A Latest card's small map shades only what the card's words name.** Where something was seen and not skated ("Frozen over,
+  north end"), that's what is shaded, and where those words name no part, nothing is. A bay shaded for a sighting is named
+  ("north end of Malletts Bay").
+
+**Related:** D242, D615, D641, D656, D690, [`phase-B03`](./phases/B03-skater-web.md) §8.66.
 
 ---
 
