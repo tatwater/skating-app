@@ -290,6 +290,12 @@ export function AccessFindings({
   });
 }
 
+/** What becomes of the words with a finding that's taken back: one line goes with everything a report found. */
+const TAKE_BACK_NOTE = {
+  alone: 'What you wrote goes too, unless something else on your report still has it.',
+  shared: 'What you wrote stays with the other things you found, and goes with the last of them.',
+} as const;
+
 /**
  * The author takes down what they said of a launch or a lot, without saying it's open: they may not have
  * been back. Asked first, since nothing brings it back.
@@ -297,6 +303,7 @@ export function AccessFindings({
 export function TakeBackAccess({
   reason,
   over,
+  note,
   onTakeBack,
   container,
 }: Container & {
@@ -304,6 +311,8 @@ export function TakeBackAccess({
   reason: string;
   /** The answer beside it that says it has cleared, as its button reads: "It’s open". */
   over: string;
+  /** What they wrote, and whether it's said under a group of their findings. None with nothing written. */
+  note?: 'alone' | 'shared' | undefined;
   /** Resolves `true` once it's down; `false` when it wasn't, which a toast has said. */
   onTakeBack: () => Promise<boolean>;
 }) {
@@ -322,7 +331,8 @@ export function TakeBackAccess({
         <AlertDialogHeader>
           <AlertDialogTitle>Take this off the lake’s page?</AlertDialogTitle>
           <AlertDialogDescription>
-            It comes off your report too, if that’s where you said it, and you can’t bring it back.
+            It comes off your report too, if that’s where you said it, and you can’t bring it back.{' '}
+            {note !== undefined && `${TAKE_BACK_NOTE[note]} `}
             If it was true and has cleared since, “{over}” tells people more.
           </AlertDialogDescription>
         </AlertDialogHeader>

@@ -4028,6 +4028,22 @@ shape, and there's nothing to run. Decisions: D765, D766.
 
 **Not tried:** a signed-in app, or a real phone. The phone app has no tests that draw a screen; the rules it shares with the web are core's.
 
+### 8.70 What's found at a hidden launch (2027-01-01)
+
+From the founder's ruling on findings at a launch a moderator has hidden, and the scouts' *R400*. Web, phone and server. Nothing stored
+changes, and there's nothing to run. Decision: D770.
+
+- **Findings are computed from what a reader may see.** One function on the server (`toldOf`, in `accessAlerts.ts`) says which findings
+  whoever is asking is told of, and the lake's page, a bay's and a report's all ask it. A launch or lot is read once an answer.
+- **The cap on a lake's findings counts the ones a reader is shown.** A full page with some at a hidden launch reads on, to four times the cap.
+- **The lake's answer is still one copy for everybody.** It asks who is reading only where something was found at a hidden launch.
+- **The property test over names and groups takes in findings**, with what people wrote, who wrote it in which report, and the phone's list:
+  for any lake, everybody is told what they would be if the hidden launches had never been there.
+- **The box that asks before a finding is taken back** says what becomes of the line written with it.
+
+**Not built:** on the web, the lake's page has no place for a finding whose launch isn't on it, so its author reads it on their report and
+staff in the console; the phone lists it on the lake's page, and not on a bay's. **Not tried:** a real phone, or a signed-in app.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

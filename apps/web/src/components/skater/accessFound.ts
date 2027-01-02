@@ -1,5 +1,7 @@
 import type { api } from '@skating/convex/api';
 import {
+  ACCESS_AT_HIDDEN_SPOT,
+  ACCESS_AT_HIDDEN_SPOT_STAFF,
   ACCESS_KEPT_BACK_STAFF,
   ACCESS_REASON_LABELS,
   type AccessReason,
@@ -13,6 +15,8 @@ type ReportAccess = NonNullable<FunctionReturnType<typeof api.accessAlerts.forRe
 export interface AccessFound {
   place: string;
   found: string;
+  /** Who else sees it, where a moderator has hidden the place since. */
+  onlySeenBy?: string;
 }
 
 /**
@@ -41,11 +45,12 @@ export function hiddenAccessLine(
 }
 
 /** A report's conditions in words, by place (`accessAlerts.forReport`). */
-export function accessFound(view: Pick<ReportAccess, 'places'>): AccessFound[] {
-  return view.places.map(({ name, reasons }) => ({
+export function accessFound(view: Pick<ReportAccess, 'places'>, isOwn: boolean): AccessFound[] {
+  return view.places.map(({ name, reasons, hidden }) => ({
     place: name,
     found: reasons
       .map((reason) => ACCESS_REASON_LABELS[reason as AccessReason] ?? 'Access problem')
       .join(' · '),
+    ...(hidden ? { onlySeenBy: isOwn ? ACCESS_AT_HIDDEN_SPOT : ACCESS_AT_HIDDEN_SPOT_STAFF } : {}),
   }));
 }

@@ -1301,6 +1301,27 @@ describe('ReportPanel', () => {
     expect(await view(null, false)).toBe(false);
   });
 
+  it.each([
+    ['u1', 'Only you and our moderators see what you found there.'],
+    ['mod', 'Only the skater who found this and staff see it.'],
+  ])('says who else sees what was found at a launch since hidden: %s (D770)', async (me, words) => {
+    seed();
+    fakes.queries.set('profiles:current', { _id: me });
+    fakes.queries.set('accessAlerts:forReport', {
+      places: [
+        { name: 'The launch', reasons: ['plank_needed'], hidden: true },
+        { name: 'Church lot', reasons: ['icy_lot'] },
+      ],
+      notes: [],
+    });
+    renderPanel();
+    const launch = (await screen.findByText(`A moderator has hidden this spot. ${words}`)).closest(
+      'li',
+    );
+    expect(launch).toHaveTextContent(/^The launch: Plank needed/);
+    expect(screen.getByText('Icy lot').closest('li')).toHaveTextContent(/^Church lot: Icy lot$/);
+  });
+
   it('tells its author that the line they wrote is kept back too', async () => {
     seed({ showPutIn: false });
     fakes.queries.set('profiles:current', { _id: 'u1' });

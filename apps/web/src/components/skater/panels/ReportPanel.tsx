@@ -694,7 +694,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     conditionsSource: conditionsSourceLine(report.conditions?.source),
     access: access
       ? {
-          found: accessFound(access),
+          found: accessFound(access, isOwn),
           notes: access.notes,
           gotOn: gotOnLine(access),
           parked: parkedLine(access),
