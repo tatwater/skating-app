@@ -37,6 +37,7 @@ import type { MapOverlay } from '../map/mapSpec';
 import { photoPinsOf } from '../map/photoPins';
 import { boxAround, type PlacedTag, placeReadings, readingsOf } from '../map/readingSpots';
 import { overlaysBox, reachOf } from './panelPhoneFit';
+import { type PlacedPhoto, photoGroups, pinBox, placePhotos } from './photoSpots';
 import { type ReportTold, tellsOfHazards } from './reportHazards';
 
 /**
@@ -102,12 +103,6 @@ export interface PictureHazardMark extends At {
   dim: boolean;
 }
 
-export interface PicturePhoto extends At {
-  n: number;
-  /** How many others are under it. */
-  under: number;
-}
-
 export interface PictureDot extends At {
   letter: string;
   thin: boolean;
@@ -119,7 +114,8 @@ export interface Picture {
   footprints: PictureFootprint[];
   /** The one to draw last, and so on top, is last. */
   hazards: PictureHazardMark[];
-  photos: PicturePhoto[];
+  /** The one to draw last is last, as with the hazards. */
+  photos: PlacedPhoto[];
   readings: { tags: PlacedTag[]; dots: PictureDot[] };
   /** The known hazards it shows, and the ones it doesn't. */
   shown: number;
@@ -147,8 +143,6 @@ const LEAST_SPAN = 0.006;
  * lake it was is worth more than size.
  */
 const WHOLE_LAKE_SHARE = 1 / 3;
-/** Two photo pins nearer than this, px, would hide one another's numbers. */
-const PIN_PX = 14;
 
 const around = (a: BBox, b: BBox): BBox => ({
   minLat: Math.min(a.minLat, b.minLat),
@@ -304,16 +298,20 @@ function drawOver(input: PictureInput, foot: number): Picture {
       (a, b) => Number(a.selected) - Number(b.selected) || TONE_RANK[b.tone] - TONE_RANK[a.tone],
     );
 
-  const photos: PicturePhoto[] = [];
-  for (const { n, lng, lat } of photoPinsOf(input.photos)) {
-    const pin = at(lng, lat);
-    if (!isIn(pin)) continue;
-    const under = photos.find((other) => Math.hypot(other.x - pin.x, other.y - pin.y) < PIN_PX);
-    if (under) under.under += 1;
-    else photos.push({ n, ...pin, under: 0 });
-  }
-
+  const photos = photoGroups(
+    photoPinsOf(input.photos)
+      .map(({ n, lng, lat }) => ({ n, ...at(lng, lat) }))
+      .filter(isIn),
+  );
   const readings = readingsOf(input.readings ?? null).filter(({ lng, lat }) => isIn(at(lng, lat)));
+  const over = hazards.map((mark) => boxAround(mark, FACE_PX));
+  const size = { width, height };
+  const dots = readings.map(({ letter, thin, lng, lat }) => ({ letter, thin, ...at(lng, lat) }));
+  const tags = placeReadings(([lng, lat]) => at(lng, lat), readings, {
+    clearOf: over,
+    avoid: photos.map(pinBox),
+    size,
+  });
 
   return {
     water: ringsToPath(shareMapRings(input.water, view, 0.5 / p.pxPerMeter), p),
@@ -335,16 +333,13 @@ function drawOver(input: PictureInput, foot: number): Picture {
       ];
     }),
     hazards,
-    // The lowest number is the one on top.
-    photos: photos.reverse(),
-    readings: {
-      tags: placeReadings(([lng, lat]) => at(lng, lat), readings, {
-        clearOf: hazards.map((mark) => boxAround(mark, FACE_PX)),
-        avoid: photos.map((mark) => boxAround(mark, FACE_PX)),
-        size: { width, height },
-      }),
-      dots: readings.map(({ letter, thin, lng, lat }) => ({ letter, thin, ...at(lng, lat) })),
-    },
+    // After the readings, which are drawn over them: a number keeps clear of a figure, and never the other way.
+    photos: placePhotos(photos, {
+      clearOf: [...over, ...tags.map(({ box }) => box)],
+      dots,
+      size,
+    }),
+    readings: { tags, dots },
     shown,
     outside: input.hazards.length - shown,
     unsure: input.unsure === true,
@@ -469,7 +464,7 @@ export function pictureWords(
   picture: Picture,
   { trackTitle }: { trackTitle: string | null },
 ): string {
-  const photos = picture.photos.reduce((n, { under }) => n + 1 + under, 0);
+  const photos = picture.photos.reduce((n, pin) => n + pin.photos.length, 0);
   const parts = [
     ...(picture.shown > 0 ? [counted(picture.shown, 'hazard known now', 'hazards known now')] : []),
     ...(photos > 0 ? [counted(photos, 'photo', 'photos')] : []),

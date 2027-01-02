@@ -8,6 +8,7 @@ vi.mock('@tanstack/react-router', () => panelRouter);
 
 import { NO_KNOWN_HAZARDS_SHORT } from '@skating/core';
 import {
+  CROWDED_LAKES,
   NOTHING_TOLD,
   PICTURE_DRAWN,
   PICTURE_HAZARDS,
@@ -148,6 +149,19 @@ describe('a report’s map over Latest', () => {
     rerender(view({ drawn: { ...PICTURE_DRAWN, track: null, photos } }));
     expect(link()).toHaveTextContent(PART_OF_LAKE);
     expect(link()).toHaveAccessibleName(/^Map of part of Mascoma Lake:/);
+  });
+
+  it('has every photo’s number where it can be read, and a dot where one was taken that isn’t there', () => {
+    const { water, hazards, ...drawn } = CROWDED_LAKES.photos;
+    render(view({ water, hazards, drawn: { ...PICTURE_DRAWN, ...drawn, track: null } }));
+    const all = (slot: string) => [...document.querySelectorAll(`[data-slot="${slot}"]`)];
+    expect(all('photo-pin-mark').map((pin) => pin.textContent)).toEqual(['4', '2, 3', '1']);
+    const spot = (mark: Element | undefined) => mark?.parentElement?.style.transform;
+    // Photo 4 is where reading A is, and photo 1 under the first hazard: a dot is there, and the number is not.
+    const [four, one] = all('photo-stem');
+    expect(all('photo-stem')).toHaveLength(2);
+    expect(spot(four)).not.toBe(spot(all('photo-pin-mark')[0]));
+    expect(spot(one)).toBe(spot(all('hazard-mark')[0]));
   });
 
   it('tells the page when it’s the link alone, so that nothing there is said to be on a map', () => {

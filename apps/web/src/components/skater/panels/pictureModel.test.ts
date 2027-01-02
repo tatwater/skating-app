@@ -2,6 +2,8 @@ import { NO_KNOWN_HAZARDS_SHORT } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
+import { photoPinWide } from '@/components/kit/map-marks';
+
 import { type Box, boxAround } from '../map/readingSpots';
 import {
   CROWDED_LAKES,
@@ -134,7 +136,7 @@ describe('a report’s picture', () => {
     expect(picture.water).toMatch(/^M [\d. -]+L/);
     expect(picture.track).toMatch(/^M [\d. -]+L/);
     // The first is on top, so it's drawn last.
-    expect(picture.photos.map(({ n }) => n)).toEqual([3, 2, 1]);
+    expect(picture.photos.map(({ label }) => label)).toEqual(['3', '2', '1']);
     expect(picture.shown).toBe(4);
     expect(picture.outside).toBe(0);
     const shape = (id: string) => picture.footprints.find((f) => f.id === id);
@@ -193,11 +195,20 @@ describe('a report’s picture', () => {
         expect(more).toEqual([]);
         for (const other of [...marks, ...readings.tags.map((tag) => tag.box)])
           if (other !== box) expect(meet(other, box)).toBe(false);
-        for (const pin of photos) expect(meet(boxAround(pin, 10), box)).toBe(false);
         expect(box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height).toBe(
           true,
         );
       }
+      // Nor is a photo's number under any of them, or another photo's.
+      const numbers = photos.map(({ x, y, at, label }) => {
+        const half = photoPinWide(label) / 2 - 2;
+        const [left, top] = [x + at.x - half, y + at.y - 6];
+        return { left, top, right: left + 2 * half, bottom: top + 12 };
+      });
+      const dots = readings.dots.map((dot) => boxAround(dot, 4.5));
+      for (const number of numbers)
+        for (const other of [...marks, ...readings.tags.map((tag) => tag.box), ...dots, ...numbers])
+          if (other !== number) expect(meet(other, number)).toBe(false);
       // None without its figure, and each nearest its own spot.
       expect(readings.tags.flatMap(({ rows }) => rows)).toHaveLength(readings.dots.length);
       for (const { rows, box, lettered } of readings.tags) {
@@ -306,13 +317,13 @@ describe('a report’s picture', () => {
     expect(gone.hazards.some(({ dim }) => dim)).toBe(false);
   });
 
-  it('puts photos that would hide each other under the first of them', () => {
+  it('has the numbers of photos that would hide each other on one pin', () => {
     const photos = photosOverlay('r1', [
       { photoId: 'a', coord: { lat: 43.6296, lng: -72.152 }, thumbUrl: 'a' },
       { photoId: 'b', coord: { lat: 43.6297, lng: -72.1521 }, thumbUrl: 'b' },
     ]);
     const both = drawPicture({ ...PICTURE_INPUT, photos });
-    expect(both.photos).toEqual([expect.objectContaining({ n: 1, under: 1 })]);
+    expect(both.photos.map(({ label }) => label)).toEqual(['1, 2']);
     expect(pictureWords('Lake Morey', both, { trackTitle: null })).toMatch(/, 2 photos\. /);
   });
 

@@ -10,7 +10,9 @@ import {
   MARK_BOX,
   PhotoMark,
   PhotoPin,
+  PhotoStem,
   PutInMark,
+  photoNumbers,
   ReticleMark,
 } from './map-marks';
 import { computedColor, sameColor } from './measure';
@@ -256,7 +258,10 @@ export const TargetMarksFourUp: Story = {
   },
 };
 
-/** A report's photos by number: one, one with more on its spot, and two figures, in all four maps. */
+/**
+ * A report's photos by number: one, one with more on its spot, two figures, and several that share a pin, in all
+ * four maps. The last is a little way off its spot, which has a dot, on a stem.
+ */
 export const PhotoPins: Story = {
   render: () => (
     <div
@@ -266,22 +271,35 @@ export const PhotoPins: Story = {
       <PhotoPin n={3} />
       <PhotoPin n={3} stacked />
       <PhotoPin n={12} />
+      <PhotoPin n={photoNumbers([2, 3])} />
+      <PhotoPin n={photoNumbers([10, 12])} />
+      <PhotoPin n={photoNumbers([1, 2, 3, 5])} className="mx-3" />
+      <PhotoPin n={photoNumbers([1, 3, 5, 7, 9])} className="mx-4" />
+      <span className="relative block">
+        <PhotoStem at={{ x: 24, y: -4 }} />
+        <span className="absolute -top-1 left-6">
+          <PhotoPin n={4} />
+        </span>
+      </span>
     </div>
   ),
   parameters: { fourUp: true },
   play: async ({ canvasElement }) => {
     const pins = [...canvasElement.querySelectorAll('[data-slot="photo-pin-mark"]')];
-    await expect(pins).toHaveLength(12);
+    await expect(pins).toHaveLength(32);
     for (const pin of pins) {
-      // The number is in the middle of its circle, and inside it.
-      const face = must([...pin.querySelectorAll('circle')].at(-1)).getBoundingClientRect();
+      // The number is in the middle of its circle, or of its longer pin, and inside it.
+      const faceOf = pin.querySelector('[data-slot="photo-pin-long"]');
+      const face = must(
+        faceOf ?? [...pin.querySelectorAll('circle')].at(-1),
+      ).getBoundingClientRect();
       const text = must(pin.querySelector('text')).getBoundingClientRect();
       await expect(Math.abs(text.left + text.width / 2 - face.left - face.width / 2)).toBeLessThan(
         0.75,
       );
       await expect(text.width).toBeLessThan(face.width - 2);
       await expect(getComputedStyle(must(pin.querySelector('text'))).fill).not.toBe(
-        getComputedStyle(must([...pin.querySelectorAll('circle')].at(-1))).fill,
+        getComputedStyle(must(faceOf ?? [...pin.querySelectorAll('circle')].at(-1))).fill,
       );
     }
   },
