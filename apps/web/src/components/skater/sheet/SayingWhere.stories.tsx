@@ -1,4 +1,5 @@
 import {
+  addSpotWords,
   emptySheet,
   humanizeEnum,
   type LocatedFieldKey,
@@ -14,14 +15,16 @@ import {
   SPOT_NAME_HINT,
   sheetReducer,
   silhouetteRings,
+  spotUnsaidWords,
   whereCardsFor,
 } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ConvexProviderWithAuth, ConvexReactClient } from 'convex/react';
 import type { Polygon } from 'geojson';
-import { type CSSProperties, useReducer, useState } from 'react';
+import { type CSSProperties, type ReactNode, useReducer, useRef, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { phoneScreen } from '@/components/kit/storyKit';
+import { cn } from '@/lib/utils';
 import { MASCOMA_INTERIOR, MASCOMA_RINGS } from '../map/mapStoryData';
 import { ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
 import { flatMap, LakeGround } from './flatMapStory';
@@ -29,7 +32,10 @@ import { InstrumentOverlay } from './InstrumentOverlay';
 import { pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
 import { LONG_LAKE } from './longLakeStoryData';
+import { ObservedFromPanel } from './ReportPanels';
+import { SHEET_COLUMN, SHEET_QUESTIONS } from './sheetFrame';
 import { ThicknessPanel } from './ThicknessPanel';
+import { useHoldStill } from './useHoldStill';
 import type { SheetBody } from './useSheetBody';
 import { WhereCards } from './WhereCards';
 
@@ -223,10 +229,14 @@ interface Scene {
   /** The field the cards are over; `thickness` is its panel. */
   field?: LocatedFieldKey | 'thickness';
   said: readonly SheetAction[];
+  /** Something other than a field's question. */
+  panel?: ReactNode;
 }
 
-const Ask = ({ body = ORDINARY, field = 'iceTypes', said }: Scene) =>
-  field === 'thickness' ? (
+const Ask = ({ body = ORDINARY, field = 'iceTypes', said, panel }: Scene) =>
+  panel !== undefined ? (
+    panel
+  ) : field === 'thickness' ? (
     <Thickness body={body} said={said} />
   ) : (
     <Cards body={body} field={field} said={said} />
@@ -508,6 +518,205 @@ const second =
   };
 export const ASecondPlaceOnAPhone = phone({ said: NORTH }, second(390, 844));
 export const ASecondPlaceOnASmallPhone = phone({ said: NORTH }, second(320, 568));
+
+/** The question part way down the sheet, in the box that scrolls there, with its rows held as the sheet holds them. */
+function InTheSheet({ beside, said }: { beside: boolean; said: readonly SheetAction[] }) {
+  const sections = useRef<HTMLDivElement>(null);
+  useHoldStill(sections);
+  const rows = (from: number) =>
+    Array.from({ length: 14 }, (_, i) => (
+      <button
+        // biome-ignore lint/suspicious/noArrayIndexKey: they only stand in for the rest of the sheet.
+        key={i}
+        type="button"
+        className="h-11 shrink-0 border-0 border-b border-line border-solid bg-transparent text-left text-fg"
+      >
+        Another of its questions, {from + i}
+      </button>
+    ));
+  return (
+    <div
+      {...(beside ? {} : { 'data-phone': '' })}
+      className={cn('flex h-svh bg-bg', !beside && 'flex-col')}
+    >
+      {beside ? <Lake body={ORDINARY} /> : <div className="h-14 shrink-0 bg-bg2" />}
+      <div data-slot="sheet-column" className={cn(SHEET_COLUMN, beside && 'w-[29.25rem]')}>
+        <div data-slot="sheet-questions" className={SHEET_QUESTIONS}>
+          <div ref={sections} className="flex shrink-0 flex-col">
+            {rows(1)}
+            <Ask said={said} />
+            {rows(15)}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+const inTheSheet = (beside: boolean, play: Story['play']): Story => ({
+  tags: ['!dev'],
+  render: () => (
+    <ConvexProviderWithAuth client={offline} useAuth={signedOut}>
+      <ConsoleModeProvider instrument={beside}>
+        <InTheSheet beside={beside} said={[...NORTH, ...TWO.slice(1)]} />
+      </ConsoleModeProvider>
+    </ConvexProviderWithAuth>
+  ),
+  play,
+});
+
+/** What can be pressed in the question and is part under its head, by name. */
+const underTheHead = (root: HTMLElement) => {
+  const head = root.querySelector('[data-slot="question-head"]') as HTMLElement;
+  const over = head.getBoundingClientRect();
+  return [...(head.parentElement as HTMLElement).querySelectorAll('button, input')]
+    .filter((at) => !head.contains(at))
+    .filter((at) => {
+      const { top, bottom } = at.getBoundingClientRect();
+      return bottom > over.top + 0.5 && top < over.bottom - 0.5;
+    })
+    .map((at) => at.textContent || at.getAttribute('aria-label'));
+};
+/** How much of the sheet shows over the head, of what scrolls. */
+const overTheHead = (root: HTMLElement) => {
+  const scrolls = [...root.querySelectorAll<HTMLElement>('[data-slot^="sheet-"]')].find(
+    (at) => getComputedStyle(at).overflowY === 'auto' && at.scrollHeight > at.clientHeight,
+  ) as HTMLElement;
+  const head = root.querySelector('[data-slot="question-head"]') as HTMLElement;
+  return head.getBoundingClientRect().top - scrolls.getBoundingClientRect().top;
+};
+/** Its head up against the top of what scrolls, its tabs and answers clear of it, and still so once one has moved. */
+const clearOfTheHead =
+  (width: number, height: number): Story['play'] =>
+  async ({ canvasElement }) => {
+    await phoneScreen(width, height);
+    const head = canvasElement.querySelector('[data-slot="question-head"]') as HTMLElement;
+    const settle = () =>
+      waitFor(async () => {
+        head.parentElement?.scrollIntoView({ block: 'start' });
+        await expect(Math.abs(overTheHead(canvasElement))).toBeLessThan(1.5);
+      });
+    await settle();
+    await expect(underTheHead(canvasElement)).toEqual([]);
+    const south = within(canvasElement).getByRole('button', { name: 'South end' });
+    const was = south.getBoundingClientRect().top;
+    // Not by the keyboard, whose focus brings what it's on into view.
+    south.click();
+    await expect(
+      await within(canvasElement).findByText(/^Moved from the north end/),
+    ).toBeInTheDocument();
+    await new Promise((done) => setTimeout(done, 700));
+    await expect(underTheHead(canvasElement)).toEqual([]);
+    await expect(Math.abs(south.getBoundingClientRect().top - was)).toBeLessThan(1);
+    // Further down, whatever goes by goes under it and never over it.
+    canvasElement
+      .querySelector('[data-slot="where-answer"]')
+      ?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    await waitFor(() => expect(headShows(canvasElement)).toBe(true));
+    await expect(Math.abs(overTheHead(canvasElement))).toBeLessThan(1.5);
+    await settle();
+    await fits();
+  };
+export const ClearOfItsHead = inTheSheet(true, clearOfTheHead(1440, 900));
+export const ClearOfItsHeadOnAPhone = inTheSheet(false, clearOfTheHead(390, 844));
+export const ClearOfItsHeadOnASmallPhone = inTheSheet(false, clearOfTheHead(320, 568));
+
+/** What has just been opened in the thickness question, on a phone. */
+const begun = (from: ObservedFrom): SheetAction[] => [
+  { type: 'select', field: 'observedFrom', key: from, value: from },
+];
+const addSpot = (root: HTMLElement, from: ObservedFrom) =>
+  userEvent.click(within(root).getByRole('button', { name: addSpotWords(from) as string }));
+/** Told of it, the button has said that it didn't hold, and the card opens with that said. */
+const toldSpot: Story['play'] = async ({ canvasElement }) => {
+  await addSpot(canvasElement, 'secondhand');
+  await expect(
+    within(canvasElement).getByRole('button', { name: "Didn't hold them" }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  // What's asked of thin ice is asked of whoever was out there.
+  await expect(within(canvasElement).getByText('What did they have with them?')).toBeVisible();
+};
+export const ASpotTheyWereToldOf = desk(
+  { field: 'thickness', said: begun('secondhand') },
+  toldSpot,
+);
+export const ASpotTheyWereToldOfOnAPhone = phone(
+  { field: 'thickness', said: begun('secondhand') },
+  async (context) => {
+    await phoneScreen(390, 844);
+    await toldSpot(context);
+    await fits();
+  },
+);
+/** On the ice it's theirs to say which, and a spot with its place says that's still to come. */
+const placedSpot: Story['play'] = async ({ canvasElement }) => {
+  await addSpot(canvasElement, 'on_ice');
+  await userEvent.click(within(canvasElement).getByRole('button', { name: 'Choose on the lake' }));
+  await press(canvasElement, 'East side', () => answer(canvasElement).startsWith('East side'));
+  await expect(within(canvasElement).getByText(spotUnsaidWords('on_ice'))).toBeVisible();
+};
+export const ASpotStillToAnswer = desk({ field: 'thickness', said: begun('on_ice') }, placedSpot);
+export const ASpotStillToAnswerOnAPhone = phone(
+  { field: 'thickness', said: begun('on_ice') },
+  async (context) => {
+    await phoneScreen(390, 844);
+    await placedSpot(context);
+    await fits();
+  },
+);
+
+/** They were on the ice and it held; then they only heard of it. What came off is said as they pressed it. */
+function TookOff() {
+  const [sheet, dispatch] = useReducer(sheetReducer, emptySheet(NOW, 'mascoma'), (start) =>
+    [
+      ...begun('on_ice'),
+      {
+        type: 'select',
+        field: 'thickness',
+        key: 'reading:1',
+        value: { method: 'measured', valueCm: 10.16, supportable: true },
+      } satisfies SheetAction,
+      {
+        type: 'setScalar',
+        key: 'thicknessScope',
+        value: 'everywhere_tested',
+      } satisfies SheetAction,
+    ].reduce(sheetReducer, start),
+  );
+  return (
+    <ObservedFromPanel
+      report={{
+        id: 'r1',
+        idempotencyKey: 'k1',
+        sheet,
+        photos: [],
+        keptPhotoIds: [],
+        bundleCandidateIds: [],
+        unbundledHazardIds: [],
+      }}
+      body={ORDINARY}
+      dispatch={dispatch}
+      setReport={() => {}}
+      gaps={new Set()}
+      editing={false}
+      timeZone="America/New_York"
+    />
+  );
+}
+const tookOff: Story['play'] = async ({ canvasElement }) => {
+  const q = within(canvasElement);
+  await userEvent.click(q.getByRole('button', { name: /^Secondhand/ }));
+  await expect(
+    await q.findByText(
+      'Did it hold you? no longer says Held me, and your thickness no longer says Everywhere I tested, since you weren’t out on the ice.',
+    ),
+  ).toBeVisible();
+};
+export const WhatCameOff = desk({ said: [], panel: <TookOff /> }, tookOff);
+export const WhatCameOffOnAPhone = phone({ said: [], panel: <TookOff /> }, async (context) => {
+  await phoneScreen(390, 844);
+  await tookOff(context);
+  await fits();
+});
 
 /** A search that finds nothing says so, over the other ways to say it. */
 const nothing: Story['play'] = async ({ canvasElement }) => {

@@ -394,6 +394,34 @@ describe('what changing the lake is said to do', () => {
     expect(answersGiven(leftBehind({ mode: 'single' }) as never)).toEqual(['how thick it was']);
   });
 
+  it('a spot with nothing but its place goes with the lake, named, and text beside a place stays', () => {
+    const typed = { mode: 'spot', method: 'estimated', value: '', min: '', max: '', pokes: '' };
+    const where = { sector: 'N' };
+    const left = (over: object) => ({
+      ...report(),
+      sheet: { ...report().sheet, typedThickness: { 'reading:1': { ...typed, where, ...over } } },
+    });
+    const spot = left({}) as never;
+    expect(placesThatGo(spot)).toMatch(/goes: the place of a spot you hadn’t finished\.$/);
+    expect(withoutLake(spot, 'k2').sheet.typedThickness).toBeUndefined();
+    const unread = left({ mode: 'single', value: '3 or so' }) as never;
+    expect(withoutLake(unread, 'k2').sheet.typedThickness).toEqual({
+      'reading:1': { ...typed, mode: 'single', value: '3 or so' },
+    });
+    // The same of one that was on the sheet, its answer since taken off.
+    const emptied = {
+      ...report(),
+      sheet: sheetReducer(report().sheet, {
+        type: 'select',
+        field: 'thickness',
+        key: 'reading:1',
+        value: { method: 'told', where: { sector: 'N' } },
+      }),
+    };
+    expect(placesThatGo(emptied)).toMatch(/goes: the place of a spot you hadn’t finished\.$/);
+    expect(withoutLake(emptied, 'k2').sheet.fields.thickness.chips).toEqual([]);
+  });
+
   it('which of its hazards a sighting was goes too', () => {
     const seen = {
       type: 'open' as const,

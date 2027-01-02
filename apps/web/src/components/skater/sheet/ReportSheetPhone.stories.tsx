@@ -1096,7 +1096,10 @@ export const AWhereOpensInView: Story = {
     await userEvent.click(slot('the-chip'));
     const done = await waitFor(() => attr('sheet-question-done'));
     const box = done.closest<HTMLElement>('.border-acc') as HTMLElement;
-    await expect(box.getBoundingClientRect().height).toBeLessThan(window.innerHeight / 2);
+    // There's room on the screen for all of it, under the chip that opened it.
+    await expect(
+      box.getBoundingClientRect().height + slot('the-chip').getBoundingClientRect().height,
+    ).toBeLessThan(window.innerHeight);
     await waitFor(() =>
       expect(box.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight + 1),
     );

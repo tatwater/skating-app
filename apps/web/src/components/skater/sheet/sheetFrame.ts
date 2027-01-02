@@ -19,3 +19,11 @@ export const SHEET_CLIP = 'overflow-clip';
  */
 export const SHEET_COLUMN =
   'relative flex min-h-0 flex-1 in-data-phone:scroll-pb-30 in-data-phone:flex-col in-data-phone:overflow-y-auto';
+
+/**
+ * The questions, which scroll by themselves beside the lake and with everything else on a phone. The room over
+ * the first of them is a thing in the box and scrolls away: as the box's own padding it stayed, and an open
+ * question's head stuck below it, over the first of its answers, with rows going by above it (D749).
+ */
+export const SHEET_QUESTIONS =
+  "relative flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto px-(--space-6) before:-mb-(--space-5_5) before:h-(--space-5) before:shrink-0 before:content-[''] in-data-phone:overflow-visible in-data-phone:px-(--space-4)";

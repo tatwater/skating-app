@@ -6,11 +6,16 @@ import {
   markSpot,
   type ObservedFrom,
   ONE_NUMBER_EACH,
+  PLACED_UNSAID_POST,
+  placedUnsaid,
   RANGE_BACKWARD,
   type ReportSheetState,
+  readingFigure,
   readingLabel,
+  type SheetAction,
   type SheetReport,
   sheetReducer,
+  spotUnsaidWords,
   THICKNESS_BAND_HINT,
   THICKNESS_BAND_LABELS,
   THICKNESS_BANDS,
@@ -21,16 +26,20 @@ import {
   unreadThicknessWords,
 } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import fc from 'fast-check';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UnitsProvider } from '@/lib/units';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
 import {
+  FINISH_THIS_ONE,
   FIRST_THIS_ONE,
   readingGoes,
   SPOT_MODE,
   SPOT_PLACE_HINT,
   ThicknessPanel,
+  thicknessHolds,
+  toFinish,
 } from './ThicknessPanel';
 import type { SheetBody } from './useSheetBody';
 
@@ -71,6 +80,7 @@ function renderPanel({
 } = {}) {
   let latest: SheetReport | undefined;
   let ctx: ReturnType<typeof useConsoleMode> | undefined;
+  let dispatch: (action: SheetAction) => void = () => {};
   function Probe() {
     ctx = useConsoleMode();
     return null;
@@ -95,11 +105,12 @@ function renderPanel({
       unbundledHazardIds: [],
     }));
     latest = report;
+    dispatch = (action) => setReport((r) => ({ ...r, sheet: sheetReducer(r.sheet, action) }));
     return (
       <ThicknessPanel
         report={report}
         body={body}
-        dispatch={(action) => setReport((r) => ({ ...r, sheet: sheetReducer(r.sheet, action) }))}
+        dispatch={dispatch}
         setReport={(update) => setReport(update)}
         gaps={new Set()}
         editing={false}
@@ -144,6 +155,8 @@ function renderPanel({
     typed: () => latest?.sheet.typedThickness,
     sheet: () => latest?.sheet as ReportSheetState,
     unmount,
+    /** An answer given elsewhere on the sheet. */
+    dispatch: (action: SheetAction) => dispatch(action),
     scope: () => latest?.sheet.scalars.thicknessScope,
     mode,
     whereMode,
@@ -1260,6 +1273,279 @@ describe('off the ice (D728)', () => {
     expect(screen.getByLabelText('Thickness in inches')).toHaveValue('4');
     expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(1);
     expect(screen.queryByText(/Did it hold/)).toBeNull();
+  });
+});
+
+describe('a spot with its place and nothing else (D748)', () => {
+  const from = (observedFrom: ObservedFrom) =>
+    sheetReducer(emptySheet(NOW, 'wb1'), {
+      type: 'select',
+      field: 'observedFrom',
+      key: observedFrom,
+      value: observedFrom,
+    });
+  const SAID = { name: "Didn't hold them" };
+  const unsaid = (p: ReturnType<typeof renderPanel>) => placedUnsaid(p.sheet());
+
+  it('opens secondhand with the one answer given, which one press takes off and another gives back', () => {
+    const p = renderPanel({ kept: from('secondhand') });
+    click(addSpotWords('secondhand') as string);
+    expect(screen.getByRole('button', SAID)).toHaveAttribute('aria-pressed', 'true');
+    expect(p.readings()).toEqual([{ method: 'told', supportable: false }]);
+    click(SAID.name);
+    expect(p.readings()).toEqual([]);
+    click(SAID.name);
+    click('Choose on the lake');
+    click('North end');
+    expect(p.readings()).toEqual([{ method: 'told', supportable: false, where: { sector: 'N' } }]);
+    click(SAID.name);
+    expect(p.readings()).toEqual([]);
+    expect(unsaid(p)).toBe('reading:1');
+    expect(screen.getByText(spotUnsaidWords('secondhand'))).toBeInTheDocument();
+  });
+
+  it('is one spot however often the button is pressed, and the other button makes a measurement of it', () => {
+    const p = renderPanel({ kept: from('secondhand') });
+    const told = { method: 'told', supportable: false };
+    click(addSpotWords('secondhand') as string);
+    click(addSpotWords('secondhand') as string);
+    expect(p.readings()).toEqual([told]);
+    click('+ A measurement');
+    expect(p.readings()).toEqual([]);
+    expect(screen.getByRole('button', SAID)).toHaveAttribute('aria-pressed', 'false');
+    type('Thickness in inches', '3');
+    expect(p.readings()).toEqual([{ method: 'told', valueCm: inchesToCm(3) }]);
+    // One that's been placed is a spot of its own.
+    click(addSpotWords('secondhand') as string);
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Choose on the lake' }).at(-1) as HTMLElement,
+    );
+    click('North end');
+    click(addSpotWords('secondhand') as string);
+    expect(p.readings()).toEqual([
+      { method: 'told', valueCm: inchesToCm(3) },
+      { ...told, where: { sector: 'N' } },
+      told,
+    ]);
+  });
+
+  it('has that answer given when a blank measurement is made the spot, with its place', () => {
+    const p = renderPanel({ kept: from('secondhand') });
+    const told = { method: 'told', supportable: false };
+    click('+ A measurement');
+    click(addSpotWords('secondhand') as string);
+    expect(p.readings()).toEqual([told]);
+    click('+ A measurement');
+    click('Choose on the lake');
+    click('North end');
+    click(addSpotWords('secondhand') as string);
+    expect(p.readings()).toEqual([{ ...told, where: { sector: 'N' } }]);
+    expect(p.sheet().typedThickness).toBeUndefined();
+    expect(unsaid(p)).toBeNull();
+  });
+
+  it('says what’s missing of an earlier one too, once its answer is taken off, and goes back to it', () => {
+    const p = renderPanel({ kept: from('secondhand') });
+    click(addSpotWords('secondhand') as string);
+    click('Choose on the lake');
+    click('North end');
+    click('Done');
+    click('+ A measurement');
+    const [answer] = screen.getAllByRole('button', SAID);
+    fireEvent.click(answer as HTMLElement);
+    expect(thicknessHolds(p.sheet())).toBe(PLACED_UNSAID_POST);
+    expect(screen.getByText(spotUnsaidWords('secondhand'))).toBeInTheDocument();
+    expect(toFinish(document.body)).toBe(answer);
+    fireEvent.click(answer as HTMLElement);
+    expect(thicknessHolds(p.sheet())).toBeNull();
+  });
+
+  it('from shore keeps that it didn’t hold, which nobody there could say again', () => {
+    const p = renderPanel({ kept: from('on_ice') });
+    click(ADD_SPOT);
+    click("Didn't hold me");
+    act(() => p.dispatch(fromAction('shore')));
+    click("Didn't hold me");
+    expect(p.readings()).toEqual([{ method: 'estimated', supportable: false }]);
+  });
+
+  it('goes back to what’s missing, and not to the place that’s been given', () => {
+    const p = renderPanel({ kept: from('on_ice') });
+    click(ADD_SPOT);
+    click('Choose on the lake');
+    click('North end');
+    act(() => p.dispatch(fromAction('shore')));
+    expect(toFinish(document.body)).toBe(screen.getByRole('button', { name: 'A number' }));
+  });
+
+  it('gives no answer for somebody who was on the ice, and says it’s still to come once it’s placed', () => {
+    const p = renderPanel({ kept: from('on_ice') });
+    click(ADD_SPOT);
+    for (const name of ['Held me', "Didn't hold me"])
+      expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText(SPOT_PLACE_HINT)).toBeInTheDocument();
+    click('Choose on the lake');
+    click('North end');
+    expect(screen.queryByText(SPOT_PLACE_HINT)).toBeNull();
+    expect(screen.getByText(spotUnsaidWords('on_ice'))).toBeInTheDocument();
+    expect(unsaid(p)).toBe('reading:1');
+    click('Held me');
+    expect(unsaid(p)).toBeNull();
+    expect(screen.queryByText(spotUnsaidWords('on_ice'))).toBeNull();
+    // The chosen one still stays until the other is chosen, where there is another.
+    click('Held me');
+    expect(p.readings()).toEqual([
+      { method: 'estimated', supportable: true, where: { sector: 'N' } },
+    ]);
+  });
+
+  it('opens again from a draft as the spot it was', () => {
+    const p = renderPanel({ kept: from('on_ice') });
+    click(ADD_SPOT);
+    click('Choose on the lake');
+    click('North end');
+    const again = p.reopen();
+    expect(screen.getByRole('button', { name: SPOT_MODE })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'North end' })).toBeInTheDocument();
+    click("Didn't hold me");
+    expect(again.readings()).toEqual([
+      { method: 'estimated', supportable: false, where: { sector: 'N' } },
+    ]);
+    expect(again.sheet().typedThickness).toBeUndefined();
+  });
+
+  it('is finished before another is added, and Didn’t check leaves it be', () => {
+    const p = renderPanel({ kept: from('on_ice') });
+    click(ADD_SPOT);
+    click(ADD_SPOT);
+    expect(screen.queryByText(FINISH_THIS_ONE)).toBeNull();
+    click('Choose on the lake');
+    click('North end');
+    click(ADD_SPOT);
+    expect(screen.getByText(FINISH_THIS_ONE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Held me' })).toHaveFocus();
+    click("Didn't check");
+    expect(unsaid(p)).toBe('reading:1');
+    click('Held me');
+    expect(screen.queryByText(FINISH_THIS_ONE)).toBeNull();
+  });
+
+  it('lets go of it with the place, and with Remove, which says where it was goes too', () => {
+    const p = renderPanel({ kept: from('on_ice') });
+    click(ADD_SPOT);
+    click('Choose on the lake');
+    click('North end');
+    click('North end');
+    expect(p.sheet().typedThickness).toBeUndefined();
+    click('North end');
+    click('Remove');
+    expect(screen.getByText('This goes: where it was.')).toBeInTheDocument();
+    click('Remove reading');
+    expect(p.sheet().typedThickness).toBeUndefined();
+    expect(unsaid(p)).toBeNull();
+  });
+
+  it('from shore asks for a number, since nobody there can say that it held', () => {
+    const p = renderPanel({ kept: from('on_ice') });
+    click(ADD_SPOT);
+    click('Choose on the lake');
+    click('North end');
+    act(() => p.dispatch(fromAction('shore')));
+    expect(screen.getByText(spotUnsaidWords('shore'))).toBeInTheDocument();
+    expect(unsaid(p)).toBe('reading:1');
+    click('A number');
+    type('Thickness in inches', '3');
+    expect(p.readings()).toEqual([
+      { method: 'measured', valueCm: inchesToCm(3), where: { sector: 'N' } },
+    ]);
+  });
+
+  const fromAction = (observedFrom: ObservedFrom) =>
+    ({
+      type: 'select',
+      field: 'observedFrom',
+      key: observedFrom,
+      value: observedFrom,
+    }) as const;
+
+  /** Anything in the section somebody can press, or say of how they saw it, by name. */
+  const PRESSES = [
+    '+ A measurement',
+    /^\+ A spot/,
+    'A number',
+    'A range',
+    'Pokes',
+    'No number',
+    'Held me',
+    'Held them',
+    /^Didn't hold/,
+    "Someone else's",
+    'Choose on the lake',
+    'North end',
+    'Near shore',
+    'Done',
+    'Skip',
+    "Didn't check",
+    'type',
+    'clear',
+    'on_ice',
+    'secondhand',
+    'shore',
+  ] as const;
+
+  it('never ends with a place they gave for it neither sent nor said to be still to finish', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom<ObservedFrom>('on_ice', 'secondhand'),
+        fc.array(fc.constantFrom(...PRESSES), { minLength: 1, maxLength: 14 }),
+        (starts, presses) => {
+          const p = renderPanel({ kept: from(starts) });
+          try {
+            /** Every spot with a place, once: with a reading, still waiting for one, or both while it's typed. */
+            const placed = () => [
+              ...new Set([
+                ...p.chips().flatMap((c) => (c.value.where ? [c.key] : [])),
+                ...Object.entries(p.sheet().typedThickness ?? {}).flatMap(([key, t]) =>
+                  t.where ? [key] : [],
+                ),
+              ]),
+            ];
+            click(addSpotWords(starts) as string);
+            click('Choose on the lake');
+            click('North end');
+            for (const press of presses) {
+              const before = placed().length;
+              const answering =
+                typeof press === 'string' && /North end|Near shore|Skip/.test(press);
+              if (press === 'on_ice' || press === 'secondhand' || press === 'shore')
+                act(() => p.dispatch(fromAction(press)));
+              else if (press === 'type' || press === 'clear') {
+                const box = screen.queryAllByRole('textbox')[0];
+                if (box) fireEvent.change(box, { target: { value: press === 'type' ? '3' : '' } });
+              } else {
+                const button = screen.queryAllByRole('button', { name: press }).at(-1);
+                if (button) fireEvent.click(button);
+              }
+              // Only saying where takes a place back.
+              if (!answering) expect(placed().length).toBeGreaterThanOrEqual(before);
+              const waits = thicknessHolds(p.sheet()) !== null;
+              for (const r of p.readings()) {
+                if (r.where === undefined || readingFigure(r) !== null) continue;
+                // One kept with nothing in it is refused at *Post* by name (`postRefusals`).
+                expect(document.querySelector('[data-to-fix]')).not.toBeNull();
+              }
+              const unsent = Object.entries(p.sheet().typedThickness ?? {}).some(
+                ([key, t]) => t.where && !p.chips().some((c) => c.key === key),
+              );
+              expect(unsent && !waits).toBe(false);
+            }
+          } finally {
+            p.unmount();
+          }
+        },
+      ),
+      { numRuns: 60 },
+    );
   });
 });
 

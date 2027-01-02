@@ -7,6 +7,7 @@ import {
   THIN_ICE_QUESTIONS,
   type ThicknessReadingInput,
   thinFigureNudge,
+  thinIceAsks,
   thinIceOf,
   toReportInput,
   type Units,
@@ -38,7 +39,7 @@ const suits = (value: 'beginner_friendly' | 'dont_go'): SheetAction => ({
   value,
 });
 
-const saw = (value: 'on_ice' | 'shore'): SheetAction => ({
+const saw = (value: 'on_ice' | 'shore' | 'secondhand'): SheetAction => ({
   type: 'select',
   field: 'observedFrom',
   key: value,
@@ -289,6 +290,17 @@ describe('the optional questions', () => {
     click('Throw rope');
     click('Stayed near shore');
     expect(sent()).toBeUndefined();
+  });
+
+  it('ask somebody who was told of it about whoever was out there', () => {
+    const s = open([reading(1.5), saw('secondhand')]);
+    const region = within(questions() as HTMLElement);
+    const { questions: words } = thinIceAsks('secondhand');
+    for (const line of [words.lead, words.reach, words.gear, words.company])
+      expect(region.getByText(line)).toBeVisible();
+    expect(region.queryByRole('button', { name: 'On my own' })).toBeNull();
+    fireEvent.click(region.getByRole('button', { name: 'On their own' }));
+    expect(toReportInput(s.sheet()).thinIceContext).toEqual({ company: 'alone' });
   });
 
   it('leave what they had with them to the accident part, when someone went through', () => {
