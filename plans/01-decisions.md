@@ -18420,7 +18420,7 @@ and posted. Nothing went out: not the spot, and not the thin-ice warning it brin
 neither *Held me* nor *Didn't hold me*.
 
 - **Secondhand, the spot opens with *Didn't hold them* chosen.** It's the only answer there, and the button has said it. Pressing it takes
-  it off.
+  it off. Until it has a place it's the one spot however often the button is pressed, and "+ A measurement" makes a measurement of it.
 - **On the ice nobody answers for them.** The card says what's missing as soon as the place is given, and *Post* stops and goes to it.
 - **A place is kept like something typed**: through a folded section, another tab, *Didn't check* and a draft. Only saying where again, or
   *Remove*, takes it away. A lake changed takes it with it, and says so.
@@ -18439,7 +18439,8 @@ neither *Held me* nor *Didn't hold me*.
 **Decided (2027-01-01, the builder's call, with the founder to confirm the words).**
 
 - **Two where questions can be open at once, and the map is with the one opened or pressed last.** When that one closes it's with the
-  other. It isn't one question at a time: closing the first would move the page under the press that opened the second (D612).
+  other. It isn't one question at a time: closing the first would move the page under the press that opened the second (D612). A question in
+  a folded section doesn't have the map: nobody could see what a click on the lake had answered.
 - **"Moved from the east side." has its room from the start**, one line under the answer. Coming in over the chip just pressed, it slid
   the question's tabs under its head.
 - **Told of thin ice, the questions are about whoever was out there**: "What did they have with them?" They're still asked (D703), and the

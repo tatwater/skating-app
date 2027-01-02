@@ -10,7 +10,7 @@ import {
 import { useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { type ConsoleMode, useConsoleMode, useMapQuestion } from './ConsoleMode';
-import { QuestionBlock } from './SheetPanel';
+import { QuestionBlock, useFolded } from './SheetPanel';
 import { useComesIntoView } from './useComesIntoView';
 import type { SheetBody } from './useSheetBody';
 import { WherePicker } from './WherePicker';
@@ -135,7 +135,9 @@ export function WhereCards({
   const handlers = useRef({ onChange: change, leave });
   handlers.current = { onChange: change, leave };
   // The map isn't beside the sheet (a phone): the picker's own chip opens it, one question at a time.
-  const asksMap = instrument && open && activeCardId !== undefined;
+  // Nor for a question in a folded section, which nobody could see being answered.
+  const folded = useFolded();
+  const asksMap = instrument && open && !folded && activeCardId !== undefined;
   const mapQuestion = useMemo<ConsoleMode | null>(
     () =>
       asksMap && activeLabel && activeQuestion

@@ -38,6 +38,7 @@ import {
   readingDraftOf,
   readingModeOf,
   readingToKeep,
+  saysMore,
   saysSomething,
   tapCompany,
   tapGear,
@@ -407,6 +408,15 @@ describe('a spot with its place given (D748)', () => {
     expect(readingToKeep(spot, { method: 'measured' }, false)).toEqual({ method: 'estimated' });
   });
 
+  it('has nothing left once its place is taken back, unless it says something or has text to put right', () => {
+    const id = 'r1:reading:9';
+    expect(saysMore(id, { method: 'measured', where })).toBe(false);
+    expect(saysMore(id, { method: 'estimated', supportable: false, where })).toBe(true);
+    keepUnread(id, { ...readingDraftOf({ method: 'measured' }, 'us'), value: '3 or so' });
+    expect(saysMore(id, { method: 'measured', where })).toBe(true);
+    forgetUnread(id);
+  });
+
   it('never goes without a word, whatever is pressed', () => {
     const presses = fc.oneof(
       fc.record({ mode: fc.constantFrom('single', 'range', 'poke', 'spot') }),
@@ -427,7 +437,7 @@ describe('a spot with its place given (D748)', () => {
           for (const press of all) {
             if ('mode' in press) draft = draftInMode(draft, press.mode as ReadingMode);
             else if ('held' in press) {
-              const stays = draft.mode === 'spot' && heldStays(from, { supportable: draft.held });
+              const stays = draft.mode === 'spot' && heldStays(from, { method: draft.method });
               draft = { ...draft, held: tapHeld(draft.held, press.held, stays) };
             } else draft = { ...draft, ...press } as ReadingDraft;
             const kept = readingToKeep(draft, reading, true);

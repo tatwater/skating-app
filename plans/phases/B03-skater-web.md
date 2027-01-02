@@ -3696,6 +3696,7 @@ shape, and there's nothing to run. Decisions: D748, D749.
 - **The phone app asks where only once there's a reading**, so the spot was lost there only by *Didn't hold me*, its place, *A number*, and
   the answer taken off. It's kept, and *Post* refuses it.
 - **From shore nobody can say that it held**, so a spot carried there from *On the ice* asks for a number instead, or to be removed.
+  One that didn't hold stays, and a press there no longer takes it off: nobody could have said it again.
 - **The 20 px was the questions' own padding**, which a sticky head stops under. It's a thing in the box now, and scrolls away.
 - **Each question took the map by its kind**, so closing one where question put down the other's. A question holds the map by itself
   (`useMapQuestion`), which *Where did you get on?* goes by too. A photo placed with a question open gives the map back to it.

@@ -301,7 +301,13 @@ export function WherePicker({
         <div role="status" className="empty:hidden">
           {took !== null ? (
             <div data-slot="where-took" className="flex items-center gap-(--space-2)">
-              <p className="m-0 line-clamp-2 min-w-0 flex-1 text-assist leading-snug text-fg1">
+              <p
+                className={cn(
+                  'm-0 min-w-0 flex-1 text-assist leading-snug text-fg1',
+                  // No longer than the room it has.
+                  measures ? 'line-clamp-1' : 'line-clamp-2',
+                )}
+              >
                 {movedFromWords(took.where, bayNames, axis, took.onKeepBoth === undefined)}
               </p>
               {took.onKeepBoth !== undefined ? (

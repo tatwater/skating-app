@@ -38,6 +38,7 @@ import {
   SPOT_PLACE_HINT,
   ThicknessPanel,
   thicknessHolds,
+  toFinish,
 } from './ThicknessPanel';
 import type { SheetBody } from './useSheetBody';
 
@@ -1302,6 +1303,64 @@ describe('a spot with its place and nothing else (D748)', () => {
     expect(screen.getByText(spotUnsaidWords('secondhand'))).toBeInTheDocument();
   });
 
+  it('is one spot however often the button is pressed, and the other button makes a measurement of it', () => {
+    const p = renderPanel({ kept: from('secondhand') });
+    const told = { method: 'told', supportable: false };
+    click(addSpotWords('secondhand') as string);
+    click(addSpotWords('secondhand') as string);
+    expect(p.readings()).toEqual([told]);
+    click('+ A measurement');
+    expect(p.readings()).toEqual([]);
+    expect(screen.getByRole('button', SAID)).toHaveAttribute('aria-pressed', 'false');
+    type('Thickness in inches', '3');
+    expect(p.readings()).toEqual([{ method: 'told', valueCm: inchesToCm(3) }]);
+    // One that's been placed is a spot of its own.
+    click(addSpotWords('secondhand') as string);
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Choose on the lake' }).at(-1) as HTMLElement,
+    );
+    click('North end');
+    click(addSpotWords('secondhand') as string);
+    expect(p.readings()).toEqual([
+      { method: 'told', valueCm: inchesToCm(3) },
+      { ...told, where: { sector: 'N' } },
+      told,
+    ]);
+  });
+
+  it('has that answer given when a blank measurement is made the spot, with its place', () => {
+    const p = renderPanel({ kept: from('secondhand') });
+    const told = { method: 'told', supportable: false };
+    click('+ A measurement');
+    click(addSpotWords('secondhand') as string);
+    expect(p.readings()).toEqual([told]);
+    click('+ A measurement');
+    click('Choose on the lake');
+    click('North end');
+    click(addSpotWords('secondhand') as string);
+    expect(p.readings()).toEqual([{ ...told, where: { sector: 'N' } }]);
+    expect(p.sheet().typedThickness).toBeUndefined();
+    expect(unsaid(p)).toBeNull();
+  });
+
+  it('from shore keeps that it didn’t hold, which nobody there could say again', () => {
+    const p = renderPanel({ kept: from('on_ice') });
+    click(ADD_SPOT);
+    click("Didn't hold me");
+    act(() => p.dispatch(fromAction('shore')));
+    click("Didn't hold me");
+    expect(p.readings()).toEqual([{ method: 'estimated', supportable: false }]);
+  });
+
+  it('goes back to what’s missing, and not to the place that’s been given', () => {
+    const p = renderPanel({ kept: from('on_ice') });
+    click(ADD_SPOT);
+    click('Choose on the lake');
+    click('North end');
+    act(() => p.dispatch(fromAction('shore')));
+    expect(toFinish(document.body)).toBe(screen.getByRole('button', { name: 'A number' }));
+  });
+
   it('gives no answer for somebody who was on the ice, and says it’s still to come once it’s placed', () => {
     const p = renderPanel({ kept: from('on_ice') });
     click(ADD_SPOT);
@@ -1425,10 +1484,14 @@ describe('a spot with its place and nothing else (D748)', () => {
         (starts, presses) => {
           const p = renderPanel({ kept: from(starts) });
           try {
-            /** Every place on the sheet, the ones with a reading and the ones still waiting for one. */
+            /** Every spot with a place, once: with a reading, still waiting for one, or both while it's typed. */
             const placed = () => [
-              ...p.readings().flatMap((r) => (r.where ? [r] : [])),
-              ...Object.values(p.sheet().typedThickness ?? {}).filter((t) => t.where),
+              ...new Set([
+                ...p.chips().flatMap((c) => (c.value.where ? [c.key] : [])),
+                ...Object.entries(p.sheet().typedThickness ?? {}).flatMap(([key, t]) =>
+                  t.where ? [key] : [],
+                ),
+              ]),
             ];
             click(addSpotWords(starts) as string);
             click('Choose on the lake');

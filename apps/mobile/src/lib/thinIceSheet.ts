@@ -179,6 +179,9 @@ export function keepUnread(id: string, draft: ReadingDraft): void {
 export function forgetUnread(id: string): void {
   unreadDrafts.delete(id);
 }
+/** Is anything in this reading besides its place: something it says, or text still to put right? */
+export const saysMore = (id: string, r: ThicknessReadingInput): boolean =>
+  saysSomething(r) || unreadDrafts.has(id);
 /** The draft its editor opens on: the text it was left with, or the reading's own. */
 export function openDraft(
   id: string,

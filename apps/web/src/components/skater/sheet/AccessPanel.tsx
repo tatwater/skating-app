@@ -175,7 +175,8 @@ export function AccessPanel({
   const handlers = useRef({ choosePutIn, chooseLot, chooseShore, clearPutIn });
   handlers.current = { choosePutIn, chooseLot, chooseShore, clearPutIn };
   // No map beside the sheet on a phone (row 9): opening the question doesn't open one over it.
-  const asksMap = asking && instrument;
+  // Nor one a folded section asks, which nobody could see being answered.
+  const asksMap = asking && pointable;
   const mapQuestion = useMemo<ConsoleMode | null>(
     () =>
       asksMap
@@ -189,7 +190,9 @@ export function AccessPanel({
         : null,
     [asksMap],
   );
-  const { take } = useMapQuestion(mapQuestion);
+  const { elsewhere, take } = useMapQuestion(mapQuestion);
+  // A click on the lake would answer the other one now, so this one stops asking for it.
+  if (placing && elsewhere) setPlacing(false);
   // Asked near the foot of the column, all there was to see of the launches was the question's name.
   const question = useRef<HTMLDivElement>(null);
   const notYet = useComesIntoView(question, asking ? 'open' : null);

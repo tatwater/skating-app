@@ -6,6 +6,7 @@ import {
   heldTheirs,
   lakeAxis,
   type ObservedFrom,
+  onlySaysFirst,
   placeBefore,
   RANGE_BACKWARD,
   rangeBackward,
@@ -44,6 +45,7 @@ import {
   type ReadingDraft,
   type ReadingMode,
   readingToKeep,
+  saysMore,
 } from '../../lib/thinIceSheet';
 import { useUnits } from '../../lib/unitsStore';
 import { Input } from '../ThemedInputs';
@@ -95,10 +97,20 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
   };
   const openWhere = (key: string) => openWhereOf(whereFor === key ? null : key);
   const add = (as: ReadingMode) => {
-    const key = nextKey();
+    const blank =
+      adding !== null && addingAs === 'spot' && onlySaysFirst(from, adding.value)
+        ? adding.key
+        : null;
+    // The same button again adds no second one.
+    if (blank !== null && as === 'spot') return;
+    const key = blank ?? nextKey();
     forgetUnread(unreadId(key));
     setAddingAs(as);
     setAddingKey(key);
+    if (blank !== null) {
+      dispatch({ type: 'deselect', field: 'thickness', key });
+      openWhereOf(null);
+    }
     const value = as === 'spot' ? spotSaysFirst(from) : null;
     if (value === null) return;
     dispatch({ type: 'select', field: 'thickness', key, value });
@@ -110,6 +122,11 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
     const onChange = (next: Where | undefined) => {
       const was = placeBefore(where, next, earlier);
       setTook(was && { key, where: was });
+      // A new one was kept for its place alone: without that there's nothing in it for *Post* to ask about.
+      if (key === addingKey && next === undefined && !saysMore(unreadId(key), reading)) {
+        setWhereFor(null);
+        return dispatch({ type: 'deselect', field: 'thickness', key });
+      }
       dispatch({ type: 'setWhere', field: 'thickness', key, where: next });
     };
     const card = { id: `thickness:${key}`, label: readingLabel(reading, units), where };
@@ -428,7 +445,7 @@ function ReadingEditor({
       <HeldRow
         held={draft.held}
         onChange={(held) => edit({ held })}
-        required={mode === 'spot' && heldStays(from, { supportable: draft.held, method: saidBy })}
+        required={mode === 'spot' && heldStays(from, { method: saidBy })}
         theirs={heldTheirs(from, saidBy)}
         choices={heldChoices(from, { supportable: draft.held, method: saidBy })}
       />

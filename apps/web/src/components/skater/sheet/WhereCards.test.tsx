@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
+import { SheetPanel } from './SheetPanel';
 import { type WhereCard, WhereCards } from './WhereCards';
 
 /** What the instrument would read: the mode's label, so a click on the ring answers the right card. */
@@ -229,6 +230,40 @@ describe('two where questions open at once, in two sections', () => {
     press('Glass', 'A point on the lake');
     fireEvent.click(screen.getByRole('button', { name: 'Click the lake' }));
     expect(said()).toEqual({ Glass: { sector: 'S' }, '4″': { sector: 'N' } });
+  });
+});
+
+describe('a where question in a section that’s been folded', () => {
+  it('is never what a click on the lake answers, until it’s unfolded', () => {
+    const at = (collapsed: boolean) => (
+      <ConsoleModeProvider>
+        <ModeProbe />
+        <SheetPanel label="Ice" summary="" collapsed={collapsed} onToggle={() => {}}>
+          <WhereCards
+            cards={[
+              {
+                id: 'a',
+                label: 'Glass',
+                question: 'Where was the glass?',
+                where: undefined,
+                onChange: () => {},
+              },
+            ]}
+            body={null}
+            open
+            onClose={() => {}}
+            activeId={null}
+            onActivate={() => {}}
+          />
+        </SheetPanel>
+      </ConsoleModeProvider>
+    );
+    const { rerender } = render(at(false));
+    expect(screen.getByTestId('mode')).toHaveTextContent('Glass');
+    rerender(at(true));
+    expect(screen.getByTestId('mode')).toHaveTextContent('none');
+    rerender(at(false));
+    expect(screen.getByTestId('mode')).toHaveTextContent('Glass');
   });
 });
 

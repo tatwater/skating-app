@@ -11,6 +11,7 @@ import {
   lakeAxis,
   type ObservedFrom,
   onlyHeld,
+  onlySaysFirst,
   PLACED_UNSAID_POST,
   placedUnsaid,
   RANGE_BACKWARD,
@@ -129,13 +130,17 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   /** Its place is given and nothing else is: whether it held, or how thick it was, is still to say (D748). */
   const addingUnsaid = addingKey !== null && placedUnsaid(sheet) === addingKey;
   if (firstThis && !addingUnread && !addingUnsaid) setFirstThis(false);
+  const opens = spotSaysFirst(from);
+  /** Nothing is said in it past what the button that opened it says. */
+  const addingBlank =
+    addingKey !== null && (adding === null || (addingSpot && onlySaysFirst(from, adding.value)));
   const add = (spot: boolean) => {
     const unread = unreadThickness(addingRef.current);
     if (unread !== null) {
       setFirstThis(true);
       return unread.focus();
     }
-    if (addingKey !== null && adding === null) {
+    if (addingBlank) {
       if (spot === addingSpot) {
         if (!addingUnsaid) return;
         setFirstThis(true);
@@ -143,6 +148,22 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
       }
       // What waits in it goes along: under *No number* it goes on waiting, and as a number it's back.
       const waiting = sheet.typedThickness?.[addingKey];
+      if (spot && opens !== null) {
+        // As it opens with nothing else open: the button has said that it didn't hold.
+        const behind = waiting && { ...waiting, mode: 'spot' as const, method: opens.method };
+        keepTyped(addingKey, behind && holdsSomething(behind) ? behind : undefined);
+        dispatch({
+          type: 'select',
+          field: 'thickness',
+          key: addingKey,
+          value: { ...opens, ...(pendingWhere !== undefined ? { where: pendingWhere } : {}) },
+        });
+        return setAddingSpot(true);
+      }
+      if (adding !== null) {
+        setPendingWhere(undefined);
+        dispatch({ type: 'deselect', field: 'thickness', key: addingKey });
+      }
       if (waiting !== undefined) {
         keepTyped(addingKey, { ...waiting, mode: spot ? 'spot' : 'single' });
         const figure = spot
@@ -156,7 +177,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
             value: {
               method: waiting.method === 'poke' ? 'estimated' : waiting.method,
               ...figure,
-              ...(pendingWhere !== undefined ? { where: pendingWhere } : {}),
+              ...(adding === null && pendingWhere !== undefined ? { where: pendingWhere } : {}),
             },
           });
       }
@@ -167,9 +188,8 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
     setPendingWhere(undefined);
     setAddingSpot(spot);
     setAddingKey(`reading:${n}`);
-    const value = spot ? spotSaysFirst(from) : null;
-    if (value !== null)
-      dispatch({ type: 'select', field: 'thickness', key: `reading:${n}`, value });
+    if (spot && opens !== null)
+      dispatch({ type: 'select', field: 'thickness', key: `reading:${n}`, value: opens });
     // Its box is next, so what they type goes in it. A phone's keyboard comes up for a tap on the box.
     if (!spot && !phone)
       requestAnimationFrame(() => addingRef.current?.querySelector('input')?.focus());
@@ -662,7 +682,7 @@ function ReadingEditor({
   const goes = readingGoes(reading, typed !== undefined && holdsSomething(typed), units);
 
   return (
-    <div className="flex flex-col gap-2">
+    <div data-slot="reading" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         {MODES.filter((m) => m !== 'spot' || mode === m || addSpotWords(from) !== null).map((m) => (
           <SheetChip
@@ -782,7 +802,7 @@ function ReadingEditor({
         held={supportable}
         theirs={heldTheirs(from, saidBy)}
         choices={heldChoices(from, { supportable, method: saidBy })}
-        required={mode === 'spot' && heldStays(from, { supportable, method: saidBy })}
+        required={mode === 'spot' && heldStays(from, { method: saidBy })}
         onChange={(next) => {
           setSupportable(next);
           build({ supportable: next });
@@ -827,9 +847,11 @@ export function toFinish(within: ParentNode | null): HTMLElement | null {
     within instanceof Element && within.matches('[data-unsaid]')
       ? within
       : within?.querySelector('[data-unsaid]');
+  // The reading's own, never the place's under it: that one has been given.
+  const reading = card?.querySelector('[data-slot="reading"]');
   return (
-    card?.querySelector<HTMLElement>('input, [data-slot="held"] button') ??
-    card?.querySelector<HTMLElement>('button') ??
+    reading?.querySelector<HTMLElement>('input, [data-slot="held"] button') ??
+    reading?.querySelector<HTMLElement>('button') ??
     null
   );
 }

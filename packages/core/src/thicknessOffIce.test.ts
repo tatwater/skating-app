@@ -18,6 +18,7 @@ import {
   addSpotWords,
   heldChoices,
   heldStays,
+  onlySaysFirst,
   PLACED_UNSAID_POST,
   scopeChoices,
   shownThickness,
@@ -76,8 +77,25 @@ describe('a spot with no number (D748)', () => {
   });
 
   it('keeps the one chosen only where there is another to choose', () => {
-    expect(heldStays('on_ice', { supportable: true })).toBe(true);
-    expect(heldStays('secondhand', { supportable: false })).toBe(false);
+    expect(heldStays('on_ice')).toBe(true);
+    expect(heldStays('secondhand')).toBe(false);
+  });
+
+  it('never takes off an answer that couldn’t be given again', () => {
+    expect(heldStays('shore', { method: 'estimated' })).toBe(true);
+    for (const v of OBSERVED_FROM)
+      for (const method of ['estimated', 'told'] as const)
+        if (!heldStays(v, { method })) expect(heldChoices(v, { method })).toEqual([false]);
+  });
+
+  it('is as good as blank while it says what its button did and nothing more', () => {
+    const first = { method: 'told', supportable: false } as const;
+    expect(onlySaysFirst('secondhand', first)).toBe(true);
+    expect(onlySaysFirst('secondhand', { ...first, where: { sector: 'N' } })).toBe(false);
+    expect(onlySaysFirst('secondhand', { ...first, valueCm: 4 })).toBe(false);
+    expect(onlySaysFirst('secondhand', { method: 'told', valueCm: 4 })).toBe(false);
+    // On the ice it was theirs to say, so it's been said.
+    expect(onlySaysFirst('on_ice', first)).toBe(false);
   });
 
   it('asks for the answer there is, in words that say nothing of what the ice is good for', () => {
