@@ -101,7 +101,9 @@ describe('a spot with no number (D748)', () => {
   it('asks for the answer there is, in words that say nothing of what the ice is good for', () => {
     expect(spotUnsaidWords('on_ice')).toContain('if it held you');
     expect(spotUnsaidWords('on_ice', 'told')).toContain('if it held them');
-    expect(spotUnsaidWords('secondhand')).toContain('if it held them');
+    // With only the one answer to give, it's that one it asks for (D766).
+    expect(spotUnsaidWords('secondhand')).toMatch(/^If it didn’t hold them, say so\./);
+    expect(spotUnsaidWords('shore', 'told')).toBe(spotUnsaidWords('secondhand'));
     expect(spotUnsaidWords('shore')).toContain('Give it a number');
     for (const v of OBSERVED_FROM)
       expect(`${spotUnsaidWords(v)} ${PLACED_UNSAID_POST}`).not.toMatch(

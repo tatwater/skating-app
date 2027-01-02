@@ -286,6 +286,22 @@ export function nextToAnswer<
   return [...cards.slice(at + 1), ...before].find(left) ?? null;
 }
 
+/**
+ * Where *Skip* goes (D766): on as *Done* does, from the card as its question found it, which is how *Skip* leaves
+ * it. So it never goes round to one that's been answered, and pressing it over and over always ends.
+ */
+export const nextAfterSkip = <
+  C extends { id: string; where: Where | undefined; unanswered?: boolean },
+>(
+  cards: readonly C[],
+  id: string,
+  opened: C | null,
+): C | null =>
+  nextToAnswer(
+    cards.map((c) => (c.id === id && opened?.id === id ? opened : c)),
+    id,
+  );
+
 /** The line that opens the cards: how many are still to answer, or what there is to change. */
 export function whereLineWords(
   cards: readonly {

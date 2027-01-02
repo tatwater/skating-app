@@ -20,3 +20,16 @@ export function useStartsAtItsStart(
     if (key !== null && before !== null && before !== key) show(box.current);
   }, [key, box, show]);
 }
+
+/** As long as somebody takes to press again in the same place, which nothing moves from under them. */
+const SETTLE_MS = 500;
+
+/** For a line that has just come up (`key`, and `null` for none) at the start of what was pressed in. */
+export function useShowsItself(box: RefObject<TamaguiElement | null>, key: string | null): void {
+  const show = useContext(SheetScroll);
+  useEffect(() => {
+    if (key === null) return;
+    const timer = setTimeout(() => show(box.current), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [key, box, show]);
+}

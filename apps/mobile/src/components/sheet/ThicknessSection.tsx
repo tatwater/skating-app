@@ -5,7 +5,9 @@ import {
   heldStays,
   heldTheirs,
   lakeAxis,
+  MEASUREMENT_UNSAID_WORDS,
   type ObservedFrom,
+  onlyPlaced,
   onlySaysFirst,
   placeBefore,
   RANGE_BACKWARD,
@@ -16,6 +18,7 @@ import {
   scopeChoices,
   sectionSummary,
   selectedValues,
+  sheetThicknessScope,
   spotSaysFirst,
   spotUnsaidWords,
   THICKNESS_BAND_HINT,
@@ -38,6 +41,7 @@ import {
   bandActions,
   draftGuess,
   draftInMode,
+  draftUnread,
   forgetUnread,
   keepUnread,
   openDraft,
@@ -82,7 +86,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
   const [whereFor, setWhereFor] = useState<string | null>(null);
   /** The place a reading had before the last press, for as long as the one that took it stands. */
   const [took, setTook] = useState<{ key: string; where: Where } | null>(null);
-  const scope = sheet.scalars.thicknessScope;
+  const scope = sheetThicknessScope(sheet, addingKey ?? undefined);
   const [from] = selectedValues(sheet, 'observedFrom');
   const nextKey = () => {
     let n = 1;
@@ -104,13 +108,11 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
     // The same button again adds no second one.
     if (blank !== null && as === 'spot') return;
     const key = blank ?? nextKey();
-    forgetUnread(unreadId(key));
+    // Another under a key one had before, or the one that's open as the other kind: nothing's been said of it.
+    remove(key);
     setAddingAs(as);
     setAddingKey(key);
-    if (blank !== null) {
-      dispatch({ type: 'deselect', field: 'thickness', key });
-      openWhereOf(null);
-    }
+    if (blank !== null) openWhereOf(null);
     const value = as === 'spot' ? spotSaysFirst(from) : null;
     if (value === null) return;
     dispatch({ type: 'select', field: 'thickness', key, value });
@@ -150,7 +152,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
   };
   const remove = (key: string) => {
     forgetUnread(unreadId(key));
-    dispatch({ type: 'deselect', field: 'thickness', key });
+    dispatch({ type: 'removeReading', key });
   };
 
   return (
@@ -184,7 +186,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
           onPress={() => dispatch({ type: 'selectThicknessBand', band: null, didntCheck: true })}
         />
       </XStack>
-      {band !== null || precise.length > 0 ? (
+      {band !== null || precise.some((c) => saidFrom(from, c.value)) ? (
         <XStack gap={6} flexWrap="wrap" alignItems="center">
           {scopeChoices(from).map((s) => (
             <SheetChip
@@ -194,9 +196,8 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
               tier={scope === s ? 'solid' : undefined}
               onPress={() =>
                 dispatch({
-                  type: 'setScalar',
-                  key: 'thicknessScope',
-                  value: scope === s ? undefined : s,
+                  type: 'sayThicknessScope',
+                  ...(scope === s ? {} : { scope: s }),
                 })
               }
             />
@@ -267,7 +268,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
             // Nothing to place until there is a reading.
             {...(adding ? { onWhere: () => openWhere(addingKey) } : {})}
             onRemove={() => {
-              if (adding) remove(addingKey);
+              remove(addingKey);
               setAddingKey(null);
             }}
           />
@@ -449,7 +450,11 @@ function ReadingEditor({
         theirs={heldTheirs(from, saidBy)}
         choices={heldChoices(from, { supportable: draft.held, method: saidBy })}
       />
-      {mode !== 'spot' ? null : reading.where === undefined ? (
+      {mode !== 'spot' ? (
+        onlyPlaced(reading) && !draftUnread(draft) ? (
+          <SheetHint>{MEASUREMENT_UNSAID_WORDS}</SheetHint>
+        ) : null
+      ) : reading.where === undefined ? (
         <SheetHint>Say where it was too, so people know which spot you mean.</SheetHint>
       ) : draft.held === undefined ? (
         <SheetHint>{spotUnsaidWords(from, saidBy)}</SheetHint>

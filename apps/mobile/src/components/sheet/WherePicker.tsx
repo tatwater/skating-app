@@ -30,14 +30,15 @@ import {
   type WhereExtent,
   waterMeant,
 } from '@skating/core';
-import { type ReactNode, useState } from 'react';
-import { Button, Text, XStack, YStack } from 'tamagui';
+import { type ReactNode, useRef, useState } from 'react';
+import { Button, type TamaguiElement, Text, XStack, YStack } from 'tamagui';
 import { useUnits } from '../../lib/unitsStore';
 import { Input } from '../ThemedInputs';
 import { useToast } from '../Toast';
 import { LakeMap } from './LakeMap';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SubLabel } from './SheetSection';
+import { useShowsItself } from './sheetScroll';
 import type { SheetBody } from './useSheetBody';
 
 /** How much of it, most to least. All of it is only asked of open water; elsewhere it's spelled by absence (D193). */
@@ -126,6 +127,9 @@ export function WherePicker({
   const chosenLandmark = point?.landmarkId;
   const meant = marksWater ? waterMeant(where, body) : null;
   const wording = inWords !== null || where?.words !== undefined;
+  // That a press has moved it, and *Keep both*, are said at the start, and what was pressed may be far under it.
+  const moved = useRef<TamaguiElement>(null);
+  useShowsItself(moved, took === null ? null : JSON.stringify(took.where));
 
   const extentChip = (extent: WhereExtent) => (
     <SheetChip
@@ -260,7 +264,7 @@ export function WherePicker({
 
   return (
     <YStack gap="2" accessibilityLabel="Where on the lake">
-      <XStack gap="2" alignItems="center" minHeight={44}>
+      <XStack ref={moved} gap="2" alignItems="center" minHeight={44}>
         {where === undefined && same !== null ? (
           <SheetChip compact label={same.label} onPress={() => onChange(same.where)} />
         ) : (

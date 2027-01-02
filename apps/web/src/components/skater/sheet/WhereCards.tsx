@@ -2,6 +2,7 @@ import {
   type LetGo,
   type LocatedFieldKey,
   landmarkLetGo,
+  nextAfterSkip,
   nextToAnswer,
   placeBefore,
   samePlaceAs,
@@ -54,8 +55,8 @@ export const toAnswer = (card: WhereCard): boolean => card.unanswered ?? card.wh
  * as a **carousel with its peers visible** — a row of card tabs above the open card, a dot on any
  * card that has no answer yet, *Skip* and *Done*. Any order (D187 is not a wizard); the row shows
  * what is still unanswered. *Skip* leaves the card as its question found it, and the tabs and *Done* keep what
- * was pressed (D721). *Done* goes on to the next one still to answer, and closes when there's none
- * (`nextToAnswer`); one more place left empty goes with it (D724). While the block is open the console is in
+ * was pressed (D721). *Done* and *Skip* go on to the next one still to answer, and close when there's none
+ * (`nextToAnswer`, D766); one more place left empty goes with it (D724). While the block is open the console is in
  * where-mode: the instrument draws the ring and takes the click for the open card, and everything else dims.
  *
  * The stack the founder also offered (answer the top card to reach the next) is a layout change
@@ -96,7 +97,11 @@ export function WhereCards({
     setTook(null);
     setPlacing(false);
   }
-  const index = active ? cards.findIndex((c) => c.id === active.id) : -1;
+  /** The next one still to answer, or none. */
+  const goTo = (after: WhereCard | null) => {
+    if (after === null) onClose();
+    else onActivate(after.id);
+  };
 
   // The mode follows the open card: the instrument's ring lights this card's sector and a click
   // on it answers this card. Placing a point is the one click that lands inside the lake.
@@ -123,9 +128,7 @@ export function WhereCards({
   };
   const done = () => {
     dropSpare();
-    const after = active === null ? null : nextToAnswer(cards, active.id);
-    if (after === null) onClose();
-    else onActivate(after.id);
+    goTo(active === null ? null : nextToAnswer(cards, active.id));
   };
   /** Left from the map, which closes the question with it (`ConsoleMode`). */
   const leave = () => {
@@ -178,15 +181,10 @@ export function WhereCards({
       ...(letGo !== null ? { letGo } : {}),
       onChange: (next) => handlers.current.onChange(next),
     });
-  const next = () => {
-    const after = cards[(index + 1) % cards.length];
-    if (after && cards.length > 1) onActivate(after.id);
-    else onClose();
-  };
   const skip = () => {
     if (opened?.putBack) opened.putBack();
     else if (opened !== null && opened.where !== active.where) active.onChange(opened.where);
-    next();
+    goTo(nextAfterSkip(cards, active.id, opened));
   };
   const { onAnotherPlace } = active;
   const another = (kept?: Where) => {
