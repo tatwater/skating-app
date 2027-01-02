@@ -1,5 +1,5 @@
-import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
-import { DEPTH_BAND_EDGES_FT, TRACK_LAYER, withAccessDim } from '@skating/core';
+import { expression, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
+import { CONTOUR_MIN_ZOOM, DEPTH_BAND_EDGES_FT, TRACK_LAYER, withAccessDim } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import { CONTOUR_LAYER_ID, CONTOUR_SOURCE_ID } from '@/lib/contourMap';
 import { BANDS_LAYER_ID, BANDS_SOURCE_LAYER } from '@/lib/depthBands';
@@ -71,7 +71,10 @@ describe('the skater style', () => {
     };
     expect(layer.source).toBe(CONTOUR_SOURCE_ID);
     expect(layer['source-layer']).toBe(BANDS_SOURCE_LAYER);
-    expect(layer.minzoom).toBe(11);
+    // From the archive's own floor, as the lines are: the biggest lakes open just above it (D781).
+    expect(layer.minzoom).toBe(9);
+    const lines = skaterLayers(mapPalette('dark'), true).find((l) => l.id === CONTOUR_LAYER_ID);
+    expect((lines as { minzoom?: number }).minzoom).toBe(CONTOUR_MIN_ZOOM);
     expect(layer.filter).toEqual(['==', ['literal', true], ['literal', false]]);
     expect(layer.layout).toMatchObject({
       visibility: 'none',
@@ -231,7 +234,31 @@ describe('depth bands', () => {
     const expr = contourColorByBand(p.depth) as unknown[];
     expect(expr[0]).toBe('case');
     expect(JSON.stringify(expr)).toContain(p.depth.indexes[6] as string);
-    expect(JSON.stringify(contourWidthByBand())).toContain('25');
+  });
+
+  it('thins the lines as they close up on the way out, and never an index line to a plain one', () => {
+    const compiled = expression.createExpression(contourWidthByBand(), {
+      type: 'number',
+      'property-type': 'data-driven',
+      expression: { interpolated: true, parameters: ['zoom', 'feature'] },
+    } as never);
+    if (compiled.result !== 'success') throw new Error('expression did not compile');
+    const width = (zoom: number, depthFt: number) =>
+      compiled.value.evaluate({ zoom }, {
+        type: 'LineString',
+        properties: { depthFt },
+        geometry: [],
+      } as never);
+    // The mock's weights from zoom 11 in.
+    for (const zoom of [11, 12, 16]) {
+      expect(width(zoom, 50)).toBe(1.2);
+      expect(width(zoom, 40)).toBe(0.8);
+    }
+    for (const depth of [40, 50]) {
+      expect(width(9, depth)).toBeLessThan(width(10, depth));
+      expect(width(10, depth)).toBeLessThan(width(11, depth));
+    }
+    for (const zoom of [9, 10]) expect(width(zoom, 50)).toBeGreaterThan(width(zoom, 40));
   });
 
   it('fills each band polygon with its own band’s token fill, keyed on the tile’s index', () => {
