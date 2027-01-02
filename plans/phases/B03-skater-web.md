@@ -4002,6 +4002,7 @@ changes, and there's nothing to run. Decision: D770.
 
 - **Findings are computed from what a reader may see.** One function on the server (`toldOf`, in `accessAlerts.ts`) says which findings
   whoever is asking is told of, and the lake's page, a bay's and a report's all ask it. A launch or lot is read once an answer.
+- **The cap on a lake's findings counts the ones a reader is shown.** A full page with some at a hidden launch reads on, to four times the cap.
 - **The lake's answer is still one copy for everybody.** It asks who is reading only where something was found at a hidden launch.
 - **The property test over names and groups takes in findings**, with what people wrote, who wrote it in which report, and the phone's list:
   for any lake, everybody is told what they would be if the hidden launches had never been there.

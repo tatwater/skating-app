@@ -11,6 +11,7 @@ import {
   ACCESS_ALERT_TTL_MS,
   ACCESS_NOTE_NEEDED,
   ACCESS_REPORT_REASONS,
+  currentSeason,
   partOfDay,
   seasonEndMs,
   seasonOf,
@@ -21,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { ALERT_ALREADY_PINNED, ALERT_NOT_PINNED } from './accessAlerts';
+import { MAX_ACCESS_ROWS_PER_BODY } from './lib/accessLimits';
 import { OWN_CONTENT_REFUSAL } from './lib/ownContent';
 import schema from './schema';
 
@@ -1527,6 +1529,42 @@ describe('what a report found at its lot (D197)', () => {
       expect(await left()).toEqual({ count: 2, kept: 0 });
       await hide();
       expect(await left()).toEqual({ count: 1, kept: 0 });
+    });
+
+    test('any number of them takes no place from what was found at a launch that’s shown', async () => {
+      const { t, waterBodyId, putInId, author, reader, hide } = await found();
+      const gate = (at: Id<'putIns'>, i: number) =>
+        t.run((ctx) =>
+          ctx.db.insert('accessAlerts', {
+            targetType: 'put_in',
+            putInId: at,
+            waterBodyId,
+            reason: 'gate_locked',
+            kind: 'blocker',
+            season: currentSeason(Date.now()),
+            createdByUserId: author.id,
+            createdAt: Date.now(),
+            expiresAt: Date.now() + 86_400_000 + i,
+            status: 'active',
+            confirmCount: 0,
+            denyCount: 0,
+          }),
+        );
+      const shown = await t.run((ctx) =>
+        ctx.db.insert('putIns', {
+          waterBodyId,
+          coord: { lat: 43.99, lng: -72 },
+          source: 'osm',
+          status: 'visible',
+          createdAt: Date.now(),
+        }),
+      );
+      const older = await gate(shown, 0);
+      for (let i = 1; i <= MAX_ACCESS_ROWS_PER_BODY + 5; i++) await gate(putInId, i);
+      await hide();
+      const page = await reader.as.query(api.accessPoints.accessForBody, { waterBodyId });
+      expect(page.alerts.map((a) => a.id)).toContain(older);
+      expect(page.blockedIds).toEqual([shown]);
     });
 
     test('a launch that has gone altogether was hidden by nobody', async () => {

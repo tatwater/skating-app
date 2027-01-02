@@ -803,6 +803,17 @@ async function atHiddenPlace(
   return (await namesOfLake(ctx, putIn.waterBodyId, names)).hides(putIn.coord);
 }
 
+/** {@link atHiddenPlace} for a whole read, which asks of each launch or lot once. */
+function hiddenPlaces(ctx: QueryCtx, names: LaunchNamesRead) {
+  const places = new Map<string, Promise<boolean>>();
+  return (alert: Doc<'accessAlerts'>): Promise<boolean> => {
+    const id = alert.parkingAreaId ?? alert.putInId ?? '';
+    const held = places.get(id) ?? atHiddenPlace(ctx, alert, names);
+    places.set(id, held);
+    return held;
+  };
+}
+
 /** Who still sees a finding at a hidden launch or lot: whoever sees a put-in kept off the map. */
 const canSeeHidden = (
   viewer: Doc<'profiles'> | null,
@@ -812,22 +823,16 @@ const canSeeHidden = (
 /**
  * Of these findings, the ones whoever is asking is told of: one at a launch or lot a moderator has hidden is
  * its author's and staff's to see (D770). **The one place that's decided**, for every read that hands a finding
- * to a skater. Each launch or lot is read once, and who is asking only where something is hidden: the lake's
- * answer is one copy for everybody until then.
+ * to a skater. Who is asking is read only where something is hidden: the lake's answer is one copy for
+ * everybody until then.
  */
 async function toldOf(
   ctx: QueryCtx,
   alerts: readonly Doc<'accessAlerts'>[],
-  names: LaunchNamesRead,
+  isHidden: ReturnType<typeof hiddenPlaces>,
 ): Promise<{ alert: Doc<'accessAlerts'>; hidden: boolean }[]> {
-  const places = new Map<string, boolean>();
   const all: { alert: Doc<'accessAlerts'>; hidden: boolean }[] = [];
-  for (const alert of alerts) {
-    const id = alert.parkingAreaId ?? alert.putInId ?? '';
-    const hidden = places.get(id) ?? (await atHiddenPlace(ctx, alert, names));
-    places.set(id, hidden);
-    all.push({ alert, hidden });
-  }
+  for (const alert of alerts) all.push({ alert, hidden: await isHidden(alert) });
   if (!all.some(({ hidden }) => hidden)) return all;
   const viewer = await getCurrentProfile(ctx);
   return all.filter(({ alert, hidden }) => !hidden || canSeeHidden(viewer, alert));
@@ -942,22 +947,39 @@ const LIVE_STATUSES = ['active', 'official'] as const;
 const LIVE_PAGES: readonly { status: (typeof LIVE_STATUSES)[number]; kind: AccessAlertKind }[] =
   LIVE_STATUSES.flatMap((status) => ACCESS_ALERT_KINDS.map((kind) => ({ status, kind })));
 
+/** How far past a page's cap it reads for findings at launches that aren't hidden. */
+const LIVE_PAGE_SCAN = 4 * MAX_ACCESS_ROWS_PER_BODY;
+
 async function liveAlertsByBody(
   ctx: QueryCtx,
   waterBodyId: Id<'waterBodies'>,
   now: number,
+  isHidden: ReturnType<typeof hiddenPlaces>,
 ): Promise<Doc<'accessAlerts'>[]> {
   const pages = await Promise.all(
-    LIVE_PAGES.map(({ status, kind }) =>
-      ctx.db
-        .query('accessAlerts')
-        .withIndex('by_water_body_status_kind_expires_at', (q) => {
-          const scoped = q.eq('waterBodyId', waterBodyId).eq('status', status).eq('kind', kind);
-          return status === 'active' ? scoped.gt('expiresAt', now) : scoped;
-        })
-        .order('desc')
-        .take(MAX_ACCESS_ROWS_PER_BODY),
-    ),
+    LIVE_PAGES.map(async ({ status, kind }) => {
+      const read = (most: number) =>
+        ctx.db
+          .query('accessAlerts')
+          .withIndex('by_water_body_status_kind_expires_at', (q) => {
+            const scoped = q.eq('waterBodyId', waterBodyId).eq('status', status).eq('kind', kind);
+            return status === 'active' ? scoped.gt('expiresAt', now) : scoped;
+          })
+          .order('desc')
+          .take(most);
+      const page = await read(MAX_ACCESS_ROWS_PER_BODY);
+      if (page.length < MAX_ACCESS_ROWS_PER_BODY) return page;
+      // A full page with some at a hidden launch: those take nobody else's place in it.
+      const hidden = await Promise.all(page.map(isHidden));
+      if (!hidden.includes(true)) return page;
+      const kept: Doc<'accessAlerts'>[] = [];
+      let shown = 0;
+      for (const alert of await read(LIVE_PAGE_SCAN)) {
+        if (!(await isHidden(alert)) && ++shown > MAX_ACCESS_ROWS_PER_BODY) break;
+        kept.push(alert);
+      }
+      return kept;
+    }),
   );
   return pages.flat();
 }
@@ -1022,7 +1044,8 @@ export async function loadLiveAlertsForBody(
   // in, that is a page of expired rows and a locked gate nobody hears about. The range is now scoped
   // by status *and* bounded by the expiry clock, so every row it can return is already live and the
   // cap spends itself on answers. See `liveAlertsByBody`.
-  const direct = await liveAlertsByBody(ctx, waterBodyId, now);
+  const isHidden = hiddenPlaces(ctx, launchNamesRead());
+  const direct = await liveAlertsByBody(ctx, waterBodyId, now, isHidden);
 
   // ── The shared-lot half, and it is not an optimization ────────────────────────────────────────
   //
@@ -1093,7 +1116,7 @@ export async function loadLiveAlertsForBody(
           : 1
         : b.createdAt - a.createdAt || a._creationTime - b._creationTime,
     );
-  const told = await toldOf(ctx, live, launchNamesRead());
+  const told = await toldOf(ctx, live, isHidden);
   const views = await viewsOf(
     ctx,
     told.map(({ alert }) => alert),
@@ -1148,7 +1171,7 @@ export const forReport = query({
     if (report.showPutIn === false && !canSeePutIn(await getCurrentProfile(ctx), report))
       return null;
     const names = launchNamesRead();
-    const told = await toldOf(ctx, await alertsOfReport(ctx, reportId), names);
+    const told = await toldOf(ctx, await alertsOfReport(ctx, reportId), hiddenPlaces(ctx, names));
     const alerts = told.map(({ alert }) => alert);
     const lot =
       report.parkingAreaId === undefined ||
