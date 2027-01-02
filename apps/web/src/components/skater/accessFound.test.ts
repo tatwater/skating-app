@@ -5,18 +5,31 @@ import { accessFound, gotOnLine, hiddenAccessLine, parkedLine } from './accessFo
 describe('accessFound', () => {
   it('says what was found at each place, in the reasons’ own words', () => {
     expect(
-      accessFound({
-        places: [
-          { name: 'Church lot', reasons: ['icy_lot', 'snowed_in'] },
-          { name: 'The launch', reasons: ['a_reason_from_a_newer_app'] },
-          { name: 'The beach', reasons: ['other_condition'] },
-        ],
-      }),
+      accessFound(
+        {
+          places: [
+            { name: 'Church lot', reasons: ['icy_lot', 'snowed_in'] },
+            { name: 'The launch', reasons: ['a_reason_from_a_newer_app'] },
+            { name: 'The beach', reasons: ['other_condition'] },
+          ],
+        },
+        true,
+      ),
     ).toEqual([
       { place: 'Church lot', found: 'Icy lot · Snowed in' },
       { place: 'The launch', found: 'Access problem' },
       { place: 'The beach', found: 'Worth knowing' },
     ]);
+  });
+
+  it('says who else sees what was found at a place a moderator has hidden', () => {
+    const places = [{ name: 'The launch', reasons: ['icy_lot'], hidden: true as const }];
+    expect(accessFound({ places }, true)[0]?.onlySeenBy).toBe(
+      'A moderator has hidden this spot. Only you and our moderators see what you said about it.',
+    );
+    expect(accessFound({ places }, false)[0]?.onlySeenBy).toBe(
+      'A moderator has hidden this spot. Only the skater who wrote this and staff see it.',
+    );
   });
 });
 

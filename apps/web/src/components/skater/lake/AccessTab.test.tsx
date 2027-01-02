@@ -396,6 +396,28 @@ describe('AccessTab', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 
+  it('says what becomes of the line they wrote with it', async () => {
+    fakes.queries.set('accessAlerts:myAlertIdsForBody', ['alert-snow', 'two']);
+    fakes.queries.set('accessAlerts:mayTakeBack', true);
+    const [snowed] = MASCOMA_ACCESS.alerts;
+    const asked = async (alerts: unknown[]) => {
+      fakes.queries.set('accessPoints:accessForBody', { ...MASCOMA_ACCESS, alerts });
+      const { unmount } = tab();
+      fireEvent.click(screen.getAllByRole('button', { name: /^Take it back/ })[0] as HTMLElement);
+      const words = (await screen.findByRole('alertdialog')).textContent;
+      unmount();
+      return words;
+    };
+    const wrote = { ...snowed, note: 'Park by the hall' };
+    expect(await asked([wrote])).toContain(
+      'you can’t bring it back. What you wrote goes too, unless something else from the same report is still up. If it was true',
+    );
+    expect(await asked([wrote, { ...wrote, id: 'two', reason: 'icy_lot' }])).toContain(
+      'What you wrote stays with the other things you found, and goes with the last of them.',
+    );
+    expect(await asked([{ ...snowed, note: undefined }])).not.toContain('What you wrote');
+  });
+
   it('offers no *Take it back* on somebody else’s, nor on one a moderator stands behind', () => {
     fakes.queries.set('accessAlerts:myAlertIdsForBody', []);
     const first = tab();

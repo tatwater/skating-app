@@ -2,6 +2,8 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   ACCESS_ALERT_REASONS,
+  ACCESS_AT_HIDDEN_SPOT,
+  ACCESS_AT_HIDDEN_SPOT_STAFF,
   ACCESS_PROBLEM_CHOICE_LABELS,
   ACCESS_REASON_LABELS,
   type AccessAlertReason,
@@ -177,6 +179,11 @@ export function AccessSection({
         </Text>
         {alert.note && !noteBelow ? (
           <Paragraph color="foregroundMuted">{alert.note}</Paragraph>
+        ) : null}
+        {alert.hidden ? (
+          <Text color="foregroundMuted" fontSize={12}>
+            {(mine ?? []).includes(alert.id) ? ACCESS_AT_HIDDEN_SPOT : ACCESS_AT_HIDDEN_SPOT_STAFF}
+          </Text>
         ) : null}
         {votes.stillBlocked || votes.open ? (
           <XStack gap="2">
