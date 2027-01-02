@@ -89,6 +89,11 @@ export interface SheetReport {
   coord?: LatLng;
   /** Photos picked on this device, not yet uploaded — the draft's own files once saved. */
   photos: DraftPhoto[];
+  /**
+   * Where an edit's author had placed their spot when it was opened. The lake's map marks it by now, and to
+   * them it's no launch with a name (`unlistedPutIns`), whatever they pick since.
+   */
+  placedAt?: LatLng;
   /** An edit's already-attached photos, kept unless the author removes one (A06f). */
   keptPhotoIds: string[];
   /** The **local** recording this Report describes (Phase 08), when opened from a finished skate. */
@@ -378,6 +383,7 @@ export function postSheetForEdit(
   const { access, ...rest } = report;
   const known = apart ? undefined : access;
   const sheet = sheetFromReport({ ...rest, ...(known ? { access: known } : {}) }, openedAtMs);
+  const placedAt = sheet.scalars.putInId === undefined ? sheet.scalars.point : undefined;
   return {
     draftId: mint(),
     idempotencyKey: mint(),
@@ -389,6 +395,7 @@ export function postSheetForEdit(
         idempotencyKey: mint(),
         sheet,
         ...(report.bodyName !== undefined ? { bodyName: report.bodyName } : {}),
+        ...(placedAt !== undefined ? { placedAt } : {}),
         photos: [],
         keptPhotoIds: [...report.photoIds],
         bundleCandidateIds: [],

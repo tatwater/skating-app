@@ -16441,6 +16441,9 @@ bring a plank" was nowhere on the page of the lake it was about.
 ## D609 — What was found at a launch is blocked, a caution or a note (B03; extends D197)
 
 > **Amended by [D743](#d743--lot-plowed-and-a-locked-gate-an-unplowed-lot-and-a-full-one-in-the-report-b03-amends-d73-d197-d609) (2027-01-01).** "Lot plowed" is a note too.
+>
+> **Amended by [D757](#d757--an-answer-on-a-lakes-page-leaves-the-row-where-it-was-and-shows-b03-extends-d612-amends-d609) (2027-01-01; the founder,
+> "B").** Mud at the launch, not plowed and lot full ask "Still true / Not any more". They're still blocked.
 
 **Decided (2026-12-31, the builder's call; the founder looked it over the same day and kept it):** "Walk in"
 and "Plowed trail" were drawn as warnings and asked the next skater "Still blocked / It's open".
@@ -16497,6 +16500,9 @@ counts, which is now sooner.
 **Related:** D3, D191, D485, D555, [`phase-B03`](./phases/B03-skater-web.md) §8.27.
 
 ## D612 — A row somebody can press never moves because of what they pressed (B03; extends D548)
+
+> **Extended by [D757](#d757--an-answer-on-a-lakes-page-leaves-the-row-where-it-was-and-shows-b03-extends-d612-amends-d609) (2027-01-01)** to the
+> findings on a lake's page.
 
 **Decided (2026-12-31, the builder's call, for the founder to look over):** the hazards a report asks about were sorted by
 where the skater had said they were. Answering one, or naming a bay, sorted them again, and the next press landed on
@@ -18580,6 +18586,9 @@ somebody found at a pull-off nobody has mapped went unsaid.
 
 ## D744 — A launch nobody named is called by the place it stands at, or its side of the lake in words (B03; amends D72)
 
+> **Amended by [D756](#d756--one-name-for-a-launch-the-same-everywhere-by-the-bay-its-in-b03-amends-d744) (2027-01-01).** The bay it's in comes
+> first, and a town before the side of the lake. The server tells two of one name apart, and `pinNames` is gone.
+
 **Decided (2027-01-01, from the scouts' *R86*; the founder can change it).** One with no name was "SSE launch", to the letter of a
 sixteen-point compass.
 
@@ -18596,6 +18605,9 @@ sixteen-point compass.
 ---
 
 ## D745 — A report offers everywhere the lake's map marks, and the map never offers a press that does nothing (B03; extends D198, D508)
+
+> **Amended by [D758](#d758--under-a-mouse-a-put-in-from-reports-says-so-too-and-a-marks-name-sits-on-solid-ground-b03-amends-d745) (2027-01-01).**
+> "From skaters' reports" is said under a mouse too.
 
 **Decided (2027-01-01, from the scouts' *R72* and *R352*; the founder can change it).** The map marks a lake's launches and, beside
 them, the spots where skaters' reports say they got on. The report's list and *Getting there* had the launches alone. So a lake
@@ -18749,3 +18761,72 @@ like a newcomer's first visit. Somebody who agreed to an earlier version now rea
   negligence, and a launch on the map isn't permission to use it."
 
 **Related:** D295, D298, [`phase-B03`](./phases/B03-skater-web.md) §8.64.
+
+---
+
+## D756 — One name for a launch, the same everywhere, by the bay it's in (B03; amends D744)
+
+**Decided (2027-01-01, from the scouts' *R382*, *R383* and *R387*; the order of names is for the founder to look over).** 53 of
+Winnipesaukee's 71 launches shared a name with another. The list told them apart with a count or a second place ("Southeast side
+launch, 2 of 3", "Northeast side launch · toward the east"), and the map, which added nothing, had three alike.
+
+- **Its own name first.** Else, in this order: **the bay it's in, the landmark it stands at, its town, its side of the lake**.
+  "Alton Bay launch", "Cummings Beach launch", "Swanton launch", "South side launch".
+- **The bay goes before the landmark**, which D744 had as the whole name. So one at Weirs Beach, in Meredith Bay with three others,
+  is "Meredith Bay launch, by Weirs Beach".
+- **A named part of a lake over 50 km² names nothing.** "Broad Lake" is most of Champlain.
+- **A town names one only where the lake is in two or more.**
+- **Two of one name are told apart by what's there**: the lot people walk to it from, else the nearest landmark within half a mile that the other
+  isn't nearer to, else the way they lie from each other ("Roberts Cove launch, northwest"). One thing after the comma, and never a number.
+- **Nothing to tell them apart by, and they share the name.** That's 30 of the region's launches, nearly all on shores lined with docks.
+- **Launches within 150 m of each other with no names of their own are one place**, in the list as on the map. One with a photo or a
+  rule of its own keeps its card. What's found at any other is on the card of the one that stands for it, so a gate locked at one dock
+  is locked at the launch people read about.
+- **The server says the name, once a query**, and the lake's page, the map, the report, its form, the cards and the emails print it.
+  Parking lots go by the same rule: "Alton Bay parking". A lake's only lot with no name stays "Parking lot".
+
+**Why the bay:** it's how people say where they got on, and the lake's own page and its reports go by bays already. The nearest landmark is
+often something nobody uses.
+
+**The other way:** the landmark first, as it was, and the bay only where two share one. Fewer names change, and a lake's launches then
+go by a mix of both.
+
+**Related:** D72, D202, D744, [`phase-B03`](./phases/B03-skater-web.md) §8.65.
+
+---
+
+## D757 — An answer on a lake's page leaves the row where it was, and shows (B03; extends D612, amends D609)
+
+**Decided (2027-01-01, from the scouts' *R381* and *R386*).** Somebody who pressed "Still blocked" saw the box jump to another place in the
+list, with nothing to show they'd answered. It did that from the day the buttons came (#96).
+
+D612 is about the report's own form. It doesn't reach the lake's page, but its reason does: the next press lands on another row, and here
+a wrong one says a gate is open that isn't.
+
+- **The findings and the launches' cards stay in the order they had when the tab was opened.** A new one goes on the end. The next time it's
+  opened, they're in the server's order again.
+- **The answer that was pressed shows as pressed**, until the tab is opened again. It isn't kept longer: a finding gets better with each day
+  somebody says it's still so, and a button that looks used up would stop them.
+- **When an answer takes the finding down, a toast says so**: "Thanks. That’s off the lake’s page now."
+- **On the server, two findings of one moment come in the order they were made.** They came by when they'd lapse, which an answer moves.
+
+**The three findings that are blocked and aren't a barrier (founder, 2027-01-01, "B").** Of mud at the launch, a lot nobody plowed and a full
+one, the page asked "Still blocked / It's open". The ruling: keep the class and what a press does, and change only the words for those three
+to "Still true / Not any more", as cautions and notes ask. "Gate locked", "Road closed" and "Snowed in" keep theirs.
+
+**Not chosen:** moving the three to cautions, which would take the warning off a lot nobody can park in.
+
+**Related:** D3, D197, D609, D612, [`phase-B03`](./phases/B03-skater-web.md) §8.65.
+
+---
+
+## D758 — Under a mouse a put-in from reports says so too, and a mark's name sits on solid ground (B03; amends D745)
+
+**Decided (2027-01-01, from two faults seen while #427 was looked over; the founder can change it).**
+
+- **Under a mouse, a put-in from skaters' reports says "From skaters' reports"**, as it does on a phone. #431 left it out on purpose, since a
+  mouse has no second tap to explain. It's changed on purpose: where the spot came from matters to somebody at a desk as much.
+- **The name of a pressed mark is on solid ground.** The marks and readings under it showed through the words. It's so for every mark on
+  the map, hazards too.
+
+**Related:** D745, [`phase-B03`](./phases/B03-skater-web.md) §8.65.

@@ -174,6 +174,10 @@ interface Plate {
   held?: string;
 }
 
+/** Said of a put-in that's only where skaters say they got on, under a mouse and a finger alike. */
+const foundBy = (m: PutInMarkModel): string | undefined =>
+  m.fromReports === true ? 'From skaters’ reports' : undefined;
+
 /** Where a place on the map is in the window now, the map's own box having moved or not. */
 export function inWindow(
   map: Pick<ProjectingMap, 'project' | 'getContainer'>,
@@ -602,12 +606,7 @@ export function MapMarksLayer({
       open(m);
       return;
     }
-    const caption =
-      open !== undefined
-        ? 'Tap again for getting there'
-        : m.fromReports === true
-          ? 'From skaters’ reports'
-          : undefined;
+    const caption = open !== undefined ? 'Tap again for getting there' : foundBy(m);
     showPlate(key, 'Put-in', m.name ?? 'Unnamed', {
       held: m.id,
       ...(caption !== undefined ? { caption } : {}),
@@ -839,15 +838,17 @@ export function MapMarksLayer({
       )}
       {putIns.map((m) => {
         const key = putInKey(m.id);
-        const point = () => showPlate(key, 'Put-in', m.name ?? 'Unnamed');
+        const point = () => {
+          const caption = foundBy(m);
+          showPlate(key, 'Put-in', m.name ?? 'Unnamed', caption !== undefined ? { caption } : {});
+        };
         const mark = {
           ref: ref(markNodes.current, key),
           'aria-label': m.name ? `Put-in: ${m.name}` : 'Put-in',
           'data-slot': 'put-in',
           'data-pin': m.id,
-          // `name` is already core's resolver's answer (`resolvePutInName`), so it is OSM's name or
-          // the deterministic compass label; it is only missing when the lake has no interior point
-          // to take a bearing from, and then the plate says the one true thing left.
+          // `name` is the lake's one answer for what it's called (`launchNames`). It's only missing where there
+          // was nothing to call it by, and then the plate says the one true thing left.
           onPointerEnter: (e: ReactPointerEvent) => {
             if (e.pointerType !== 'touch') come(key, e, point);
           },
@@ -1015,8 +1016,9 @@ export function MapMarksLayer({
         {...(reserved !== undefined ? { clearOf: reserved } : {})}
         around={hazardBoxes}
         // Never wider than the map beside its zoom buttons.
-        // Over the open hazard's mark, which is over the others.
-        className="z-5 max-w-[min(20rem,calc(100%-5.5rem))]"
+        // Over the open hazard's mark, which is over the others. On solid ground, or the hazards and readings
+        // under it show through its words.
+        className="z-5 bg-panel max-w-[min(20rem,calc(100%-5.5rem))]"
       >
         {plate?.body}
       </MapHoverPlate>

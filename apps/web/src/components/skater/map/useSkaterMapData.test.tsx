@@ -206,19 +206,14 @@ describe('the focused lake’s own reads', () => {
     });
     results.set('subAreas:listForBody', []);
     const beach = { lat: 44.4, lng: -73.2 };
-    results.set('landmarks:listForBody', [
-      {
-        _id: 'l1',
-        name: 'Cummings Beach',
-        kind: 'beach',
-        point: beach,
-        aliases: [],
-        prominence: 1,
-      },
-    ]);
     results.set('putIns:listForBody', [
-      { coord: beach, source: 'osm' },
-      { coord: { lat: 44.5, lng: -73.1 }, source: 'derived', cluster: true },
+      { coord: beach, source: 'osm', called: 'Cummings Beach launch' },
+      {
+        coord: { lat: 44.5, lng: -73.1 },
+        source: 'derived',
+        cluster: true,
+        called: 'East side launch',
+      },
     ]);
     results.set('accessPoints:accessForBody', { putIns: [{ coord: beach }], parking: [] });
     expect(open().result.current.putInMarks).toMatchObject([

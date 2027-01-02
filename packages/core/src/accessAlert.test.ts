@@ -360,7 +360,6 @@ describe('what a report may say it found there (D743)', () => {
     for (const reason of ACCESS_REPORT_PROBLEMS) {
       expect(accessAlertKindOf(reason)).toBe('blocker');
       expect(accessFindingClass(reason)).toBe('blocked');
-      expect(accessAlertAnswers(reason).over).toBe('It’s open');
     }
   });
 
@@ -475,14 +474,9 @@ describe('ACCESS_CONDITION_REASONS (D197)', () => {
 });
 
 describe('accessFindingClass (D609)', () => {
-  test('gives every finding a class, and answers that say "blocked" only of one that is', () => {
-    for (const reason of ACCESS_REASONS) {
-      const kind = accessFindingClass(reason);
-      expect(ACCESS_FINDING_CLASSES).toContain(kind);
-      const { holds, over } = accessAlertAnswers(reason);
-      expect(/blocked|open/.test(`${holds} ${over}`)).toBe(kind === 'blocked');
-      expect(holds).not.toBe(over);
-    }
+  test('gives every finding a class', () => {
+    for (const reason of ACCESS_REASONS)
+      expect(ACCESS_FINDING_CLASSES).toContain(accessFindingClass(reason));
     // What stops somebody is never less than a warning.
     for (const reason of ACCESS_ALERT_REASONS) expect(accessFindingClass(reason)).toBe('blocked');
   });
@@ -499,6 +493,50 @@ describe('accessFindingClass (D609)', () => {
   test('keeps the warning for a reason it does not know', () => {
     expect(accessFindingClass('who_knows')).toBe('blocked');
     expect(accessFindingClass('toString')).toBe('blocked');
+  });
+});
+
+describe('accessAlertAnswers (D609, D757)', () => {
+  const asking = (holds: string) =>
+    ACCESS_REASONS.filter((reason) => accessAlertAnswers(reason).holds === holds).sort();
+
+  test('asks whether a thing is still blocked only of what shuts you out', () => {
+    expect(asking('Still blocked')).toEqual(
+      ['gate_locked', 'other', 'private_no_access', 'road_closed', 'snowed_in'].sort(),
+    );
+    for (const reason of asking('Still blocked'))
+      expect(accessAlertAnswers(reason).over).toBe('It’s open');
+  });
+
+  test('asks whether the rest is still true, mud and an unplowed or full lot among them', () => {
+    expect(asking('Still true')).toEqual(
+      [
+        'icy_lot',
+        'lot_full',
+        'lot_plowed',
+        'mud_at_launch',
+        'not_plowed',
+        'other_condition',
+        'plank_needed',
+        'plowed_trail',
+        'walk_in',
+      ].sort(),
+    );
+    for (const reason of asking('Still true'))
+      expect(accessAlertAnswers(reason).over).toBe('Not any more');
+  });
+
+  test('those three are the warnings they were, of the kind they were', () => {
+    for (const reason of ['mud_at_launch', 'not_plowed', 'lot_full'] as const)
+      expect(accessFindingClass(reason)).toBe('blocked');
+    expect(accessAlertKindOf('not_plowed')).toBe('blocker');
+    expect(accessAlertKindOf('lot_full')).toBe('blocker');
+    expect(accessAlertKindOf('mud_at_launch')).toBe('condition');
+  });
+
+  test('a reason it doesn’t know is asked about as a problem', () => {
+    expect(accessAlertAnswers('who_knows').holds).toBe('Still blocked');
+    expect(accessAlertAnswers('toString').holds).toBe('Still blocked');
   });
 });
 

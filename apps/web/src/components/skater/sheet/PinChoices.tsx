@@ -1,4 +1,4 @@
-import { type OfferedOrder, pinNames } from '@skating/core';
+import type { OfferedOrder } from '@skating/core';
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Button } from '@/components/kit/button';
@@ -80,13 +80,12 @@ export function PinChoices({
           : undefined,
     });
   const { ordered, count } = settled;
-  const names = useMemo(() => pinNames(pins, body), [pins, body]);
   const found = useMemo(
-    () => (looking ? pinsNamed(ordered, names, body, search) : ordered),
-    [looking, ordered, names, body, search],
+    () => (looking ? pinsNamed(ordered, body, search) : ordered),
+    [looking, ordered, body, search],
   );
   // What they've chosen is there whatever they look for next.
-  const shown = pinsShown(found, count, chosenId, { ordered, names });
+  const shown = pinsShown(found, count, chosenId, ordered);
   // One further down that's here because it's chosen isn't among the rest.
   const rest = found.filter((p) => !shown.includes(p)).length;
   const words = WORDS[what];
@@ -143,7 +142,7 @@ export function PinChoices({
               pinId={p.id}
               pointable={pointable}
               compact
-              label={names.get(p.id) ?? p.name}
+              label={p.name}
               {...(chosenId === p.id ? { tier: 'solid' as const } : {})}
               onClick={() => {
                 keep(0);

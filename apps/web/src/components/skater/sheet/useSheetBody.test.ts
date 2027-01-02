@@ -31,6 +31,9 @@ const NARROWS = {
   prominence: 3,
 };
 
+/** What the lake's map calls the spot a report marks. */
+const NORTH = 'North side launch';
+
 function answerAll() {
   fakes.queries.set('waterBodies:get', {
     available: true,
@@ -61,11 +64,17 @@ function answerAll() {
       { id: 'p1', coord: { lat: 43.61, lng: -72.19 }, name: 'Town beach' },
       { id: 'p2', coord: { lat: 43.62, lng: -72.18 } },
     ],
-    parking: [{ id: 'l1', coord: { lat: 43.6, lng: -72.2 } }],
+    parking: [{ id: 'l1', coord: { lat: 43.6, lng: -72.2 }, called: 'Parking lot' }],
   });
   fakes.queries.set('putIns:listForBody', [
     { coord: { lat: 43.61, lng: -72.19 }, source: 'osm' },
-    { coord: { lat: 43.7, lng: -72.15 }, source: 'derived', cluster: true },
+    {
+      coord: { lat: 43.7, lng: -72.15 },
+      source: 'derived',
+      cluster: true,
+      called: NORTH,
+      reportCount: 1,
+    },
   ]);
   fakes.queries.set('landmarks:listForBody', [NARROWS]);
   fakes.queries.set('hazards:listForBody', [
@@ -125,6 +134,29 @@ describe('useSheetBody', () => {
     expect(loading()).toBeUndefined();
   });
 
+  it('keeps the dock a report says it got on at, and never offers its author’s own spot as a launch', () => {
+    answerAll();
+    const dock = {
+      id: 'dock',
+      coord: { lat: 43.6101, lng: -72.19 },
+      name: 'Town beach',
+      sameAs: 'p1',
+    };
+    const access = fakes.queries.get('accessPoints:accessForBody') as { putIns: object[] };
+    fakes.queries.set('accessPoints:accessForBody', {
+      ...access,
+      putIns: [...access.putIns, dock],
+    });
+    const body = (said?: Parameters<typeof useSheetBody>[2]) =>
+      renderHook(() => useSheetBody('b1', undefined, said)).result.current;
+    expect(body()?.putIns.map((p) => p.id)).toEqual(['p1', 'p2']);
+    expect(body({ putInId: 'dock' })?.putIns.map((p) => p.id)).toEqual(['dock', 'p2']);
+    expect(body()?.spots?.map((p) => p.name)).toContain(NORTH);
+    expect(body({ own: { lat: 43.7, lng: -72.15 } })?.spots?.map((p) => p.name)).not.toContain(
+      NORTH,
+    );
+  });
+
   it('is null for a sheet with no lake yet, and asks nothing', () => {
     const { result } = renderHook(() => useSheetBody(undefined));
     expect(result.current).toBeNull();
@@ -154,11 +186,11 @@ describe('useSheetBody', () => {
     expect(body.putIns.map((p) => p.name)).toEqual(['Town beach', 'Launch']);
     // What the map marks from reports, and a lot at the shore, are places to get on and no launch (D745).
     expect(body.spots?.map((p) => [p.name, p.kind])).toEqual([
-      ['North side launch', 'putIn'],
+      [NORTH, 'putIn'],
       ['By the parking lot', 'putIn'],
     ]);
     expect(body.parking).toEqual([
-      { id: 'l1', coord: { lat: 43.6, lng: -72.2 }, name: 'Parking', kind: 'parking' },
+      { id: 'l1', coord: { lat: 43.6, lng: -72.2 }, name: 'Parking lot', kind: 'parking' },
     ]);
     // A resolved hazard is not one the tick-through asks about.
     expect(body.hazards.map((h) => h.id)).toEqual(['h1', 'h2']);

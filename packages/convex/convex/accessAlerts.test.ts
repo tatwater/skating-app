@@ -568,6 +568,34 @@ describe('accessAlerts.listForBody', () => {
   });
 });
 
+describe('the order findings are listed in (D757)', () => {
+  test('an answer to one of several seen at the same moment leaves them where they were', async () => {
+    const { t, waterBodyId, putInId, author } = await setup();
+    const skater = await seedUser(t, 'skater');
+    const observedAt = Date.now() - DAY_MS;
+    const ids: Id<'accessAlerts'>[] = [];
+    for (const reason of ['gate_locked', 'not_plowed', 'icy_lot'] as const)
+      ids.push(
+        await author.as.mutation(api.accessAlerts.create, {
+          targetType: 'put_in',
+          putInId,
+          reason,
+          observedAt,
+        }),
+      );
+    const order = async () =>
+      (await t.query(api.accessAlerts.listForBody, { waterBodyId })).map((alert) => alert.id);
+    expect(await order()).toEqual(ids);
+    for (const id of [...ids].reverse()) {
+      await skater.as.mutation(api.accessAlerts.vote, {
+        accessAlertId: id,
+        verdict: 'still_blocked',
+      });
+      expect(await order()).toEqual(ids);
+    }
+  });
+});
+
 describe('an alert on a shared lot (D72 amendment)', () => {
   /**
    * A trailhead serving three ponds is the normal case here, and a gate is locked for everybody who
@@ -1444,7 +1472,8 @@ describe('what a report found at its lot (D197)', () => {
       await ctx.db.patch(icy, { status: 'retracted' });
       await ctx.db.patch(parkingAreaId, { name: ' ' });
     });
-    expect((await read())?.parkedAt).toEqual({ id: parkingAreaId, name: null });
+    // With no name it's the lake's only lot, by the name the lake's page has for it.
+    expect((await read())?.parkedAt).toEqual({ id: parkingAreaId, name: 'Parking lot' });
   });
 
   test('names the launch they got on at, whatever else they said of it', async () => {
@@ -1460,9 +1489,9 @@ describe('what a report found at its lot (D197)', () => {
       places: [{ name: 'State launch', reasons: ['plank_needed'] }],
       gotOnAt: { name: 'State launch' },
     });
-    // With no name, and no middle of the lake to say which side it's on, it's still a launch.
+    // With no name, it's said by its side of the lake.
     await t.run((ctx) => ctx.db.patch(putInId, { name: undefined }));
-    expect((await read())?.gotOnAt).toEqual({ name: null });
+    expect((await read())?.gotOnAt).toEqual({ name: 'North side launch' });
     // One a moderator has hidden since isn't named.
     await t.run((ctx) => ctx.db.patch(putInId, { status: 'hidden' }));
     expect(await read()).not.toHaveProperty('gotOnAt');

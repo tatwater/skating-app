@@ -1,4 +1,4 @@
-import { nearestFirst, pinNames, pinWords } from '@skating/core';
+import { nearestFirst } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { PIN_HANDFUL, pinsNamed, pinsShown, settlePins } from './pinList';
@@ -35,36 +35,12 @@ const LAKE = {
 } as unknown as SheetBody;
 
 const PINS = [
-  lot('doe-1', 43.7),
-  lot('doe-2', 43.7005),
+  lot('doe-1', 43.7, 'Doe Point parking, south'),
+  lot('doe-2', 43.7005, 'Doe Point parking, north'),
   lot('alton', 43.42),
   lot('wolfe', 43.55, 'State lot'),
 ];
-const names = pinNames(PINS, LAKE);
-const found = (search: string) => pinsNamed(PINS, names, LAKE, search).map((p) => p.id);
-
-describe('pinNames', () => {
-  it('names each apart from its namesakes, as one of them alone is named', () => {
-    const said = [...names.values()];
-    expect(new Set(said).size).toBe(PINS.length);
-    expect(names.get('doe-1')).toBe('Parking · near Doe Point, the south one');
-    expect(names.get('wolfe')).toBe('State lot');
-    for (const pin of PINS) expect(names.get(pin.id)).toBe(pinWords(pin, PINS, LAKE));
-  });
-});
-
-it('never calls a launch near the place it’s named after, and still tells it from its namesakes', () => {
-  const pins = [
-    lot('beach', 43.7, 'Doe Point'),
-    lot('other', 43.42, 'Doe Point'),
-    lot('third', 43.6, 'Doe Point'),
-  ];
-  const said = pinNames(pins, LAKE);
-  expect(said.get('beach')).toBe('Doe Point');
-  expect(said.get('third')).toBe('Doe Point · near Wolfeboro');
-  expect([...said.values()].join()).not.toMatch(/Doe Point · near Doe Point/);
-  for (const each of pins) expect(said.get(each.id)).toBe(pinWords(each, pins, LAKE));
-});
+const found = (search: string) => pinsNamed(PINS, LAKE, search).map((p) => p.id);
 
 describe('pinsNamed', () => {
   it('finds one by its name, its bay, a town, or a place near it', () => {
@@ -85,28 +61,13 @@ describe('pinsShown', () => {
       fc.property(some, fc.nat(), fc.integer({ min: 1, max: 12 }), (ids, pick, count) => {
         const pins = ids.map((id) => ({ id }));
         const chosen = ids[pick % ids.length] as string;
-        const all = { ordered: pins, names: new Map<string, string>() };
-        const before = pinsShown(pins, count, undefined, all);
-        const after = pinsShown(pins, count, chosen, all);
+        const before = pinsShown(pins, count, undefined, pins);
+        const after = pinsShown(pins, count, chosen, pins);
         expect(after.map((p) => p.id)).toContain(chosen);
         expect(after.slice(0, before.length)).toEqual(before);
         expect(after.length).toBeLessThanOrEqual(count + 1);
       }),
     );
-  });
-
-  it('never names “the south one” without the one it isn’t, and leaves a long row of them where it is', () => {
-    const lots = [lot('doe-1', 43.699), lot('wolfe', 43.6), lot('doe-2', 43.701)];
-    const names = pinNames(lots, LAKE);
-    expect(names.get('doe-1')).toBe('Parking · near Doe Point, the south one');
-    const ids = (chosen?: string) =>
-      pinsShown(lots, 1, chosen, { ordered: lots, names }).map((p) => p.id);
-    expect(ids()).toEqual(['doe-1', 'doe-2']);
-    expect(ids('wolfe')).toEqual(['doe-1', 'doe-2', 'wolfe']);
-    // "1 of 9" says there are more of them.
-    const nine = Array.from({ length: 9 }, (_, i) => lot(`l${i}`, 43.7 + i / 1e5));
-    const all = { ordered: nine, names: pinNames(nine, LAKE) };
-    expect(pinsShown(nine, 6, undefined, all)).toHaveLength(6);
   });
 });
 

@@ -802,9 +802,9 @@ function ReportHeader({
   onPickBody: () => void;
 }) {
   const report = post.reports.find((r) => r.id === reportId);
-  const body = useSheetBody(report?.sheet.waterBodyId);
-  const name = report?.bodyName ?? body?.name;
   const editing = post.mode.kind === 'edit';
+  const body = useSheetBody(report);
+  const name = report?.bodyName ?? body?.name;
   const silhouette = useMemo(() => body?.silhouette ?? null, [body]);
   if (!report) return null;
   return (

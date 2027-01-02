@@ -132,6 +132,33 @@ describe('accessFrom', () => {
     expect(data.lots).toEqual([{ id: 'lot', name: 'Dam lot', at: { lat: 3, lng: 3 } }]);
   });
 
+  it('has no lot on a launch the skater’s page sends to a dock’s beside it', () => {
+    const at = { lat: 1, lng: 1 };
+    const launch = {
+      id: 'o',
+      coord: at,
+      name: 'Town Docks',
+      source: 'osm',
+      parkingAreaId: 'lot',
+      approachMeters: 60,
+      approachPath: [at, at],
+      approachKindOverride: 'hike_in',
+    };
+    const read = (lotFromBeside?: true) =>
+      accessFrom(
+        {
+          putIns: [{ ...launch, lotFromBeside }],
+          parking: [{ id: 'lot', coord: at }],
+          alerts: [],
+        },
+        rulingFrom(undefined, 'wb1', 'hidden'),
+        undefined,
+        landmarks,
+      ).putIns[0];
+    expect(read()).toMatchObject({ lotId: 'lot', hikeIn: true });
+    expect(read(true)).toMatchObject({ lotId: null, walk: null, approach: null, hikeIn: false });
+  });
+
   it('keeps a straight-line walk a floor: a lot a moderator linked is at least that far', () => {
     const walkOf = (approachRouted: boolean | undefined) =>
       accessFrom(

@@ -75,6 +75,8 @@ beforeEach(() => {
   fakes.queries.set('accessPoints:accessForBody', MASCOMA_ACCESS);
   fakes.queries.set('accessPoints:listPhotos', []);
   fakes.queries.set('profiles:current', { role: 'user' });
+  fakes.mutations.set('accessAlerts:vote', vi.fn().mockResolvedValue({ status: 'active' }));
+  toast.mockClear();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -131,61 +133,55 @@ describe('AccessTab', () => {
     });
   });
 
-  it('says which is which of launches that share a name, in the sheet’s words, and asks for no places otherwise', () => {
-    const { rerender } = tab();
-    expect(fakes.calls.some((c) => c.name === 'landmarks:listForBody' && c.args !== 'skip')).toBe(
-      false,
-    );
+  it('calls each launch and lot what the server does, and lists one of a row of docks', () => {
     const [first] = MASCOMA_ACCESS.putIns;
-    const twin = (id: string, lat: number) => ({
+    const launch = (id: string, name: string, over: object = {}) => ({
       ...first,
       id,
-      name: 'West side launch',
-      coord: { lat, lng: -72.15 },
+      name,
+      parkingAreaId: undefined,
+      coord: { lat: 43.7, lng: -72.15 },
+      ...over,
     });
-    const again = (landmarks: object[] | undefined) => {
-      fakes.queries.set('landmarks:listForBody', landmarks);
-      rerender(
-        <AccessTab
-          waterBodyId="mascoma"
-          onReportProblem={report}
-          outline={{
-            polygon: {
-              type: 'Polygon',
-              coordinates: [
-                [
-                  [-72.2, 43.5],
-                  [-72.1, 43.5],
-                  [-72.1, 43.8],
-                  [-72.2, 43.8],
-                  [-72.2, 43.5],
-                ],
-              ],
-            },
-          }}
-        />,
-      );
-    };
+    const [lot] = MASCOMA_ACCESS.parking;
     fakes.queries.set('accessPoints:accessForBody', {
       ...MASCOMA_ACCESS,
-      putIns: [twin('a', 43.78), twin('b', 43.79), twin('c', 43.51)],
-      parking: [],
+      putIns: [
+        launch('a', 'Alton Bay launch, by Mount Major'),
+        launch('b', 'Alton Bay launch, by Downing’s Landing', { parkingAreaId: lot?.id }),
+        launch('dock', 'Alton Bay launch, by Downing’s Landing', { sameAs: 'b' }),
+        launch('sign', 'Alton Bay launch, by Mount Major', { sameAs: 'a', ownThings: true }),
+      ],
+      parking: [
+        { ...lot, name: 'Public Parking', called: 'Public Parking, by Downing’s Landing' },
+        { ...lot, id: 'two', name: undefined, called: 'Alton Bay parking, north' },
+      ],
       alerts: [],
     });
-    const names = () => screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'));
-    again(undefined);
-    expect(names()).toEqual(['West side launch', 'West side launch', 'West side launch']);
-    again([]);
-    expect([...names()].sort()).toEqual([
-      'West side launch · toward the north, the north one',
-      'West side launch · toward the north, the south one',
-      'West side launch · toward the south',
+    tab();
+    expect(screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'))).toEqual([
+      'Alton Bay launch, by Downing’s Landing',
+      'Alton Bay launch, by Mount Major',
+      'Alton Bay launch, by Mount Major',
     ]);
+    expect(
+      screen.getByText(
+        'Park at Public Parking, by Downing’s Landing, then put in at Alton Bay launch, by Downing’s Landing.',
+      ),
+    ).toBeVisible();
+    expect(screen.getByText('Alton Bay parking, north')).toBeVisible();
+    expect(fakes.calls.some((c) => c.name === 'landmarks:listForBody')).toBe(false);
   });
 
   it('says what a lot with no name is once', () => {
     const lot = MASCOMA_ACCESS.parking.find((l) => l.id === 'lot-church');
-    const unnamed = { ...lot, name: undefined, amenities: undefined, capacity: undefined };
+    const unnamed = {
+      ...lot,
+      name: undefined,
+      called: 'Parking lot',
+      amenities: undefined,
+      capacity: undefined,
+    };
     fakes.queries.set('accessPoints:accessForBody', {
       ...MASCOMA_ACCESS,
       parking: [{ ...unnamed, fee: undefined }],
@@ -267,6 +263,68 @@ describe('AccessTab', () => {
       'textContent',
       'Could not send that. Try again.',
     );
+  });
+
+  /** Two things one report found at the beach, at one moment, in the order the lake has them. */
+  const twoFound = (order: readonly ['alert-snow' | 'alert-mud', 'alert-snow' | 'alert-mud']) => {
+    const snow = MASCOMA_ACCESS.alerts.find((a) => a.id === 'alert-snow');
+    if (!snow) throw new Error('the fixture has it');
+    const both = {
+      'alert-snow': snow,
+      'alert-mud': { ...snow, id: 'alert-mud' as typeof snow.id, reason: 'mud_at_launch' as const },
+    };
+    fakes.queries.set('accessPoints:accessForBody', {
+      ...MASCOMA_ACCESS,
+      alerts: order.map((id) => both[id]),
+    });
+  };
+  const heads = () =>
+    [...card('Shakoma Beach').querySelectorAll('[data-slot="access-alert"] p .font-semibold')].map(
+      (el) => el.textContent,
+    );
+
+  it('leaves what was answered where it is, and the answer reads as pressed', async () => {
+    twoFound(['alert-snow', 'alert-mud']);
+    fakes.mutations.set('accessAlerts:vote', vi.fn().mockResolvedValue({ status: 'active' }));
+    const { rerender } = tab();
+    expect(heads()).toEqual(['Snowed in', 'Mud at the launch']);
+    const button = (name: string) => within(card('Shakoma Beach')).getByRole('button', { name });
+    expect(button('Still true').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(button('Still true'));
+    await act(async () => {});
+    // What the lake says next has the one answered first.
+    twoFound(['alert-mud', 'alert-snow']);
+    rerender(<AccessTab waterBodyId="mascoma" onReportProblem={report} />);
+    expect(heads()).toEqual(['Snowed in', 'Mud at the launch']);
+    expect(button('Still true').getAttribute('aria-pressed')).toBe('true');
+    expect(button('Still blocked').getAttribute('aria-pressed')).toBe('false');
+    // The other answer changes it.
+    fireEvent.click(button('Not any more'));
+    await act(async () => {});
+    expect(button('Still true').getAttribute('aria-pressed')).toBe('false');
+    expect(button('Not any more').getAttribute('aria-pressed')).toBe('true');
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('keeps a card in its place when an answer changes which way in is best', async () => {
+    const { rerender } = tab();
+    const names = () =>
+      [...document.querySelectorAll('[data-put-in]')].map((el) => el.getAttribute('data-put-in'));
+    const before = names();
+    fakes.queries.set('accessPoints:accessForBody', {
+      ...MASCOMA_ACCESS,
+      blockedIds: [before[0]],
+    });
+    rerender(<AccessTab waterBodyId="mascoma" onReportProblem={report} />);
+    expect(names()).toEqual(before);
+  });
+
+  it('says why a box goes when an answer takes it off the lake’s page', async () => {
+    fakes.mutations.set('accessAlerts:vote', vi.fn().mockResolvedValue({ status: 'resolved' }));
+    tab();
+    fireEvent.click(within(card('Shakoma Beach')).getByRole('button', { name: 'It’s open' }));
+    await act(async () => {});
+    expect(toast).toHaveBeenCalledWith({ title: 'Thanks. That’s off the lake’s page now.' });
   });
 
   it('offers a pinned alert\'s author "It\'s open", and nobody else any vote', () => {
@@ -495,10 +553,15 @@ describe('AccessTab', () => {
       alerts: [],
     });
     fakes.queries.set('putIns:listForBody', [
-      { coord: { lat: 43.6, lng: -72.1 }, source: 'derived', reportCount: 3 },
+      {
+        coord: { lat: 43.6, lng: -72.1 },
+        source: 'derived',
+        reportCount: 3,
+        called: 'South side launch',
+      },
     ]);
     tab();
-    expect(screen.getByRole('article', { name: 'Where skaters put in' })).toBeTruthy();
+    expect(screen.getByRole('article', { name: 'South side launch' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Report an access problem' }));
     expect(report).toHaveBeenCalled();
     // No alert to mark as the viewer's, so nobody is asked which are theirs.

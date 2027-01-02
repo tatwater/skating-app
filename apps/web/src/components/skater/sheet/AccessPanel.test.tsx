@@ -360,33 +360,24 @@ describe('the put-in on a phone, with no map beside the sheet (row 9)', () => {
     expect(get().sheet.scalars.point).toBeUndefined();
   });
 
-  it('two lots of one name are chosen on the map, and say where they are when they can', () => {
-    const lot = (id: string, lat: number) => ({
+  it('two lots can be chosen on the map, by the names the chips have', () => {
+    const lot = (id: string, lat: number, name: string) => ({
       id,
       coord: { lat, lng: -72.16 },
-      name: 'Parking',
+      name,
       kind: 'parking' as const,
     });
     const { get } = renderPanel({
       instrument: false,
       body: {
         ...body,
-        landmarks: [
-          {
-            _id: 'lm',
-            name: 'Shakoma Beach',
-            kind: 'beach',
-            point: { lat: 43.9, lng: -72.16 },
-            aliases: [],
-            prominence: 1,
-          },
+        parking: [
+          lot('lot-1', 43.9, 'Alton Bay parking, south'),
+          lot('lot-2', 43.95, 'Alton Bay parking, north'),
         ],
-        parking: [lot('lot-1', 43.9), lot('lot-2', 43.95)],
       },
     });
-    expect(
-      screen.getByRole('button', { name: 'Parking · near Shakoma Beach' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Alton Bay parking, south' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Choose on the map' }));
     const mode = modeNow();
     if (mode?.kind !== 'lot') throw new Error('expected the lot question');
@@ -640,6 +631,29 @@ describe('somewhere people get on that the lake has no launch at (D745)', () => 
     expect(get().sheet.scalars.point).toBeUndefined();
   });
 
+  it('waiting for a click on the shore leaves the launch in force as the one that’s lit', () => {
+    renderPanel({});
+    openPutIn();
+    fireEvent.click(screen.getByRole('button', { name: 'State launch' }));
+    const lit = (name: string) =>
+      screen.getByRole('button', { name }).getAttribute('aria-pressed') === 'true';
+    expect(lit('State launch')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Somewhere else' }));
+    expect(lit('State launch')).toBe(true);
+    expect(lit('Click the shore…')).toBe(false);
+  });
+
+  it('a phone offers somewhere else before a spot is placed, and its chip opens the map', () => {
+    const { get } = renderPanel({ instrument: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a launch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Somewhere else' }));
+    const mode = modeNow();
+    if (mode?.kind !== 'putIn') throw new Error('not asking');
+    act(() => mode.onPickShore(SPOT));
+    expect(get().sheet.scalars.point).toEqual(SPOT);
+    expect(screen.getByRole('button', { name: 'Somewhere else · set' })).toBeInTheDocument();
+  });
+
   it('is on the map a phone opens, chosen there by its pin', () => {
     const { get } = renderPanel({ body: withSpot, instrument: false });
     fireEvent.click(screen.getByRole('button', { name: 'Choose a launch' }));
@@ -690,53 +704,27 @@ describe('a put-in kept off the report', () => {
   );
 });
 
-describe('two of one name beside the map', () => {
-  it('each say where they are, as they do on a phone', () => {
-    const at = (lat: number) => ({ lat, lng: -72.16 });
-    renderPanel({
-      body: {
-        ...body,
-        landmarks: [
-          {
-            _id: 'n',
-            name: 'North Beach',
-            kind: 'beach',
-            point: at(43.95),
-            aliases: [],
-            prominence: 1,
-          },
-          {
-            _id: 's',
-            name: 'South Beach',
-            kind: 'beach',
-            point: at(43.9),
-            aliases: [],
-            prominence: 1,
-          },
-        ],
-        parking: [
-          { id: 'lot-1', coord: at(43.95), name: 'Parking', kind: 'parking' },
-          { id: 'lot-2', coord: at(43.9), name: 'Parking', kind: 'parking' },
-        ],
-      },
-    });
-    expect(screen.getByRole('button', { name: 'Parking · near North Beach' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Parking · near South Beach' })).toBeInTheDocument();
-  });
-});
-
 describe('a chip points at its pin on the instrument', () => {
-  // Mascoma's case: lots that are all just "Parking", on a lake whose outline hasn't come: told apart by each other.
   const lots: SheetBody = {
     ...body,
     parking: [
-      { id: 'lot-1', coord: { lat: 43.9, lng: -72.16 }, name: 'Parking', kind: 'parking' },
-      { id: 'lot-2', coord: { lat: 43.91, lng: -72.16 }, name: 'Parking', kind: 'parking' },
+      {
+        id: 'lot-1',
+        coord: { lat: 43.9, lng: -72.16 },
+        name: 'South side parking',
+        kind: 'parking',
+      },
+      {
+        id: 'lot-2',
+        coord: { lat: 43.91, lng: -72.16 },
+        name: 'North side parking',
+        kind: 'parking',
+      },
     ],
   };
   const lot = (i: number) =>
     screen.getByRole('button', {
-      name: ['Parking, the south one', 'Parking, the north one'][i] as string,
+      name: ['South side parking', 'North side parking'][i] as string,
     }) as HTMLButtonElement;
 
   it('a hovered lot lights its own pin, with no question open, and lets go on leaving', () => {

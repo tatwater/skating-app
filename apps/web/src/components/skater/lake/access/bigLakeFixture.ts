@@ -1,0 +1,205 @@
+import { type LaunchToName, launchNames, type PlacesToNameBy } from '@skating/core';
+
+/**
+ * A lake with thirty-seven places to get on and eight towns: Winnipesaukee's shape, coarsely, with its
+ * launches, bays and a few of its landmarks as the map has them. Most of its launches have no name of
+ * their own, so this is where one has to be told from another.
+ */
+
+/** Its shore, as lng, lat, lng, lat. */
+const SHORE = [
+  -71.4992, 43.6574, -71.485, 43.6455, -71.4788, 43.6303, -71.4556, 43.6037, -71.4439, 43.6105,
+  -71.4348, 43.6064, -71.4289, 43.5955, -71.4128, 43.593, -71.4119, 43.5837, -71.4039, 43.5787,
+  -71.3956, 43.5892, -71.3906, 43.5876, -71.3973, 43.5821, -71.3937, 43.5802, -71.3848, 43.5883,
+  -71.3592, 43.5743, -71.349, 43.5775, -71.3284, 43.5595, -71.3109, 43.554, -71.3042, 43.557,
+  -71.3075, 43.5531, -71.295, 43.5472, -71.2978, 43.5425, -71.2933, 43.546, -71.2836, 43.543,
+  -71.2851, 43.539, -71.2746, 43.5432, -71.2637, 43.5366, -71.2614, 43.532, -71.2678, 43.5321,
+  -71.2656, 43.5247, -71.2705, 43.5219, -71.2575, 43.4965, -71.2397, 43.4824, -71.2411, 43.4747,
+  -71.234, 43.4702, -71.2456, 43.5023, -71.2533, 43.5033, -71.2487, 43.5066, -71.2563, 43.5246,
+  -71.248, 43.5335, -71.2372, 43.5254, -71.2272, 43.5331, -71.2136, 43.5284, -71.2273, 43.5393,
+  -71.2291, 43.5491, -71.2079, 43.5461, -71.1939, 43.559, -71.198, 43.5653, -71.1893, 43.5588,
+  -71.1895, 43.5641, -71.1828, 43.5622, -71.1951, 43.571, -71.2092, 43.5696, -71.2133, 43.5843,
+  -71.2255, 43.5794, -71.2247, 43.5709, -71.2378, 43.5812, -71.2425, 43.5711, -71.2681, 43.5803,
+  -71.2735, 43.5908, -71.2408, 43.582, -71.2628, 43.6004, -71.256, 43.6124, -71.2743, 43.6213,
+  -71.2782, 43.6199, -71.2754, 43.6157, -71.2648, 43.6102, -71.2695, 43.5979, -71.2878, 43.5969,
+  -71.2939, 43.6111, -71.2879, 43.6123, -71.2963, 43.6184, -71.2933, 43.6253, -71.3013, 43.6458,
+  -71.2865, 43.6437, -71.2753, 43.6484, -71.2936, 43.6602, -71.2847, 43.6623, -71.2988, 43.6707,
+  -71.3, 43.6762, -71.2931, 43.6819, -71.3023, 43.6883, -71.3155, 43.6859, -71.3425, 43.6947,
+  -71.3575, 43.7138, -71.3621, 43.7121, -71.3599, 43.7185, -71.3747, 43.7197, -71.3747, 43.7328,
+  -71.3834, 43.7267, -71.3925, 43.7359, -71.3878, 43.728, -71.4019, 43.73, -71.3997, 43.7259,
+  -71.4133, 43.7233, -71.4137, 43.7167, -71.4087, 43.7138, -71.4053, 43.7215, -71.401, 43.7157,
+  -71.4017, 43.7217, -71.3977, 43.717, -71.3916, 43.7249, -71.3741, 43.7118, -71.3666, 43.7129,
+  -71.3508, 43.699, -71.3613, 43.7, -71.3542, 43.6965, -71.3601, 43.6892, -71.3509, 43.6782,
+  -71.3543, 43.6729, -71.3416, 43.6728, -71.3346, 43.6811, -71.3133, 43.668, -71.3106, 43.6704,
+  -71.3169, 43.6736, -71.3074, 43.6727, -71.3125, 43.6668, -71.3087, 43.663, -71.3596, 43.6665,
+  -71.3755, 43.6738, -71.3702, 43.6776, -71.3752, 43.6822, -71.386, 43.6813, -71.3782, 43.6652,
+  -71.387, 43.6701, -71.3918, 43.6657, -71.391, 43.6697, -71.3992, 43.6685, -71.4039, 43.6738,
+  -71.4001, 43.6817, -71.4113, 43.6909, -71.4047, 43.695, -71.4191, 43.7096, -71.4234, 43.7062,
+  -71.4149, 43.7004, -71.4248, 43.6995, -71.4281, 43.7044, -71.4198, 43.6966, -71.4238, 43.6877,
+  -71.4364, 43.6914, -71.4363, 43.704, -71.4439, 43.7111, -71.4475, 43.7099, -71.4413, 43.6999,
+  -71.4546, 43.7093, -71.4616, 43.7068, -71.45, 43.692, -71.4556, 43.6853, -71.4419, 43.663,
+  -71.4346, 43.6663, -71.4284, 43.6562, -71.4314, 43.6536, -71.4207, 43.6475, -71.4149, 43.6295,
+  -71.4236, 43.6256, -71.4278, 43.6403, -71.4376, 43.645, -71.4334, 43.6372, -71.4418, 43.6332,
+  -71.4402, 43.6389, -71.4471, 43.6408, -71.4541, 43.634, -71.449, 43.6251, -71.4559, 43.6273,
+  -71.4606, 43.63, -71.4581, 43.6336, -71.4715, 43.6369, -71.4761, 43.6534, -71.4833, 43.6582,
+];
+
+export const BIG_LAKE_RING: readonly [number, number][] = Array.from(
+  { length: SHORE.length / 2 },
+  (_, i) => [SHORE[i * 2] as number, SHORE[i * 2 + 1] as number],
+);
+
+export const BIG_LAKE_LAUNCHES: readonly LaunchToName[] = [
+  { id: 'l0', coord: { lat: 43.5804, lng: -71.3923 }, bay: 'Smith Cove', town: 'Gilford' },
+  { id: 'l1', coord: { lat: 43.5832, lng: -71.2152 }, bay: 'Wolfboro Bay', town: 'Wolfeboro' },
+  {
+    id: 'l2',
+    coord: { lat: 43.582, lng: -71.21 },
+    name: 'Brewster Beach',
+    bay: 'Wolfboro Bay',
+    town: 'Wolfeboro',
+  },
+  {
+    id: 'l3',
+    coord: { lat: 43.5797, lng: -71.2415 },
+    name: 'Wolfeboro Town Beach',
+    bay: 'Jockey Cove',
+    town: 'Wolfeboro',
+  },
+  {
+    id: 'l4',
+    coord: { lat: 43.7344, lng: -71.3902 },
+    name: 'Lees Mill',
+    bay: 'North Bay',
+    town: 'Moultonborough',
+  },
+  {
+    id: 'l5',
+    coord: { lat: 43.584, lng: -71.2123 },
+    name: 'Town Docks',
+    bay: 'Wolfboro Bay',
+    town: 'Wolfeboro',
+  },
+  {
+    id: 'l6',
+    coord: { lat: 43.7267, lng: -71.3741 },
+    name: 'States Landing',
+    bay: 'North Bay',
+    town: 'Moultonborough',
+  },
+  { id: 'l7', coord: { lat: 43.6506, lng: -71.2773 }, bay: 'Nineteenmile Bay', town: 'Tuftonboro' },
+  { id: 'l8', coord: { lat: 43.6139, lng: -71.2589 }, bay: 'Winter Harbor', town: 'Wolfeboro' },
+  { id: 'l9', coord: { lat: 43.6566, lng: -71.4983 }, bay: 'Meredith Bay', town: 'Meredith' },
+  { id: 'l10', coord: { lat: 43.5853, lng: -71.3882 }, bay: 'Smith Cove', town: 'Gilford' },
+  {
+    id: 'l11',
+    coord: { lat: 43.6055, lng: -71.4563 },
+    name: 'Weirs Beach',
+    bay: 'Meredith Bay',
+    town: 'Laconia',
+  },
+  {
+    id: 'l12',
+    coord: { lat: 43.6477, lng: -71.2782 },
+    bay: 'Nineteenmile Bay',
+    town: 'Tuftonboro',
+  },
+  {
+    id: 'l13',
+    coord: { lat: 43.6636, lng: -71.3495 },
+    name: 'Multonborough Town Beach',
+    town: 'Moultonborough',
+  },
+  {
+    id: 'l14',
+    coord: { lat: 43.6078, lng: -71.4587 },
+    name: 'Mount Washington dock',
+    bay: 'Meredith Bay',
+    town: 'Laconia',
+  },
+  {
+    id: 'l15',
+    coord: { lat: 43.6877, lng: -71.3107 },
+    name: 'Melvin Wharf',
+    bay: 'Melvin Bay',
+    town: 'Tuftonboro',
+  },
+  {
+    id: 'l16',
+    coord: { lat: 43.4714, lng: -71.2337 },
+    name: 'Alton Town Beach',
+    bay: 'Alton Bay',
+    town: 'Alton',
+  },
+  { id: 'l17', coord: { lat: 43.474, lng: -71.2391 }, bay: 'Alton Bay', town: 'Alton' },
+  {
+    id: 'l18',
+    coord: { lat: 43.5776, lng: -71.209 },
+    name: 'Brewster Beach',
+    bay: 'Wolfboro Bay',
+    town: 'Wolfeboro',
+  },
+  { id: 'l19', coord: { lat: 43.5297, lng: -71.2133 }, bay: 'Roberts Cove', town: 'Alton' },
+  { id: 'l20', coord: { lat: 43.5363, lng: -71.22 }, bay: 'Roberts Cove', town: 'Alton' },
+  { id: 'l21', coord: { lat: 43.6253, lng: -71.3324 }, name: 'North Beach', town: 'Tuftonboro' },
+  {
+    id: 'l22',
+    coord: { lat: 43.6189, lng: -71.2733 },
+    name: 'Winmir Beach',
+    bay: 'Winter Harbor',
+    town: 'Tuftonboro',
+  },
+  {
+    id: 'l23',
+    coord: { lat: 43.5826, lng: -71.399 },
+    name: 'Gilford Beach',
+    bay: 'Sanders Bay',
+    town: 'Gilford',
+  },
+  { id: 'l24', coord: { lat: 43.5808, lng: -71.4062 }, bay: 'Sanders Bay', town: 'Gilford' },
+  { id: 'l25', coord: { lat: 43.5827, lng: -71.4106 }, bay: 'Sanders Bay', town: 'Gilford' },
+  { id: 'l26', coord: { lat: 43.5819, lng: -71.4082 }, bay: 'Sanders Bay', town: 'Gilford' },
+  {
+    id: 'l27',
+    coord: { lat: 43.7079, lng: -71.4607 },
+    name: 'Center Harbor Town Beach',
+    town: 'Center Harbor',
+  },
+  { id: 'l28', coord: { lat: 43.693, lng: -71.4053 }, bay: 'Senter Cove', town: 'Moultonborough' },
+  { id: 'l29', coord: { lat: 43.7113, lng: -71.3718 }, town: 'Moultonborough' },
+  { id: 'l30', coord: { lat: 43.7156, lng: -71.4013 }, bay: 'Hanson Cove', town: 'Moultonborough' },
+  { id: 'l31', coord: { lat: 43.6578, lng: -71.4933 }, bay: 'Meredith Bay', town: 'Meredith' },
+  { id: 'l32', coord: { lat: 43.6548, lng: -71.4967 }, bay: 'Meredith Bay', town: 'Meredith' },
+  { id: 'l33', coord: { lat: 43.6814, lng: -71.4535 }, name: 'Leavit Beach', town: 'Meredith' },
+  { id: 'l34', coord: { lat: 43.6093, lng: -71.4589 }, bay: 'Meredith Bay', town: 'Laconia' },
+  { id: 'l35', coord: { lat: 43.6105, lng: -71.4598 }, bay: 'Meredith Bay', town: 'Laconia' },
+  { id: 'l36', coord: { lat: 43.6113, lng: -71.4614 }, bay: 'Meredith Bay', town: 'Laconia' },
+];
+
+const PLACES: PlacesToNameBy = {
+  interiorPoint: { lat: 43.5864, lng: -71.3259 },
+  landmarks: [
+    { name: 'Weirs Beach', kind: 'beach', point: { lat: 43.6054, lng: -71.4563 } },
+    { name: 'Gilford Yacht Club', kind: 'marina', point: { lat: 43.5804, lng: -71.3939 } },
+    { name: 'Silver Sands Motel', kind: 'establishment', point: { lat: 43.5813, lng: -71.4077 } },
+    { name: 'Chase House', kind: 'establishment', point: { lat: 43.6561, lng: -71.4992 } },
+    { name: 'Meredith Yacht Club', kind: 'marina', point: { lat: 43.6585, lng: -71.4945 } },
+    { name: 'Union Wharf', kind: 'settlement', point: { lat: 43.6492, lng: -71.2767 } },
+    { name: 'Glendale', kind: 'settlement', point: { lat: 43.5826, lng: -71.387 } },
+    {
+      name: 'Misty Harbor and Barefoot Beach Resort',
+      kind: 'establishment',
+      point: { lat: 43.5814, lng: -71.4102 },
+    },
+    { name: 'Endicott Rock', kind: 'other', point: { lat: 43.6047, lng: -71.4554 } },
+    { name: 'Weirs Beach', kind: 'settlement', point: { lat: 43.6083, lng: -71.46 } },
+    { name: 'Gunstock River', kind: 'waterway', point: { lat: 43.5787, lng: -71.4039 } },
+    { name: 'Nineteenmile Brook', kind: 'waterway', point: { lat: 43.6484, lng: -71.2755 } },
+    { name: 'Measly Pond Brook', kind: 'waterway', point: { lat: 43.6553, lng: -71.4975 } },
+    { name: 'Clark Point', kind: 'point', point: { lat: 43.5723, lng: -71.212 } },
+    { name: 'Doe Point', kind: 'point', point: { lat: 43.6104, lng: -71.4601 } },
+  ],
+};
+
+/** Each by what the lake calls it. */
+export const BIG_LAKE_NAMES = launchNames(BIG_LAKE_LAUNCHES, PLACES);

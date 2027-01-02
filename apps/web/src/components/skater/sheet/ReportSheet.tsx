@@ -134,13 +134,12 @@ import { useUnfinishedHazards } from './unfinishedHazard';
 import { useAccidentSpot } from './useAccidentSpot';
 import { useAddPhotos } from './useAddPhotos';
 import { ArrivedAtProvider, useOwnArrivedAt } from './useArrivedAt';
-import { useFromBay } from './useBayBehind';
+import { useReportLake } from './useBayBehind';
 import { useEmailWarns } from './useEmailWarns';
 import { isLake, isNoLake, useLakeReads } from './useLakeReads';
 import { forgetOfferedHazards } from './useOfferedHazards';
 import { usePhotoDrop } from './usePhotoDrop';
 import { usePlaceAlongTracks } from './usePlaceAlongTracks';
-import { useSheetBody } from './useSheetBody';
 import { WhichLakeCards } from './WhichLakeCards';
 
 /** What leaving the sheet asks of the host. */
@@ -328,7 +327,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     [post, sent, minute],
   );
   const active = post.reports.find((r) => r.id === activeId) ?? post.reports[0];
-  const body = useFromBay(useSheetBody(active?.sheet.waterBodyId), active?.bayId);
+  const body = useReportLake(active);
   // The hazard being shown went with its lake, or came off the map: nothing here is it.
   const lookGone =
     mode?.kind === 'look' && body !== null && !body.hazards.some((h) => h.id === mode.hazardId);
@@ -342,7 +341,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   const placingId =
     placing === null ? undefined : (findPhoto(post, placing.photoId)?.reportId ?? placing.reportId);
   const placed = post.reports.find((r) => r.id === placingId && r.id !== active?.id);
-  const placedBody = useFromBay(useSheetBody(placed?.sheet.waterBodyId), placed?.bayId);
+  const placedBody = useReportLake(placed);
   const lakeIds = useMemo(
     () =>
       [...new Set(post.reports.flatMap((r) => r.sheet.waterBodyId ?? []))] as Id<'waterBodies'>[],

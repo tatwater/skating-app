@@ -8,7 +8,6 @@ import {
   landmarkLabelFeatures,
   type MapRow,
   mapFilters,
-  resolvePutInName,
   SUB_AREA_MIN_RENDER_ZOOM,
   trackLayerClock,
   trackMarks,
@@ -36,7 +35,6 @@ import {
   bountyCountsByBody,
   buildLakeLabels,
   hazardMarksFrom,
-  labelAnchor,
   labelCountIds,
   mergeHazards,
   reportCountsByBody,
@@ -240,28 +238,19 @@ export function useSkaterMapData({
     () => withWalkLabels(approachesToFeatureCollection(putIns ?? []), units),
     [putIns, units],
   );
-  // The name every other surface shows for a launch: OSM's if OSM had one, else core's deterministic
-  // compass label ("North launch"). Most of the corpus is unnamed — Mascoma has five launches and two
-  // names — and passing the stored name straight through left those marks with nothing to say, so
-  // hovering them did nothing at all while their named neighbors answered. `resolvePutInName` exists
-  // so no surface renders a blank where a label was available; the map was the one that didn't ask.
-  const putInInterior = focusBody ? labelAnchor(focusBody) : undefined;
-  const interiorKey = putInInterior ? `${putInInterior.lat},${putInInterior.lng}` : '';
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the point's value, not its identity.
+  // By the name every other surface has for it (`called`): most of the corpus has none of its own, and its
+  // stored name alone left those marks with nothing to say.
   const putInMarks = useMemo<PutInMarkModel[]>(
     () =>
-      (focusId ? (putIns ?? []) : []).map((p, i) => {
-        const name = resolvePutInName(p.name, p.coord, putInInterior, landmarks ?? []);
-        return {
-          id: `${i}:${p.coord.lat},${p.coord.lng}`,
-          lng: p.coord.lng,
-          lat: p.coord.lat,
-          ...(name ? { name } : {}),
-          opens: hasPutInCard(access, p),
-          ...(p.cluster === true ? { fromReports: true } : {}),
-        };
-      }),
-    [focusId, putIns, interiorKey, landmarks, access],
+      (focusId ? (putIns ?? []) : []).map((p, i) => ({
+        id: `${i}:${p.coord.lat},${p.coord.lng}`,
+        lng: p.coord.lng,
+        lat: p.coord.lat,
+        ...(p.called ? { name: p.called } : {}),
+        opens: hasPutInCard(access, p),
+        ...(p.cluster === true ? { fromReports: true } : {}),
+      })),
+    [focusId, putIns, access],
   );
   const landmarkFeatures = useMemo(
     () => (focusId && landmarks ? landmarkLabelFeatures(landmarks, putIns ?? []) : EMPTY_FEATURES),

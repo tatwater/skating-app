@@ -5,6 +5,7 @@ import {
   ACCESS_PROBLEM_CHOICE_LABELS,
   ACCESS_REASON_LABELS,
   type AccessAlertReason,
+  type AccessAlertVerdict,
   type AccessReason,
   accessAlertAnswers,
   accessAlertVoteControls,
@@ -13,16 +14,15 @@ import {
   describeApproach,
   groupFindings,
   isHikeIn,
-  type LatLng,
-  pinNames,
-  sectorFrame,
+  launchesToList,
+  lotSaidAs,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
-import type { MultiPolygon, Polygon } from 'geojson';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Button, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { useUnits } from '../lib/unitsStore';
+import { useShownOrder } from '../lib/useShownOrder';
 import { AccessPhotos } from './AccessPhotos';
 import { Badge, Section } from './detailUi';
 import { PostedAccessLine } from './PostedAccess';
@@ -49,12 +49,9 @@ const AMENITY_LABELS: Record<string, string> = {
  */
 export function AccessSection({
   waterBodyId,
-  outline,
   subAreaId,
 }: {
   waterBodyId: Id<'waterBodies'>;
-  /** The lake's shape, which says which of two launches or lots of one name is which. */
-  outline?: { polygon?: unknown; interiorPoint?: LatLng | undefined };
   /** The bay view (A09): the bay's own launches, the lots they serve, and lots within reach of its shore. */
   subAreaId?: Id<'waterBodySubAreas'>;
 }) {
@@ -71,6 +68,14 @@ export function AccessSection({
   const vote = useMutation(api.accessAlerts.vote);
   const createAlert = useMutation(api.accessAlerts.create);
   const [busy, setBusy] = useState<string | null>(null);
+  /** What they've answered since this was opened, so the button they pressed reads as pressed. */
+  const [said, setSaid] = useState<Readonly<Record<string, AccessAlertVerdict>>>({});
+  // What's been found stays where it is while this is open (D757).
+  const alerts = useShownOrder(
+    access?.alerts ?? [],
+    (alert) => alert.id,
+    `${waterBodyId}|${subAreaId ?? ''}`,
+  );
   /**
    * The launch they're reporting a problem at, held from when they start: somebody else's alert can change
    * which launch `target` is while they write, and what they wrote is about this one.
@@ -82,48 +87,24 @@ export function AccessSection({
   const toast = useToast();
   const limitToast = useLimitToast();
 
-  // As web's Access tab names them (`useNames`). The places are asked for only where two are alike.
-  const [launches, lots] = useMemo(
-    () => [
-      (access?.putIns ?? []).map((p) => ({ id: p.id, coord: p.coord, name: p.name ?? 'a launch' })),
-      (access?.parking ?? []).map((p) => ({
-        id: p.id,
-        coord: p.coord,
-        name: p.name ?? 'the parking area',
-      })),
-    ],
-    [access],
-  );
-  const alike = [launches, lots].some(
-    (pins) => new Set(pins.map((p) => p.name)).size < pins.length,
-  );
-  const landmarks = useQuery(api.landmarks.listForBody, alike ? { waterBodyId } : 'skip');
-  const names = useMemo(() => {
-    const place =
-      landmarks === undefined
-        ? null
-        : {
-            landmarks,
-            frame: outline?.polygon
-              ? sectorFrame(outline.polygon as Polygon | MultiPolygon, outline.interiorPoint)
-              : null,
-          };
-    return new Map<string, string>([...pinNames(launches, place), ...pinNames(lots, place)]);
-  }, [launches, lots, landmarks, outline?.polygon, outline?.interiorPoint]);
-
   if (!access || (access.putIns.length === 0 && access.parking.length === 0)) return null;
 
-  const target = chooseAccessTarget(access.putIns, access.parking, new Set(access.blockedIds));
+  const target = chooseAccessTarget(
+    launchesToList(access.putIns),
+    access.parking,
+    new Set(access.blockedIds),
+  );
+  const lot = access.parking.find((p) => p.id === target?.parking?.id);
   const approach = target ? describeApproach(target, units) : null;
-  const alerts = access.alerts ?? [];
   const amenities = [
     ...new Set(access.parking.flatMap((p) => p.amenities.map((a) => AMENITY_LABELS[a] ?? a))),
   ];
 
   const nameFor = (alert: (typeof alerts)[number]) =>
     alert.putInId
-      ? (names.get(alert.putInId) ?? 'a launch')
-      : (names.get(alert.parkingAreaId ?? '') ?? 'the parking area');
+      ? (access.putIns.find((p) => p.id === alert.putInId)?.name ?? 'a launch')
+      : (access.parking.find((lot) => lot.id === alert.parkingAreaId)?.called ??
+        'the parking area');
 
   // Off this page, in another bay's launches say, it isn't one to report on from here.
   const reporting = access.putIns.find((p) => p.id === reportingAt);
@@ -148,6 +129,25 @@ export function AccessSection({
           error instanceof ConvexError && typeof error.data === 'string'
             ? error.data
             : 'Couldn’t post that just now. Try again in a moment.',
+        );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const answer = async (id: (typeof alerts)[number]['id'], verdict: AccessAlertVerdict) => {
+    setBusy(id);
+    try {
+      const after = await vote({ accessAlertId: id, verdict });
+      setSaid((was) => ({ ...was, [id]: verdict }));
+      // Enough people have said so, or its author has: the box goes, and this is why.
+      if (after.status === 'resolved') toast('Thanks. That’s off the lake’s page now.');
+    } catch (error) {
+      if (!limitToast(error))
+        toast(
+          error instanceof ConvexError && typeof error.data === 'string'
+            ? error.data
+            : 'Couldn’t send that just now. Try again in a moment.',
         );
     } finally {
       setBusy(null);
@@ -180,44 +180,28 @@ export function AccessSection({
         ) : null}
         {votes.stillBlocked || votes.open ? (
           <XStack gap="2">
-            {votes.stillBlocked ? (
-              <Button
-                size="sm"
-                borderWidth={1}
-                borderColor="border"
-                variant="quiet"
-                disabled={busy === alert.id}
-                onPress={async () => {
-                  setBusy(alert.id);
-                  try {
-                    await vote({ accessAlertId: alert.id, verdict: 'still_blocked' });
-                  } finally {
-                    setBusy(null);
-                  }
-                }}
-              >
-                <Text>{answers.holds}</Text>
-              </Button>
-            ) : null}
-            {votes.open ? (
-              <Button
-                size="sm"
-                borderWidth={1}
-                borderColor="border"
-                variant="quiet"
-                disabled={busy === alert.id}
-                onPress={async () => {
-                  setBusy(alert.id);
-                  try {
-                    await vote({ accessAlertId: alert.id, verdict: 'open' });
-                  } finally {
-                    setBusy(null);
-                  }
-                }}
-              >
-                <Text>{answers.over}</Text>
-              </Button>
-            ) : null}
+            {(
+              [
+                ['still_blocked', votes.stillBlocked, answers.holds],
+                ['open', votes.open, answers.over],
+              ] as const
+            ).map(([verdict, offered, words]) => {
+              const pressed = said[alert.id] === verdict;
+              return offered ? (
+                <Button
+                  key={verdict}
+                  size="sm"
+                  borderWidth={1}
+                  borderColor={pressed ? 'foreground' : 'border'}
+                  variant="quiet"
+                  accessibilityState={{ selected: pressed }}
+                  disabled={busy === alert.id}
+                  onPress={() => void answer(alert.id, verdict)}
+                >
+                  <Text fontWeight={pressed ? '600' : '400'}>{words}</Text>
+                </Button>
+              ) : null;
+            })}
           </XStack>
         ) : null}
       </YStack>
@@ -230,8 +214,8 @@ export function AccessSection({
         <XStack gap="2" alignItems="center" flexWrap="wrap">
           <Paragraph flexShrink={1}>
             {target.via === 'parking'
-              ? `Park at ${target.parking?.name ? names.get(target.parking.id) : 'the lot'}, then put in at ${target.putIn.name ? names.get(target.putIn.id) : 'the shore'}.`
-              : `Put in at ${target.putIn.name ? names.get(target.putIn.id) : 'the shore'}.`}
+              ? `Park at ${lotSaidAs(lot?.called) ?? 'the lot'}, then put in at ${target.putIn.name ?? 'the shore'}.`
+              : `Put in at ${target.putIn.name ?? 'the shore'}.`}
           </Paragraph>
           {/* Derived from `approachKind`, never entered — the chip exists so nobody discovers the walk
               at the trailhead. */}

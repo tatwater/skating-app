@@ -45,38 +45,17 @@ export function settlePins<T extends { id: string; coord: LatLng }>(
   };
 }
 
-/** What `whichOfAlike` says when a direction tells them apart, and not a place in a row ("2 of 4"). */
-const TOLD_BY_WAY = /, the [a-z]+ one$/;
-
 /**
- * The ones that those shown are told apart from. "The southwest one" with no other in sight reads as if
- * there were only the one, so its fellows come with it, after the rest so none of them moves.
- */
-function pinsAlike<T extends { id: string }>(
-  shown: readonly T[],
-  ordered: readonly T[],
-  names: ReadonlyMap<string, string>,
-): T[] {
-  const told = (p: T) => {
-    const name = names.get(p.id) ?? '';
-    return TOLD_BY_WAY.test(name) ? name.replace(TOLD_BY_WAY, '') : null;
-  };
-  const groups = new Set(shown.map(told));
-  return ordered.filter((p) => !shown.includes(p) && told(p) !== null && groups.has(told(p)));
-}
-
-/**
- * The first so many of what's found, then whatever those are told apart from, then the one they've chosen
- * wherever it is: always last, so choosing moves none of the rest.
+ * The first so many of what's found, then the one they've chosen wherever it is: always last, so choosing
+ * moves none of the rest.
  */
 export function pinsShown<T extends { id: string }>(
   found: readonly T[],
   count: number,
   chosenId: string | undefined,
-  { ordered, names }: { ordered: readonly T[]; names: ReadonlyMap<string, string> },
+  ordered: readonly T[],
 ): T[] {
-  const first = found.slice(0, count);
-  const shown = [...first, ...pinsAlike(first, ordered, names)];
+  const shown = found.slice(0, count);
   const chosen = ordered.find((p) => p.id === chosenId);
   return chosen === undefined || shown.includes(chosen) ? shown : [...shown, chosen];
 }
@@ -95,7 +74,6 @@ const plain = (words: string) =>
  */
 export function pinsNamed<T extends SheetAccessPoint>(
   ordered: readonly T[],
-  names: ReadonlyMap<string, string>,
   body: SheetBody | null,
   search: string,
 ): T[] {
@@ -104,7 +82,7 @@ export function pinsNamed<T extends SheetAccessPoint>(
   const says = (words: string) => ` ${plain(words)}`.includes(` ${term}`);
   const places = (body?.landmarks ?? []).filter((l) => [l.name, ...l.aliases].some(says));
   const bays = (body?.bays ?? []).filter((b) => b.bbox !== undefined && says(b.name));
-  const byName = ordered.filter((p) => says(names.get(p.id) ?? p.name));
+  const byName = ordered.filter((p) => says(p.name));
   const byPlace = ordered.filter(
     ({ coord }) =>
       places.some(
