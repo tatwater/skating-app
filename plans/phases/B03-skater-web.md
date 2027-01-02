@@ -3779,7 +3779,7 @@ nothing to run. Decision: D746.
 | --- | --- |
 | **A photo the app placed within 150 m of the launch, of the lot they picked, or of either end of the track** | in the report, with no spot on the map |
 | **The same photo, for its author and staff** | on the map |
-| **Any photo the app placed, with no launch, lot or track to measure from** | in the report, with no spot on the map |
+| **Any photo the app placed, with no launch or track known, a lot picked or not** (D762) | in the report, with no spot on the map |
 | **One whose spot the author picked on the lake's map** | on the map |
 | **The map in an email to a group** | as the report's: no pin for that photo, its thumbnail still there |
 | **The words by *Show where I got on the ice*, and the privacy notice** | cover a photo taken near either. On a desk, where they're a tip, one line of it is printed while it's off |
@@ -3796,7 +3796,7 @@ hidden, so a new reader has to answer too. Latest, a profile and a lake's page s
 the small map's count, and its thumbnail and the viewer say nothing of a map or of what it was near.
 
 **Where it's measured from.** Where the report puts the launch, which for a recorded skate is the track's first point; where the
-lake's list has the launch it was matched to; the lot they parked at; and the track's two ends. With none of them, or with one that has
+lake's list has the launch it was matched to; the lot they parked at; and the track's two ends. With nothing but a lot, or nothing at all, or with one that has
 been deleted since, no distance can be told and only the picked spots are sent. A report's `point` is the lake's default when
 nothing was picked (`pointPlaced` absent), so it's never measured from.
 
@@ -4195,6 +4195,32 @@ changes, and there's nothing to run. Decision: D770.
 
 **Not built:** on the web, the lake's page has no place for a finding whose launch isn't on it, so its author reads it on their report and
 staff in the console; the phone lists it on the lake's page, and not on a bay's. **Not tried:** a real phone, or a signed-in app.
+
+### 8.72 A hidden launch, a lot and an edit (2027-01-02)
+
+Which photos of a report that hides where its author got on have a spot for other people. Server; one optional field on a photo, and
+nothing to run. Decision: D762, which amends D746 (§8.60).
+
+| With the switch off, a photo the app placed | For other people |
+| --- | --- |
+| **The report has a spot, a launch or a track, and the photo is far from those and from the lot** | on the map |
+| **The report has a lot and none of those** | no spot |
+| **It was near a launch, a spot or a lot that an edit took off or changed** | no spot |
+| **The switch is turned on again** | on the map |
+
+**Where it's asked.** `hiddenPlacesOf` (`lib/reportVisibility.ts`) is still the one rule. The report's page and row, its small map and the
+phone read it through `photos.getUrls`, and the email to a group through `servedReportPhotos`. Cards in Latest, profiles and a lake's page send
+pictures and no spots. A download of somebody's data is their own, and has every spot and the mark. `releaseReportTrack` asks it with the
+track still there, before the track is erased, and what's left is then as others saw it.
+
+**Across an edit.** `keepBackPhotos` runs in `reports.update` when the switch was off and stays off, and reads photos only when a place the
+report named isn't named any more, or the edit leaves a photo out. One left out is marked if others had no spot for it. The mark goes wherever a photo's place is cleared.
+
+**How it's held.** `hiddenLaunchPhotos.test.ts` has a property over up to six edits of one report, with the launch and the lot taken off,
+changed or added each time, and with a track or without: no edit gives others a spot they weren't sent, no photo near any place the report ever
+named has one, and every photo far from all of them does.
+
+**Not tried:** a signed-in app, or a real phone.
 
 ### 8.73 Every launch has a name of its own (2027-01-02)
 

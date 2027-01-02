@@ -243,6 +243,7 @@ export const purgeOne = internalMutation({
         coord: undefined,
         placeOnMap: false,
         placedByHand: undefined,
+        keptBack: undefined,
         storageId: TOMBSTONE_FILE,
         thumbStorageId: TOMBSTONE_FILE,
       });

@@ -37,11 +37,14 @@ export interface PhotoSpot {
   coord?: LatLng;
   /** Absent: nobody picked the spot, or its row can't say (one from before the mark, or an older app). */
   placedByHand?: boolean;
+  /** It was near a place its report named while hiding where its author got on, and no longer names (D762). */
+  keptBack?: boolean;
 }
 
 /**
- * What a report keeps its photos away from: places, or `unknown` when where its author got on can't be
- * told (nothing was picked, or what was is gone), so no photo can be said to be far enough from it.
+ * What a report keeps its photos away from: places (none, for a report that hides nothing), or `unknown`
+ * when where its author got on can't be told (they said no more than a lot, or what they named is gone), so
+ * no photo can be said to be far enough from it.
  */
 export type HiddenPlaces = readonly LatLng[] | 'unknown';
 
@@ -64,13 +67,13 @@ export function hiddenLaunchPlaces(
 
 /**
  * Whether a photo's spot is kept from everyone but its author and staff (D746): nobody picked it on the
- * map, and it is within `PUT_IN_CLIP_M` of a place the report hides. One a person picked stays, and one
- * that can't say counts as the app's. A distance that can't be told is too near, and with the places
- * `unknown` none can.
+ * map, and it is within `PUT_IN_CLIP_M` of a place the report hides, or was of one it has named before
+ * (D762). One a person picked stays, and one that can't say counts as the app's. A distance that can't be
+ * told is too near, and with the places `unknown` none can.
  */
 export function photoSpotWithheld(spot: PhotoSpot, hidden: HiddenPlaces): boolean {
-  const { coord, placedByHand } = spot;
-  if (coord === undefined || placedByHand === true) return false;
-  if (hidden === 'unknown') return true;
+  const { coord, placedByHand, keptBack } = spot;
+  if (coord === undefined || placedByHand === true || hidden.length === 0) return false;
+  if (hidden === 'unknown' || keptBack === true) return true;
   return hidden.some((place) => !(haversineMeters(place, coord) > PUT_IN_CLIP_M));
 }

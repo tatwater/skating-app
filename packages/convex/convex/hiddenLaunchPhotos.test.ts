@@ -293,7 +293,7 @@ describe('a report that hides where its author got on', () => {
       }),
     );
 
-  test('the lot they parked at counts as the launch does, with or without one, listed or taken off', async () => {
+  test('the lot they parked at counts as the launch does, listed or taken off; alone, it isn’t where they got on', async () => {
     const w = await world();
     const lot = from(-500);
     const spots = [
@@ -303,10 +303,14 @@ describe('a report that hides where its author got on', () => {
     ];
     for (const status of ['visible', 'hidden'] as const) {
       const parkingAreaId = await addLot(w, lot, status);
-      for (const pointPlaced of [true, undefined]) {
-        const { reportId } = await addReport(w, spots, { parkingAreaId, pointPlaced });
+      for (const [over, shown] of [
+        [{}, [false, true, true]],
+        [{ pointPlaced: undefined, track: true }, [false, true, true]],
+        [{ pointPlaced: undefined }, [false, false, true]],
+      ] as const) {
+        const { reportId } = await addReport(w, spots, { parkingAreaId, ...over });
         const got = await see(w, 'skater', reportId);
-        expect(got.map((p) => p.placeOnMap)).toEqual([false, true, true]);
+        expect(got.map((p) => p.placeOnMap)).toEqual(shown);
         expect((await see(w, 'author', reportId)).every((p) => p.placeOnMap)).toBe(true);
       }
     }
@@ -397,6 +401,247 @@ describe('a report that hides where its author got on', () => {
       { numRuns: 12 },
     );
   });
+});
+
+describe('an edit that leaves the launch hidden', () => {
+  const EDIT = {
+    skateEndTime: T0,
+    iceTypes: [{ type: 'black_ice' as const }],
+    surfaceTags: [],
+  };
+  const lotAt = (w: World, coord: Coord) =>
+    w.t.run(async (ctx) => {
+      const parkingAreaId = await ctx.db.insert('parkingAreas', {
+        coord,
+        source: 'osm' as const,
+        status: 'visible' as const,
+        amenities: [],
+        createdAt: T0,
+      });
+      await ctx.db.insert('parkingAreaBodies', {
+        parkingAreaId,
+        waterBodyId: w.waterBodyId,
+        inferred: false,
+        createdAt: T0,
+      });
+      return parkingAreaId;
+    });
+  const launchAt = (w: World, coord: Coord) =>
+    w.t.run((ctx) =>
+      ctx.db.insert('putIns', {
+        waterBodyId: w.waterBodyId,
+        coord,
+        source: 'osm' as const,
+        status: 'visible' as const,
+        createdAt: T0,
+      }),
+    );
+  /** As the form sends it: where they got on, the lot and the switch each time, `null` for one taken off. */
+  const edit = (
+    w: World,
+    reportId: Id<'reports'>,
+    { launch, lot, ...over }: Named & { showPutIn?: false; photoIds?: Id<'photos'>[] },
+  ) =>
+    w.t.withIdentity({ subject: 'author' }).mutation(api.reports.update, {
+      reportId,
+      ...EDIT,
+      point: launch?.coord ?? null,
+      ...(launch ? { putInId: launch.id } : {}),
+      parkingAreaId: lot?.id ?? null,
+      ...over,
+    });
+  interface Named {
+    launch?: { id: Id<'putIns'>; coord: Coord };
+    lot?: { id: Id<'parkingAreas'>; coord: Coord };
+  }
+  const shown = async (w: World, subject: string, reportId: Id<'reports'>) =>
+    (await see(w, subject, reportId)).map((p) => p.placeOnMap);
+  const hide = { showPutIn: false } as const;
+
+  test('the launch taken off, or the lot changed: a photo near the old one stays without its spot', async () => {
+    const w = await world();
+    const [near, other] = [LAUNCH, from(1_200)];
+    const launches = [
+      { id: await launchAt(w, near), coord: near },
+      { id: await launchAt(w, other), coord: other },
+    ] as const;
+    const lots = [
+      { id: await lotAt(w, near), coord: near },
+      { id: await lotAt(w, other), coord: other },
+    ] as const;
+    const spots = [
+      { coord: from(50) },
+      { coord: from(600) },
+      { coord: from(50), placedByHand: true },
+    ];
+    const held = [false, true, true];
+    for (const [over, was, now] of [
+      // Swapped for another on the list, with a lot beside it or not.
+      [{}, { launch: launches[0] }, { launch: launches[1] }],
+      [{}, { launch: launches[0], lot: lots[1] }, { launch: launches[1], lot: lots[1] }],
+      // The lot taken off, or swapped.
+      [{}, { launch: launches[1], lot: lots[0] }, { launch: launches[1] }],
+      [{}, { launch: launches[1], lot: lots[0] }, { launch: launches[1], lot: lots[1] }],
+    ] as const) {
+      const { reportId, photoIds } = await addReport(w, spots, {
+        ...over,
+        point: was.launch.coord,
+        putInId: was.launch.id,
+        ...('lot' in was ? { parkingAreaId: was.lot.id } : {}),
+      });
+      expect(await shown(w, 'skater', reportId)).toEqual(held);
+      await edit(w, reportId, { ...now, ...hide });
+      expect(await shown(w, 'skater', reportId)).toEqual(held);
+      // Its own place stays on it, for its author and staff, and for everybody once the launch is shown.
+      for (const subject of PRIVILEGED)
+        expect((await see(w, subject, reportId))[0]).toMatchObject({ coord: from(50) });
+      const rows = await w.t.run((ctx) => Promise.all(photoIds.map((id) => ctx.db.get(id))));
+      expect(rows.map((p) => p?.keptBack)).toEqual([true, undefined, undefined]);
+      await edit(w, reportId, now);
+      expect(await shown(w, 'skater', reportId)).toEqual([true, true, true]);
+      await edit(w, reportId, { ...now, ...hide });
+      expect(await shown(w, 'skater', reportId)).toEqual(held);
+    }
+  });
+
+  test('the launch taken off a recorded skate, where the track says where they got on', async () => {
+    const w = await world();
+    const at = from(500, 900);
+    const { reportId } = await addReport(
+      w,
+      [{ coord: from(540, 900) }, { coord: from(1_500, 900) }],
+      { track: true, putInId: await launchAt(w, at), point: at },
+    );
+    expect(await shown(w, 'skater', reportId)).toEqual([false, true]);
+    await edit(w, reportId, hide);
+    expect(await shown(w, 'skater', reportId)).toEqual([false, true]);
+  });
+
+  test('taken off and another given later: a photo near the first still has no spot, and one far from both does', async () => {
+    const w = await world();
+    const launch = { id: await launchAt(w, from(1_200)), coord: from(1_200) };
+    const { reportId } = await addReport(w, [{ coord: from(50) }, { coord: from(600) }], {
+      parkingAreaId: await lotAt(w, from(-900)),
+    });
+    expect(await shown(w, 'skater', reportId)).toEqual([false, true]);
+    await edit(w, reportId, hide);
+    expect(await shown(w, 'skater', reportId)).toEqual([false, false]);
+    await edit(w, reportId, { launch, ...hide });
+    expect(await shown(w, 'skater', reportId)).toEqual([false, true]);
+  });
+
+  test('saying where they got on for the first time puts a photo far from there on the map', async () => {
+    const w = await world();
+    const launch = { id: await launchAt(w, LAUNCH), coord: LAUNCH };
+    const { reportId } = await addReport(w, [{ coord: from(50) }, { coord: from(600) }], {
+      pointPlaced: undefined,
+    });
+    expect(await shown(w, 'skater', reportId)).toEqual([false, false]);
+    await edit(w, reportId, { launch, ...hide });
+    expect(await shown(w, 'skater', reportId)).toEqual([false, true]);
+  });
+
+  test('a photo the edit leaves out is looked at too: added again, it still has no spot', async () => {
+    const w = await world();
+    const launch = { id: await launchAt(w, from(1_200)), coord: from(1_200) };
+    const { reportId, photoIds } = await addReport(w, [{ coord: from(50) }, { coord: from(600) }]);
+    await edit(w, reportId, { launch, photoIds: photoIds.slice(1), ...hide });
+    await edit(w, reportId, { launch, photoIds, ...hide });
+    expect(await shown(w, 'skater', reportId)).toEqual([false, true]);
+  });
+
+  test('a photo left out in one edit and added again after the launch has changed has no spot', async () => {
+    const w = await world();
+    const first = { id: await launchAt(w, LAUNCH), coord: LAUNCH };
+    const second = { id: await launchAt(w, from(1_200)), coord: from(1_200) };
+    const { reportId, photoIds } = await addReport(
+      w,
+      [{ coord: from(50) }, { coord: from(50), placedByHand: true }, { coord: from(600) }],
+      { putInId: first.id },
+    );
+    await edit(w, reportId, { launch: first, photoIds: [], ...hide });
+    await edit(w, reportId, { launch: second, photoIds: [], ...hide });
+    await edit(w, reportId, { launch: second, photoIds, ...hide });
+    expect(await shown(w, 'skater', reportId)).toEqual([false, true, true]);
+    expect((await see(w, 'author', reportId))[0]).toMatchObject({ coord: from(50) });
+  });
+
+  test('what it named is gone and comes off: nobody can tell what was near it, so no spot comes out', async () => {
+    const w = await world();
+    const launch = { id: await launchAt(w, from(1_200)), coord: from(1_200) };
+    const lot = { id: await lotAt(w, LAUNCH), coord: LAUNCH };
+    const { reportId } = await addReport(w, [{ coord: from(50) }, { coord: from(600) }], {
+      point: launch.coord,
+      putInId: launch.id,
+      parkingAreaId: lot.id,
+    });
+    await w.t.run((ctx) => ctx.db.delete(lot.id));
+    expect(await shown(w, 'skater', reportId)).toEqual([false, false]);
+    await edit(w, reportId, { launch, ...hide });
+    expect(await shown(w, 'skater', reportId)).toEqual([false, false]);
+  });
+
+  test('property: no edit gives others a spot they weren’t sent, and one near any place ever named never comes out', async () => {
+    const SITES = [0, 400, 800, 1_200].map((east) => from(east));
+    const site = fc.option(fc.integer({ min: 0, max: SITES.length - 1 }), { nil: undefined });
+    const step = fc.record({ launch: site, lot: site });
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(fc.integer({ min: -300, max: 1_500 }), { minLength: 1, maxLength: 6 }),
+        fc.boolean(),
+        fc.array(step, { minLength: 2, maxLength: 6 }),
+        async (easts, track, steps) => {
+          const w = await world();
+          const launches: NonNullable<Named['launch']>[] = [];
+          const lots: NonNullable<Named['lot']>[] = [];
+          for (const coord of SITES) {
+            launches.push({ id: await launchAt(w, coord), coord });
+            lots.push({ id: await lotAt(w, coord), coord });
+          }
+          const [first, ...rest] = steps.map(({ launch, lot }) => ({
+            launch: launch === undefined ? undefined : launches[launch],
+            lot: lot === undefined ? undefined : lots[lot],
+          }));
+          const { reportId } = await addReport(
+            w,
+            easts.map((east) => ({ coord: from(east) })),
+            {
+              track,
+              point: first?.launch?.coord ?? LAUNCH,
+              pointPlaced: first?.launch ? true : undefined,
+              putInId: first?.launch?.id,
+              parkingAreaId: first?.lot?.id,
+            },
+          );
+          const named: Coord[] = track ? [LAUNCH, TRACK_END] : [];
+          let before: { launch?: unknown } = {};
+          let had: boolean[] | undefined;
+          for (const now of [first, ...rest]) {
+            if (now === undefined) return;
+            if (had !== undefined) await edit(w, reportId, { ...now, ...hide });
+            named.push(...[now.launch?.coord, now.lot?.coord].filter((c) => c !== undefined));
+            const got = await shown(w, 'skater', reportId);
+            easts.forEach((east, i) => {
+              const { lng } = from(east);
+              const away = named.map((c) => Math.abs(c.lng - lng) / (from(1).lng - LAUNCH.lng));
+              if (away.some((m) => m < 149)) expect(got[i]).toBe(false);
+              // Told where they got on, the only thing an edit does to a photo is take its spot away.
+              if (had !== undefined && (track || before.launch !== undefined))
+                expect(!got[i] || had[i]).toBe(true);
+              // A lot by itself isn't where they got on.
+              if (!track && now.launch === undefined) expect(got[i]).toBe(false);
+              // And it's never more than it has to be.
+              if ((track || now.launch !== undefined) && away.every((m) => m > 151))
+                expect(got[i]).toBe(true);
+            });
+            had = got;
+            before = now;
+          }
+        },
+      ),
+      { numRuns: 25 },
+    );
+  }, 60_000);
 });
 
 /** The line is read on its own way out, so it's checked where the photo is: one can't give the other away. */
