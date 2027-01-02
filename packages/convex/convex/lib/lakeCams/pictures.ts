@@ -5,8 +5,8 @@
  * sent, still to be cleaned, and never throws: what a source says is a stranger's word.
  */
 
-import { type CameraSource, type LookFailure, MAX_IMAGE_BYTES } from '@skating/core';
-import { type Ask, askFor, type Got } from './request';
+import { type CameraSource, type LookFailure, MAX_IMAGE_BYTES, sniffImage } from '@skating/core';
+import { type Answer, type Ask, askFor, type Got } from './request';
 
 type Still = Extract<CameraSource, { kind: 'still' }>;
 type Roads = Extract<Still, { from: 'vermont_roads' }>;
@@ -19,8 +19,9 @@ export type Picture =
       takenAt?: number;
       movedTo?: string;
       certificateEndsAt?: number;
+      answer?: Answer;
     }
-  | { ok: false; why: LookFailure };
+  | { ok: false; why: LookFailure; answer?: Answer };
 
 const PICTURE_TIMEOUT_MS = 25_000;
 /** A whole state's pictures: 15.7 MB for Vermont. */
@@ -44,6 +45,7 @@ const askPicture = (url: string, shared: Shared): Promise<Got> =>
     maxBytes: MAX_IMAGE_BYTES,
     timeoutMs: PICTURE_TIMEOUT_MS,
     takes: maybePicture,
+    sniffs: (start) => sniffImage(start) !== null,
     ...shared,
   });
 
@@ -179,8 +181,10 @@ export async function roadPictures(
   ids: readonly string[],
   shared: Shared = {},
 ): Promise<Map<string, Picture>> {
-  const answer = (why: LookFailure) =>
-    new Map(ids.map((id) => [id, { ok: false, why } as Picture]));
+  const answer = ({ why, answer }: Omit<Extract<Picture, { ok: false }>, 'ok'>) =>
+    new Map<string, Picture>(
+      ids.map((id) => [id, { ok: false, why, ...(answer ? { answer } : {}) }]),
+    );
   const url = (type: string) => `${ROADS}?networks=${encodeURIComponent(netId)}&dataTypes=${type}`;
   const xml = (type: string) => type.endsWith('xml');
   const status = await askFor(url('cctvStatusData'), {
@@ -189,9 +193,9 @@ export async function roadPictures(
     takes: xml,
     ...shared,
   });
-  if (!status.ok) return answer(status.why);
+  if (!status.ok) return answer(status);
   const online = camerasOnline(new TextDecoder().decode(status.bytes));
-  const pictures = answer('feed_says_off');
+  const pictures = answer({ why: 'feed_says_off' });
   const wanted = new Set(ids.filter((id) => online.has(id)));
   if (wanted.size === 0) return pictures;
   const reader = new SnapshotReader(wanted);
@@ -206,7 +210,7 @@ export async function roadPictures(
     const bytes = reader.pictures.get(id);
     // What arrived whole before the feed broke off is as good as the rest.
     if (bytes !== undefined) pictures.set(id, { ok: true, bytes });
-    else if (!feed.ok) pictures.set(id, { ok: false, why: feed.why });
+    else if (!feed.ok) pictures.set(id, feed);
   }
   return pictures;
 }

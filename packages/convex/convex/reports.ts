@@ -851,7 +851,7 @@ export const update = mutation({
     const weather = editedWeather(existing, n);
     const has = (sightings: typeof n.sightings, key: string) =>
       sightings?.some((s) => sightingKey(s) === key) ?? false;
-    // Before and after: a hazard the whole lake left up can be moved while no answer here says it.
+    // Before and after: one that stayed up when its answer was changed can be moved while nothing here says it.
     const stillSaid = (key: string) => has(existing.sightings, key) && has(n.sightings, key);
     await ctx.db.patch(args.reportId, {
       point,
@@ -953,7 +953,7 @@ export const update = mutation({
 
     // What the edit no longer says goes with the pin it put up: the author never drew that one, and
     // the answer that made it was the only sign of it here.
-    await takeBackSightingPins(ctx, existing, existing.sightings, n.sightings, now);
+    await takeBackSightingPins(ctx, existing, addedSightings(n.sightings, existing.sightings), now);
 
     // **An edit changes the card's inputs, so the card is recomputed (A06c §5).** `skateEndTime` and
     // `skateQuality` are both patched above and both feed the summary directly: re-dating a report

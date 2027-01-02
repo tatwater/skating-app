@@ -43,6 +43,8 @@ import {
   isMinor,
   isWatchMaker,
   type LngLat,
+  MAY_HAVE_HAZARDS,
+  MAY_HAVE_MORE_HAZARDS,
   PUT_IN_CLIP_M,
   representativePoint,
   type ShareMapCredit,
@@ -55,6 +57,7 @@ import {
   sharerFirstName,
   shareStates,
   sharesLeftToday,
+  type ThinIceWarning,
   thinIceOf,
   trackMiles,
 } from '@skating/core';
@@ -71,6 +74,13 @@ import { lakeClock } from './lakeTimeZone';
 import { OPEN_FLAG_STATUSES } from './openFlags';
 import { photoNamesFile } from './photoFiles';
 import { launchNameOf } from './putInNames';
+import {
+  MARKS_BYTES,
+  type MarksCache,
+  oneReportCache,
+  reportMarks,
+  thinIceMarkedIn,
+} from './reportMarks';
 import { servedReportPhotos } from './reportVisibility';
 import { deleteStoredBlob } from './storageBlobs';
 import { REPLY_SEND_ATTEMPTS, REPLY_WATCH_MS } from './supportThread';
@@ -473,6 +483,29 @@ async function subAreaRing(
 /** The web app's base, for the email's links. */
 const webBase = (): string => (process.env.WEB_APP_URL ?? '').replace(/\/+$/, '');
 
+/** What one post's reports may read of their author's marks on the map, between them. */
+export const postMarks = (): MarksCache => oneReportCache(MARKS_BYTES);
+
+/**
+ * The thin-ice warning a report's section carries (D502, D718): its readings', or a thin ice mark its author
+ * put on that lake's map that day, by the report page's own rule. Where it has both, the reading is the one
+ * told: it says more. No `warning` is none to give, and the email says nothing of it (D3). `unread`: not every
+ * mark could be read and none of those that were is thin ice, which mustn't pass for none.
+ */
+export async function shareThinIce(
+  ctx: QueryCtx,
+  report: Doc<'reports'>,
+  author: Doc<'profiles'>,
+  marks: MarksCache,
+): Promise<{ warning: ThinIceWarning | null; unread: boolean }> {
+  const reading = thinIceOf(report.iceThickness);
+  if (reading !== null) return { warning: reading, unread: false };
+  const made = await reportMarks(ctx, report, marks);
+  return thinIceMarkedIn(made)
+    ? { warning: { markedBy: { name: sharerFirstName(author) } }, unread: false }
+    : { warning: null, unread: made.cut };
+}
+
 /** Why a report's section can't go: the claim fails the share with it. */
 type SectionRefusal = Extract<GroupShareFailedWhy, 'flagged'>;
 
@@ -487,6 +520,7 @@ async function sectionFor(
   author: Doc<'profiles'>,
   now: number,
   cache: Map<string, BodyInfo>,
+  marks: MarksCache,
 ): Promise<ClaimedSection | SectionRefusal> {
   if (await hasOpenFlag(ctx, 'report', report._id)) return 'flagged';
   const body = await bodyInfoFor(ctx, report.waterBodyId, cache);
@@ -559,7 +593,7 @@ async function sectionFor(
     const place = report.place?.town ? formatPlaceLabel(report.place) : null;
     if (name) putIn = place !== null ? `${name}, ${place}` : name;
   }
-  const thinIce = thinIceOf(report.iceThickness);
+  const { warning: thinIce, unread } = await shareThinIce(ctx, report, author, marks);
   // The lake's own day, as its page tells it, and the first name the email's links use.
   const held = (report.iceThickness?.readings ?? []).some((r) => r.supportable !== undefined)
     ? heldWords(report, { author, timeZone: await lakeClock(ctx, body.doc ?? null), now })
@@ -576,6 +610,9 @@ async function sectionFor(
     ...(report.snow !== undefined ? { snow: report.snow } : {}),
     ...(report.conditions !== undefined ? { conditions: report.conditions } : {}),
     ...(putIn !== undefined ? { putIn } : {}),
+    ...(unread
+      ? { hazardsUnread: hazards.length > 0 ? MAY_HAVE_MORE_HAZARDS : MAY_HAVE_HAZARDS }
+      : {}),
   };
   const bays = await chipBayNames(ctx, [
     ...(report.sightings ?? []),
@@ -683,8 +720,9 @@ export async function claimShare(
   );
   if (groups.length === 0) return await failAtClaim(ctx, shareId, 'noGroups');
   const sections: ClaimedSection[] = [];
+  const marks = postMarks();
   for (const report of reports) {
-    const section = await sectionFor(ctx, report, author, now, cache);
+    const section = await sectionFor(ctx, report, author, now, cache, marks);
     if (typeof section === 'string') return await failAtClaim(ctx, shareId, section);
     sections.push(section);
   }

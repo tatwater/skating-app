@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { pictureAge } from './age';
-import { PICTURE_GONE_MS, VIDEO_TRUST_MS } from './settings';
+import { NEW_CAMERA_MS, PICTURE_GONE_MS, VIDEO_TRUST_MS } from './settings';
 import {
   type CameraFound,
   type CameraRights,
@@ -87,6 +87,25 @@ describe('cameraShows', () => {
       as: 'off',
       lastSeenAt: at,
     });
+  });
+
+  it('one whose first picture we hold is new, not off, for a day, and its picture is never given', () => {
+    const first = { ...still, changedAt: undefined, firstPictureAt: NOW - HOUR };
+    const newUntil = NOW - HOUR + NEW_CAMERA_MS;
+    const isNew = { as: 'off', lastSeenAt: null, newUntil } as const;
+    const never = { as: 'off', lastSeenAt: null };
+    expect(cameraShows(first, NOW)).toEqual(isNew);
+    expect(cameraShows(first, newUntil - 1)).toEqual(isNew);
+    expect(cameraShows(first, newUntil)).toEqual(never);
+    // And on a page left open.
+    expect(cameraShowsNow(isNew, newUntil - 1)).toEqual(isNew);
+    expect(cameraShowsNow(isNew, newUntil)).toEqual(never);
+    // Nor for one seen working before, one with an age, or a time that's ahead of ours.
+    expect(cameraShows({ ...first, lastSeenAt: 5 }, NOW)).toEqual({ as: 'off', lastSeenAt: 5 });
+    expect(cameraShows({ ...first, changedAt: NOW - 80 * HOUR }, NOW)).not.toHaveProperty(
+      'newUntil',
+    );
+    expect(cameraShows({ ...first, firstPictureAt: NOW + HOUR }, NOW)).toEqual(never);
   });
 
   it('an owner’s no is a link, and a link is its page', () => {

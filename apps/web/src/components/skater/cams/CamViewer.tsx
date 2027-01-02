@@ -1,6 +1,5 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
-  faArrowUpRightFromSquare,
   faChevronLeft,
   faChevronRight,
   faClock,
@@ -8,34 +7,30 @@ import {
   faFlag,
   faXmark,
 } from '@fortawesome/sharp-light-svg-icons';
-import { faPlay } from '@fortawesome/sharp-solid-svg-icons';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { cn } from '@/lib/utils';
-import { clockLabel } from '../panels/panelTime';
-import { INK_PRIMARY } from '../styles';
 import { CamDrawing, type LakeOutline } from './CamDrawing';
 import { CamFullScreen } from './CamFullScreen';
-import { CamPlayer } from './CamPlayer';
+import { CamShows, Says, SiteLink } from './CamParts';
 import {
   AGE_TONE,
   agoWords,
   creditWords,
   ONE_VIEW,
-  offWords,
-  oldPictureWords,
-  pictureAlt,
+  offWord,
   pictureWhen,
-  siteOf,
   whereWords,
 } from './camWords';
 import type { LakeCamView } from './useLakeCams';
+import { useLiveStart } from './useLiveStart';
 
 /**
  * A lake's cameras, one open (boards 1.2–1.6, 2.2–2.6): what it shows, how old that is, whose it is,
- * and the two things to say about it. The picture's own time sits under it, never on it.
+ * and the way to say something's wrong with it. The picture's own time sits under it, never on it.
  */
 
+/** *Something's wrong?*, and the owner's own ask, which it leads to. */
 export type CamAskKind = 'wrong' | 'mine';
 
 /** The `data-panel-trigger` of the button that asked: where the forms put the focus back. */
@@ -69,19 +64,22 @@ export function CamsHead({
   );
 }
 
-function HeadButton({
+export function HeadButton({
   label,
   icon,
   attr,
   onClick,
+  ref,
 }: {
   label: string;
   icon: typeof faXmark;
   attr: string;
   onClick: () => void;
+  ref?: Ref<HTMLButtonElement>;
 }) {
   return (
     <Button
+      ref={ref}
       variant="bare"
       size="icon-sm"
       aria-label={label}
@@ -94,6 +92,10 @@ function HeadButton({
   );
 }
 
+/** "2 of 8", between the arrows. */
+export const COUNT =
+  'mx-0 px-(--space-1_5) font-(family-name:--family-mono) text-mono-sm font-medium tracking-normal normal-case';
+
 /** What's under the head. In the plate it scrolls by itself; on a phone the sheet does. */
 export function CamsBody({ children }: { children: ReactNode }) {
   return (
@@ -103,45 +105,14 @@ export function CamsBody({ children }: { children: ReactNode }) {
   );
 }
 
-/** Live, in the words' own color: a dot is never the only thing that says it. */
-export function LiveDot() {
-  return (
-    <i aria-hidden="true" className="me-(--space-2) inline-block size-1.75 rounded-full bg-fg" />
-  );
-}
-
-/** The camera's place on the plate: a picture's shape, and never under the least a player may be. */
-function Stage({ children }: { children: ReactNode }) {
-  return (
-    <div
-      data-slot="cam-stage"
-      className="relative aspect-video min-h-[12.5rem] w-full shrink-0 overflow-hidden bg-raise"
-    >
-      {children}
-    </div>
-  );
-}
-
-/** Our drawing with one thing to press on it. */
-function OnDrawing({
-  cam,
-  outline,
-  children,
-}: {
-  cam: LakeCamView;
-  outline: LakeOutline | null;
-  children?: ReactNode;
-}) {
-  return (
-    <Stage>
-      <CamDrawing cam={cam} outline={outline} />
-      {children && (
-        <div className="absolute inset-x-(--space-4) bottom-(--space-5) flex justify-center">
-          {children}
-        </div>
-      )}
-    </Stage>
-  );
+/** The lake's cameras, when it has several, and this one's place among them. */
+export interface CamPlace {
+  cams: readonly LakeCamView[];
+  index: number;
+  onStep: (by: -1 | 1) => void;
+  onPick: (cam: LakeCamView) => void;
+  /** The list, in the card's place. */
+  onList: () => void;
 }
 
 export interface CamViewerProps {
@@ -149,11 +120,11 @@ export interface CamViewerProps {
   outline: LakeOutline | null;
   now: number;
   phone?: boolean;
-  /** Which of the lake's cameras this is, when it has several. */
-  place?: { index: number; total: number; onStep: (by: -1 | 1) => void; onList: () => void };
+  place?: CamPlace;
   onAsk: (kind: CamAskKind) => void;
-  /** The one last asked, whose button takes the focus back as its form closes. */
-  asked?: CamAskKind | undefined;
+  /** Full screen: held by the page, since a phone turned on its side draws all of this afresh. */
+  large?: boolean;
+  onLarge: (large: boolean) => void;
   onClose: () => void;
 }
 
@@ -164,25 +135,25 @@ export function CamViewer({
   phone = false,
   place,
   onAsk,
-  asked = 'wrong',
+  large = false,
+  onLarge,
   onClose,
 }: CamViewerProps) {
   const { shows } = cam;
-  // Each is for one thing only, by its address: the next camera, a new stream and a new picture start over,
-  // and so does this one on coming back to it. YouTube's player waits for a press every time.
-  const [watching, setWatching] = useState<string | null>(null);
+  // By its address, so a new picture is tried afresh.
   const [broken, setBroken] = useState<string | null>(null);
-  const [large, setLarge] = useState<string | null>(null);
-  const player = useRef<HTMLDivElement>(null);
-  const streamKey = shows.as === 'video' ? `${cam._id} ${shows.videoId}` : null;
-  const playing = streamKey !== null && watching === streamKey;
+  const fullScreen = useRef<HTMLButtonElement>(null);
+  const start = useLiveStart(
+    shows.as === 'video' ? `${cam._id} ${shows.videoId}` : null,
+    large ? 'full screen' : 'card',
+  );
+  const live = shows.as === 'video' && (start.playing || start.startsItself);
   const picture = shows.as === 'picture' && broken !== shows.url ? shows : null;
-  if (watching !== null && !playing) setWatching(null);
-  if (large !== null && (large !== cam._id || picture === null)) setLarge(null);
   const credit = creditWords(cam);
-  const where = whereWords(cam, !playing);
-  const site = shows.as === 'off' || shows.as === 'link' ? null : cam.pageUrl;
-  const canFill = playing && typeof document !== 'undefined' && document.fullscreenEnabled === true;
+  const where = whereWords(cam, !live);
+  const isOff = shows.as === 'off' && offWord(shows) === 'Off';
+  const site = isOff || shows.as === 'link' ? null : cam.pageUrl;
+  const open = { cam, outline, now, picture, onBroken: setBroken, start, live };
 
   return (
     <>
@@ -199,11 +170,11 @@ export function CamViewer({
               variant="bare"
               size="sm"
               data-attr="cams-all"
-              aria-label={`${place.index + 1} of ${place.total}. See them all`}
+              aria-label={`${place.index + 1} of ${place.cams.length}. See them all`}
               onClick={place.onList}
-              className="mx-0 px-(--space-1_5) font-(family-name:--family-mono) text-mono-sm font-medium tracking-normal normal-case max-md:min-h-btn"
+              className={cn(COUNT, 'max-md:min-h-btn')}
             >
-              {place.index + 1} of {place.total}
+              {place.index + 1} of {place.cams.length}
             </Button>
             <HeadButton
               label="Next camera"
@@ -216,85 +187,46 @@ export function CamViewer({
             </span>
           </>
         )}
-        {/* Its place is kept where there's nothing to open large, so the arrows stay under a pointer going through them. */}
-        {picture === null && !canFill && place !== undefined && (
-          <span
-            aria-hidden="true"
-            data-slot="cam-no-full-screen"
-            className="size-btn-sm max-md:size-btn"
-          />
-        )}
-        {(picture !== null || canFill) && (
-          <HeadButton
-            label="Full screen"
-            icon={faExpand}
-            attr="cams-full-screen"
-            onClick={() => {
-              if (picture !== null) setLarge(cam._id);
-              // The browser may say no, and the player has a button of its own.
-              else void player.current?.requestFullscreen().catch(() => {});
-            }}
-          />
-        )}
+        <HeadButton
+          ref={fullScreen}
+          label="Full screen"
+          icon={faExpand}
+          attr="cams-full-screen"
+          onClick={() => onLarge(true)}
+        />
       </CamsHead>
 
       <CamsBody>
-        {shows.as === 'video' ? (
-          playing ? (
-            <Stage>
-              <CamPlayer key={streamKey} ref={player} videoId={shows.videoId} name={cam.name} />
-            </Stage>
-          ) : (
-            <OnDrawing cam={cam} outline={outline}>
-              <Button
-                variant="primary"
-                className={INK_PRIMARY}
-                data-attr="cams-watch"
-                onClick={() => setWatching(streamKey)}
-              >
-                <FontAwesomeIcon icon={faPlay} aria-hidden="true" />
-                Watch live
-              </Button>
-            </OnDrawing>
-          )
-        ) : shows.as === 'link' ? (
-          <OnDrawing cam={cam} outline={outline}>
-            <SiteLink url={shows.url} primary>
-              Open {siteOf(shows.url)}
-            </SiteLink>
-          </OnDrawing>
-        ) : picture !== null ? (
-          <>
-            <Stage>
-              <img
-                src={picture.url}
-                alt={pictureAlt(cam.name, picture, now)}
-                onError={() => setBroken(picture.url)}
-                className="block size-full object-contain"
-              />
-            </Stage>
-            <p
-              data-slot="cam-age"
-              data-age={picture.age}
-              className={cn(
-                'm-0 flex min-h-8.5 shrink-0 items-baseline gap-x-(--space-2) bg-raise px-(--space-4) py-(--space-1_5) font-(family-name:--family-mono) text-mono-sm leading-snug font-medium text-fg max-md:px-(--space-5)',
-                AGE_TONE[picture.age],
-              )}
-            >
-              <FontAwesomeIcon
-                icon={faClock}
-                aria-hidden="true"
-                className={cn('h-3', picture.age === 'fresh' && 'text-fg2')}
-              />
-              {/* Where both don't fit on a line, how long ago starts the next one, under the words. */}
-              <span className="flex min-w-0 flex-1 flex-wrap justify-between gap-x-(--space-3)">
-                <span>{pictureWhen(picture, now)}</span>
-                <span>{agoWords(picture.changedAt, now)}</span>
-              </span>
-            </p>
-          </>
-        ) : (
-          <OnDrawing cam={cam} outline={outline} />
+        <div
+          // Under the full screen it holds our drawing, so there's only ever the one player.
+          ref={large ? undefined : start.stage}
+          data-slot="cam-stage"
+          // A picture's shape, and never under the least a player may be. On a phone on its side, no more
+          // than that either: full width at that shape is taller than the screen.
+          className="relative aspect-video min-h-[12.5rem] max-md:landscape:aspect-auto max-md:landscape:h-[12.5rem] w-full shrink-0 overflow-hidden bg-raise"
+        >
+          {large ? <CamDrawing cam={cam} outline={outline} /> : <CamShows {...open} />}
+        </div>
+        {picture !== null && (
+          <p
+            data-slot="cam-age"
+            data-age={picture.age}
+            className={cn(
+              'm-0 flex min-h-8.5 shrink-0 items-baseline gap-x-(--space-2) bg-raise px-(--space-4) py-(--space-1_5) font-(family-name:--family-mono) text-mono-sm leading-snug font-medium text-fg max-md:px-(--space-5)',
+              AGE_TONE[picture.age],
+            )}
+          >
+            <FontAwesomeIcon
+              icon={faClock}
+              aria-hidden="true"
+              className={cn('h-3', picture.age === 'fresh' && 'text-fg2')}
+            />
+            {/* Where both don't fit on a line, how long ago starts the next one, under the words. */}
+            <span className="flex min-w-0 flex-1 flex-wrap justify-between gap-x-(--space-3)">
+              <span>{pictureWhen(picture, now)}</span>
+              <span>{agoWords(picture.changedAt, now)}</span>
+            </span>
+          </p>
         )}
 
         <div className="flex flex-col gap-(--space-3) p-(--space-4) max-md:px-(--space-5)">
@@ -309,7 +241,7 @@ export function CamViewer({
             </div>
             {site !== null && <SiteLink url={site} iconOnly={phone} />}
           </div>
-          <Says cam={cam} now={now} playing={playing} broken={shows.as === 'picture' && !picture} />
+          <Says {...open} />
           {shows.as !== 'off' && (
             <p className="m-0 text-assist leading-normal text-fg2">{ONE_VIEW}</p>
           )}
@@ -319,140 +251,30 @@ export function CamViewer({
         </div>
 
         <div className="flex min-h-13.5 shrink-0 flex-wrap items-center gap-x-(--space-5) gap-y-(--space-2) border-0 border-t border-solid border-line px-(--space-4) py-(--space-2_5) max-md:px-(--space-5)">
-          <AskButton
-            kind="wrong"
-            onAsk={onAsk}
-            {...(asked === 'wrong' ? { returnKey: camAskKey(cam._id) } : {})}
+          <Button
+            variant="bare"
+            size="sm"
+            data-attr="cams-ask-wrong"
+            data-panel-trigger={camAskKey(cam._id)}
+            onClick={() => onAsk('wrong')}
+            className="text-fg2 max-md:min-h-11"
           >
             <FontAwesomeIcon icon={faFlag} aria-hidden="true" />
             Something’s wrong
-          </AskButton>
-          <AskButton
-            kind="mine"
-            onAsk={onAsk}
-            {...(asked === 'mine' ? { returnKey: camAskKey(cam._id) } : {})}
-          >
-            It’s my camera
-          </AskButton>
+          </Button>
         </div>
       </CamsBody>
 
-      {large !== null && picture !== null && (
+      {large && (
         <CamFullScreen
-          name={cam.name}
-          picture={picture}
+          {...open}
+          where={where}
           credit={credit}
-          now={now}
-          onClose={() => setLarge(null)}
+          opener={fullScreen}
+          {...(place ? { place } : {})}
+          onClose={() => onLarge(false)}
         />
       )}
     </>
   );
-}
-
-function AskButton({
-  kind,
-  returnKey,
-  onAsk,
-  children,
-}: {
-  kind: CamAskKind;
-  returnKey?: string;
-  onAsk: (kind: CamAskKind) => void;
-  children: ReactNode;
-}) {
-  return (
-    <Button
-      variant="bare"
-      size="sm"
-      data-attr={`cams-ask-${kind}`}
-      data-panel-trigger={returnKey}
-      onClick={() => onAsk(kind)}
-      className="text-fg2 last:ms-auto max-md:min-h-11"
-    >
-      {children}
-    </Button>
-  );
-}
-
-/** The owner's own site, always in a tab of its own. */
-function SiteLink({
-  url,
-  primary = false,
-  iconOnly = false,
-  children,
-}: {
-  url: string;
-  primary?: boolean;
-  iconOnly?: boolean;
-  children?: ReactNode;
-}) {
-  const site = siteOf(url);
-  return (
-    <Button
-      variant={primary ? 'primary' : iconOnly ? 'bare' : 'outline'}
-      size={primary ? 'default' : iconOnly ? 'icon' : 'xs'}
-      nativeButton={false}
-      role="link"
-      data-attr="cams-site"
-      aria-label={iconOnly ? `${site} (opens in a new tab)` : undefined}
-      className={cn(
-        'min-w-0 max-w-full *:data-[slot=label]:min-w-0 *:data-[slot=label]:flex-nowrap',
-        primary && INK_PRIMARY,
-        !primary && 'max-w-1/2 shrink',
-      )}
-      render={<a href={url} target="_blank" rel="noopener noreferrer" />}
-    >
-      {!iconOnly && <span className="truncate">{children ?? site}</span>}
-      <FontAwesomeIcon icon={faArrowUpRightFromSquare} aria-hidden="true" />
-      {!iconOnly && <span className="sr-only">(opens in a new tab)</span>}
-    </Button>
-  );
-}
-
-/** What there is to say about the state it's in. */
-function Says({
-  cam: { shows, ownerName, kind },
-  now,
-  playing,
-  broken,
-}: {
-  cam: LakeCamView;
-  now: number;
-  playing: boolean;
-  broken: boolean;
-}) {
-  const line = 'm-0 text-row leading-normal';
-  switch (shows.as) {
-    case 'picture': {
-      if (broken) return <p className={cn(line, 'text-fg1')}>The picture didn’t load.</p>;
-      const old = oldPictureWords(shows, now);
-      return old === null ? null : <p className={cn(line, AGE_TONE[shows.age])}>{old}</p>;
-    }
-    case 'video':
-      return (
-        <p className={cn(line, 'text-fg1')}>
-          <LiveDot />
-          <span className="text-fg">Live</span>
-          {playing
-            ? `${ownerName === null ? '' : ` from ${ownerName}`}, on YouTube`
-            : ` when we checked at ${clockLabel(shows.confirmedAt)}. Plays from YouTube.`}
-        </p>
-      );
-    case 'link':
-      return (
-        <p className={cn(line, 'text-fg1')}>
-          This one only plays on the owner’s own site, so it opens in a new tab.
-        </p>
-      );
-    case 'off': {
-      const { off, next } = offWords(shows, now, kind);
-      return (
-        <>
-          <p className="m-0 text-body leading-normal text-fg">{off}</p>
-          <p className="m-0 text-assist leading-normal text-fg2">{next}</p>
-        </>
-      );
-    }
-  }
 }

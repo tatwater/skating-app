@@ -1,11 +1,8 @@
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faArrowUpRightFromSquare } from '@fortawesome/sharp-light-svg-icons';
-import { useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { cn } from '@/lib/utils';
-import { CamDrawing, type LakeOutline } from './CamDrawing';
-import { CamsBody, CamsHead, LiveDot } from './CamViewer';
-import { AGE_TONE, agoWords } from './camWords';
+import type { LakeOutline } from './CamDrawing';
+import { CAM_ROW, CamRow } from './CamRow';
+import { CamsBody, CamsHead } from './CamViewer';
 import type { LakeCamView } from './useLakeCams';
 
 export interface CamListProps {
@@ -50,25 +47,9 @@ export function CamList({
               <a
                 {...linkTo(cam)}
                 data-attr="cams-open"
-                className="-mx-(--space-4) flex min-h-15.5 items-center gap-(--space-3_5) px-(--space-4) py-(--space-2) text-fg no-underline outline-none hover:bg-raise focus-visible:inset-ring-2 focus-visible:inset-ring-fg max-md:-mx-(--space-5) max-md:px-(--space-5)"
+                className={cn(CAM_ROW, '-mx-(--space-4) max-md:-mx-(--space-5)')}
               >
-                <Thumb cam={cam} outline={outline} />
-                <span className="min-w-0 flex-1">
-                  <span
-                    className={cn(
-                      'block text-body leading-snug font-medium [overflow-wrap:anywhere]',
-                      cam.shows.as === 'off' && 'text-fg3',
-                    )}
-                  >
-                    {cam.name}
-                  </span>
-                  {cam.place !== null && (
-                    <span className="mt-(--space-0_5) block text-assist leading-snug text-fg2">
-                      {cam.place}
-                    </span>
-                  )}
-                </span>
-                <Corner shows={cam.shows} now={now} />
+                <CamRow cam={cam} outline={outline} now={now} />
               </a>
             </li>
           ))}
@@ -83,53 +64,4 @@ export function CamList({
       )}
     </>
   );
-}
-
-/** The picture small, or our drawing where there's none to show. The row's words say the rest. */
-function Thumb({ cam, outline }: { cam: LakeCamView; outline: LakeOutline | null }) {
-  const [broken, setBroken] = useState<string | null>(null);
-  const { shows } = cam;
-  return (
-    <span className="block h-11.5 w-20.5 shrink-0 overflow-hidden bg-raise">
-      {shows.as === 'picture' && broken !== shows.url ? (
-        <img
-          src={shows.url}
-          alt=""
-          loading="lazy"
-          onError={() => setBroken(shows.url)}
-          className="block size-full object-cover"
-        />
-      ) : (
-        <CamDrawing cam={cam} outline={outline} size="thumb" />
-      )}
-    </span>
-  );
-}
-
-function Corner({ shows, now }: { shows: LakeCamView['shows']; now: number }) {
-  const type = 'shrink-0 font-(family-name:--family-mono) text-mono-sm whitespace-nowrap text-fg2';
-  switch (shows.as) {
-    case 'picture':
-      return (
-        <span data-age={shows.age} className={cn(type, AGE_TONE[shows.age])}>
-          {agoWords(shows.changedAt, now)}
-        </span>
-      );
-    case 'video':
-      return (
-        <span className={cn(type, 'text-fg')}>
-          <LiveDot />
-          Live
-        </span>
-      );
-    case 'link':
-      return (
-        <span className="shrink-0 text-fg2">
-          <FontAwesomeIcon icon={faArrowUpRightFromSquare} aria-hidden="true" className="h-3.5" />
-          <span className="sr-only">On the owner’s site</span>
-        </span>
-      );
-    case 'off':
-      return <span className={cn(type, 'text-fg3')}>Off</span>;
-  }
 }

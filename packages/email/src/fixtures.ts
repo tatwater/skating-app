@@ -233,6 +233,20 @@ export const GROUP_POST_THIN_ICE: GroupPostInput = {
   ],
 };
 
+/** The same post with nothing measured on the first lake, and thin ice its author marked on the map there. */
+export const GROUP_POST_THIN_ICE_MARKED: GroupPostInput = {
+  ...GROUP_POST_THIN_ICE,
+  sections: GROUP_POST_THIN_ICE.sections.map((section, i) =>
+    i === 0
+      ? {
+          ...section,
+          facts: groupShareFacts({ iceTypes: ['black_ice'] }),
+          thinIce: { markedBy: { name: GROUP_POST_THIN_ICE.first } },
+        }
+      : section,
+  ),
+};
+
 /** Sat, Jan 9, 2027 at `h:m` Eastern: the day of the accidents below, all of them invented. */
 const jan9 = (h: number, m: number): number => Date.UTC(2027, 0, 9, h + 5, m);
 
@@ -755,6 +769,7 @@ export const FIXTURES = {
   groupPostOneLake: { ...groupPostEmail(GROUP_POST_ONE_LAKE), ref: '5C20-71B1' },
   groupPostSparse: { ...groupPostEmail(GROUP_POST_SPARSE), ref: '5C20-71AB' },
   groupPostThinIce: { ...groupPostEmail(GROUP_POST_THIN_ICE), ref: '5C20-71AC' },
+  groupPostThinIceMarked: { ...groupPostEmail(GROUP_POST_THIN_ICE_MARKED), ref: '5C20-71B2' },
   groupPostAccident: { ...groupPostEmail(GROUP_POST_ACCIDENT), ref: '5C20-71AD' },
   groupPostAccidentWho: { ...groupPostEmail(GROUP_POST_ACCIDENT_WHO), ref: '5C20-71AE' },
   groupPostAccidentThinIce: { ...groupPostEmail(GROUP_POST_ACCIDENT_THIN_ICE), ref: '5C20-71AF' },

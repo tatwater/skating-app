@@ -1,12 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ReactNode } from 'react';
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, waitFor, within } from 'storybook/test';
 import { BOARD_NOON } from '@/test/boardNow';
 import { must, phoneScreen } from '../../kit/storyKit';
 import { pairQuads, SkaterPair } from '../storySupport';
 import { CamList } from './CamList';
 import { CamViewer, type CamViewerProps } from './CamViewer';
 import { LAST, LINKED, LIVE, MANY, MINUTE, OFF, OLD, OUTLINE, ROAD, STILL } from './camFixtures';
+import { playerIsClear, withoutYouTube } from './playerStories';
 import { agedCams, type LakeCamView } from './useLakeCams';
 
 /**
@@ -17,6 +18,7 @@ const meta = {
   title: 'Skater/Lake cams',
   globals: { surface: 'skater', mode: 'light' },
   parameters: { layout: 'fullscreen' },
+  beforeEach: withoutYouTube,
 } satisfies Meta;
 
 export default meta;
@@ -43,12 +45,19 @@ const viewer = (cam: LakeCamView, over: Partial<CamViewerProps> = {}) =>
       outline={OUTLINE}
       now={BOARD_NOON}
       onAsk={fn()}
+      onLarge={fn()}
       onClose={fn()}
       {...over}
     />
   ));
 
-const PLACE = { index: 1, total: 5, onStep: fn(), onList: fn() };
+const PLACE = {
+  cams: agedCams(MANY, BOARD_NOON),
+  index: 1,
+  onStep: fn(),
+  onPick: fn(),
+  onList: fn(),
+};
 
 export const Picture: Story = {
   render: () => viewer(STILL),
@@ -90,9 +99,23 @@ async function inkOf(root: HTMLElement, token: string) {
 }
 
 export const RoadCamera: Story = { render: () => viewer(ROAD, { place: PLACE }) };
+/** It starts by itself. What's drawn here is the player's place: a story never asks YouTube for it. */
+export const Live: Story = { render: () => viewer(LIVE, { place: PLACE }) };
+/** For somebody whose browser asks for less motion, or less data. */
 export const BeforeYouPressPlay: Story = {
   render: () => viewer(LIVE, { place: PLACE }),
+  beforeEach: () => {
+    const { matchMedia } = window;
+    window.matchMedia = (query) =>
+      matchMedia.call(window, query.includes('reduced-data') ? 'all' : query);
+    return () => {
+      window.matchMedia = matchMedia;
+    };
+  },
   play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getAllByRole('button', { name: 'Watch live' })).toHaveLength(
+      pairQuads(canvasElement).length,
+    );
     await expect(canvasElement.querySelector('iframe')).toBeNull();
   },
 };
@@ -100,6 +123,12 @@ export const OnTheOwnersSite: Story = { render: () => viewer(LINKED, { place: PL
 export const Off: Story = { render: () => viewer(OFF, { place: PLACE }) };
 export const OffAndNeverSeen: Story = {
   render: () => viewer({ ...OFF, shows: { as: 'off', lastSeenAt: null } }),
+};
+
+export const JustAdded: Story = {
+  render: () =>
+    // Somebody has placed it: it's drawn standing there, and never as one that's off.
+    viewer({ ...STILL, shows: { as: 'off', lastSeenAt: null, newUntil: BOARD_NOON + 1 } }),
 };
 
 export const Many: Story = {
@@ -119,20 +148,7 @@ export const Many: Story = {
     )),
 };
 
-/** What a player may never be: small, or under anything of ours. */
-async function playerIsClear(root: HTMLElement) {
-  const player = must(root.querySelector('iframe'));
-  const box = player.getBoundingClientRect();
-  await expect(box.width).toBeGreaterThanOrEqual(200);
-  await expect(box.height).toBeGreaterThanOrEqual(200);
-  for (const x of [0.02, 0.25, 0.5, 0.75, 0.98])
-    for (const y of [0.02, 0.25, 0.5, 0.75, 0.98])
-      await expect(
-        document.elementFromPoint(box.left + x * box.width, box.top + y * box.height),
-      ).toBe(player);
-}
-
-/** The player's own box, at a phone's width, the smallest phone's and a desktop's. Its address isn't fetched here. */
+/** The player's own box, at a phone's width, the smallest phone's and a desktop's. */
 export const PlayerIsNeverCovered: Story = {
   tags: ['!dev'],
   render: () => (
@@ -144,28 +160,22 @@ export const PlayerIsNeverCovered: Story = {
         place={PLACE}
         phone
         onAsk={fn()}
+        onLarge={fn()}
         onClose={fn()}
       />
     </section>
   ),
   play: async ({ canvasElement }) => {
-    const real = HTMLIFrameElement.prototype.setAttribute;
-    HTMLIFrameElement.prototype.setAttribute = function (name: string, value: string) {
-      real.call(this, name, name === 'src' ? 'about:blank' : value);
-    };
-    try {
-      await userEvent.click(within(canvasElement).getByRole('button', { name: 'Watch live' }));
-      for (const [width, height] of [
-        [390, 844],
-        [320, 568],
-        [1440, 900],
-      ] as const) {
-        await phoneScreen(width, height);
-        must(canvasElement.querySelector('iframe')).scrollIntoView({ block: 'nearest' });
-        await waitFor(() => playerIsClear(canvasElement));
-      }
-    } finally {
-      HTMLIFrameElement.prototype.setAttribute = real;
+    for (const [width, height] of [
+      [390, 844],
+      [320, 568],
+      [1440, 900],
+    ] as const) {
+      await phoneScreen(width, height);
+      const player = await waitFor(() => must(canvasElement.querySelector('iframe')));
+      await expect(player.dataset.src).toMatch(/^https:\/\/www\.youtube-nocookie\.com\/embed\//);
+      player.scrollIntoView({ block: 'nearest' });
+      await waitFor(() => playerIsClear(player));
     }
   },
 };
@@ -188,6 +198,7 @@ export const OnAPhone: Story = {
             place={PLACE}
             phone
             onAsk={fn()}
+            onLarge={fn()}
             onClose={fn()}
           />
         </section>

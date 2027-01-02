@@ -324,7 +324,7 @@ one sends us, is also governed by that provider's own terms and privacy policy. 
 support@skate.report for up to 30 days.
 
 **Lake cameras on YouTube.** Gli uses YouTube API Services to show live video from lake cameras.
-YouTube's player loads only when you tap to watch. YouTube then sees your IP address, what kind of
+YouTube's player loads as soon as you open a live camera. YouTube then sees your IP address, what kind of
 browser or device you're using, that you're watching from Gli, and what you watch. It may show ads,
 and it may keep cookies or similar storage in your browser. We don't send YouTube your name or
 anything about your Gli account, though if you're signed in to Google in the same browser, YouTube may
@@ -370,7 +370,7 @@ is YouTube's player, last on this list, which follows YouTube's rules and not ou
 - **Usage analytics, only if you say yes** — PostHog's cookie and storage (their names start with
   `ph_` or `__ph_`), holding a random ID and your account's ID. Saying no, or signing out, clears
   them.
-- **YouTube, only if you play a lake camera** — its player may keep cookies or similar storage of its
+- **YouTube, only if you open a live lake camera** — its player may keep cookies or similar storage of its
   own, which can include some for ads. We can't read or clear those, but your browser's settings can
   clear them.
 

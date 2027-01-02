@@ -36,4 +36,5 @@ export type DismissArgs = FunctionArgs<typeof api.inboxWrites.dismissFlags>;
 export type TakeDownArgs = FunctionArgs<typeof api.inboxWrites.takeDown>;
 export type AlertVerdictArgs = FunctionArgs<typeof api.inboxWrites.alertVerdict>;
 export type RestoreArgs = FunctionArgs<typeof api.inboxWrites.restoreAndDismiss>;
-export type InboxWriteResultData = FunctionReturnType<typeof api.inboxWrites.dismissFlags>;
+export type InboxWriteResultData = FunctionReturnType<typeof api.inboxWrites.dismissFlags> &
+  Pick<FunctionReturnType<typeof api.inboxWrites.takeDown>, 'flagsClosing'>;

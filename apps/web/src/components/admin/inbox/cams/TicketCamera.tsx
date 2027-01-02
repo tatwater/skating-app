@@ -10,7 +10,7 @@ import { CommandPalette } from '@/components/kit/command-palette';
 import { FactList } from '@/components/kit/fact-list';
 import { Note } from '@/components/kit/note';
 import { Section } from '@/components/kit/section-slug';
-import { CamPlayer } from '../../cams/CamPicture';
+import { PressToPlay } from '../../cams/CamPicture';
 import type { StaffCam, StaffCamRow } from '../../cams/camTypes';
 import { TakeDownCam } from '../../cams/TakeDownCam';
 import { useCameraClock } from '../../cams/useCameraClock';
@@ -47,7 +47,7 @@ export function TicketCameraView({
   pick,
   takeDown,
   onStartReply,
-  player = (videoId) => <CamPlayer videoId={videoId} name={cam.name} />,
+  player = (videoId) => <PressToPlay key={cam._id} videoId={videoId} name={cam.name} />,
 }: {
   cam: StaffCam;
   wants: CamWants;

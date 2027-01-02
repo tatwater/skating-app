@@ -1,11 +1,15 @@
 import { convexTest } from 'convex-test';
-import { describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { inMidwinter } from './clock.testing';
 import { RESTORE_ALREADY_UP } from './lib/recordRules';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
+
+// Seeded from the clock, then counted by the day.
+beforeEach(inMidwinter);
 
 const NOTIF_PREFS = {
   activityDetected: true,

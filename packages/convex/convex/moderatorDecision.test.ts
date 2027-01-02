@@ -1267,6 +1267,12 @@ describe('what it costs', () => {
     expect(settleReadCost({ kind: 'alert_retracted', accessAlertId: anyId, actionId: anyId })).toBe(
       2,
     );
+    // A flag, its member's stamp, and whether that decision is undone as things are now, for each flag of it.
+    const flag = { kind: 'flag_resolved', flagId: anyId, resolution: 'actioned' } as const;
+    expect(settleReadCost(flag)).toBe(7);
+    expect(settleReadCost({ ...flag, others: [{ flagId: anyId, resolution: 'dismissed' }] })).toBe(
+      13,
+    );
   });
 
   test('a decline’s drain, every asker wanting the message: each further sibling within its budget', async () => {
