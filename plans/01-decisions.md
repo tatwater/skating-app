@@ -18987,6 +18987,37 @@ form's words on 2027-01-02.**
 
 ---
 
+## D761 — A hidden launch can be put back, and staff see every one (B03, B01; extends Phase 04's decision #7, amends D770)
+
+**Decided (2027-01-02, the builder's call, with the founder to confirm; the two rules for a report's line are his).** A launch known only from
+skaters' reports can be hidden in the console's Access tab, and any hide can be taken back.
+
+- **Every launch known from reports has a row in the Access tab**, under *From reports*: its name as the lake's page says it (D756), how many
+  reports it comes from, the day of the last, and *Hide*.
+- **A hide can be undone from its receipt, from History, and from the tab.** What's hidden is listed there last, under *Hidden · Only staff see
+  these*, for as long as it's hidden, with *Put back*.
+- **Putting one back is exactly that.** A hide writes one row and touches nothing else, so taking the row away leaves everybody told what
+  they were before. The audit log has both, the second as the undo of the first.
+- **What goes with a hide is said before it's made.** It takes everything within 150 m, so the dialog names the other launches there, and the
+  hide can't be confirmed until that's been read.
+- **A launch that's hidden already can't be hidden again.** A second hide over the first would take two presses to undo, and look like one.
+- **A report inside a hide belongs to that hide alone.**
+- **Who may is unchanged:** moderators and admins (`body.access`), and staff read the list (`body.read`).
+- **While staff have any place a report names hidden, its line about getting on is for its author and staff alone** (the founder,
+  2027-01-02). A report says one line of everything it found getting on, so the line is about each of its places: its spot, the launch and the
+  lot it picked, and any it found something at. What was found at a place still shown stays, without the words; a finding that was only the
+  words isn't there, to read or to answer. Taking the hide back gives the line back, to a search of Latest too.
+- **An author's own switch doesn't do that** (the founder, 2027-01-02, "A"). When somebody keeps their put-in off their report, what they said
+  of a lot, or of a launch they picked from the list, stays on the lake's page with its day and no name, as the form tells them (D746).
+
+**What stood already:** a report posted later inside a hidden spot doesn't bring it back (Phase 04's decision #7). The dialog says so.
+
+**The other way:** the hide kept as a mark on each report. A new report would then bring the launch back, which is what a hide is there to stop.
+
+**Related:** D72, D742, D746, D756, D770, [`phase-B03`](./phases/B03-skater-web.md) §8.71, [`phase-B01`](./phases/B01-admin-console.md).
+
+---
+
 ## D762 — Near a hidden launch, a photo stays without its spot until the report says where they got on, and through every edit (B03; amends D746)
 
 **Decided (2027-01-02; the founder can change it).** With *Show where I got on the ice* off, a photo the app placed
@@ -19063,12 +19094,15 @@ guess sound like a survey (D3).
 
 ## D770 — What was found at a hidden launch is for its author and staff (B03; extends D742, D757)
 
+> **Amended by [D761](#d761--a-hidden-launch-can-be-put-back-and-staff-see-every-one-b03-b01-extends-phase-04s-decision-7-amends-d770) (2027-01-02):** the report's line goes with the hidden launch, at the lot too.
+
 **Decided (founder, 2027-01-01, "B").** What a reader is told of getting on the ice is made from the launches and lots they may see. A finding
 at one a moderator has hidden is told to whoever wrote it and to staff, as a put-in somebody keeps off the map is, and to nobody else. A typed
 line can name the place, and a finding nobody can locate isn't useful.
 
 - **It holds in every answer**: a lake's page and a bay's, a report's page, and what's in the way at a launch. The lot's own findings from
-  the same report stay, with the line that went with them: a report says its one line of everything it found (D742).
+  the same report stay. The line that went with them is its author's and staff's too while the launch is hidden (D761): a report says its
+  one line of everything it found (D742).
 - **Somebody who isn't told of it can't answer it.** The server says it isn't there, as it says of one that never was.
 - **For its author and staff it stands in nobody's way in**, so which launch comes first is the same for everybody.
 - **Its author is told who sees it**: "A moderator has hidden this spot. Only you and our moderators see what you found there." Staff read:

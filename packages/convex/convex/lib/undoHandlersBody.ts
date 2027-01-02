@@ -57,6 +57,8 @@ import {
   demotePutInImpl,
   directionRefusal,
   hiddenLaunches,
+  hidePutInImpl,
+  hideRefusalOf,
   launchRefusalOf,
   PLACEMENT_ALERTS_READ,
   PLACEMENT_ALERTS_UNCHECKED,
@@ -66,6 +68,8 @@ import {
   placePutInImpl,
   promotePutInImpl,
   SUPPRESSION_ROWS_READ,
+  unhidePutInImpl,
+  unhideRefusalOf,
   unplacePutInImpl,
 } from '../putIns';
 import { setStandingImpl } from '../standing';
@@ -795,6 +799,13 @@ const LANDMARK: TargetUndo = {
 const waterBodyId = (row: Doc<'moderationActions'>) => row.targetId as Id<'waterBodies'>;
 
 const WATER_BODY: TargetUndo = {
+  /** A launch's hide from before its row named the launch (D761). The lake's own removal is `remove`. */
+  hide: {
+    blocked: () =>
+      'Put it back from the lake’s Access tab, where it’s listed for as long as it’s hidden.',
+    undoTakesAway: never,
+    run: async () => {},
+  },
   /** A removal → restored, which is an activation like any restore (A07b). */
   remove: {
     undoTakesAway: never,
@@ -986,7 +997,7 @@ const directionOf = (row: Doc<'moderationActions'>): PutInDirection | null => {
 const undoPutIn: UndoHandler = {
   blocked: (row) => (directionOf(row) === null ? PREDATES : null),
   undoTakesAway: (row) => UNDO_POLICY.set_put_in.takesAway(directionOf(row)),
-  // A hide is audited on the put-in and an import moves or drops a launch with no row, so neither
+  // A hide is audited on its own row and an import moves or drops a launch with no row, so neither
   // overtakes this body's row: the launch is read as it stands, by the write's own checks. A launch
   // row is bounded at its writers (`ROW_MAX.launch`, B01-3h), so the body's hidden launches the
   // suppression rule reads can be reserved: the launch and up to `SUPPRESSION_ROWS_READ` of them.
@@ -1494,6 +1505,45 @@ const PARKING_AREA: TargetUndo = {
   },
 };
 
+/**
+ * A launch hidden, and put back (D761): the hide's own row goes, and comes again as a new one where the put-back
+ * is undone, which takes the launch from skaters and so asks why.
+ */
+const PUT_IN: TargetUndo = {
+  hide: {
+    undoTakesAway: never,
+    refusalCost: () => ({ bytes: ROW_MAX.launch, reads: 1 }),
+    refusal: async (_ctx, row, read) =>
+      unhideRefusalOf(await read.row('launch', row.targetId as Id<'putIns'>)),
+    run: async ({ ctx, actor, row, reason }) => {
+      await unhidePutInImpl(ctx, actor, { putInId: row.targetId as Id<'putIns'>, reason });
+    },
+  },
+  restore: {
+    undoTakesAway: () => true,
+    refusalCost: () => ({
+      bytes: ROW_MAX.waterBody + ROW_MAX.launch * (SUPPRESSION_ROWS_READ + 1),
+      reads: 2,
+      docs: 2 + SUPPRESSION_ROWS_READ,
+    }),
+    refusal: async (ctx, row, read) => {
+      const { waterBodyId, coord } = meta(row) as HiddenSpot;
+      const body = await read.row('waterBody', waterBodyId);
+      const hidden = await read.take('launch', SUPPRESSION_ROWS_READ + 1, () =>
+        hiddenLaunches(ctx, waterBodyId).take(SUPPRESSION_ROWS_READ + 1),
+      );
+      return hideRefusalOf(body, coord, hidden);
+    },
+    run: async ({ ctx, actor, row, reason }) => {
+      const { waterBodyId, coord } = meta(row) as HiddenSpot;
+      await hidePutInImpl(ctx, actor, { waterBodyId, coord, reason });
+    },
+  },
+};
+
+/** Where a launch's hide was, as its put-back recorded it. */
+type HiddenSpot = { waterBodyId: Id<'waterBodies'>; coord: LatLng };
+
 /** Verb-level handlers (verbs only this area writes). */
 export const BODY_UNDO_HANDLERS: Partial<Record<ModerationAction, UndoHandler>> = {
   set_curated_boost: undoCuratedBoost,
@@ -1530,4 +1580,5 @@ export const BODY_TARGET_UNDO: Partial<Record<ModerationTargetType, TargetUndo>>
   waterBodySubArea: SUB_AREA,
   bodyLandmark: LANDMARK,
   parkingArea: PARKING_AREA,
+  putIn: PUT_IN,
 };

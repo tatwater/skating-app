@@ -148,7 +148,7 @@ the feed, and highlighted on the map.
      pin** but keeps the **coarse town-level `place` label** (Phase 05); we suppress a marker, we don't
      scrub location.
    - **Moderator hide = per-coord suppression** (one action kills the marker regardless of how many
-     reports feed it) + a `moderationActions` audit row.
+     reports feed it) + a `moderationActions` audit row. It can be put back (D761).
    - **Directions deep-link from the water body detail drawer/page button** (never a map tap — a map tap opens
      the detail drawer). Platform-aware: `maps.apple.com/?daddr=…` on iOS, Google Maps on Android/web.
      **Destination = a put-in coord, never the on-water `centroid`** (the centroid is a guaranteed

@@ -49,6 +49,10 @@ const unnamedHazard = {
     'A hazard read: the whole hazard to anyone (D3); who reported or confirmed it, signed in only.',
 };
 
+const findings = {
+  open: 'What was found at a lake’s launches and lots: the lake’s own record, and no person is named. Its report is read only to tell whether the words with it are kept back (D761).',
+};
+
 /** Keyed `file#name`. */
 const RULES: Readonly<Record<string, ReadRule>> = {
   'reports.ts#listByWaterBody': 'gated',
@@ -98,6 +102,8 @@ const RULES: Readonly<Record<string, ReadRule>> = {
   'putIns.ts#listForBody': {
     open: 'The map’s put-in markers (D384): a report only dates a put-in’s last use.',
   },
+  'accessAlerts.ts#listForBody': findings,
+  'accessPoints.ts#accessForBody': findings,
   'accessPoints.ts#listPhotos': {
     open: 'Access photos are public infrastructure, a pull-off, not a report’s (its docblock).',
   },

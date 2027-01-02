@@ -11,6 +11,15 @@ import {
   rowLabel,
 } from './actionLabels';
 
+describe('a launch’s hide', () => {
+  it('is the launch’s, on a row from when it was on the lake too', () => {
+    const row = { action: 'hide', actor: null } as const;
+    expect(rowLabel({ ...row, targetType: 'putIn' })).toBe('Hid a put-in');
+    expect(rowLabel({ ...row, targetType: 'waterbody' })).toBe('Hid a put-in');
+    expect(rowLabel({ ...row, targetType: 'report' })).toBe('Hid a report');
+  });
+});
+
 describe('actionLabel', () => {
   it('names the target for the shared content verbs', () => {
     expect(actionLabel('hide', 'report')).toBe('Hid a report');

@@ -1,12 +1,13 @@
 /**
  * A report whose spot staff have hidden (D746), to everybody but its author and staff: every reader that sends
- * the spot, the launch or the line about it, held to what the same report is with no spot given.
+ * the spot, the launch or the line about it, held to what the same report is with no spot given. And its line,
+ * held to what the report is without one, while any place it names is hidden (D761).
  */
 
 import { type LatLng, seasonOf } from '@skating/core';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id, TableNames } from './_generated/dataModel';
 import schema from './schema';
@@ -113,26 +114,27 @@ interface Told {
   line: boolean;
   /** What they found at the lot, and what its note is about. */
   found: { reason: 'plank_needed' | 'other_condition'; about: 'spot' | 'place' } | null;
+  /** Another launch it found something at, which it didn't get on at. */
+  also: number | null;
   shows: boolean;
 }
 
-/** The report with no spot given: no line about one either, and nothing found that was only such a line. */
-const withNoSpot = (r: Told): Told => ({
+/** The report with nothing said in its author's words: what was found that was only the line isn't there. */
+const withNoLine = (r: Told): Told => ({
   ...r,
-  at: { kind: 'none' },
   line: false,
-  found: r.found?.about === 'spot' && r.found.reason === 'other_condition' ? null : r.found,
+  found: r.found?.reason === 'other_condition' ? null : r.found,
 });
 
 async function seedReports(
   t: T,
   { lake, lot }: Awaited<ReturnType<typeof seedWorld>>,
   reports: readonly Told[],
-  /** Those to seed with the note of their spot left out of what they found. */
+  /** Those to seed with their line left out of what they found. */
   noteless: readonly boolean[] = [],
 ) {
   const ids: Id<'reports'>[] = [];
-  for (const [i, { at, line, found, shows }] of reports.entries()) {
+  for (const [i, { at, line, found, also, shows }] of reports.entries()) {
     ids.push(
       await t.run(async (ctx) => {
         const authorId = await ctx.db.insert('profiles', profile(`author ${i}`));
@@ -174,15 +176,17 @@ async function seedReports(
           createdAt: T0,
           updatedAt: T0,
         });
-        if (found !== null)
-          await ctx.db.insert('accessAlerts', {
-            targetType: 'parking_area',
-            parkingAreaId: lot,
+        const file = (
+          place: Pick<Doc<'accessAlerts'>, 'targetType' | 'parkingAreaId' | 'putInId'>,
+          { reason, about }: NonNullable<Told['found']>,
+        ) =>
+          ctx.db.insert('accessAlerts', {
+            ...place,
             waterBodyId: lake,
-            reason: found.reason,
+            reason,
             kind: 'condition',
             ...(noteless[i] ? {} : { note: `quagga${i} past the sign` }),
-            ...(found.about === 'spot' ? { noteOfSpot: true } : {}),
+            ...(about === 'spot' ? { noteOfSpot: true } : {}),
             dayOnly: !shows,
             reportId,
             season: seasonOf(T0),
@@ -193,6 +197,19 @@ async function seedReports(
             createdAt: T0,
             expiresAt: Date.now() + 86_400_000,
           });
+        if (found !== null) await file({ targetType: 'parking_area', parkingAreaId: lot }, found);
+        if (also !== null) {
+          const beach = await ctx.db.insert('putIns', {
+            waterBodyId: lake,
+            coord: along(also),
+            source: 'osm',
+            status: 'visible',
+            name: `Beach ${i}`,
+            createdAt: T0,
+          });
+          const plank = { reason: 'plank_needed', about: 'place' } as const;
+          await file({ targetType: 'put_in', putInId: beach }, plank);
+        }
         return reportId;
       }),
     );
@@ -264,7 +281,7 @@ async function toldTo(
     await name('reports', (row) => row.skateEndTime);
     await name('posts', (row) => row.latestSkateEndTime);
     await name('putIns', (row) => row.name);
-    await name('accessAlerts', (row) => all.get(row.createdByUserId));
+    await name('accessAlerts', (row) => `${all.get(row.createdByUserId)} ${row.targetType}`);
     await name('waterBodies', (row) => row.name);
     await name('parkingAreas', (row) => row.name);
     return [...all];
@@ -300,6 +317,7 @@ const toldArb: fc.Arbitrary<Told> = fc
         about: fc.constantFrom('spot' as const, 'place' as const),
       }),
     ),
+    also: fc.option(stepArb),
     shows: fc.boolean(),
   })
   .map((r) =>
@@ -309,12 +327,13 @@ const toldArb: fc.Arbitrary<Told> = fc
 describe('a report whose spot staff have hidden', () => {
   afterEach(() => vi.useRealTimers());
 
-  test('is to everybody else what it would be with no spot given, and itself again once it’s shown (property)', async () => {
+  test('is to everybody else what it would be with no spot given, with no line while a place it names is hidden, and itself again once it’s shown (property)', async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.array(toldArb, { minLength: 1, maxLength: 3 }),
         fc.array(stepArb, { minLength: 1, maxLength: 2 }),
-        async (reports, hides) => {
+        fc.boolean(),
+        async (reports, hides, lotToo) => {
           const t = convexTest(schema, modules);
           const world = await seedWorld(t);
           const ids = await seedReports(t, world, reports);
@@ -322,31 +341,43 @@ describe('a report whose spot staff have hidden', () => {
           const staff = await toldTo(t, MOD, world.lake, ids);
           const rows: Id<'putIns'>[] = [];
           for (const step of hides) rows.push(await hideAt(t, world.lake, along(step)));
+          const showLot = (on: T, lot: Id<'parkingAreas'>, status: 'visible' | 'hidden') =>
+            on.run((ctx) => ctx.db.patch(lot, { status }));
+          if (lotToo) await showLot(t, world.lot, 'hidden');
           const resay = () =>
             t.mutation(internal.putIns.refreshLineSearch, { waterBodyId: world.lake });
           await resay();
 
-          const isHidden = ({ at }: Told) =>
-            at.kind !== 'none' && hides.some((step) => Math.abs(step - at.step) <= REACH);
+          const hidden = (at: number) => hides.some((step) => Math.abs(step - at) <= REACH);
+          const spotIs = ({ at }: Told) => at.kind !== 'none' && hidden(at.step);
+          // Each of them parked at the lot.
+          const lineIs = (r: Told) => lotToo || spotIs(r) || (r.also !== null && hidden(r.also));
           const other = convexTest(schema, modules);
           const otherWorld = await seedWorld(other);
           const otherIds = await seedReports(
             other,
             otherWorld,
-            reports.map((r) => (isHidden(r) ? withNoSpot(r) : r)),
-            reports.map((r) => isHidden(r) && r.found?.about === 'spot'),
+            reports.map((r) => ({
+              ...(lineIs(r) ? withNoLine(r) : r),
+              ...(spotIs(r) ? { at: { kind: 'none' as const } } : {}),
+              ...(r.also !== null && hidden(r.also) ? { also: null } : {}),
+            })),
+            reports.map(lineIs),
           );
+          if (lotToo) await showLot(other, otherWorld.lot, 'hidden');
           expect(await toldTo(t, READER, world.lake, ids)).toEqual(
             await toldTo(other, READER, otherWorld.lake, otherIds),
           );
           // Staff still read all of it, on the report itself and beside the lot.
           const staffNow = await toldTo(t, MOD, world.lake, ids);
           expect(staffNow.list).toEqual(staff.list);
-          expect(staffNow.alerts).toEqual(staff.alerts);
+          const unmarked = ({ hidden: _, ...alert }: { hidden?: true }) => alert;
+          expect(staffNow.alerts.map(unmarked)).toEqual(staff.alerts);
 
           await t.run(async (ctx) => {
             for (const id of rows) await ctx.db.delete(id);
           });
+          await showLot(t, world.lot, 'visible');
           await resay();
           expect(await toldTo(t, READER, world.lake, ids)).toEqual(before);
         },
@@ -360,7 +391,7 @@ describe('a report whose spot staff have hidden', () => {
     const t = convexTest(schema, modules);
     const world = await seedWorld(t);
     const [reportId] = (await seedReports(t, world, [
-      { at: { kind: 'spot', step: 0, outM: 0 }, line: true, found: null, shows: true },
+      { at: { kind: 'spot', step: 0, outM: 0 }, line: true, found: null, also: null, shows: true },
     ])) as [Id<'reports'>];
     const read = async (who: { subject: string }) => {
       const as = t.withIdentity(who);
@@ -397,8 +428,8 @@ describe('a report whose spot staff have hidden', () => {
     const world = await seedWorld(t);
     const line = { reason: 'other_condition' as const, about: 'spot' as const };
     const [spotReport, launchReport] = (await seedReports(t, world, [
-      { at: { kind: 'spot', step: 0, outM: 0 }, line: false, found: line, shows: true },
-      { at: { kind: 'launch', step: 1 }, line: false, found: null, shows: true },
+      { at: { kind: 'spot', step: 0, outM: 0 }, line: false, found: line, also: null, shows: true },
+      { at: { kind: 'launch', step: 1 }, line: false, found: null, also: null, shows: true },
     ])) as [Id<'reports'>, Id<'reports'>];
     const atLaunch = await t.run(async (ctx) => {
       const report = await ctx.db.get(launchReport);
@@ -459,6 +490,7 @@ describe('a report whose spot staff have hidden', () => {
       at: { kind: 'spot', step: 0, outM: 0 },
       line: true,
       found: null,
+      also: null,
       shows: true,
     };
     await seedReports(
@@ -479,4 +511,100 @@ describe('a report whose spot staff have hidden', () => {
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await withLine()).toBe(0);
   });
+});
+
+describe('on a lake whose outline is as long as they come', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: T0 + 3_600_000 });
+    // The suite's own after-test read of every lake has nothing to say of reports, and is slow over this one.
+    (globalThis as { __shapeAuditOff?: boolean }).__shapeAuditOff = true;
+  });
+  afterEach(() => vi.useRealTimers());
+
+  /** The same square, with 15,000 points on its shore: about 300 KB a read. */
+  const LONG_SHORE = [0, 1, 2, 3].flatMap((side) => {
+    const [[ax = 0, ay = 0] = [], [bx = 0, by = 0] = []] = [ring[side], ring[side + 1]];
+    return Array.from({ length: 3_750 }, (_, i) => [
+      ax + ((bx - ax) * i) / 3_750,
+      ay + ((by - ay) * i) / 3_750,
+    ]);
+  });
+  /** In two halves, since Convex holds no array of more than 8,192. */
+  const LONG = {
+    type: 'MultiPolygon' as const,
+    coordinates: [LONG_SHORE.slice(0, 7_500), LONG_SHORE.slice(7_500)].map((half) => [
+      [...half, ...half.slice(0, 1)],
+    ]),
+  };
+  const SPOT: Told = {
+    at: { kind: 'spot', step: 0, outM: 240 },
+    line: true,
+    found: { reason: 'plank_needed', about: 'place' },
+    also: null,
+    shows: true,
+  };
+  async function longLake(count: number) {
+    const t = convexTest(schema, modules);
+    const world = await seedWorld(t);
+    await t.run((ctx) => ctx.db.patch(world.lake, { polygon: LONG }));
+    await seedReports(
+      t,
+      world,
+      Array.from({ length: count }, (_, i) => ({
+        ...SPOT,
+        at: { ...SPOT.at, step: i % 6 } as never,
+      })),
+    );
+    await hideAt(t, world.lake, along(40));
+    return { t, ...world };
+  }
+
+  test('a list of 64 findings, each with a line, is read', async () => {
+    const { t, lake } = await longLake(64);
+    const found = await t
+      .withIdentity(READER)
+      .query(api.accessAlerts.listForBody, { waterBodyId: lake });
+    expect(found.filter(({ note }) => note?.startsWith('quagga'))).toHaveLength(64);
+  }, 60_000);
+
+  test('a page of 50 reports is read, those that keep their put-in back among them', async () => {
+    const { t, lake } = await longLake(50);
+    await t.run(async (ctx) => {
+      const kept = await ctx.db.query('reports').take(10);
+      for (const { _id } of kept) await ctx.db.patch(_id, { showPutIn: false });
+    });
+    const { page } = await t.withIdentity(READER).query(api.reports.listByWaterBody, {
+      waterBodyId: lake,
+      season: seasonOf(T0),
+      paginationOpts: { numItems: 50, cursor: null },
+    });
+    expect(page).toHaveLength(50);
+    expect(page.filter((r) => r.gettingOnNote !== undefined)).toHaveLength(40);
+  }, 60_000);
+
+  test('a pass over 60 reports with a line sets the words search goes by', async () => {
+    const { t, lake } = await longLake(60);
+    // Six of them to a day, as somebody's trip has: a pass reads every one its posts hold.
+    await t.run(async (ctx) => {
+      const reports = await ctx.db.query('reports').collect();
+      const posts = await ctx.db.query('posts').collect();
+      for (const [i, post] of posts.entries()) {
+        const mine = reports.filter((_, at) => at % 10 === i);
+        if (i >= 10) await ctx.db.delete(post._id);
+        else await ctx.db.patch(post._id, { reportIds: mine.map(({ _id }) => _id) });
+        for (const { _id } of i >= 10 ? [] : mine) await ctx.db.patch(_id, { postId: post._id });
+      }
+    });
+    await hideAt(t, lake, along(0));
+    await t.mutation(internal.putIns.refreshLineSearch, { waterBodyId: lake });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const words = await t.run(async (ctx) =>
+      (await ctx.db.query('posts').collect()).map((p) => p.searchText ?? ''),
+    );
+    expect(words).toHaveLength(10);
+    expect(words.join()).toContain('walrus');
+    // A hide reaches the spots two steps along, and no further.
+    for (const i of Array.from({ length: 60 }, (_, at) => at))
+      expect([i, words.join().includes(`zebra${i} `)]).toEqual([i, i % 6 > REACH]);
+  }, 60_000);
 });

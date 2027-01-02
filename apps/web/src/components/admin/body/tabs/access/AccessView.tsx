@@ -1,5 +1,5 @@
 import { AUDIT_REASON_MAX, canMakeOfficial, type PublicAccessVerdict } from '@skating/core';
-import { type ReactNode, useRef } from 'react';
+import { type ComponentProps, type ReactNode, useRef } from 'react';
 import { isFailed, type Loadable } from '@/components/admin/reads/consoleReads';
 import { Badge, Tag } from '@/components/kit/badge';
 import { Button } from '@/components/kit/button';
@@ -15,7 +15,19 @@ import { cn } from '@/lib/utils';
 import { useTabKeys } from '../../frame/tabKeys';
 import { LIT_ROW, LoadingSection, litAttr, TabBody } from '../tabParts';
 import { CouldntRead, LoadingLine, NOT_RECORDED, ReadFailures } from '../tabStates';
-import { type AccessData, earlierWords, litId, type PutInRow } from './accessModel';
+import {
+  type AccessData,
+  coversOf,
+  earlierWords,
+  type HiddenRow,
+  hiddenWords,
+  hideWords,
+  litId,
+  type PutInRow,
+  type ReportedRow,
+  reportedOf,
+  reportsWords,
+} from './accessModel';
 import { ReasonAsk } from './ReasonAsk';
 import { RulingStrip } from './RulingStrip';
 
@@ -59,7 +71,9 @@ export type AccessViewProps = {
    */
   onMakeOfficial?: ((putIn: PutInRow) => void) | typeof UNAVAILABLE;
   /** Hide a put-in, with the reason. Resolves whether it landed (a refusal is a toast). */
-  onHide?: (putIn: PutInRow, reason: string) => Promise<boolean>;
+  onHide?: (putIn: PutInRow | ReportedRow, reason: string) => Promise<boolean>;
+  /** Put a hidden one back. It gives something back, so it asks nothing. */
+  onPutBack?: (hidden: HiddenRow) => void;
   /** Start placing a put-in on the map (P). */
   onAddPutIn?: () => void;
   /** Start placing a lot on the map (L). */
@@ -114,6 +128,7 @@ export function AccessView({
   canPlace = false,
   onMakeOfficial,
   onHide,
+  onPutBack,
   onAddPutIn,
   onAddLot,
   onLinkLot,
@@ -155,16 +170,23 @@ export function AccessView({
       </TabBody>
     );
   }
+  const { spots } = data;
+  const reported = reportedOf(data);
+  const hidden = spots === null || spots === undefined || isFailed(spots) ? [] : spots.hidden;
   const groups = (['official', 'osm', 'derived'] as const)
-    .map((source) => ({ source, rows: data.putIns.filter((p) => p.source === source) }))
-    .filter((g) => g.rows.length > 0);
+    .map((source) => ({
+      source,
+      rows: data.putIns.filter((p) => p.source === source),
+      reported: source === 'derived' ? reported : [],
+    }))
+    .filter((g) => g.rows.length + g.reported.length > 0);
   return (
     <div className="relative flex min-h-full flex-col">
       <TabBody ref={root} data-slot="access-tab">
         <ReadFailures failures={data.failures} onRetry={onRetry} pending={retryPending} />
         {task}
         <RulingSection data={data} lit={lit} now={now} onRule={onRule} />
-        <Section title="Put-ins" count={data.putIns.length} data-slot="put-ins">
+        <Section title="Put-ins" count={data.putIns.length + reported.length} data-slot="put-ins">
           {groups.length > 0 && (
             <ul className="flex flex-col">
               {groups.map((g) => (
@@ -180,14 +202,54 @@ export function AccessView({
                         putIn={p}
                         lit={lit}
                         onMakeOfficial={onMakeOfficial}
-                        onHide={onHide}
+                        hide={onHide && <HideAsk of={p} spots={spots} onHide={onHide} />}
                         onLinkLot={tasked ? undefined : onLinkLot}
+                      />
+                    ))}
+                    {g.reported.map((r) => (
+                      <SpotItem
+                        key={r.id}
+                        data-slot="reported-put-in"
+                        {...litAttr(lit, litId.putIn(r.id))}
+                        name={r.name}
+                        line={reportsWords(r)}
+                        action={onHide && <HideAsk of={r} spots={spots} onHide={onHide} />}
                       />
                     ))}
                   </ul>
                 </li>
               ))}
             </ul>
+          )}
+          {spots === undefined && (
+            <span aria-hidden="true" data-slot="spots-loading" className="py-(--space-1_5)">
+              <LoadingLine width="60%" />
+            </span>
+          )}
+          {hidden.length > 0 && (
+            <div data-slot="hidden-put-ins" className="flex flex-col">
+              <span data-slot="put-in-group" className={GROUP}>
+                <span className="text-row text-fg1">Hidden</span>
+                <span className="text-assist text-fg3">Only staff see these</span>
+              </span>
+              <ul className="flex flex-col">
+                {hidden.map((h) => (
+                  <SpotItem
+                    key={h.id}
+                    data-slot="hidden-put-in"
+                    name={h.name}
+                    line={hiddenWords(h)}
+                    action={
+                      onPutBack && (
+                        <Button size="xs" onClick={() => onPutBack(h)}>
+                          Put back
+                        </Button>
+                      )
+                    }
+                  />
+                ))}
+              </ul>
+            </div>
           )}
           {(onAddPutIn || onAddLot) && !tasked && (
             <div className="mt-(--space-1_5) flex flex-wrap gap-(--space-2)">
@@ -370,16 +432,68 @@ function RulingSection({
   );
 }
 
+/** Hiding asks why, and says first what goes with it: until that's read, it can't be confirmed. */
+function HideAsk<P extends PutInRow | ReportedRow>({
+  of,
+  spots,
+  onHide,
+}: {
+  of: P;
+  spots: AccessData['spots'];
+  onHide: (putIn: P, reason: string) => Promise<boolean>;
+}) {
+  const covers = coversOf(spots, of.id);
+  return (
+    <ReasonAsk
+      trigger={<Button size="xs">Hide</Button>}
+      title={`Hide ${of.name}`}
+      description={hideWords(of.name, covers)}
+      confirm="Hide"
+      label="Reason · kept in History"
+      // The hide's reason is its audit row's (D261).
+      maxLength={AUDIT_REASON_MAX}
+      ready={covers !== undefined && !isFailed(covers)}
+      onConfirm={(reason) => onHide(of, reason)}
+    />
+  );
+}
+
+/** A launch with no row of its own to edit: its name, what's known of it, and the one thing to do with it. */
+function SpotItem({
+  name,
+  line,
+  action,
+  ...rest
+}: { name: string; line: string | null; action: ReactNode } & ComponentProps<'li'>) {
+  return (
+    <li
+      {...rest}
+      className={cn(
+        'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-(--space-3) gap-y-(--space-0_5) border-0 border-b border-dotted border-line py-(--space-1_5) last:border-b-0',
+        LIT_ROW,
+      )}
+    >
+      <span className="flex min-w-0 flex-col gap-(--space-0_5)">
+        <span className="truncate text-row text-fg">{name}</span>
+        {line !== null && <span className="text-assist leading-list text-fg3">{line}</span>}
+      </span>
+      {action}
+    </li>
+  );
+}
+
 function PutInItem({
   putIn: p,
   lit,
   onMakeOfficial,
-  onHide,
+  hide,
   onLinkLot,
 }: {
   putIn: PutInRow;
   lit: string | null;
-} & Pick<AccessViewProps, 'onMakeOfficial' | 'onHide' | 'onLinkLot'>) {
+  /** Its *Hide*, where the viewer may. An official one is staff's own, and has none. */
+  hide: ReactNode;
+} & Pick<AccessViewProps, 'onMakeOfficial' | 'onLinkLot'>) {
   const walk =
     p.walk !== null ? (
       <span
@@ -406,7 +520,7 @@ function PutInItem({
       Change lot
     </Button>
   );
-  const levers = p.source !== 'official' && (onMakeOfficial || onHide);
+  const levers = p.source !== 'official' && (onMakeOfficial || hide);
   const actions = (levers || relink) && (
     <span className="flex gap-(--space-1_5)">
       {
@@ -424,18 +538,7 @@ function PutInItem({
           )
         )
       }
-      {levers && onHide && (
-        <ReasonAsk
-          trigger={<Button size="xs">Hide</Button>}
-          title={`Hide ${p.name}`}
-          description="It comes off the map and out of the drawer, with every launch close by."
-          confirm="Hide"
-          label="Reason · kept in History"
-          // The hide's reason is its audit row's (D261).
-          maxLength={AUDIT_REASON_MAX}
-          onConfirm={(reason) => onHide(p, reason)}
-        />
-      )}
+      {levers && hide}
       {relink}
     </span>
   );

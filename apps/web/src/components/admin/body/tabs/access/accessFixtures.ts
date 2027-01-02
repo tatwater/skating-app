@@ -46,6 +46,7 @@ export const MASCOMA_ACCESS: AccessData = {
     putIn('pi-lower', 'osm', 'NW launch', [43.62266, -72.14666], null, 'Lower Shaker Village'),
     putIn('pi-knox', 'osm', 'SE launch', [43.6098, -72.1301], null, 'Knox River'),
   ],
+  spots: { reported: [], hidden: [], covers: new Map() },
   lots: [
     { id: 'lot-1', name: null, at: { lat: 43.63029, lng: -72.15763 } },
     { id: 'lot-2', name: null, at: { lat: 43.63073, lng: -72.1573 } },
@@ -60,6 +61,41 @@ export const MASCOMA_ACCESS: AccessData = {
   postedRule: null,
   alerts: [],
   failures: [],
+};
+
+/** Two launches only reports tell of, one a moderator hid, and a launch whose hide would take others along. */
+export const FROM_REPORTS: AccessData = {
+  ...MASCOMA_ACCESS,
+  spots: {
+    reported: [
+      {
+        id: 'derived-6',
+        name: 'East side launch, by Knox River',
+        at: { lat: 43.612, lng: -72.125 },
+        reports: 3,
+        lastAt: new Date(2026, 1, 14, 12).getTime(),
+      },
+      {
+        id: 'derived-7',
+        name: 'South side launch',
+        at: { lat: 43.602, lng: -72.14 },
+        reports: 1,
+        lastAt: new Date(2026, 0, 31, 12).getTime(),
+      },
+    ],
+    hidden: [
+      {
+        id: 'pi-hidden',
+        name: 'West side launch',
+        hiddenAt: new Date(2026, 9, 2, 12).getTime(),
+        reports: 2,
+        lastAt: new Date(2026, 1, 20, 12).getTime(),
+        covers: ['Camp Dock'],
+        hiddenTwice: false,
+      },
+    ],
+    covers: new Map([['pi-dam', ['Dam Beach', 'NW launch', 'NW launch']]]),
+  },
 };
 
 /** No public access, ruled over an earlier accessible ruling, with an alert pinned on a launch. */

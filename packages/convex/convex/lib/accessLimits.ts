@@ -72,3 +72,6 @@ export const MAX_LOT_LINKS_SCANNED = 512;
  * ~200× the average body and still a hard bound rather than a `.collect()`.
  */
 export const MAX_PUT_IN_ROWS_SCANNED = 512;
+
+/** Past any report's: the sheet files one row a chip, and there are about ten. */
+export const MAX_ALERTS_PER_REPORT = 32;

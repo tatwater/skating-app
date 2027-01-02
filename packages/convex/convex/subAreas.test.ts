@@ -2363,7 +2363,7 @@ describe('the stamps at write (A09)', () => {
       coord: { lat: 44.3, lng: -73.5 },
       reason: 'private',
     });
-    expect((await t.run((ctx) => ctx.db.get(hidden)))?.subAreaId).toBe(west);
+    expect((await t.run((ctx) => ctx.db.get(hidden.putInId)))?.subAreaId).toBe(west);
   });
 
   test('a recorded track is stamped at ingest: majority bay, every bay, and the mouth-line flag', async () => {

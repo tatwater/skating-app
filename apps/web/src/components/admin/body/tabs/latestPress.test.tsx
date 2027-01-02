@@ -593,6 +593,7 @@ describe('Access: a reason’s dialog', () => {
       source: 'osm',
     };
     mocks.results.set(access, { putIns: [launch], parking: [], blockedIds: [], alerts: [] });
+    mocks.results.set(fn(api.putIns.forStaff), { reported: [], covering: [], hidden: [] });
     const { rerender } = render(<AccessTab bodyId="wb1" />);
     await user.click(screen.getByRole('button', { name: 'Hide' }));
     const dialog = await screen.findByRole('alertdialog');

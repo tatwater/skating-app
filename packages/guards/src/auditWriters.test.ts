@@ -155,6 +155,8 @@ const NOT_A_PERSONS_WORDS: Record<string, string> = {
   // The undo's default quotes the undone row's own stored reason: written once, under the cap
   // (D261) or from before it, and fitted with the rest — never what this caller typed.
   'lib/undo.ts :: row.reason': 'a stored row’s reason',
+  // A hidden put-in put back from its own row quotes the hide's, as its undo from History does.
+  'putIns.ts :: hid.reason': 'a stored row’s reason',
   // A place name's dismissal reason is one of `DISMISS_REASONS`, a literal the validator holds.
   'corpusPlaceNames.ts :: reason': 'an enum (the dismissal reason)',
   // A body's removal reason is one of `REMOVAL_REASONS`, a literal the validator holds.

@@ -24,7 +24,7 @@ import type { LineString } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { hasCapability } from './auth';
-import { lessHiddenSpot } from './hiddenSpot';
+import { lakeOf, lessHiddenSpot } from './hiddenSpot';
 import { type ResolvedPhoto, resolvePhotoUrls } from './photoAccess';
 import { defaultSampleAnchor } from './sampling';
 
@@ -174,7 +174,7 @@ export async function redactPutIn(
   // The launch's id is its place to anyone who looks it up, and the lot says where as plainly. So does what
   // they wrote of a spot they placed: "the pull-off north of the bridge".
   const { putInId: _launch, parkingAreaId: _lot, gettingOnNote: _line, ...rest } = report;
-  const body = loadedBody !== undefined ? loadedBody : await ctx.db.get(report.waterBodyId);
+  const body = loadedBody !== undefined ? loadedBody : await lakeOf(ctx, report.waterBodyId);
   if (body === null) return rest;
   // Only getting there: a thickness reading's `coord` stays, by founder call (D58 amendment, 2026-11-07).
   return { ...rest, point: defaultSampleAnchor(body) };

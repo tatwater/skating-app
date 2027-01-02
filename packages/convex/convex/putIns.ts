@@ -15,6 +15,7 @@ import {
   BAY_NAMES_MAX_SQM,
   canMakeOfficial,
   distanceToPolygonMeters,
+  haversineMeters,
   type LatLng,
   MAX_PUT_IN_NAME_LENGTH,
   OPERATOR_PUT_IN_SNAP_MAX_M,
@@ -33,13 +34,18 @@ import {
   query,
 } from './_generated/server';
 import { recomputeAccessKind } from './accessPoints';
-import { composed, writeAudit } from './lib/audit';
+import { type AuditReasonOrText, asUndoOf, composed, writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { refreshBodyLibrary } from './lib/bodyLibrary';
 import { refreshPostSearchText } from './lib/postSync';
-import { type PutInMarker, putInMarkersForBody } from './lib/putInMarkers';
+import {
+  loadPutInRows,
+  type PutInMarker,
+  putInMarkersForBody,
+  putInReports,
+} from './lib/putInMarkers';
 import { LakeNames } from './lib/putInNames';
-import { isSuppressed } from './lib/putInSuppression';
+import { HIDE_SUPPRESS_METERS, isSuppressed } from './lib/putInSuppression';
 import { activateOnEvidence } from './lib/standing';
 import { UNDO_POLICY } from './lib/undoPolicy';
 import { latLng } from './lib/validators';
@@ -76,14 +82,17 @@ export const listForBody = query({
   },
 });
 
+const namesFor = (body: Doc<'waterBodies'>) =>
+  [body._id, body.interiorPoint ?? body.centroid] as const;
+
 /** The markers, each with what it's called: by the one rule the lake's list and its reports go by (D756). */
 async function named(
   ctx: QueryCtx,
   body: Doc<'waterBodies'>,
   markers: PutInMarker[],
+  lake = new LakeNames(ctx, ...namesFor(body)),
 ): Promise<PutInMarker[]> {
   if (markers.length === 0) return markers;
-  const lake = new LakeNames(ctx, body._id, body.interiorPoint ?? body.centroid);
   const { names } = await lake.launches();
   const spots = markers.filter((m) => m.cluster === true);
   const bays = spots.length === 0 ? [] : await stampCandidates(ctx, body._id);
@@ -103,6 +112,135 @@ async function named(
     return called === undefined ? m : { ...m, called };
   });
 }
+
+// ── What staff see of the launches reports tell of, and of the hidden ones (D761) ──────────────
+
+/** A lake's names as they'd be with nothing hidden: what staff call a hidden spot, and nobody else is told. */
+class NamesWithNothingHidden extends LakeNames {
+  override async hides(): Promise<boolean> {
+    return false;
+  }
+}
+
+/** A launch only skaters' reports tell of, as the console's Access tab lists it. */
+export interface ReportedPutIn {
+  /** Which of `listForBody`'s markers it is, by its place there: a live cluster has no id of its own. */
+  mark: number;
+  coord: LatLng;
+  name: string | undefined;
+  reportCount: number;
+  lastUsedAt?: number;
+  /** What a hide here would take along: every other launch within its reach, by name. */
+  covers: string[];
+}
+
+/** One hide, for as long as it stands. */
+export interface HiddenPutIn {
+  id: Id<'putIns'>;
+  coord: LatLng;
+  /** What it was called before it was hidden, by what's there. */
+  name: string | undefined;
+  hiddenAt: number;
+  /** Reports that say people got on here, and the last of them. */
+  reportCount: number;
+  lastUsedAt?: number;
+  /** The other launches it keeps off the map. */
+  covers: string[];
+  /** Another hide reaches it too, so putting this one back doesn't show it. */
+  hiddenTwice: boolean;
+}
+
+/**
+ * For staff (`body.read`): the launches only reports tell of, what a hide of any launch here would take
+ * along, and the hides standing. The lake's page has none of the hidden ones, which is why they're asked for apart.
+ */
+export const forStaff = query({
+  args: { waterBodyId: v.id('waterBodies') },
+  handler: async (
+    ctx,
+    { waterBodyId },
+  ): Promise<{
+    reported: ReportedPutIn[];
+    /** Each stored launch a hide of which would take others along. */
+    covering: { id: Id<'putIns'>; covers: string[] }[];
+    hidden: HiddenPutIn[];
+  }> => {
+    await requireCapability(ctx, 'body.read');
+    const body = await ctx.db.get(waterBodyId);
+    if (!body) return { reported: [], covering: [], hidden: [] };
+    const reports = await putInReports(ctx, waterBodyId);
+    const { official, osm, persisted, hidden } = await loadPutInRows(ctx, waterBodyId);
+    const stored = [...official, ...osm, ...persisted];
+
+    /** Everything there, by name: each stored launch, a marina's every dock included, and each live cluster. */
+    const placesBy = async (lake: LakeNames, nothingHidden: boolean) => {
+      const markers = await putInMarkersForBody(ctx, body, { reports, nothingHidden });
+      const clusters = (await named(ctx, body, markers, lake)).flatMap((m, mark) =>
+        m.cluster === true ? [{ ...m, mark, name: m.called }] : [],
+      );
+      const { names } = await lake.launches();
+      const launches = stored
+        .filter((r) => nothingHidden || !isSuppressed(r.coord, hidden))
+        .map((r) => ({ id: r._id, coord: r.coord, name: names.get(r._id) }));
+      return { launches, clusters, all: [...launches, ...clusters] };
+    };
+    type Place = Awaited<ReturnType<typeof placesBy>>['all'][number];
+    const within = (coord: LatLng, places: readonly Place[]) =>
+      places
+        .map((place) => ({ place, off: haversineMeters(coord, place.coord) }))
+        .filter(({ off }) => off <= HIDE_SUPPRESS_METERS)
+        .sort((a, b) => a.off - b.off)
+        .map(({ place }) => place);
+    const namesOf = (places: readonly Place[]) =>
+      places.flatMap(({ name }) => (name === undefined ? [] : [name]));
+
+    const now = await placesBy(new LakeNames(ctx, ...namesFor(body)), false);
+    const coversOf = (one: Place) =>
+      namesOf(within(one.coord, now.all).filter((other) => other !== one));
+    const answer = {
+      reported: now.clusters.map((c) => ({
+        mark: c.mark,
+        coord: c.coord,
+        name: c.name,
+        reportCount: c.reportCount ?? 0,
+        ...(c.lastUsedAt !== undefined ? { lastUsedAt: c.lastUsedAt } : {}),
+        covers: coversOf(c),
+      })),
+      covering: now.launches.flatMap((one) => {
+        const covers = coversOf(one);
+        return covers.length === 0 ? [] : [{ id: one.id, covers }];
+      }),
+    };
+    if (hidden.length === 0) return { ...answer, hidden: [] };
+
+    const lake = new NamesWithNothingHidden(ctx, ...namesFor(body));
+    const before = await placesBy(lake, true);
+    const spots: HiddenPutIn[] = [];
+    for (const row of hidden) {
+      const [it, ...others] = within(row.coord, before.all);
+      const told = before.clusters.filter((c) => c === it || others.includes(c));
+      const last = Math.max(...told.map((c) => c.lastUsedAt ?? Number.NEGATIVE_INFINITY));
+      // With nothing there any more (the reports taken down), by where it is.
+      const [bare] = it
+        ? []
+        : await named(ctx, body, [{ coord: row.coord, source: 'derived', cluster: true }], lake);
+      spots.push({
+        id: row._id,
+        coord: row.coord,
+        name: it === undefined ? bare?.called : it.name,
+        hiddenAt: row.createdAt,
+        reportCount: told.reduce((n, c) => n + (c.reportCount ?? 0), 0),
+        ...(Number.isFinite(last) ? { lastUsedAt: last } : {}),
+        covers: namesOf(others),
+        hiddenTwice: isSuppressed(
+          row.coord,
+          hidden.filter((other) => other !== row),
+        ),
+      });
+    }
+    return { ...answer, hidden: spots.sort((a, b) => b.hiddenAt - a.hiddenAt) };
+  },
+});
 
 /**
  * Admin/moderator: add an `official` put-in marker (accurate, priority styling). Writes a
@@ -337,50 +475,139 @@ export async function unplacePutInImpl(
   await afterPutInChange(ctx, row.waterBodyId, false);
 }
 
+// ── Hiding a launch, and putting it back (decision #7, D761) ────────────────────────────────────
+
 /**
  * Moderator: hide a put-in coord (decision #7). Writes a `hidden` suppression row so the coord stays
  * suppressed even after re-clustering (one action outlives however many reports feed the marker), plus
  * a `moderationActions` audit row. A `reason` is required (accountability).
+ *
+ * Nothing else is touched, so taking that row away again ({@link unhide}) brings back exactly what was there.
  */
 export const hide = mutation({
   args: { waterBodyId: v.id('waterBodies'), coord: latLng, reason: v.string() },
   handler: async (ctx, { waterBodyId, coord, reason }) => {
     const actor = await requireCapability(ctx, 'body.access');
-    const body = await ctx.db.get(waterBodyId);
-    if (!body) throw new ConvexError('Water body not found');
     if (reason.trim().length === 0) throw new ConvexError('A reason is required');
-    // Stamped like any other row (A09), so a bay-scoped access read can find the suppression rows
-    // that apply to its shore without re-deriving them from the coordinate.
-    const subAreaId = await resolveSubAreaForPutIn(ctx, waterBodyId, coord);
-    const id = await ctx.db.insert('putIns', {
-      waterBodyId,
-      coord,
-      source: 'derived',
-      status: 'hidden',
-      ...(subAreaId !== undefined ? { subAreaId } : {}),
-      createdByUserId: actor._id,
-      createdAt: Date.now(),
-    });
-    await writeAudit(ctx, {
-      actorId: actor._id,
-      action: 'hide',
-      targetType: 'waterbody',
-      targetId: waterBodyId,
-      reason,
-      metadata: { coord, putInId: id },
-      createdAt: Date.now(),
-    });
-    // ⚠ **This one is not a no-op, and it is the case the review found.** A hide suppresses every
-    // launch within `DEFAULT_PUTIN_MERGE_METERS` of the coord, so hiding a lake's only hike-in launch
-    // has to take the Hike-In chip with it — otherwise the map draws no marker while the card still
-    // warns about a walk to a launch that is no longer there.
-    await recomputeAccessKind(ctx, waterBodyId);
-    // The approach this changed came after the audit row's refresh: the library reads it again.
-    await refreshBodyLibrary(ctx, waterBodyId);
-    await ctx.scheduler.runAfter(0, internal.putIns.refreshLineSearch, { waterBodyId });
-    return id;
+    return hidePutInImpl(ctx, actor, { waterBodyId, coord, reason });
   },
 });
+
+/**
+ * Why hiding a spot is refused, or `null`: one rule for the write and for the offer to undo a put-back. Hidden
+ * already, by a second press or another moderator, it would take two undos to bring back. Its caller reads
+ * {@link SUPPRESSION_ROWS_READ} and one more, as `launchRefusalOf`'s does.
+ */
+export function hideRefusalOf(
+  body: Doc<'waterBodies'> | null,
+  coord: LatLng,
+  hidden: readonly { coord: LatLng }[],
+): string | null {
+  if (!body) return 'Water body not found';
+  if (body.dedupStatus === 'merged') {
+    return 'This body was merged into another — edit the body it was merged into';
+  }
+  if (hidden.length > SUPPRESSION_ROWS_READ) return SUPPRESSION_UNCHECKED;
+  return isSuppressed(coord, hidden) ? 'That put-in is hidden already.' : null;
+}
+
+/** `hide`'s body, and what undoing a put-back runs. */
+export async function hidePutInImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  args: { waterBodyId: Id<'waterBodies'>; coord: LatLng; reason: string },
+): Promise<{ putInId: Id<'putIns'>; actionId: Id<'moderationActions'>; undoNeedsReason: boolean }> {
+  const { waterBodyId, coord, reason } = args;
+  const refused = hideRefusalOf(
+    await ctx.db.get(waterBodyId),
+    coord,
+    await hiddenLaunches(ctx, waterBodyId).take(SUPPRESSION_ROWS_READ + 1),
+  );
+  if (refused !== null) throw new ConvexError(refused);
+  // Stamped like any other row (A09), so a bay-scoped access read can find the suppression rows
+  // that apply to its shore without re-deriving them from the coordinate.
+  const subAreaId = await resolveSubAreaForPutIn(ctx, waterBodyId, coord);
+  const putInId = await ctx.db.insert('putIns', {
+    waterBodyId,
+    coord,
+    source: 'derived',
+    status: 'hidden',
+    ...(subAreaId !== undefined ? { subAreaId } : {}),
+    createdByUserId: actor._id,
+    createdAt: Date.now(),
+  });
+  // On the hide's own row, not the body: a later change to the lake doesn't take its undo away.
+  const actionId = await writeAudit(ctx, {
+    actorId: actor._id,
+    action: 'hide',
+    targetType: 'putIn',
+    targetId: putInId,
+    reason,
+    metadata: { waterBodyId, coord },
+    createdAt: Date.now(),
+  });
+  // ⚠ **This one is not a no-op, and it is the case the review found.** A hide suppresses every
+  // launch within `DEFAULT_PUTIN_MERGE_METERS` of the coord, so hiding a lake's only hike-in launch
+  // has to take the Hike-In chip with it — otherwise the map draws no marker while the card still
+  // warns about a walk to a launch that is no longer there.
+  await afterPutInChange(ctx, waterBodyId, false);
+  await ctx.scheduler.runAfter(0, internal.putIns.refreshLineSearch, { waterBodyId });
+  return { putInId, actionId, undoNeedsReason: false };
+}
+
+/** Why putting a hidden spot back is refused, or `null`. */
+export const unhideRefusalOf = (row: Doc<'putIns'> | null): string | null =>
+  row?.status === 'hidden' ? null : 'That put-in isn’t hidden any more.';
+
+/**
+ * Moderator: put a hidden spot back, from its row on the Access tab. It's the undo of the hide, whenever it's
+ * pressed, so History shows the one undone by the other. It gives something back, so it asks no reason.
+ */
+export const unhide = mutation({
+  args: { putInId: v.id('putIns') },
+  handler: async (ctx, { putInId }) => {
+    const actor = await requireCapability(ctx, 'body.access');
+    const hid = await ctx.db
+      .query('moderationActions')
+      .withIndex('by_target', (q) => q.eq('targetType', 'putIn').eq('targetId', putInId))
+      .order('desc')
+      .first();
+    // One hidden before its row said which spot it was about has only its own line in History.
+    if (hid?.action !== 'hide') {
+      return unhidePutInImpl(ctx, actor, { putInId, reason: 'Put a hidden put-in back' });
+    }
+    return asUndoOf(ctx, hid._id, () =>
+      unhidePutInImpl(ctx, actor, { putInId, reason: composed`Undid hide: ${hid.reason}` }),
+    );
+  },
+});
+
+/** `unhide`'s body, and what undoing a hide runs: the one row it wrote goes, and nothing else changes. */
+export async function unhidePutInImpl(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  args: { putInId: Id<'putIns'>; reason: AuditReasonOrText },
+): Promise<{ actionId: Id<'moderationActions'>; undoNeedsReason: boolean }> {
+  const row = await ctx.db.get(args.putInId);
+  const refused = unhideRefusalOf(row);
+  if (refused !== null || !row) throw new ConvexError(refused ?? 'That put-in no longer exists');
+  // The audit row first, while the row is there to say whose History it's in.
+  const actionId = await writeAudit(ctx, {
+    actorId: actor._id,
+    action: 'restore',
+    targetType: 'putIn',
+    targetId: row._id,
+    reason: args.reason,
+    metadata: { waterBodyId: row.waterBodyId, coord: row.coord },
+    createdAt: Date.now(),
+  });
+  await ctx.db.delete(row._id);
+  await afterPutInChange(ctx, row.waterBodyId, false);
+  await ctx.scheduler.runAfter(0, internal.putIns.refreshLineSearch, {
+    waterBodyId: row.waterBodyId,
+  });
+  return { actionId, undoNeedsReason: true };
+}
 
 /**
  * What a search of Latest finds on this lake, after a place on it is hidden or a hide is taken back: a line
@@ -408,8 +635,11 @@ export const refreshLineSearch = internalMutation({
   },
 });
 
-/** Reports a pass reads. A post is at most `POST_MAX_REPORTS` more, so every one having a line still fits. */
-const LINE_SEARCH_BATCH = 25;
+/**
+ * Reports a pass reads. A post is at most `POST_MAX_REPORTS` more, and each can want its place on a long shore
+ * measured (about 2 ms), so every one having a line still fits a transaction's second.
+ */
+const LINE_SEARCH_BATCH = 10;
 
 // ── Making a launch official in place (B01-3d) ───────────────────────────────────────────────
 

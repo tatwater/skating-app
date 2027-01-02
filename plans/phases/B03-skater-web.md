@@ -4196,6 +4196,54 @@ changes, and there's nothing to run. Decision: D770.
 **Not built:** on the web, the lake's page has no place for a finding whose launch isn't on it, so its author reads it on their report and
 staff in the console; the phone lists it on the lake's page, and not on a bay's. **Not tried:** a real phone, or a signed-in app.
 
+### 8.71 A hidden launch can be put back (2027-01-02)
+
+The console and the server. Nothing stored changes shape. Decision: D761.
+
+**To run:** after the deploy, once on dev and once on production: run `posts:backfillSearchText`. It brings every post's search words up to
+date, and it's safe to run again.
+
+| In the console | What it does |
+| --- | --- |
+| **A launch only reports tell of, in the Access tab** | a row: its name, "3 reports, the last 14 Feb 2026", *Hide* |
+| **The hide's dialog** | names any other launch within 150 m |
+| **Undo on the hide's receipt, or in History** | puts it back |
+| **The launch's row under *Hidden*** | *Put back*, for as long as it's hidden |
+| **The lake's History** | "Hid a put-in", and "Restored a put-in" when it's back |
+
+**How a hide is kept:** one `putIns` row with `status: 'hidden'`, and every reader leaves out what's within 150 m of it. So
+`putIns.unhide` deletes that row and works out again what was made from it (the lake's *Hike-In* and the console's list of lakes).
+`launchNames.test.ts` holds that whatever is hidden and put back, the lake's page, its map and its reports say what they said before. A report
+inside a hide belongs to that hide alone.
+
+**Its audit row is on the put-in** (`putIn`, the hide's own row), so another change to the lake doesn't take the hide's *Undo* away. A hide
+made before this section has its row on the lake: it says to put the launch back from the Access tab, which lists it.
+
+**One read for staff** (`putIns.forStaff`): the launches from reports, what a hide of each launch would take along, and the hides
+standing. A hidden one's name is worked out as if nothing were hidden, by a `LakeNames` only this read makes. The lake's page asks
+for none of it.
+
+**A report's line goes with any place of its own that staff have hidden.** `lineHidden` (`lib/hiddenSpot`) decides it, as the report is read,
+for the lake's page, the report's page and row, what a search finds, and whether a finding that was only the line can be answered. A hide, a lot
+taken off the map, and the undo of either set the words search by again (`putIns.refreshLineSearch`).
+
+**A lake is read once a query, and each spot measured to its shore once** (`lib/hiddenSpot`). A big lake's row is about 300 KB, and a
+transaction reads 16 MB. `hiddenSpot.test.ts` holds a list of 64 findings, a page of 50 reports and a pass over 60 to that, on an outline of
+15,000 points.
+
+**When an author keeps their own put-in off the report**, what they said of a lot, or of a launch they picked from the list, stays on the
+lake's page with its day and no name, as the form promises (the founder, 2027-01-02).
+
+**Known limits, of a finding that outlives its report,** or that its author takes off while it's pinned:
+
+- It keeps its words as they stood when it parted from the report. Kept back then, they stay so, and one that was only the line stays
+  held: putting the launch back doesn't return it.
+- A line about the spot its author placed goes with the spot.
+
+**Not done.** A hidden launch has no mark on the console's map. An official launch has no *Hide*. Reports more than 150 m from a hide are
+another launch, with a *Hide* of its own. What the older page hides is listed in the Access tab, and put back there.
+**Not tried:** a signed-in console.
+
 ### 8.72 A hidden launch, a lot and an edit (2027-01-02)
 
 Which photos of a report that hides where its author got on have a spot for other people. Server; one optional field on a photo, and

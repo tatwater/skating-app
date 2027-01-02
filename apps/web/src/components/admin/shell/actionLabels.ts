@@ -324,7 +324,8 @@ export function liftWords(metadata: unknown, plain: string): string {
 
 /**
  * A row's sentence, reading the row: the automatic reopen in its own words, a resolve of the staff
- * member's own conversation as theirs, an Erase by what it took, every other by its verb.
+ * member's own conversation as theirs, an Erase by what it took, a launch's hide as the launch's, every
+ * other by its verb.
  */
 export function rowLabel(row: {
   action: AuditAction;
@@ -338,6 +339,8 @@ export function rowLabel(row: {
   if (row.action === 'lift_support_hold') {
     return liftWords(row.metadata, actionLabel(row.action, row.targetType));
   }
+  // A launch's hide from before its row was on the launch: a lake itself is removed, never hidden.
+  if (row.action === 'hide' && row.targetType === 'waterbody') return actionLabel('hide', 'putIn');
   return actionLabel(row.action, row.targetType);
 }
 
