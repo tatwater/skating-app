@@ -1,6 +1,7 @@
 import {
   AREA_UNIT,
   type BBox,
+  emptyHazardList,
   formatDepth,
   freshnessLabel,
   type HazardFreshness,
@@ -14,10 +15,10 @@ import {
   isHazardVisibleByDefault,
   isMeasuredDepthSource,
   isPassageMarker,
+  type KnownOfLake,
   lakeArea,
   lakeAreaWords,
   lakeLength,
-  NO_KNOWN_HAZARDS,
   type PlaceNamesNear,
   shownDepth,
   shownHeight,
@@ -214,8 +215,8 @@ export function lakesCountLine(count: number): string {
  * caveat** — the (i) beside *Known hazards* holds "It's possible there are unreported hazards on
  * this ice." — and **an empty list keeps its full sentence**, because an empty list is exactly where
  * silence would otherwise read as an all-clear (D3). Exactly one of the two is ever shown, so the
- * list is never silent and never says it twice. Both strings come from `@skating/core`'s
- * `hazardCopy`, the one home web and mobile share.
+ * list is never silent and never says it twice. What an empty one says is core's (`emptyHazardList`):
+ * never that none is known under the page's own notice that someone went through the ice.
  */
 export interface HazardListCopy {
   /** The (i) tooltip beside the title, on a populated list. */
@@ -224,10 +225,10 @@ export interface HazardListCopy {
   empty: string | null;
 }
 
-export function hazardListCopy(itemCount: number): HazardListCopy {
-  return itemCount > 0
-    ? { tooltip: UNREPORTED_HAZARDS_POSSIBLE, empty: null }
-    : { tooltip: null, empty: NO_KNOWN_HAZARDS };
+export function hazardListCopy(known: KnownOfLake, bay = false): HazardListCopy {
+  // The accident's notice is over the tabs, and so over this list, wherever the page knows of one.
+  const empty = emptyHazardList(known, { bay, noticeAbove: true });
+  return { tooltip: empty === null ? UNREPORTED_HAZARDS_POSSIBLE : null, empty };
 }
 
 /**

@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { type LakeCams, type LakeCamView, useCountOpen, useLakeCams } from './useLakeCams';
 
 /** What the address asks of a lake's cameras. */
@@ -45,8 +46,12 @@ export function useOpenCams(
   waterBodyId: string | null,
   open: boolean,
   search: CamsSearch,
+  /** The form for another is in their place: nobody is looking, and coming back isn't a second look. */
+  away = false,
 ): OpenCams {
   const opened = openCams(useLakeCams(waterBodyId), open, search);
-  useCountOpen(opened.cam?._id);
+  const seen = useRef<LakeCamView['_id']>(undefined);
+  if (!away) seen.current = opened.cam?._id;
+  useCountOpen(seen.current);
   return opened;
 }

@@ -189,6 +189,7 @@ import {
   cameraVideo,
   channelRead,
   ownerNo,
+  suggestedCamera,
 } from './lib/lakeCams/validators';
 import {
   rosterSite,
@@ -5034,9 +5035,12 @@ export default defineSchema({
     aliases: v.optional(v.array(v.string())),
     /**
      * `requestNameKey(name)`, stored so the asks for one bay are an index range rather than a scan
-     * and a fold (the `candidateExternalId` treatment). Written with `name`, never on its own.
+     * and a fold (the `candidateExternalId` treatment). Written with `name`, never on its own —
+     * except for a `suggest_camera`, whose question is its link: core's `addressKey` of it.
      */
     nameKey: v.optional(v.string()),
+    /** For a `suggest_camera` (B10 §7): the link, and where the skater says it stands. */
+    camera: v.optional(suggestedCamera),
     /**
      * The resolver's answer for an `admit` (D106): the catalog polygon and its provenance. Absent
      * until the action has run; `resolveError` says why it could not, and `resolvedAt` says it did.

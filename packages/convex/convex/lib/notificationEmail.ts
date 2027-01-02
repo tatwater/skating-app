@@ -258,6 +258,19 @@ const ASKS: Record<RequestKind, AskCopy> = {
       lakeButton: true,
     },
   },
+  suggest_camera: {
+    because: 'you told Gli about a camera',
+    approved: () => ({
+      channel: 'LAKE CAM / ADDED',
+      lede: 'A moderator looked over the camera you sent in and added it. You’ll find it with the lake’s cameras.',
+      lakeButton: true,
+    }),
+    declined: {
+      channel: 'LAKE CAM / NOT ADDED',
+      lede: 'A moderator looked over the camera you sent in and decided not to add it.',
+      lakeButton: true,
+    },
+  },
 };
 
 const SOME_DECISION: DecisionCopy = {

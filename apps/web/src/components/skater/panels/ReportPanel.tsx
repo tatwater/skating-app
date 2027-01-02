@@ -78,7 +78,14 @@ import {
 } from './panelNavigation';
 import { cardFit, isWithin, overlaysBox, reachOf } from './panelPhoneFit';
 import { clockLabel, dayLabel, sinceLabel } from './panelTime';
-import { footLine, LOADING_MAP, noneLine, partOfLake, withListed } from './pictureModel';
+import {
+  footLine,
+  LOADING_MAP,
+  noneInCard,
+  noneLine,
+  partOfLake,
+  withListed,
+} from './pictureModel';
 import { RatingsRow } from './RatingsRow';
 import { ReportGone } from './ReportGone';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
@@ -329,7 +336,19 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     aroundRead !== undefined &&
     featuresRead !== undefined &&
     (track === null || keyTitle !== null);
-  // All that its *Hazards* lists, and what it says of the ice: one answer, for both of its maps.
+  // One with no name is *this lake* in a sentence, as the phone has it.
+  const named = (body?.available && body.body.name) || 'this lake';
+  const accidentHere = useMemo(
+    () =>
+      around?.accident === undefined
+        ? null
+        : {
+            reportId: around.accident.reportId,
+            line: accidentHereLine(around.accident, around.accident.timeZone, now, `on ${named}`),
+          },
+    [around, now, named],
+  );
+  // All that its *Hazards* lists, and what it and its page say of the ice: one answer, for both of its maps.
   const told = useMemo<ReportTold | null>(
     () =>
       report && hazards !== undefined && answers !== undefined && aroundRead !== undefined
@@ -342,13 +361,15 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
               ...(isOwn ? sightingsTakenBack(report) : []),
             ],
             thinIceMarked: around?.thinIceMarked === true,
+            accidentHere: accidentHere?.line ?? null,
           }
         : null,
-    [report, hazards, answers, aroundRead, around, isOwn],
+    [report, hazards, answers, aroundRead, around, accidentHere, isOwn],
   );
   // Until it's read, as if it is.
   const lakeThere = body?.available !== false;
-  // The same words over its full map as under its picture, which led here.
+  // The same words with its full map as under its picture, which led here: in the map's key, or on a phone in
+  // the card, whose map has nothing over it.
   const unsure = aroundRead instanceof Error || featuresRead instanceof Error;
   const hazardWords = useMemo(() => {
     if (!lakeThere) return null;
@@ -549,8 +570,6 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   );
   const takenBack = isOwn ? sightingsTakenBack(report) : [];
   const thin = thinIceOf(thickness);
-  // One with no name is *this lake* in a sentence, as the phone has it.
-  const named = (body?.available && body.body.name) || 'this lake';
   // Counted only once everything this report lists is in, or the number would drop as it's read.
   const others =
     hazards === undefined || answers === undefined
@@ -643,18 +662,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
             bodyId,
             ...(reportBay !== undefined ? { subAreaId: reportBay } : {}),
             others,
-            accident:
-              around?.accident === undefined
-                ? null
-                : {
-                    reportId: around.accident.reportId,
-                    line: accidentHereLine(
-                      around.accident,
-                      around.accident.timeZone,
-                      now,
-                      `on ${named}`,
-                    ),
-                  },
+            none: phone ? noneInCard(hazardWords, told) : null,
+            accident: accidentHere,
           },
     takenBack,
     iceTypes: report.iceTypes.map((chip) => wordChip(chip, report.bayNames)),

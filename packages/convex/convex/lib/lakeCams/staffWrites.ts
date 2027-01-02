@@ -324,6 +324,8 @@ export async function addCamera(
   actor: Staff,
   typed: CameraFields,
   placement?: StaffPlacement,
+  /** The skater's ask it answers, whose own undo is the one that takes it back. */
+  requestId?: Id<'waterBodyRequests'>,
 ): Promise<Id<'lakeCams'>> {
   const now = Date.now();
   refuseFields(typed, now);
@@ -353,7 +355,11 @@ export async function addCamera(
     targetType: 'lakeCam',
     targetId: cameraId,
     reason: composed`Added ${fields.name}`,
-    metadata: { cameraName: fields.name, waterBodyId },
+    metadata: {
+      cameraName: fields.name,
+      waterBodyId,
+      ...(requestId !== undefined ? { requestId } : {}),
+    },
     createdAt: now,
   });
   return cameraId;

@@ -20,13 +20,22 @@
  * - a **"not publicly accessible" report** — a `no_public_access` flag on a body (not dismissed);
  * - a **put-in a person added** (an `official` put-in with the person who placed it, visible);
  * - a **request about the corpus** — add or activate a body — or a **proposed bay or landmark name**
- *   (not declined).
+ *   (not declined, and not taken back);
+ * - a **lake camera a skater suggested** — only once staff approve it, which is stricter than the other
+ *   requests. It goes on counting when the camera goes dark or its owner has it taken down: the
+ *   suggestion was good. (The founder, 2027-01-01.)
  *
  * **Does not count:** comments, hazard confirmations and alert votes, ratings and kudos, photos
- * (they belong to a report), and flags on other people's content.
+ * (they belong to a report), and flags on other people's content, or on a camera. Nor does a camera we
+ * had already, which files no request, or one staff add by hand.
  *
  * Each kind is dated by when it was made (`createdAt`), except a report, which is dated by when its
  * skate ended — the date the reports strip and every report count use.
+ *
+ * **A row's standing is read when a figure is computed.** A suggested camera counts on the day it was
+ * suggested, so approving it can add to a day that's been counted. What is counted again has it: this
+ * week, the season, and the strip's today and yesterday. An older day of the strip keeps its number
+ * until the backfill computes that day again, as it does when a report is hidden later.
  */
 
 /** Every kind of contribution, in the order the reads walk them. */
@@ -40,7 +49,10 @@ export const CONTRIBUTION_KINDS = [
 ] as const;
 export type ContributionKind = (typeof CONTRIBUTION_KINDS)[number];
 
-/** The corpus requests that are contributions: adding or activating a body, or naming a place. */
+/**
+ * The corpus requests that are contributions from the moment they're made: adding or activating a body,
+ * or naming a place. A `suggest_camera` is one only once it's approved.
+ */
 export const CONTRIBUTING_REQUEST_KINDS = [
   'activate',
   'admit',
@@ -73,5 +85,9 @@ export const contributionStands: {
   putIn: (p) =>
     p.source === 'official' && p.createdByUserId !== undefined && p.status === 'visible',
   corpusRequest: (r) =>
-    (CONTRIBUTING_REQUEST_KINDS as readonly string[]).includes(r.kind) && r.status !== 'declined',
+    r.kind === 'suggest_camera'
+      ? r.status === 'approved'
+      : (CONTRIBUTING_REQUEST_KINDS as readonly string[]).includes(r.kind) &&
+        r.status !== 'declined' &&
+        r.status !== 'retracted',
 };

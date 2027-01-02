@@ -389,6 +389,25 @@ describe('what the picture says', () => {
     expect(noneLine({ ...plain, readings: readings(false) })).toBe(NO_KNOWN_HAZARDS_SHORT);
   });
 
+  it('where someone went through lately, never says that none is known, and its name says that instead', () => {
+    const told = { ...NOTHING_TOLD, accidentHere: 'Someone went through the ice here on Sunday.' };
+    const empty = drawPicture({ ...ALONE, hazards: [], told });
+    expect(noneLine(empty)).toBeNull();
+    expect(pictureWords('Lake Morey', empty, none)).toBe(
+      'Map of Lake Morey. Someone went through the ice here on Sunday. Open the full map',
+    );
+    // What's known besides is still said, and a report's own.
+    expect(noneLine(drawPicture({ ...ALONE, hazards: [], told, features: PICTURE_FEATURES }))).toBe(
+      'Weak every season: spring / current, bridge narrows',
+    );
+    expect(noneLine({ ...empty, told: { ...told, listed: [{ id: 'gone' }] } })).toBe(
+      NOT_ON_THE_MAP,
+    );
+    expect(pictureWords('Lake Morey', drawPicture({ ...ALONE, told }), none)).toBe(
+      'Map of Lake Morey: 4 hazards known now. Open the full map',
+    );
+  });
+
   it('with something the lake is known for, says that, and never that nothing is known', () => {
     const spring = drawPicture({ ...ALONE, hazards: [], features: PICTURE_FEATURES });
     expect(spring.features.paths).toHaveLength(2);

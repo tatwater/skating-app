@@ -79,6 +79,8 @@ const INVENTORY: Record<string, string> = {
   'components/admin/corpus/merges/useMergeWrites.ts':
     'useDecisionRunner (admin/actions): said, naming the lake',
   'components/admin/inbox/cams/TicketCamera.tsx': 'said, as “Camera not saved”',
+  'components/admin/inbox/cams/SuggestedCam.tsx':
+    'useRequestWrites (useDecisionRunner): said, naming the lake; asking YouTube again: said',
   'components/admin/inbox/handlers/Access/useAccessWrites.ts': 'said, naming the body',
   'components/admin/inbox/handlers/Drawn/useDrawnWrites.ts':
     'useDecisionRunner (admin/actions): said, naming the body',

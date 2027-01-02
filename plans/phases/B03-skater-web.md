@@ -3169,7 +3169,8 @@ was refused.
 
 ### 8.48 A report's map over Latest (2027-01-01)
 
-The founder's call after the same look. Built for the web only: nothing on the server, nothing to run. Decisions: D690 to D693.
+The founder's call after the same look. The maps are the web's alone. The phone app has the (i) on where a report's weather came from,
+*Getting there* after its author's own words, and no "not" parted from its "safe". Nothing on the server, nothing to run. Decisions: D690 to D693.
 
 | | Before | Now |
 | --- | --- | --- |
@@ -3246,6 +3247,19 @@ a made-up lake with a 12,000-point outline, 70 islands and 120 hazards. It opens
   and wherever else we say it. Stories measure where the lines break at 320, 360 and 390 px, and at twice the size of text.
 - **Two letters could cover each other, or be under a hazard**, so the list said *B on the map* and the map showed none. They share a
   mark, or go on a stem, and the test of layouts at random checks that each can be seen.
+- **The words on hazards lay over a phone's full map, with a launch's mark on top of them.** The founder had them taken off it. They're in
+  the card, under the author's words, and the names on the map have that room back. The lake is framed as it was: no room had
+  been kept for them.
+- ***No known hazards* could stand on the same page as *Someone went through the ice on Mascoma Lake*.** The maps' rule asked whether
+  this report tells of an accident, and never whether another one does. None of the three places says it now. Nor does the lake's own
+  page, which said it under the same notice, nor a report form with an accident in it.
+- **The lake's page said that none is known before it had read what's weak there every season**, and then took it back. With no hazard
+  up, its list keeps its place until that is read and, with nothing there either, until the accident is.
+- **A bay's page said that nobody has reported a hazard on the lake**, though its list is only the bay's. It says so of the bay now:
+  *No known hazards in this bay. That does not mean the ice is safe — only that nobody has reported one here.*
+- **Left: the report form doesn't know of an accident that another report tells of**, nor of the lake's spots that are weak every
+  season, so its hazards step can still say that none is known. Both would be new reads, on the web and the phone.
+- **Left: where a desktop's map can't start, there's no key, so nothing says that none is known**, or what that doesn't mean.
 - **Left: a tall lake is small in the picture.** In a phone's 168 px strip one twice as tall as it's wide is about 70 px across. Going in to
   what the report drew would make the one that was looked at only a fifth bigger, since it lists hazards at both ends, and would put
   some known hazards outside it. A strip half as tall again for a lake like that would make it half as big again.

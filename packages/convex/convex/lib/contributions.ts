@@ -106,6 +106,11 @@ export async function contributorsBetween(
 
 /** How many of a person's first rows of each kind are looked through for one that stands. */
 export const FIRST_PROBE = 10;
+/**
+ * And the most passed over beside them: cameras a person suggested that staff haven't approved. They may
+ * have ten waiting at once, which would be a whole probe.
+ */
+export const PASSED_OVER = 50;
 
 /**
  * What one kind's probe found: the instant of its first standing row; or, when the probe ran out on
@@ -123,11 +128,15 @@ async function probe<T>(
   rows: AsyncIterable<T>,
   at: (row: T) => number,
   stands: (row: T) => boolean,
+  passOver: (row: T) => boolean = () => false,
 ): Promise<Probe> {
   let read = 0;
+  let passed = 0;
   for await (const row of rows) {
     if (stands(row)) return { first: at(row) };
-    if (++read >= FIRST_PROBE) return { unseenFrom: at(row) };
+    if (passOver(row)) {
+      if (++passed >= PASSED_OVER) return { unseenFrom: at(row) };
+    } else if (++read >= FIRST_PROBE) return { unseenFrom: at(row) };
   }
   return null;
 }
@@ -195,6 +204,7 @@ export async function firstContributionAt(
         .withIndex('by_requester_created', (q) => q.eq('requesterId', userId)),
       (r) => r.createdAt,
       contributionStands.corpusRequest,
+      (r) => r.kind === 'suggest_camera',
     ),
   };
   let earliest: number | null = null;
