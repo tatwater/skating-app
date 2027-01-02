@@ -229,7 +229,7 @@ export const TERMS_SHA256: string = ledgerHash(TERMS_HASHES, TERMS.version);
  * step says it above the terms, newest first (`termsChangesSince`). Every version has one but the
  * first, which nobody can have accepted anything before. `terms.test.ts` fails when a new version has
  * none. To write one: say what matters most to a skater in the change, in plain words that are true of
- * the terms' own text, starting small (it follows "What's new:") and ending in a period. Nothing here
+ * the terms' own text, starting small (it can follow "What's new:") and ending in a period. Nothing here
  * is part of the terms, so a line can be corrected without a new version.
  */
 export const TERMS_CHANGES: Readonly<Record<string, string>> = {
@@ -237,7 +237,8 @@ export const TERMS_CHANGES: Readonly<Record<string, string>> = {
     'as far as the law allows, nobody who runs Gli or posts on it is liable for any injury or loss, even from their own negligence, and a launch on the map isn’t permission to use it.',
   '2026-12-21':
     'as far as the law allows, the companies whose services Gli uses, like maps and weather, aren’t liable for any injury or loss, and they give no warranty.',
-  '2027-01-01': 'lake camera video comes from YouTube, so YouTube’s terms apply too.',
+  '2027-01-01':
+    'lake camera video comes from YouTube, so by using Gli you also agree to YouTube’s terms.',
 };
 
 /**

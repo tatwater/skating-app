@@ -25,6 +25,7 @@ import { OwnerCard } from './asks/OwnerCard';
 import { CamsPane } from './CamsPane';
 import { camera, changed, HOUR, LAST, LIVE, MANY, OFF, OLD, OUTLINE, STILL } from './camFixtures';
 import { CAMS_CLOSED, camsEdit } from './camsNav';
+import { playerIsClear, withoutYouTube } from './playerStories';
 import { agedCams, type LakeCamView } from './useLakeCams';
 import { openCams } from './useOpenCams';
 
@@ -37,6 +38,7 @@ const meta = {
   title: 'Skater/Lake with cams',
   globals: { surface: 'skater' },
   parameters: { layout: 'fullscreen' },
+  beforeEach: withoutYouTube,
 } satisfies Meta;
 
 export default meta;
@@ -82,6 +84,7 @@ const signedIn = () => ({
 function Lake({ cams, at = '', mode }: { cams: readonly LakeCamView[]; at?: string; mode: Mode }) {
   const phone = useIsPhone();
   const [search, setSearch] = useState(at);
+  const [large, setLarge] = useState(false);
   const [float, setFloat] = useState<HTMLElement | null>(null);
   const params = new URLSearchParams(search);
   const open = params.get('act') === 'cams';
@@ -123,6 +126,8 @@ function Lake({ cams, at = '', mode }: { cams: readonly LakeCamView[]; at?: stri
       lakeName="Mascoma Lake"
       polygon={OUTLINE}
       nav={nav}
+      large={large}
+      onLarge={setLarge}
       asked={last.current}
       onClose={close}
     />
@@ -308,7 +313,108 @@ export const PhoneSheet: Story = {
       }
     });
     const picture = within(canvasElement.ownerDocument.body).getByRole('img', { name: /Shaker/ });
-    await expect(picture.getBoundingClientRect().top).toBeLessThan(600);
+    await waitFor(() => expect(picture.getBoundingClientRect().top).toBeLessThan(600));
+  },
+};
+
+/** On a phone the player starts where the sheet rests, big enough for YouTube's rules and all but clear of the edge. */
+export const LiveOnAPhone: Story = {
+  ...lakeStory(SEVERAL, `act=cams&cam=${LIVE._id}`),
+  tags: ['!dev'],
+  play: async () => {
+    await phoneScreen(390, 844);
+    useChromeStore.setState({ phoneDrawerSnap: 'half' });
+    const player = await waitFor(() => must(document.querySelector('iframe')));
+    await waitFor(() => {
+      const box = player.getBoundingClientRect();
+      expect(box.width).toBeGreaterThanOrEqual(200);
+      expect(box.height).toBeGreaterThanOrEqual(200);
+      const shown = Math.min(box.bottom, window.innerHeight) - Math.max(box.top, 0);
+      expect(shown / box.height).toBeGreaterThan(0.5);
+    });
+  },
+};
+
+/**
+ * Every kind of camera full screen, at a phone's width, on its side, and a desktop's: nothing runs off, each
+ * control is a finger's size on a phone, and the player is big enough and clear of ours, the menu open or not.
+ */
+export const FullScreenAtEverySize: Story = {
+  ...lakeStory(SEVERAL, `act=cams&cam=${STILL._id}`),
+  tags: ['!dev'],
+  play: async () => {
+    const page = within(document.body);
+    useChromeStore.setState({ phoneDrawerSnap: 'half' });
+    await phoneScreen(390, 844);
+    await userEvent.click(await page.findByRole('button', { name: 'Full screen' }));
+    for (const [width, height] of [
+      [390, 844],
+      [320, 568],
+      [375, 548],
+      [667, 375],
+      [568, 320],
+      [360, 340],
+      [1440, 900],
+    ] as const) {
+      await phoneScreen(width, height);
+      // Turned on its side, or a wider window: the same camera, still full screen.
+      const large = await page.findByRole('dialog');
+      await settled(large);
+      const fits = async () => {
+        for (const part of large.querySelectorAll('button, a, h2, p')) {
+          const box = part.getBoundingClientRect();
+          await expect(box.left, part.textContent ?? '').toBeGreaterThanOrEqual(0);
+          await expect(box.right, part.textContent ?? '').toBeLessThanOrEqual(width);
+          if (width < 768 && part.matches('button, a'))
+            await expect(box.height).toBeGreaterThanOrEqual(43.5);
+        }
+      };
+      for (const _ of SEVERAL) {
+        await fits();
+        const words = large.querySelector('[data-slot="dialog-title"]');
+        if (words?.textContent === 'Sunset Cam') {
+          const player = await waitFor(() => must(large.querySelector('iframe')));
+          const clear = () => playerIsClear(player);
+          await waitFor(clear);
+          const count = within(large).getByRole('button', { name: /Choose a camera/ });
+          await userEvent.click(count);
+          await fits();
+          // The list stops where the words start, and there's some of it to see.
+          const list = within(large).getByRole('list').getBoundingClientRect();
+          const words = must(large.querySelector('p')).getBoundingClientRect();
+          await expect(list.bottom).toBeLessThanOrEqual(words.top + 0.5);
+          await expect(list.height).toBeGreaterThanOrEqual(100);
+          await expect(large.querySelector('iframe')).toBe(player);
+          await waitFor(clear);
+          await userEvent.click(count);
+        }
+        await userEvent.click(within(large).getByRole('button', { name: 'Next camera' }));
+      }
+    }
+    // By the keys: on to the next, its menu closed before the full screen, and back where it was opened from.
+    const large = page.getByRole('dialog');
+    await userEvent.keyboard('{ArrowRight}');
+    await expect(large).toHaveAccessibleName('Sunset Cam');
+    await userEvent.click(within(large).getByRole('button', { name: /Choose a camera/ }));
+    await userEvent.keyboard('{Escape}');
+    await expect(within(large).queryByRole('list')).toBeNull();
+    await expect(large).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(page.queryByRole('dialog')).toBeNull());
+    await expect(page.getByRole('heading', { name: 'Sunset Cam' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Full screen' })).toHaveFocus();
+  },
+};
+
+/** On its side a phone's sheet is short: the player is no taller than it has to be, and starts once it's in view. */
+export const LiveOnAPhoneOnItsSide: Story = {
+  ...lakeStory(SEVERAL, `act=cams&cam=${LIVE._id}`),
+  tags: ['!dev'],
+  play: async () => {
+    await phoneScreen(667, 375);
+    useChromeStore.setState({ phoneDrawerSnap: 'full' });
+    const player = await waitFor(() => must(document.querySelector('iframe')));
+    await expect(player.getBoundingClientRect().height).toBeCloseTo(200, 0);
   },
 };
 
@@ -335,6 +441,7 @@ export const FormBesideTheCamera: Story = {
   play: async ({ canvasElement }) => {
     await phoneScreen(1440, 900);
     const page = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await page.findByRole('button', { name: 'Something’s wrong' }));
     await userEvent.click(await page.findByRole('button', { name: 'It’s my camera' }));
     const form = await theForm();
     const send = within(form).getByRole('button', { name: 'Ask us to take it down' });
@@ -345,6 +452,8 @@ export const FormBesideTheCamera: Story = {
     const large = await page.findByRole('dialog', { name: 'Shaker Landing' });
     await settled(large);
     await waitFor(() => onTop(within(large).getByRole('img')));
+    // Wherever the focus is, even on nothing.
+    (document.activeElement as HTMLElement).blur();
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(page.queryByRole('dialog', { name: 'Shaker Landing' })).toBeNull());
     await expect(form).toBeVisible();
@@ -381,15 +490,18 @@ export const FormOnAPhone: Story = {
     await phoneScreen(390, 844);
     useChromeStore.setState({ phoneDrawerSnap: 'half' });
     const page = within(canvasElement.ownerDocument.body);
-    const ask = await page.findByRole('button', { name: 'It’s my camera' });
+    const ask = await page.findByRole('button', { name: 'Something’s wrong' });
     ask.scrollIntoView({ block: 'nearest' });
     await userEvent.click(ask);
+    await userEvent.click(await page.findByRole('button', { name: 'It’s my camera' }));
     const form = await theForm();
     await expect(page.queryByRole('region', { name: 'Lake cams' })).toBeNull();
     await waitFor(() =>
       onTop(within(form).getByRole('button', { name: 'Ask us to take it down' })),
     );
     await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(page.getByRole('button', { name: 'It’s my camera' })).toHaveFocus());
+    await waitFor(() =>
+      expect(page.getByRole('button', { name: 'Something’s wrong' })).toHaveFocus(),
+    );
   },
 };

@@ -125,6 +125,22 @@ describe('termsChangeNote', () => {
     });
   });
 
+  it('is in the founder’s words (D753)', () => {
+    const { changed, whatsNew, whatsNewList } = ONBOARDING_COPY.terms;
+    expect(changed).toBe('The terms have changed since you agreed to them.');
+    expect(whatsNew).toBe('What’s new:');
+    expect(whatsNewList).toBe('The main changes:');
+    // By version, so the next one adds its own line and leaves these.
+    expect(TERMS_CHANGES).toMatchObject({
+      '2026-12-13':
+        'as far as the law allows, nobody who runs Gli or posts on it is liable for any injury or loss, even from their own negligence, and a launch on the map isn’t permission to use it.',
+      '2026-12-21':
+        'as far as the law allows, the companies whose services Gli uses, like maps and weather, aren’t liable for any injury or loss, and they give no warranty.',
+      '2027-01-01':
+        'lake camera video comes from YouTube, so by using Gli you also agree to YouTube’s terms.',
+    });
+  });
+
   it('lists what changed for somebody who skipped versions, newest first', () => {
     const note = termsChangeNote({ displayName: 'Kate Donovan', termsVersion: versions[0] });
     expect(note?.whatsNew).toBe(ONBOARDING_COPY.terms.whatsNewList);

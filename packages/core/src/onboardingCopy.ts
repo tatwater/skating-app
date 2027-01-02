@@ -79,8 +79,8 @@ export const ONBOARDING_COPY = {
      */
     changed: 'The terms have changed since you agreed to them.',
     whatsNew: 'What’s new:',
-    /** Draft: with the founder, who may want "The main changes:" here. */
-    whatsNewList: 'What’s new:',
+    /** Not "What's new:", since each version's line leaves its smaller changes out. */
+    whatsNewList: 'The main changes:',
     /** Appended to the meta line's version once the end has been on screen. */
     readToEnd: 'Read to the end',
     openFullScreen: 'Open in full-screen',

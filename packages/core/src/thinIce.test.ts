@@ -23,6 +23,7 @@ import {
   audienceFor,
   promiseIn,
   promiseNudge,
+  THIN_ICE_COMPANY_LABELS,
   THIN_ICE_LINE,
   THIN_ICE_LINKS,
   THIN_ICE_NOT_ALL_CLEAR,
@@ -34,6 +35,7 @@ import {
   thinFigureIn,
   thinFigureNudge,
   thinFound,
+  thinIceAsks,
   thinIceContextFor,
   thinIceContextLine,
   thinIceLead,
@@ -516,6 +518,7 @@ describe('the words', () => {
     THIN_ICE_NOT_ALL_CLEAR,
     ...THIN_ICE_POINTS.flatMap((p) => [p.heading, p.body]),
     ...Object.values(THIN_ICE_QUESTIONS),
+    ...Object.values(thinIceAsks('secondhand').questions),
     thinIceLead({ underTwo: true, throughout: true, found: '1.5″' }),
   ];
   it('never call ice safe or ready, or show a decision number (D3)', () => {
@@ -526,6 +529,20 @@ describe('the words', () => {
   it('say that no warning isn’t an all-clear, and link out over https', () => {
     expect(THIN_ICE_NOT_ALL_CLEAR).toContain('without this warning');
     for (const l of THIN_ICE_LINKS) expect(l.url).toMatch(/^https:\/\//);
+  });
+});
+
+describe('thinIceAsks', () => {
+  it('asks somebody who was told of it about whoever was out there, and everyone else about them', () => {
+    const told = thinIceAsks('secondhand');
+    for (const words of [...Object.values(told.questions), ...Object.values(told.companies)])
+      if (words !== told.questions.audienceMoved)
+        expect(words).not.toMatch(/\byou\b(?! know)|\bmy\b/i);
+    for (const from of [undefined, 'on_ice', 'shore'] as const)
+      expect(thinIceAsks(from)).toEqual({
+        questions: THIN_ICE_QUESTIONS,
+        companies: THIN_ICE_COMPANY_LABELS,
+      });
   });
 });
 

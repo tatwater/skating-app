@@ -125,6 +125,19 @@ describe('a ticket from a camera’s owner', () => {
     expect(within(pane()).queryByRole('button', { name: 'Pick another' })).toBeNull();
   });
 
+  it.each([
+    ['a ticket', OWNER_IN_APP],
+    ['a flag', HOME_FLAG],
+  ])('asks YouTube for nothing as %s opens, until somebody presses play', (_, item) => {
+    const servedAt = Date.now();
+    const shows = { as: 'video', videoId: 'aaaaaaaaaaa', confirmedAt: servedAt };
+    h.answers['lakeCamsStaff:get'] = () => ({ ...MOREY_CAM, shows, servedAt });
+    mount(item);
+    expect(pane().querySelector('iframe')).toBeNull();
+    press('Watch live');
+    expect(pane().querySelector('iframe')).not.toBeNull();
+  });
+
   it('taken down, starts the answer that checks it’s theirs, and sends nothing', async () => {
     const view = mount(OWNER_IN_APP);
     await takeDown(/Take it down/, MOREY_DOWN, view);

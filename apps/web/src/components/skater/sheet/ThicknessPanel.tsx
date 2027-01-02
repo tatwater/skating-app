@@ -5,12 +5,18 @@ import {
   describeWhere,
   hasUnreadThickness,
   heldChoices,
+  heldStays,
   heldTheirs,
   type LakeAxis,
   lakeAxis,
   type ObservedFrom,
   onlyHeld,
+  onlyPlaced,
+  onlySaysFirst,
+  PLACED_UNSAID_POST,
+  placedUnsaid,
   RANGE_BACKWARD,
+  type ReportSheetState,
   rangeBackward,
   readingFigure,
   readingLabel,
@@ -19,6 +25,8 @@ import {
   scopeChoices,
   sectionSummary,
   selectedValues,
+  spotSaysFirst,
+  spotUnsaidWords,
   THICKNESS_BAND_HINT,
   THICKNESS_BAND_LABELS,
   THICKNESS_BANDS,
@@ -86,9 +94,13 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   );
   const [addingKey, setAddingKey] = useState<string | null>(typedAlone ?? null);
   /** The fresh editor was opened as a spot with no figure (*+ A spot that held or didn't*). */
-  const [addingSpot, setAddingSpot] = useState(false);
+  const [addingSpot, setAddingSpot] = useState(
+    () => typedAlone !== undefined && sheet.typedThickness?.[typedAlone]?.mode === 'spot',
+  );
+  /** How the fresh editor is asking, for what's kept of it before there's a reading. */
+  const [asks, setAsks] = useState<Asks | null>(null);
   /** What it asks for is their own measuring, whether or not there's a reading yet to say so. */
-  const [addingMeasures, setAddingMeasures] = useState(true);
+  const addingMeasures = asks === null || measuresBy(asks);
   const [whereFor, setWhereFor] = useState<string | null>(null);
   const scope = sheet.scalars.thicknessScope;
   const adding = addingKey === null ? null : (precise.find((c) => c.key === addingKey) ?? null);
@@ -111,22 +123,48 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   const addingRef = useRef<HTMLDivElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const phone = useCoarsePointer();
-  /** They asked for another with one still to put right, and are told that's why there isn't one. */
+  /** They asked for another with one still to put right or to answer, and are told that's why there isn't one. */
   const [firstThis, setFirstThis] = useState(false);
   const addingTyped = addingKey === null ? undefined : sheet.typedThickness?.[addingKey];
   const addingUnread =
     addingTyped !== undefined && thicknessBoxesUnread(addingTyped.mode, addingTyped);
-  if (firstThis && !addingUnread) setFirstThis(false);
+  /** Its place is given and nothing else is: whether it held, or how thick it was, is still to say (D748). */
+  const addingUnsaid = addingKey !== null && placedUnsaid(sheet) === addingKey;
+  if (firstThis && !addingUnread && !addingUnsaid) setFirstThis(false);
+  const opens = spotSaysFirst(from);
+  /** Nothing is said in it past what the button that opened it says. */
+  const addingBlank =
+    addingKey !== null && (adding === null || (addingSpot && onlySaysFirst(from, adding.value)));
   const add = (spot: boolean) => {
     const unread = unreadThickness(addingRef.current);
     if (unread !== null) {
       setFirstThis(true);
       return unread.focus();
     }
-    if (addingKey !== null && adding === null) {
-      if (spot === addingSpot) return;
+    if (addingBlank) {
+      if (spot === addingSpot) {
+        if (!addingUnsaid) return;
+        setFirstThis(true);
+        return toFinish(addingRef.current)?.focus();
+      }
       // What waits in it goes along: under *No number* it goes on waiting, and as a number it's back.
       const waiting = sheet.typedThickness?.[addingKey];
+      if (spot && opens !== null) {
+        // As it opens with nothing else open: the button has said that it didn't hold.
+        const behind = waiting && { ...waiting, mode: 'spot' as const, method: opens.method };
+        keepTyped(addingKey, behind && holdsSomething(behind) ? behind : undefined);
+        dispatch({
+          type: 'select',
+          field: 'thickness',
+          key: addingKey,
+          value: { ...opens, ...(pendingWhere !== undefined ? { where: pendingWhere } : {}) },
+        });
+        return setAddingSpot(true);
+      }
+      if (adding !== null) {
+        setPendingWhere(undefined);
+        dispatch({ type: 'deselect', field: 'thickness', key: addingKey });
+      }
       if (waiting !== undefined) {
         keepTyped(addingKey, { ...waiting, mode: spot ? 'spot' : 'single' });
         const figure = spot
@@ -140,7 +178,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
             value: {
               method: waiting.method === 'poke' ? 'estimated' : waiting.method,
               ...figure,
-              ...(pendingWhere !== undefined ? { where: pendingWhere } : {}),
+              ...(adding === null && pendingWhere !== undefined ? { where: pendingWhere } : {}),
             },
           });
       }
@@ -151,6 +189,8 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
     setPendingWhere(undefined);
     setAddingSpot(spot);
     setAddingKey(`reading:${n}`);
+    if (spot && opens !== null)
+      dispatch({ type: 'select', field: 'thickness', key: `reading:${n}`, value: opens });
     // Its box is next, so what they type goes in it. A phone's keyboard comes up for a tap on the box.
     if (!spot && !phone)
       requestAnimationFrame(() => addingRef.current?.querySelector('input')?.focus());
@@ -261,7 +301,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
       gap={gaps.has('thickness')}
       // Not while it's open: they may be half way through typing it.
       unfinished={
-        sheet.collapsed.thickness && hasUnreadThickness(sheet) ? UNREAD_FOLDED : undefined
+        sheet.collapsed.thickness && thicknessHolds(sheet) !== null ? UNREAD_FOLDED : undefined
       }
     >
       <div className="flex flex-wrap gap-1.5">
@@ -279,8 +319,8 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
             ? { tier: 'solid' as const }
             : {})}
           onClick={() => {
-            // A blank editor goes with it: nothing was said in it.
-            if (adding === null) closeAdding();
+            // A blank editor goes with it: nothing was said in it. One with a place was about to say something.
+            if (adding === null && !addingUnsaid) closeAdding();
             dispatch({ type: 'selectThicknessBand', band: null, didntCheck: true });
           }}
         />
@@ -330,6 +370,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
             key={chip.key}
             // Where *Post* goes when this is what it can't take (`firstGap`).
             {...(readingFigure(r) === null ? { 'data-to-fix': '' } : {})}
+            {...(onlyPlaced(r) ? { 'data-unsaid': '' } : {})}
             className="flex flex-col gap-2 rounded-[2px] border border-border bg-background p-2.5"
           >
             <ReadingEditor
@@ -355,6 +396,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
       {addingKey !== null && (adding === null || saidFrom(from, adding.value)) ? (
         <div
           ref={addingRef}
+          {...(addingUnsaid ? { 'data-unsaid': '' } : {})}
           className="flex flex-col gap-2 rounded-[2px] border border-border bg-background p-2.5"
         >
           <ReadingEditor
@@ -387,16 +429,21 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
               closeAdding();
               afterRemoval();
             }}
-            onMeasures={setAddingMeasures}
+            onAsks={setAsks}
             fresh
           />
           {placeOf(addingKey, freshReading, (where) => {
             if (adding) setWhere(addingKey, where);
             else {
               setPendingWhere(where);
-              const { where: _was, ...typed } = sheet.typedThickness?.[addingKey] ?? {};
-              if ('mode' in typed)
-                keepTyped(addingKey, { ...typed, ...(where !== undefined ? { where } : {}) });
+              const { where: _was, ...typed } = sheet.typedThickness?.[addingKey] ?? {
+                ...(asks ?? { mode: addingSpot ? 'spot' : 'single', method: freshReading.method }),
+                ...NOTHING_TYPED,
+                units,
+              };
+              // A place is the start of an answer, so it's kept with the sheet like what's typed.
+              if (where !== undefined) keepTyped(addingKey, { ...typed, where });
+              else keepTyped(addingKey, holdsSomething(typed) ? typed : undefined);
             }
           })}
         </div>
@@ -424,7 +471,9 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
         ) : null}
       </div>
       <div aria-live="polite" className="empty:hidden">
-        {firstThis ? <SheetHint>{FIRST_THIS_ONE}</SheetHint> : null}
+        {firstThis ? (
+          <SheetHint>{addingUnread ? FIRST_THIS_ONE : FINISH_THIS_ONE}</SheetHint>
+        ) : null}
       </div>
       <ThinIceQuestions sheet={sheet} dispatch={dispatch} />
     </SheetPanel>
@@ -436,6 +485,20 @@ export const SPOT_PLACE_HINT = 'Say where it was too, so people know which spot 
 export const SPOT_MODE = 'No number';
 /** Said when they ask for another while the open one has something in it nobody can read. */
 export const FIRST_THIS_ONE = 'Fix or clear the one above first, then you can add another.';
+
+/** Said then while the open one has its place and nothing else. */
+export const FINISH_THIS_ONE = 'Finish or remove the one above first, then you can add another.';
+
+/** How an editor is asking: what goes with the boxes, whether or not anything is in them. */
+type Asks = Pick<TypedThickness, 'mode' | 'method'>;
+/** Is that for a thickness they measured themselves? */
+const measuresBy = ({ mode, method }: Asks) =>
+  mode === 'poke' || (mode !== 'spot' && method !== 'told');
+
+const NOTHING_TYPED = { value: '', min: '', max: '', pokes: '' };
+/** Text nobody could read, or a number out of sight: what the boxes are kept for with no place. */
+const holdsSomething = (typed: TypedThickness) =>
+  thicknessBoxesUnread(typed.mode, typed, typed.units) || thicknessWaiting(typed);
 
 /** What goes with a reading that's removed, each thing only where there is one. */
 export function readingGoes(
@@ -500,7 +563,7 @@ function ReadingEditor({
   onTyped,
   onChange,
   onEmpty,
-  onMeasures,
+  onAsks,
   onRemove,
   fresh = false,
   spot = false,
@@ -515,8 +578,8 @@ function ReadingEditor({
   onChange: (next: ThicknessReadingInput) => void;
   /** A fresh reading with nothing left in it. */
   onEmpty?: () => void;
-  /** Whether it's asking for a thickness they measured: not under *No number*, nor of someone else's. */
-  onMeasures?: (measures: boolean) => void;
+  /** How it's asking, as it opens and each time that changes. */
+  onAsks?: (asks: Asks) => void;
   onRemove: () => void;
   fresh?: boolean;
   /** Open as a spot with no figure. */
@@ -550,8 +613,7 @@ function ReadingEditor({
   );
   const [supportable, setSupportable] = useState(reading.supportable);
 
-  const measures = mode === 'poke' || (mode !== 'spot' && method !== 'told');
-  useEffect(() => onMeasures?.(measures), [measures, onMeasures]);
+  useEffect(() => onAsks?.({ mode, method }), [mode, method, onAsks]);
 
   // What the boxes opened on, exactly: a change to the rest of the reading must not round it.
   const [opened] = useState(reading);
@@ -583,10 +645,12 @@ function ReadingEditor({
       m !== 'spot' && (figure !== undefined || (meth === 'poke' && count !== undefined));
     // After the reading, which a fresh one's text takes the chip off.
     const typedNow = { mode: m, method: number, ...boxes, pokes: over.pokes ?? pokes, units };
-    const sayTyped = () => onTyped(unread || thicknessWaiting(typedNow) ? typedNow : undefined);
     if (fresh && !hasFigure && word === undefined) {
       onEmpty?.();
-      return sayTyped();
+      // Its place alone is kept too: it has still to say what was there (D748).
+      return onTyped(
+        holdsSomething(typedNow) || reading.where !== undefined ? typedNow : undefined,
+      );
     }
     const next: ThicknessReadingInput = {
       method: hasFigure || word === undefined || meth === 'told' ? meth : 'estimated',
@@ -599,7 +663,7 @@ function ReadingEditor({
       ...(reading.note !== undefined ? { note: reading.note } : {}),
     };
     onChange(next);
-    sayTyped();
+    onTyped(holdsSomething(typedNow) ? typedNow : undefined);
   };
   /** The other way of entering it, taking what's typed along. A spot has no box, so nothing to take. */
   const moveTo = (m: ThicknessMode) => {
@@ -612,14 +676,15 @@ function ReadingEditor({
     build({ mode: m, ...boxes });
   };
 
+  const saidBy = mode === 'poke' ? 'poke' : method;
   const waits = thicknessWaitingWords({ mode, method, value, min, max, pokes, units });
   // As *Remove track* does: it asks first, unless there's nothing in it to lose.
   const container = useSheetContainer();
   const [asking, setAsking] = useState(false);
-  const goes = readingGoes(reading, typed !== undefined, units);
+  const goes = readingGoes(reading, typed !== undefined && holdsSomething(typed), units);
 
   return (
-    <div className="flex flex-col gap-2">
+    <div data-slot="reading" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         {MODES.filter((m) => m !== 'spot' || mode === m || addSpotWords(from) !== null).map((m) => (
           <SheetChip
@@ -737,19 +802,20 @@ function ReadingEditor({
       ) : null}
       <HeldChips
         held={supportable}
-        theirs={heldTheirs(from, mode !== 'poke' && method === 'told' ? 'told' : undefined)}
-        choices={heldChoices(from, {
-          supportable,
-          ...(mode !== 'poke' && method === 'told' ? { method: 'told' } : {}),
-        })}
-        required={mode === 'spot'}
+        theirs={heldTheirs(from, saidBy)}
+        choices={heldChoices(from, { supportable, method: saidBy })}
+        required={mode === 'spot' && heldStays(from, { method: saidBy })}
         onChange={(next) => {
           setSupportable(next);
           build({ supportable: next });
         }}
       />
-      {mode === 'spot' && reading.where === undefined ? (
+      {mode !== 'spot' ? null : reading.where === undefined ? (
         <SheetHint>{SPOT_PLACE_HINT}</SheetHint>
+      ) : supportable === undefined ? (
+        <p className="m-0 text-assist leading-body text-warn [text-wrap:pretty]">
+          {spotUnsaidWords(from, saidBy)}
+        </p>
       ) : null}
     </div>
   );
@@ -759,12 +825,37 @@ function ReadingEditor({
 export const UNREAD_THICKNESS_POST =
   'One of your thicknesses needs another look. Fix it or clear it, then try again.';
 
-/** The folded section's line while one of its boxes holds something unread. */
+/** What holds *Post* in this sheet's thickness, as it's said; `null` for nothing. */
+export const thicknessHolds = (sheet: ReportSheetState): string | null =>
+  hasUnreadThickness(sheet)
+    ? UNREAD_THICKNESS_POST
+    : placedUnsaid(sheet) !== null
+      ? PLACED_UNSAID_POST
+      : null;
+
+/** The folded section's line while something in it holds *Post*. */
 const UNREAD_FOLDED = 'One to fix';
 
 /** The first thickness box in there holding something that isn't a thickness, to go back to. */
 export function unreadThickness(within: ParentNode | null): HTMLInputElement | null {
   return within?.querySelector<HTMLInputElement>('[data-unread-thickness]') ?? null;
+}
+
+/** Where *Post* goes when it's held here: that box, or the answer a reading with only its place still needs. */
+export function toFinish(within: ParentNode | null): HTMLElement | null {
+  const unread = unreadThickness(within);
+  if (unread !== null) return unread;
+  const card =
+    within instanceof Element && within.matches('[data-unsaid]')
+      ? within
+      : within?.querySelector('[data-unsaid]');
+  // The reading's own, never the place's under it: that one has been given.
+  const reading = card?.querySelector('[data-slot="reading"]');
+  return (
+    reading?.querySelector<HTMLElement>('input, [data-slot="held"] button') ??
+    reading?.querySelector<HTMLElement>('button') ??
+    null
+  );
 }
 
 /**

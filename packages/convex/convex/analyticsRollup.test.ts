@@ -23,10 +23,15 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { POINT_WORK_LINKS } from './analyticsRollup';
+import { inMidwinter } from './clock.testing';
 import { syncInboxSource, ticketSource } from './lib/inboxItems';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
+
+// Seeded from the clock, then counted by the day.
+beforeEach(inMidwinter);
+
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 

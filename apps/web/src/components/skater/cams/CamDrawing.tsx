@@ -3,6 +3,7 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import { useMemo } from 'react';
 import { CamMark } from '@/components/kit/map-marks';
 import { camDrawing, DRAWING } from './camGeometry';
+import { offWord } from './camWords';
 import type { LakeCamView } from './useLakeCams';
 
 export type LakeOutline = Polygon | MultiPolygon;
@@ -32,7 +33,7 @@ export function CamDrawing({
     [outline, lng, lat],
   );
   const { mark, reach } = SCALE[size];
-  const off = cam.shows.as === 'off';
+  const off = cam.shows.as === 'off' && offWord(cam.shows) === 'Off';
   const at = drawing && pin ? drawing.projection.toXY([pin.lng, pin.lat]) : null;
   return (
     <svg

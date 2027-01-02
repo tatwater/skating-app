@@ -5,15 +5,16 @@
  * `groupShareSend.send` (Node, for the map's rasterizer).
  */
 
-import { GROUP_SHARE_FAILED_WHYS, POST_MAX_REPORTS, thinIceOf } from '@skating/core';
+import { GROUP_SHARE_FAILED_WHYS, POST_MAX_REPORTS } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import {
   internalMutation,
   internalQuery,
   type MutationCtx,
   mutation,
+  type QueryCtx,
   query,
 } from './_generated/server';
 import { getCurrentProfile, requireContributor } from './lib/auth';
@@ -29,12 +30,14 @@ import {
   MAP_DELETE_LOUD_AFTER,
   mapDeleteDelayMs,
   outlineOf,
+  postMarks,
   postReports,
   releaseShare,
   type ShareOffer,
   type ShareStart,
   type ShareView,
   shareOfferFor,
+  shareThinIce,
   shareViewOf,
   startShare,
   watchShare,
@@ -123,7 +126,7 @@ export const forPost = query({
     share: ShareView | null;
     offer: ShareOffer | null;
     lakes: number;
-    /** The email carries the thin-ice warning for one of its reports (D502), so the author is told it does. */
+    /** The email carries the thin-ice warning for one of its reports (D502, D718), so the author is told it does. */
     thinIce: boolean;
   } | null> => {
     const profile = await getCurrentProfile(ctx);
@@ -144,10 +147,22 @@ export const forPost = query({
       share,
       offer,
       lakes: new Set(reports.map((r) => r.waterBodyId)).size,
-      thinIce: reports.some((r) => thinIceOf(r.iceThickness) !== null),
+      thinIce: await anyThinIce(ctx, reports, profile),
     };
   },
 });
+
+/** Would the email warn of thin ice for any of these, as its claim would tell it now? */
+async function anyThinIce(
+  ctx: QueryCtx,
+  reports: readonly Doc<'reports'>[],
+  author: Doc<'profiles'>,
+): Promise<boolean> {
+  const marks = postMarks();
+  for (const report of reports)
+    if ((await shareThinIce(ctx, report, author, marks)).warning !== null) return true;
+  return false;
+}
 
 /** **The sheet's offer** (the New Report sheet's checkbox): the groups the lakes chosen go to. */
 export const sheetOffer = query({

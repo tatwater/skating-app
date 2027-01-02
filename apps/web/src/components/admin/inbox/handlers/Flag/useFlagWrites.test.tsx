@@ -90,6 +90,18 @@ describe('the write path', () => {
     );
   });
 
+  test('a takedown with more flags than close with it says they are closing, and counts none', async () => {
+    const { write, announce } = setup(
+      SAFETY_ITEM,
+      async () => ({ ...LANDED, flagsClosed: 0, flagsClosing: true }) as never,
+    );
+    await write({ kind: 'takeDown', status: 'hidden', reason: 'why' });
+    expect(announce).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Hidden', description: 'The flags on it are closing now' }),
+      expect.any(Function),
+    );
+  });
+
   test('a write that says it can’t be undone now offers no Undo', async () => {
     const { write, announce } = setup(
       SAFETY_ITEM,

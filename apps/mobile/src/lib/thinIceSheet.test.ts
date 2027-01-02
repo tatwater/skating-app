@@ -1,6 +1,7 @@
 import {
   ACCIDENT_QUESTIONS,
   emptySheet,
+  heldStays,
   inchesToCm,
   isValidThicknessReading,
   type ReportSheetState,
@@ -8,9 +9,11 @@ import {
   type Suitability,
   selectedValues,
   sheetReducer,
+  spotSaysFirst,
   type ThicknessReadingInput,
   toReportInput,
 } from '@skating/core';
+import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import { dismissNudge, isNudgeDismissed, subscribeNudges } from './dismissedNudges';
 import {
@@ -30,9 +33,12 @@ import {
   openDraft,
   pickedBand,
   type ReadingDraft,
+  type ReadingMode,
   readingFromDraft as readDraft,
   readingDraftOf,
   readingModeOf,
+  readingToKeep,
+  saysMore,
   saysSomething,
   tapCompany,
   tapGear,
@@ -386,6 +392,63 @@ describe('a reading being typed', () => {
     keepUnread('r1:reading:1', typed);
     forgetUnread('r1:reading:1');
     expect(openDraft('r1:reading:1', reading, 'us').value).toBe('');
+  });
+});
+
+describe('a spot with its place given (D748)', () => {
+  const where = { sector: 'N' as const };
+  const spot: ReadingDraft = readingDraftOf({ method: 'estimated' }, 'us', 'spot');
+
+  it('is kept with nothing else said, and Post asks for the rest', () => {
+    const kept = readingToKeep(spot, { method: 'measured', where }, true);
+    expect(kept).toEqual({ method: 'estimated', where });
+    expect(isValidThicknessReading(kept as ThicknessReadingInput)).toBe(false);
+    expect(readingToKeep(spot, { method: 'measured' }, true)).toBeNull();
+    // One that's on the sheet already is never taken off it by an emptied box.
+    expect(readingToKeep(spot, { method: 'measured' }, false)).toEqual({ method: 'estimated' });
+  });
+
+  it('has nothing left once its place is taken back, unless it says something or has text to put right', () => {
+    const id = 'r1:reading:9';
+    expect(saysMore(id, { method: 'measured', where })).toBe(false);
+    expect(saysMore(id, { method: 'estimated', supportable: false, where })).toBe(true);
+    keepUnread(id, { ...readingDraftOf({ method: 'measured' }, 'us'), value: '3 or so' });
+    expect(saysMore(id, { method: 'measured', where })).toBe(true);
+    forgetUnread(id);
+  });
+
+  it('never goes without a word, whatever is pressed', () => {
+    const presses = fc.oneof(
+      fc.record({ mode: fc.constantFrom('single', 'range', 'poke', 'spot') }),
+      fc.record({ held: fc.constantFrom(true, false) }),
+      fc.record({ value: fc.constantFrom('', '3', '3 or so', '2-3') }),
+      fc.record({ min: fc.constantFrom('', '4', '9') }),
+      fc.record({ max: fc.constantFrom('', '6', 'x') }),
+      fc.record({ pokes: fc.constantFrom('', '2') }),
+      fc.record({ method: fc.constantFrom('measured', 'estimated', 'told') }),
+    );
+    fc.assert(
+      fc.property(
+        fc.constantFrom('on_ice' as const, 'secondhand' as const),
+        fc.array(presses, { maxLength: 12 }),
+        (from, all) => {
+          let draft = spot;
+          let reading: ThicknessReadingInput = { ...(spotSaysFirst(from) ?? spot), where };
+          for (const press of all) {
+            if ('mode' in press) draft = draftInMode(draft, press.mode as ReadingMode);
+            else if ('held' in press) {
+              const stays = draft.mode === 'spot' && heldStays(from, { method: draft.method });
+              draft = { ...draft, held: tapHeld(draft.held, press.held, stays) };
+            } else draft = { ...draft, ...press } as ReadingDraft;
+            const kept = readingToKeep(draft, reading, true);
+            expect(kept?.where).toEqual(where);
+            reading = kept as ThicknessReadingInput;
+            // Sent as it stands, or refused at *Post* by name: never left out.
+            if (!saysSomething(reading)) expect(isValidThicknessReading(reading)).toBe(false);
+          }
+        },
+      ),
+    );
   });
 });
 

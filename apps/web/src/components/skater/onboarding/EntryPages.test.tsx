@@ -393,6 +393,18 @@ describe('/terms', () => {
     expect(screen.getByRole('checkbox')).toHaveAttribute('aria-disabled', 'true');
   });
 
+  it('lists the main changes to somebody who skipped versions', () => {
+    const first = Object.keys(TERMS_HASHES).sort()[0] as string;
+    fakes.queries.set('profiles:current', { ...LIVE, termsVersion: first });
+    render(<TermsPage />);
+    const note = screen.getByRole('note');
+    expect(note).toHaveTextContent(
+      /^The terms have changed since you agreed to them\. The main changes:/,
+    );
+    expect(within(note).getAllByRole('listitem')).toHaveLength(Object.keys(TERMS_CHANGES).length);
+    expect(note).not.toHaveTextContent('What’s new');
+  });
+
   it('keeps saying it while their acceptance is on its way', async () => {
     // The profile takes the new version before the call answers: the words above don't jump.
     const user = userEvent.setup();
@@ -421,7 +433,7 @@ describe('/terms', () => {
     render(<TermsPage />);
     expect(screen.getByRole('heading', { name: 'Read the terms' })).toBeInTheDocument();
     expect(screen.queryByText(CHANGED)).toBeNull();
-    expect(screen.queryByText(/What’s new/)).toBeNull();
+    expect(screen.queryByText(/What’s new|The main changes/)).toBeNull();
   });
 
   it('says nothing of a change to a newcomer', () => {

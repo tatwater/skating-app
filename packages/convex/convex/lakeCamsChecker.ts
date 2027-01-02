@@ -16,7 +16,10 @@ import {
   type CronReport,
   type CronReportLine,
   cameraSourceKey,
+  type FetchFailure,
   isBeingChecked,
+  MAX_LIST_PAGES,
+  MAX_SEARCH_PAGES,
   nextVisitAt,
   sharedVisitKey,
 } from '@skating/core';
@@ -29,6 +32,7 @@ import {
   internalMutation,
   internalQuery,
   mutation,
+  type QueryCtx,
 } from './_generated/server';
 import { recordApiCall } from './lib/apiMeter';
 import { requireCapability } from './lib/auth';
@@ -45,20 +49,27 @@ import {
 import {
   allCams,
   checksOf,
+  claimList,
+  claimRetry,
   claimSearch,
+  claimSearchPage,
   claimVisit,
+  keepChannelRead,
   mayVisit,
   searchSoon,
   settleSearch,
   stateOf,
+  YOUTUBE_PROVIDER,
 } from './lib/lakeCams/rows';
-import { cameraSource, lookFailure } from './lib/lakeCams/validators';
+import { cameraAnswer, cameraSource, channelRead, lookFailure } from './lib/lakeCams/validators';
 import {
+  channelVideos,
   heldStream,
+  type LiveStream,
   liveAmong,
   matchStreams,
-  type StreamLook,
   searchLive,
+  type VideoPage,
   YOUTUBE_PAGE,
   type YouTubeCall,
   type YouTubeSource,
@@ -69,9 +80,7 @@ import { causedFetchFailure, StepTally, statusText } from './lib/weatherReport';
 import { standInBaseUrl } from './weather';
 
 const JOB = 'check lake cams';
-/** The units spent on `videos.list`, in `externalApiCalls`. Searches are counted on their channels. */
-export const YOUTUBE_PROVIDER = 'youtube';
-/** Past this a run searches no more channels: its pictures come after. */
+/** Past this a run looks through no more channels: its pictures come after. */
 const SEARCH_RUN_MS = 2 * 60_000;
 
 const ids = v.array(v.id('lakeCams'));
@@ -155,6 +164,12 @@ export const claim = internalMutation({
   },
 });
 
+/** {@link claimRetry}, for a look that failed. */
+export const claimAgain = internalMutation({
+  args: { cameraId: v.id('lakeCams'), now: v.number(), patience: v.number() },
+  handler: (ctx, { cameraId, now, patience }) => claimRetry(ctx, cameraId, now, patience),
+});
+
 const streamOf = (camera: Doc<'lakeCams'> | null): YouTubeSource | null =>
   camera !== null && mayVisit(camera) && camera.source.kind === 'youtube' ? camera.source : null;
 
@@ -227,8 +242,9 @@ export const pictureLooked = internalMutation({
         takenAt: v.optional(v.number()),
         fileId: v.optional(v.id('_storage')),
       }),
-      v.object({ ok: v.literal(false), why: lookFailure }),
+      v.object({ ok: v.literal(false), why: lookFailure, answer: v.optional(cameraAnswer) }),
     ),
+    retried: v.optional(v.object({ answer: v.optional(cameraAnswer) })),
   },
   handler: (ctx, look) => recordPicture(ctx, look),
 });
@@ -252,7 +268,7 @@ const DAY_MS = 86_400_000;
 
 /**
  * What YouTube said of some cameras. Returns the channels a stream ended on, and why each may be
- * searched. `searched`: this is what that channel's search found.
+ * looked through. `channel`: this is what looking through that one found.
  */
 export const streamsLooked = internalMutation({
   args: {
@@ -266,9 +282,9 @@ export const streamsLooked = internalMutation({
       }),
     ),
     now: v.number(),
-    searched: v.optional(v.string()),
+    channel: v.optional(v.string()),
   },
-  handler: async (ctx, { looks, now, searched }) => {
+  handler: async (ctx, { looks, now, channel }) => {
     const unfound = new Map<string, SearchWhy>();
     let turnedOn = 0;
     let turnedOff = 0;
@@ -284,10 +300,9 @@ export const streamsLooked = internalMutation({
         unfound.set(channelId, 'newly_down');
       } else if (!unfound.has(channelId)) unfound.set(channelId, 'schedule');
     }
-    if (searched !== undefined) {
-      const there = (await allCams(ctx)).filter((c) => streamOf(c)?.channelId === searched);
-      const states = await Promise.all(there.map((c) => stateOf(ctx, c._id)));
-      if (states.every((s) => s?.video !== undefined)) await settleSearch(ctx, searched);
+    if (channel !== undefined) {
+      const states = (await camsOn(ctx, channel)).map((c) => c.held);
+      if (states.every(Boolean)) await settleSearch(ctx, channel);
     }
     return {
       unfound: [...unfound].map(([channelId, why]) => ({ channelId, why })),
@@ -315,6 +330,41 @@ async function keepChannelName(
   await ctx.db.patch(row._id, { title: { name, fetchedAt: now } });
 }
 
+/** The cameras we may ask about on a channel, and whether each holds a stream. */
+async function camsOn(ctx: QueryCtx, channelId: string): Promise<ChannelCam[]> {
+  const cams: ChannelCam[] = [];
+  for (const camera of await allCams(ctx)) {
+    const source = streamOf(camera);
+    if (source?.channelId !== channelId) continue;
+    const held = (await stateOf(ctx, camera._id))?.video !== undefined;
+    cams.push({ cameraId: camera._id, source, held });
+  }
+  return cams;
+}
+type ChannelCam = { cameraId: Id<'lakeCams'>; source: YouTubeSource; held: boolean };
+
+/** Leave to read a channel's videos ({@link claimList}), and its cameras. */
+export const claimChannelList = internalMutation({
+  args: { channelId: v.string(), why: searchWhy, now: v.number() },
+  handler: async (ctx, { channelId, why, now }) => {
+    const cams = await camsOn(ctx, channelId);
+    const missing = cams.filter((c) => !c.held).map((c) => c.cameraId);
+    return { may: await claimList(ctx, channelId, why, now, missing), cams };
+  },
+});
+
+/** {@link claimSearchPage}. */
+export const claimAnotherPage = internalMutation({
+  args: { channelId: v.string(), why: searchWhy, now: v.number() },
+  handler: (ctx, { channelId, why, now }) => claimSearchPage(ctx, channelId, why, now),
+});
+
+/** {@link keepChannelRead}. */
+export const channelLooked = internalMutation({
+  args: { channelId: v.string(), of: literals(['list', 'search'] as const), read: channelRead },
+  handler: (ctx, { channelId, of, read }) => keepChannelRead(ctx, channelId, of, read),
+});
+
 /**
  * The next channel to search, of those that want it: the one searched least today that may be. Returns
  * its cameras, or `null` when none may be searched now.
@@ -338,14 +388,7 @@ export const claimNextSearch = internalMutation({
     );
     for (const { channelId, why } of order) {
       if (!(await claimSearch(ctx, channelId, why, now)).go) continue;
-      const cams: { cameraId: Id<'lakeCams'>; source: YouTubeSource; held: boolean }[] = [];
-      for (const camera of await allCams(ctx)) {
-        const source = streamOf(camera);
-        if (source?.channelId !== channelId) continue;
-        const held = (await stateOf(ctx, camera._id))?.video !== undefined;
-        cams.push({ cameraId: camera._id, source, held });
-      }
-      return { channelId, cams };
+      return { channelId, why, cams: await camsOn(ctx, channelId) };
     }
     return null;
   },
@@ -356,14 +399,70 @@ export const countYouTube = internalMutation({
   handler: (ctx, { now }) => recordApiCall(ctx, YOUTUBE_PROVIDER, 1, now),
 });
 
-/** Ask YouTube about videos, counting the unit. A lost count never stops the look. */
-async function askLive(ctx: ActionCtx, call: YouTubeCall, videoIds: readonly string[]) {
+/** Count a unit about to be spent. A lost count never stops the look. */
+async function countUnit(ctx: ActionCtx): Promise<void> {
   try {
     await ctx.runMutation(internal.lakeCamsChecker.countYouTube, { now: Date.now() });
   } catch (err) {
     console.warn('lake cams: a YouTube unit went uncounted', err);
   }
+}
+
+/** Ask YouTube which of these, at most a page, are live. */
+async function askLive(ctx: ActionCtx, call: YouTubeCall, videoIds: readonly string[]) {
+  await countUnit(ctx);
   return liveAmong(call, videoIds);
+}
+
+/** The streams live on a channel, as far as one way of looking through it found. */
+interface ChannelLive {
+  live: LiveStream[];
+  /** What broke it off, where something did. Another that fits may be in what wasn't read. */
+  failure?: FetchFailure;
+  /** Read to its end, not only as far as we go. */
+  whole: boolean;
+}
+
+/**
+ * Page after page of a channel's videos, each id asked about: `next` gives a page, or `null` to stop there.
+ * Only what `videos.list` says is live comes back. What it came to goes on the channel's row.
+ */
+async function lookThrough(
+  ctx: ActionCtx,
+  call: YouTubeCall,
+  channelId: string,
+  of: 'list' | 'search',
+  next: (page: string | undefined, done: number) => Promise<VideoPage | null>,
+): Promise<ChannelLive> {
+  const at = Date.now();
+  const live: LiveStream[] = [];
+  let videos = 0;
+  let page: string | undefined;
+  let failure: FetchFailure | undefined;
+  for (let done = 0; done === 0 || page !== undefined; done++) {
+    const got = await next(page, done);
+    if (got === null) break;
+    if (!got.ok) {
+      failure = got.failure;
+      break;
+    }
+    videos += got.found.length;
+    page = got.next;
+    if (got.found.length === 0) continue;
+    const answer = await askLive(ctx, call, got.found);
+    if (!answer.ok) {
+      failure = answer.failure;
+      break;
+    }
+    live.push(...answer.found.filter((s) => !live.some((l) => l.videoId === s.videoId)));
+  }
+  if (failure !== undefined) return { live, failure, whole: false };
+  await ctx.runMutation(internal.lakeCamsChecker.channelLooked, {
+    channelId,
+    of,
+    read: { at, videos, live: live.length, more: page !== undefined },
+  });
+  return { live, whole: page === undefined };
 }
 
 const chunks = <T>(all: readonly T[], size: number): T[][] =>
@@ -372,9 +471,10 @@ const chunks = <T>(all: readonly T[], size: number): T[][] =>
   );
 
 /**
- * Look at some cameras' streams, whose visits are claimed: ask about the ones held, then search the
- * channels with one missing. An answer we didn't get changes nothing: a stream is then shown until it's
- * three hours since anybody saw it live. Every camera's look ends here, answered or not, and not before
+ * Look at some cameras' streams, whose visits are claimed: ask about the ones held, then look through the
+ * channels with one missing, by their own lists of videos first and by a search for what those leave. A
+ * stream neither gives is only ever *not found*, and both look again. An answer we didn't get, or got part
+ * of, changes nothing: a stream is then shown until it's three hours since anybody saw it live. Every camera's look ends here, answered or not, and not before
  * its search: staff watch for the end of it.
  */
 async function lookAtStreams(
@@ -397,11 +497,11 @@ async function lookAtStreams(
   const want = (channelId: string, why: SearchWhy) => {
     if (wanted.get(channelId) !== 'newly_down') wanted.set(channelId, staff ? 'staff' : why);
   };
-  const record = async (looks: Looked[], searched?: string) => {
+  const record = async (looks: Looked[], channel?: string) => {
     const done = await ctx.runMutation(internal.lakeCamsChecker.streamsLooked, {
       looks,
       now: Date.now(),
-      ...(searched !== undefined ? { searched } : {}),
+      ...(channel !== undefined ? { channel } : {}),
     });
     tally.add('turnedOn', done.turnedOn);
     tally.add('turnedOff', done.turnedOff);
@@ -434,43 +534,98 @@ async function lookAtStreams(
     for (const { channelId, why } of await record(looks)) want(channelId, why);
   }
 
+  /** What was live on each channel looked through, so a search adds to its list and doesn't replace it. */
+  const found = new Map<string, LiveStream[]>();
+  /** Those from a reading that didn't break off. One from the rest may not be the only one that fits. */
+  const sure = new Set<string>();
+  const keepFound = (channelId: string, { live, failure }: ChannelLive, what: string) => {
+    const had = found.get(channelId) ?? [];
+    const more = live.filter((s) => !had.some((h) => h.videoId === s.videoId));
+    found.set(channelId, [...had, ...more]);
+    if (failure !== undefined) {
+      failed(what, failure);
+      unanswered.add(channelId);
+    } else for (const { videoId } of live) sure.add(videoId);
+  };
+  /** Channels whose whole list was read, and holds no stream for what's still missing. */
+  const noneListed = new Set<string>();
+  /** Write down what is live on a channel for its cameras; whether one is still missing. */
+  const settle = async (channelId: string, cams: ChannelCam[], over: boolean): Promise<boolean> => {
+    const matched = matchStreams(
+      cams.map((c) => c.source),
+      found.get(channelId) ?? [],
+    );
+    let missing = false;
+    const looks = cams.flatMap(({ cameraId, held }, i): Looked[] => {
+      // One that holds a stream was asked about by its id, which says more than a list does.
+      if (held) return [];
+      const look = matched[i] as StreamSeen;
+      const counts = 'stream' in look ? sure.has(look.stream.videoId) : look.found !== 'dark';
+      if (counts) return [{ cameraId, channelId, look }];
+      missing = true;
+      if (!over) return [];
+      return [{ cameraId, channelId, look: unanswered.has(channelId) ? NO_ANSWER : DARK }];
+    });
+    await record(looks, channelId);
+    for (const { cameraId } of looks) open.delete(cameraId);
+    return missing;
+  };
+
+  for (const [channelId, why] of [...wanted]) {
+    if (Date.now() >= searchUntil) break;
+    const now = Date.now();
+    const { may, cams } = await ctx.runMutation(internal.lakeCamsChecker.claimChannelList, {
+      channelId,
+      why,
+      now,
+    });
+    // Another look is on this channel, for all of its cameras.
+    if (may === 'just_read') wanted.delete(channelId);
+    if (may !== 'go') continue;
+    tally.add('lists');
+    const read = await lookThrough(ctx, call, channelId, 'list', async (page, done) => {
+      if (done === MAX_LIST_PAGES) return null;
+      await countUnit(ctx);
+      return channelVideos(call, channelId, page);
+    });
+    keepFound(channelId, read, 'reading a channel’s videos');
+    if (read.whole) noneListed.add(channelId);
+    if (!(await settle(channelId, cams, false))) wanted.delete(channelId);
+  }
+
   while (wanted.size > 0 && Date.now() < searchUntil) {
     const next = await ctx.runMutation(internal.lakeCamsChecker.claimNextSearch, {
       wanted: [...wanted].map(([channelId, why]) => ({ channelId, why })),
       now: Date.now(),
     });
     if (next === null) break;
-    wanted.delete(next.channelId);
-    tally.add('searches');
-    const ids = await searchLive(call, next.channelId);
-    if (!ids.ok) {
-      failed('searching a channel', ids.failure);
-      unanswered.add(next.channelId);
-      continue;
-    }
-    const live =
-      ids.found.length > 0 ? await askLive(ctx, call, ids.found) : { ok: true as const, found: [] };
-    if (!live.ok) {
-      failed('asking about a search', live.failure);
-      unanswered.add(next.channelId);
-      continue;
-    }
-    const matched = matchStreams(
-      next.cams.map((c) => c.source),
-      live.found,
-    );
-    // One that holds a stream was asked about by its id, which says more than a search does.
-    const looks = next.cams.flatMap(({ cameraId, source, held }, i) =>
-      held ? [] : [{ cameraId, channelId: source.channelId, look: matched[i] as StreamLook }],
-    );
-    await record(looks, next.channelId);
-    for (const { cameraId } of looks) open.delete(cameraId);
+    const { channelId, why, cams } = next;
+    wanted.delete(channelId);
+    const read = await lookThrough(ctx, call, channelId, 'search', async (page, done) => {
+      if (done === MAX_SEARCH_PAGES) return null;
+      const go =
+        done === 0 ||
+        (await ctx.runMutation(internal.lakeCamsChecker.claimAnotherPage, {
+          channelId,
+          why,
+          now: Date.now(),
+        }));
+      if (!go) return null;
+      tally.add('searches');
+      return searchLive(call, channelId, page);
+    });
+    keepFound(channelId, read, 'searching a channel');
+    await settle(channelId, cams, true);
   }
   await record(
     [...open].map(([cameraId, channelId]) => ({
       cameraId,
       channelId,
-      look: { found: unanswered.has(channelId) ? 'no_answer' : 'waiting' },
+      look: unanswered.has(channelId)
+        ? NO_ANSWER
+        : noneListed.has(channelId)
+          ? DARK
+          : { found: 'waiting' as const },
     })),
   );
 }
@@ -480,6 +635,9 @@ function youTubeCall(): YouTubeCall | null {
   const key = process.env.YOUTUBE_API_KEY?.trim();
   return key ? { key, standIn: standInBaseUrl('LAKE_CAMS_BASE_URL') } : null;
 }
+
+const NO_ANSWER = { found: 'no_answer' } as const;
+const DARK = { found: 'dark' } as const;
 
 const NO_KEY = 'YouTube cameras weren’t checked: YOUTUBE_API_KEY isn’t set here';
 
@@ -552,7 +710,9 @@ export async function checkDueHandler(ctx: ActionCtx): Promise<{ cronReport: Cro
   tally.causeLines('request');
   // One owner's server being down is the camera's trouble, on its own row. YouTube is everybody's.
   const outcome = problems.length > 0 || causes.length > 0 ? ('failed' as const) : undefined;
-  const did = ['stored', 'searches', 'turnedOn', 'turnedOff'].some((k) => (counts[k] ?? 0) > 0);
+  const did = ['stored', 'searches', 'lists', 'turnedOn', 'turnedOff'].some(
+    (k) => (counts[k] ?? 0) > 0,
+  );
   const lines: CronReportLine[] = tally.lines;
   return {
     cronReport: {

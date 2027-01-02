@@ -2,9 +2,11 @@ import {
   addSpotWords,
   answersElsewhere,
   heldChoices,
+  heldStays,
   heldTheirs,
   lakeAxis,
   type ObservedFrom,
+  onlySaysFirst,
   placeBefore,
   RANGE_BACKWARD,
   rangeBackward,
@@ -14,6 +16,8 @@ import {
   scopeChoices,
   sectionSummary,
   selectedValues,
+  spotSaysFirst,
+  spotUnsaidWords,
   THICKNESS_BAND_HINT,
   THICKNESS_BAND_LABELS,
   THICKNESS_BANDS,
@@ -28,21 +32,20 @@ import {
   thicknessWhereQuestion,
   type Where,
 } from '@skating/core';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Button, Text, XStack, YStack } from 'tamagui';
 import {
   bandActions,
   draftGuess,
   draftInMode,
-  draftUnread,
   forgetUnread,
   keepUnread,
   openDraft,
   pickedBand,
   type ReadingDraft,
   type ReadingMode,
-  readingFromDraft,
-  saysSomething,
+  readingToKeep,
+  saysMore,
 } from '../../lib/thinIceSheet';
 import { useUnits } from '../../lib/unitsStore';
 import { Input } from '../ThemedInputs';
@@ -76,8 +79,6 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
   // keyboard).
   const [addingKey, setAddingKey] = useState<string | null>(null);
   const [addingAs, setAddingAs] = useState<ReadingMode>('single');
-  // The place outlives a cleared number: the chip goes while the field is empty, and this doesn't.
-  const addingWhere = useRef<Where | undefined>(undefined);
   const [whereFor, setWhereFor] = useState<string | null>(null);
   /** The place a reading had before the last press, for as long as the one that took it stands. */
   const [took, setTook] = useState<{ key: string; where: Where } | null>(null);
@@ -89,18 +90,31 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
     return `reading:${n}`;
   };
   const adding = addingKey === null ? null : (precise.find((c) => c.key === addingKey) ?? null);
-  if (adding) addingWhere.current = adding.value.where;
   const unreadId = (key: string) => `${report.id}:${key}`;
+  const openWhereOf = (key: string | null) => {
+    setTook(null);
+    setWhereFor(key);
+  };
+  const openWhere = (key: string) => openWhereOf(whereFor === key ? null : key);
   const add = (as: ReadingMode) => {
-    const key = nextKey();
+    const blank =
+      adding !== null && addingAs === 'spot' && onlySaysFirst(from, adding.value)
+        ? adding.key
+        : null;
+    // The same button again adds no second one.
+    if (blank !== null && as === 'spot') return;
+    const key = blank ?? nextKey();
     forgetUnread(unreadId(key));
-    addingWhere.current = undefined;
     setAddingAs(as);
     setAddingKey(key);
-  };
-  const openWhere = (key: string) => {
-    setTook(null);
-    setWhereFor(whereFor === key ? null : key);
+    if (blank !== null) {
+      dispatch({ type: 'deselect', field: 'thickness', key });
+      openWhereOf(null);
+    }
+    const value = as === 'spot' ? spotSaysFirst(from) : null;
+    if (value === null) return;
+    dispatch({ type: 'select', field: 'thickness', key, value });
+    openWhereOf(key);
   };
   const placeProps = (key: string, reading: ThicknessReadingInput) => {
     const { where } = reading;
@@ -108,6 +122,11 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
     const onChange = (next: Where | undefined) => {
       const was = placeBefore(where, next, earlier);
       setTook(was && { key, where: was });
+      // A new one was kept for its place alone: without that there's nothing in it for *Post* to ask about.
+      if (key === addingKey && next === undefined && !saysMore(unreadId(key), reading)) {
+        setWhereFor(null);
+        return dispatch({ type: 'deselect', field: 'thickness', key });
+      }
       dispatch({ type: 'setWhere', field: 'thickness', key, where: next });
     };
     const card = { id: `thickness:${key}`, label: readingLabel(reading, units), where };
@@ -233,12 +252,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
             from={from}
             unreadId={unreadId(addingKey)}
             // The stored chip once there is one, so a `where` set beside it rides the next keystroke.
-            reading={
-              adding?.value ?? {
-                method: 'measured',
-                ...(addingWhere.current !== undefined ? { where: addingWhere.current } : {}),
-              }
-            }
+            reading={adding?.value ?? { method: 'measured' }}
             onChange={(next) => {
               if (next)
                 dispatch({ type: 'select', field: 'thickness', key: addingKey, value: next });
@@ -360,14 +374,12 @@ function ReadingEditor({
     openDraft(unreadId, reading, units, fresh),
   );
   const { mode, method } = draft;
-  const told = mode !== 'poke' && method === 'told';
+  const saidBy = mode === 'poke' ? 'poke' : method;
   const edit = (over: Partial<ReadingDraft>) => {
     const next = { ...draft, ...over };
     setDraft(next);
     keepUnread(unreadId, next);
-    const built = readingFromDraft(next, reading);
-    const nothing = !saysSomething(built) && !draftUnread(next);
-    onChange(fresh !== undefined && nothing ? null : built);
+    onChange(readingToKeep(next, reading, fresh !== undefined));
   };
 
   return (
@@ -433,15 +445,14 @@ function ReadingEditor({
       <HeldRow
         held={draft.held}
         onChange={(held) => edit({ held })}
-        required={mode === 'spot'}
-        theirs={heldTheirs(from, told ? 'told' : undefined)}
-        choices={heldChoices(from, {
-          supportable: draft.held,
-          ...(told ? { method: 'told' } : {}),
-        })}
+        required={mode === 'spot' && heldStays(from, { method: saidBy })}
+        theirs={heldTheirs(from, saidBy)}
+        choices={heldChoices(from, { supportable: draft.held, method: saidBy })}
       />
-      {mode === 'spot' && reading.where === undefined ? (
+      {mode !== 'spot' ? null : reading.where === undefined ? (
         <SheetHint>Say where it was too, so people know which spot you mean.</SheetHint>
+      ) : draft.held === undefined ? (
+        <SheetHint>{spotUnsaidWords(from, saidBy)}</SheetHint>
       ) : null}
     </YStack>
   );

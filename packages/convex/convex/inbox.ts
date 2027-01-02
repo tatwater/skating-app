@@ -806,6 +806,11 @@ type ItemBase = {
    * "500+" — never a total a window cut short passed off as exact.
    */
   memberCountIsFloor: boolean;
+  /**
+   * The pages that were closing these flags after a decision, or opening them again after its undo, gave
+   * up before the last of them (D717): some are still open, or some still closed.
+   */
+  flagsUnfinished?: 'closing' | 'opening';
   can: InboxCan;
   /**
    * The refusal codes beside `can` (B01-5d): a refused verb's code where a client acts on which
