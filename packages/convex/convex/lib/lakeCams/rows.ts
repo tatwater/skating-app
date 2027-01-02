@@ -13,6 +13,9 @@ import {
   MAX_LAKE_CAMS_PER_BODY,
   nextVisitAt,
   pictureAge,
+  RELIST_ALIVE_MS,
+  RELIST_ASKED_MS,
+  RELIST_QUIET_MS,
   SEARCH_WAIT_MS,
   type Season,
   searchWaitMs,
@@ -20,14 +23,19 @@ import {
   serverFreeAt,
   sharedVisitKey,
   visitHost,
+  YOUTUBE_LIST_UNITS_A_DAY,
   YOUTUBE_SEARCHES_A_DAY,
   YOUTUBE_SEARCHES_WITH_STAFF,
   youTubeDataIsDue,
 } from '@skating/core';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import { apiCallDayMs } from '../apiMeter';
 import { closeFlagsUnder, openFlagsOn } from '../inboxFlags';
 import { deleteStoredBlob } from '../storageBlobs';
+
+/** The units spent on YouTube, in `externalApiCalls`. Searches are counted on their channels. */
+export const YOUTUBE_PROVIDER = 'youtube';
 
 /** What `cameraStanding` and `cameraMark` ask of a row. */
 export function rightsOf(
@@ -91,7 +99,7 @@ export async function factsFrom(
 ): Promise<CameraRights & CameraFound> {
   const rights = rightsOf(camera);
   if (state === null) return rights;
-  const { video, confirmedAt, changedAt, lastSeenAt, pictureFileId } = state;
+  const { video, confirmedAt, changedAt, lastSeenAt, pictureFileId, firstPictureAt } = state;
   const mayShow = cameraStanding(rights) === 'play' && pictureAge(changedAt, now) !== 'gone';
   const url =
     mayShow && pictureFileId !== undefined ? await ctx.storage.getUrl(pictureFileId) : null;
@@ -104,6 +112,7 @@ export async function factsFrom(
     confirmedAt,
     changedAt,
     lastSeenAt,
+    ...(pictureFileId !== undefined ? { firstPictureAt } : {}),
     ...(url !== null ? { pictureUrl: url } : {}),
   };
 }
@@ -230,6 +239,25 @@ export async function claimVisit(
   return { go: true, cameraIds: visited.map(({ c }) => c._id), at };
 }
 
+/**
+ * Leave for the one retry of a failed look, at its server's next turn. It's written down as a visit, so the
+ * next look is counted from it. `null` when that's more than `patience` away, or we may not ask any more.
+ */
+export async function claimRetry(
+  ctx: MutationCtx,
+  cameraId: Id<'lakeCams'>,
+  now: number,
+  patience: number,
+): Promise<number | null> {
+  const camera = await ctx.db.get(cameraId);
+  const checks = await checksOf(ctx, cameraId);
+  if (camera === null || checks === null || !mayVisit(camera)) return null;
+  const at = await serverTurn(ctx, camera, now);
+  if (at - now > patience) return null;
+  await ctx.db.patch(checks._id, { visitedAt: at });
+  return at;
+}
+
 /** When this camera's server may be asked: whoever asks, two visits to one server are kept apart. */
 async function serverTurn(ctx: QueryCtx, camera: Doc<'lakeCams'>, now: number): Promise<number> {
   const host = visitHost(camera.source);
@@ -320,6 +348,77 @@ export async function searchSoon(ctx: MutationCtx, channelId: string): Promise<v
   if (row?.nextSearchAt !== undefined) await ctx.db.patch(row._id, { nextSearchAt: undefined });
 }
 
+/**
+ * Leave to read one more page of a search, which costs another of the day's. Held to the budget alone: the
+ * search it belongs to has had its turn.
+ */
+export async function claimSearchPage(
+  ctx: MutationCtx,
+  channelId: string,
+  why: 'schedule' | 'newly_down' | 'staff',
+  now: number,
+): Promise<boolean> {
+  const channels = await ctx.db.query('lakeCamChannels').take(MAX_LAKE_CAMS);
+  const row = channels.find((c) => c.channelId === channelId);
+  const spent = channels.flatMap((c) => c.searches).filter((at) => now - at < DAY_MS).length;
+  const budget = why === 'staff' ? YOUTUBE_SEARCHES_WITH_STAFF : YOUTUBE_SEARCHES_A_DAY;
+  if (row === undefined || spent >= budget) return false;
+  await ctx.db.patch(row._id, { searches: [...row.searches, now] });
+  return true;
+}
+
+/**
+ * **Leave to read a channel's list of videos, taken before it's read.** It costs units, never a search, so
+ * it goes first. A stream that just ended, or a staff press, doesn't wait the channel's turn, but one
+ * reading serves every camera there, so a run of presses makes one (`just_read`).
+ */
+export async function claimList(
+  ctx: MutationCtx,
+  channelId: string,
+  why: 'schedule' | 'newly_down' | 'staff',
+  now: number,
+): Promise<'go' | 'wait' | 'just_read'> {
+  const row = await ctx.db
+    .query('lakeCamChannels')
+    .withIndex('by_channel', (q) => q.eq('channelId', channelId))
+    .unique();
+  if (row?.listedAt !== undefined) {
+    const { listedAt, lastList } = row;
+    const alive = lastList !== undefined && lastList.at >= listedAt && lastList.live > 0;
+    const usual = alive ? RELIST_ALIVE_MS : RELIST_QUIET_MS;
+    if (now - listedAt < RELIST_ASKED_MS) return 'just_read';
+    if (why === 'schedule' && now - listedAt < usual) return 'wait';
+  }
+  const today = await ctx.db
+    .query('externalApiCalls')
+    .withIndex('by_provider_day', (q) =>
+      q.eq('provider', YOUTUBE_PROVIDER).eq('dayMs', apiCallDayMs(now)),
+    )
+    .first();
+  if ((today?.calls ?? 0) >= YOUTUBE_LIST_UNITS_A_DAY) return 'wait';
+  const listedAt = now;
+  if (row !== null) await ctx.db.patch(row._id, { listedAt });
+  else {
+    await ctx.db.insert('lakeCamChannels', { channelId, searches: [], unsettled: 0, listedAt });
+  }
+  return 'go';
+}
+
+/** What a channel's list or search came to. */
+export async function keepChannelRead(
+  ctx: MutationCtx,
+  channelId: string,
+  of: 'list' | 'search',
+  read: NonNullable<Doc<'lakeCamChannels'>['lastList']>,
+): Promise<void> {
+  const row = await ctx.db
+    .query('lakeCamChannels')
+    .withIndex('by_channel', (q) => q.eq('channelId', channelId))
+    .unique();
+  if (row === null) return;
+  await ctx.db.patch(row._id, { [of === 'list' ? 'lastList' : 'lastSearch']: read });
+}
+
 /** A search found every camera it was for: the channel's wait starts over. */
 export async function settleSearch(ctx: MutationCtx, channelId: string): Promise<void> {
   const row = await ctx.db
@@ -349,7 +448,8 @@ export async function deleteFiles(
 export async function keepPicture(
   ctx: MutationCtx,
   cameraId: Id<'lakeCams'>,
-  picture: { fileId: Id<'_storage'>; changedAt?: number },
+  /** `at`: the look that found it. */
+  picture: { fileId: Id<'_storage'>; changedAt?: number; at?: number },
 ): Promise<boolean> {
   const camera = await ctx.db.get(cameraId);
   if (camera?.source.kind !== 'still' || cameraStanding(rightsOf(camera)) !== 'play') {
@@ -367,6 +467,8 @@ export async function keepPicture(
   const next = {
     pictureFileId: picture.fileId,
     changedAt: picture.changedAt,
+    firstPictureAt:
+      picture.changedAt === undefined ? (state?.firstPictureAt ?? picture.at) : undefined,
     usualIntervalMs: (await checksOf(ctx, cameraId))?.usualIntervalMs,
     filesOwed: owed.length > 0 ? owed : undefined,
   };
