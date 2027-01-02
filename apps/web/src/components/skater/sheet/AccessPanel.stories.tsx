@@ -25,7 +25,13 @@ const NOW = Date.UTC(2026, 11, 30, 20);
 const pin = (kind: 'putIn' | 'parking') => (_: unknown, i: number) => ({
   id: `${kind}-${i}`,
   coord: { lat: 43.5 + i / 400, lng: -71.35 - (i % 7) / 100 },
-  name: kind === 'parking' ? 'Parking' : i % 3 === 0 ? 'West side launch' : `Launch ${i}`,
+  // As the server has them: told apart already.
+  name:
+    kind === 'parking'
+      ? `Lot ${i}`
+      : i % 3 === 0
+        ? `West side launch, by Pier ${i}`
+        : `Launch ${i}`,
   kind,
 });
 const BODY = {
