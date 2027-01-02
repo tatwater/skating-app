@@ -13,7 +13,7 @@ vi.mock('@tanstack/react-router', () => ({
     history: { push: fakes.push, replace: fakes.replace, location: {} },
   }),
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) =>
-    select({ location: fakes.location }),
+    select({ location: { ...fakes.location, state: {} } }),
   useBlocker: () => {},
 }));
 vi.mock('@/lib/analytics', async (load) => ({

@@ -46,6 +46,7 @@ vi.mock('@/components/kit/toast', async (load) => ({
 }));
 
 import { UnitsProvider } from '@/lib/units';
+import { isOverPage } from '../sheet/sheetHostModel';
 import { DELETE_OWN_POST_WORDS } from './deleteWords';
 import { InsetCard, PanelColumn } from './InsetCard';
 import { openOverLake } from './openOverLake';
@@ -1258,7 +1259,9 @@ describe('ReportPanel', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Edit report' }));
     const edit = panelFakes.navigate.mock.calls[0]?.[0];
-    expect(edit).toMatchObject({ to: '/report/$id', params: { id: 'r1' } });
+    // Over whatever the report is open on, so closing the form comes back to it.
+    expect(edit).toMatchObject({ to: '.', resetScroll: false });
+    expect(isOverPage(edit.state({}))).toBe(true);
     expect(edit.search({ postBody: undefined })).toEqual({ postBody: undefined, post: 'r1' });
 
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
