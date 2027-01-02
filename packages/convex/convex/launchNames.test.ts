@@ -356,7 +356,7 @@ describe('a launch is called one thing everywhere (D756)', () => {
         waterBodyId: lake,
         reason: 'gate_locked',
         kind: 'blocker',
-        season: '2026-27',
+        season: 2026,
         confirmCount: 0,
         denyCount: 0,
         status: 'active',
