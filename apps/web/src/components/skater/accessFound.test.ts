@@ -37,6 +37,10 @@ describe('gotOnLine', () => {
   it('names the launch, or says it was one', () => {
     expect(gotOnLine({ gotOnAt: { name: 'State launch' } })).toBe('Got on at State launch');
     expect(gotOnLine({ gotOnAt: { name: null } })).toBe('Got on at one of the lake’s launches');
+    // One nobody has named is described, as a sentence would.
+    expect(gotOnLine({ gotOnAt: { name: 'First launch west of Doe Point' } })).toBe(
+      'Got on at the first launch west of Doe Point',
+    );
     expect(gotOnLine({})).toBeNull();
   });
 

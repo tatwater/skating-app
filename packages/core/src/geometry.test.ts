@@ -27,6 +27,7 @@ import {
   simplifyPath,
   simplifyUncrossed,
   surfaceAreaSqM,
+  withinMeters,
 } from './geometry';
 
 // --- Test helpers (analytic ground truth) ---
@@ -923,5 +924,49 @@ describe('expandBBox', () => {
         },
       ),
     );
+  });
+});
+
+describe('withinMeters', () => {
+  /** A ragged ring with a side every few meters, as an outline traced from a shore is. */
+  const ring = (at: { lng: number; lat: number }, radius: number, sides: number): Polygon => {
+    const round = Array.from({ length: sides }, (_, i): Position => {
+      const turn = (i / sides) * 2 * Math.PI;
+      const r = radius * (1 + 0.1 * Math.sin(turn * 7));
+      return [at.lng + r * Math.cos(turn), at.lat + r * Math.sin(turn)];
+    });
+    return { type: 'Polygon', coordinates: [[...round, round[0] as Position]] };
+  };
+  const BAY = ring({ lng: -73, lat: 44.5 }, 0.01, 60);
+
+  it('answers as measuring every side of both does, however much of the drawing is past the area (property)', () => {
+    // From a speck in the bay to a lake's worth of ice round it, and off to any side.
+    const drawn = fc
+      .record({
+        lng: fc.double({ min: -73.06, max: -72.94, noNaN: true }),
+        lat: fc.double({ min: 44.44, max: 44.56, noNaN: true }),
+        radius: fc.double({ min: 0.0005, max: 0.06, noNaN: true }),
+        sides: fc.integer({ min: 3, max: 80 }),
+      })
+      .map(({ radius, sides, ...at }) => ring(at, radius, sides));
+    fc.assert(
+      fc.property(drawn, fc.integer({ min: 0, max: 1_500 }), (shape, meters) => {
+        const apart = polygonDistanceMeters(shape, BAY);
+        // Each measures from its own origin, so they may differ in the last of it.
+        fc.pre(apart === 0 || Math.abs(apart - meters) > 1 + meters * 0.01);
+        expect(withinMeters(shape, meters, BAY)).toBe(apart <= meters);
+        // The line round it is as near, unless the bay is wholly inside it or it's wholly in the bay.
+        const line: LineString = {
+          type: 'LineString',
+          coordinates: shape.coordinates[0] as Position[],
+        };
+        if (apart > 0) expect(withinMeters(line, meters, BAY)).toBe(apart <= meters);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('is no for a drawing with no place in it', () => {
+    expect(withinMeters({ type: 'LineString', coordinates: [] }, 10, BAY)).toBe(false);
   });
 });

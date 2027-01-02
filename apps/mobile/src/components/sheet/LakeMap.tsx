@@ -57,6 +57,7 @@ export function LakeMap({
   onTap,
   onTapPin,
   onTapSector,
+  pinReach = 22,
 }: {
   data: SilhouetteData;
   pins?: readonly LakeMapPin[];
@@ -80,6 +81,8 @@ export function LakeMap({
   onTapPin?: (pin: LakeMapPin) => void;
   /** A tap on the ring's arc, or outside it, by bearing. */
   onTapSector?: (sector: CompassSector) => void;
+  /** How far from a launch's dot a tap is still the launch's, px: a finger's, unless it's the shore that's asked for. */
+  pinReach?: number;
 }) {
   const theme = useTheme();
   const clipId = useId();
@@ -112,7 +115,7 @@ export function LakeMap({
     let nearest: { pin: LakeMapPin; d: number } | null = null;
     for (const dot of dots) {
       const d = Math.hypot(dot.x - locationX, dot.y - locationY);
-      if (d <= 22 && (nearest === null || d < nearest.d)) nearest = { pin: dot.pin, d };
+      if (d <= pinReach && (nearest === null || d < nearest.d)) nearest = { pin: dot.pin, d };
     }
     if (nearest && onTapPin) {
       onTapPin(nearest.pin);

@@ -1,4 +1,4 @@
-import { haversineMeters, type LatLng, launchesToList } from '@skating/core';
+import { haversineMeters, type LatLng, launchesHereWords, launchesToList } from '@skating/core';
 import { create } from 'zustand';
 
 /**
@@ -38,6 +38,21 @@ export function hasPutInCard(
   return access.putIns.length === 0
     ? putIn.source === 'derived'
     : putInAt(launchesToList(access.putIns), putIn.coord) !== undefined;
+}
+
+/** What the map says of one that stands for several. It knows of those the lake's answer has, as their cards do. */
+export function togetherAt(
+  access:
+    | { putIns: readonly { sameAs?: string; launchesHere?: number; coord: LatLng }[] }
+    | undefined,
+  putIn: { coord: LatLng },
+): { together?: string } {
+  const at = putInAt(
+    (access?.putIns ?? []).filter((p) => p.sameAs === undefined),
+    putIn.coord,
+  );
+  const together = at && launchesHereWords(at);
+  return together === undefined ? {} : { together };
 }
 
 /** How long a card asked for is kept in place while the ones above it finish loading, ms. */

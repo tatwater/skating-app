@@ -69,7 +69,7 @@ describe('unlistedPutIns (D745)', () => {
     const lot = (name: string | undefined, called: string) =>
       offered({ parking: [{ id: 'lot', coord: off(40), name, called }] })[0]?.name;
     expect(lot('Public Parking', 'Public Parking, by Doe Point')).toBe(
-      'Public Parking, by Doe Point',
+      'By Public Parking, near Doe Point',
     );
     expect(lot(undefined, 'Parking lot')).toBe('By the parking lot');
     expect(lot(undefined, 'Northeast side parking, south')).toBe(
@@ -77,6 +77,16 @@ describe('unlistedPutIns (D745)', () => {
     );
     expect(lot(undefined, 'East side parking')).toBe('By the east side parking');
     expect(lot(undefined, 'Alton Bay parking')).toBe('By the Alton Bay parking');
+    // Where they get on is by the lot, and is never called parking.
+    expect(lot(undefined, 'Bay Point parking, by Surfside Burger Bar')).toBe(
+      'By the Bay Point parking, near Surfside Burger Bar',
+    );
+    expect(lot('Fishing Access', 'Fishing Access, by Doe Point')).toBe(
+      'By Fishing Access, near Doe Point',
+    );
+    expect(lot(undefined, 'Second lot west of Doe Point')).toBe(
+      'By the second lot west of Doe Point',
+    );
   });
 
   it('leaves out a lot whose launch is on the list already, linked or close by', () => {

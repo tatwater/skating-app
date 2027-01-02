@@ -1233,6 +1233,34 @@ describe('MapMarksLayer', () => {
       expect(onOpenPutIn).not.toHaveBeenCalled();
     });
 
+    it('says a mark stands for several launches, under a mouse and a finger alike', () => {
+      const together = '3 launches here';
+      const layer = (opens: boolean) => (
+        <MapMarksLayer
+          map={fakeMap().map}
+          labels={[]}
+          putIns={[{ id: 'd', lng: 2, lat: 2, name: 'Alton Bay launch', together, opens }]}
+          hazards={[]}
+          onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
+          onOpenPutIn={vi.fn()}
+        />
+      );
+      const { unmount } = render(layer(true));
+      const docks = screen.getByRole('button', { name: /^Put-in: Alton Bay launch/ });
+      fireEvent.pointerEnter(docks, { pointerType: 'mouse' });
+      expect(plate()).toHaveTextContent(/Alton Bay launch\s*3 launches here$/);
+      fireEvent.pointerLeave(docks, { pointerType: 'mouse' });
+      tap(docks);
+      expect(plate()).toHaveTextContent('3 launches here · Tap again for getting there');
+      unmount();
+      forgetPress();
+      // One with no card to open says only what it is.
+      render(layer(false));
+      tap(screen.getByRole('button', { name: /^Put-in: Alton Bay launch/ }));
+      expect(plate()).toHaveTextContent(/Alton Bay launch\s*3 launches here$/);
+    });
+
     it('a tap on a put-in shows its name until the next one, and a second tap opens it', () => {
       const { map } = fakeMap();
       const onOpenPutIn = vi.fn();

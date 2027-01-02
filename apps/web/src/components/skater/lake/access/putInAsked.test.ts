@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasPutInCard } from './putInAsked';
+import { hasPutInCard, togetherAt } from './putInAsked';
 
 const LAUNCH = { lat: 43.9, lng: -72.15 };
 const ELSEWHERE = { lat: 43.91, lng: -72.15 };
@@ -27,5 +27,25 @@ describe('hasPutInCard (D745)', () => {
 
   it('promises nothing until the tab’s own read is in', () => {
     expect(hasPutInCard(undefined, launch)).toBe(false);
+  });
+});
+
+describe('togetherAt', () => {
+  const access = {
+    putIns: [
+      { coord: LAUNCH, sameAs: 'marina', launchesHere: 3 },
+      { coord: LAUNCH, launchesHere: 3 },
+      { coord: ELSEWHERE },
+    ],
+  };
+
+  it('says what the card for the mark says, and nothing of one that stands for itself', () => {
+    expect(togetherAt(access, { coord: LAUNCH })).toEqual({ together: '3 launches here' });
+    expect(togetherAt(access, { coord: ELSEWHERE })).toEqual({});
+  });
+
+  it('says nothing of a mark the answer doesn’t have, or before it’s in', () => {
+    expect(togetherAt(access, { coord: { lat: 44, lng: -72 } })).toEqual({});
+    expect(togetherAt(undefined, { coord: LAUNCH })).toEqual({});
   });
 });

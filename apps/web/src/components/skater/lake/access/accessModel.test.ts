@@ -81,6 +81,29 @@ describe('putInCards', () => {
     });
   });
 
+  it('says a card stands for several launches, and names one nobody named as a sentence would', () => {
+    const withLaunch = (over: object) =>
+      putInCards(
+        {
+          ...MASCOMA_ACCESS,
+          putIns: MASCOMA_ACCESS.putIns.map((p) => (p.id === 'launch' ? { ...p, ...over } : p)),
+          parking: MASCOMA_ACCESS.parking.map((lot) =>
+            lot.id === 'lot-launch' ? { ...lot, called: 'Second lot west of Doe Point' } : lot,
+          ),
+        } as AccessData,
+        'web',
+        ACCESS_NOW,
+      ).find((c) => c.id === 'launch');
+    expect(withLaunch({ name: 'South side launch', launchesHere: 3 })).toMatchObject({
+      lede: 'Park at the second lot west of Doe Point, then put in at the south side launch.',
+      sub: 'Put-in with a lot · Second lot west of Doe Point · 3 launches here',
+    });
+    // A dock with a card of its own, for what only it has.
+    const dock = { sameAs: 'beach', ownThings: true, launchesHere: 3 };
+    expect(withLaunch(dock)?.sub).toMatch(/ · One of 3 launches here$/);
+    expect(byId('dam').sub).not.toMatch(/launches here/);
+  });
+
   it('keeps the hike-in apart, in core’s words', () => {
     const ramp = byId('ramp');
     expect(ramp.hikeIn).toBe(true);

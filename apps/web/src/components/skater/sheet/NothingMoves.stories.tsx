@@ -106,7 +106,10 @@ const answer = (name: string, value: unknown) => {
   for (const tell of heard) tell();
   return drawn();
 };
+const CONNECTED = { isWebSocketConnected: true, hasEverConnected: true, connectionRetries: 0 };
 const CLIENT = {
+  connectionState: () => CONNECTED,
+  subscribeToConnectionState: () => () => {},
   setAuth: (_: unknown, onChange: (signedIn: boolean) => void) => onChange(true),
   clearAuth: () => {},
   watchQuery: (query: Parameters<typeof getFunctionName>[0]) => ({
