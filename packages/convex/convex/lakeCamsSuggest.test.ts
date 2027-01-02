@@ -318,6 +318,16 @@ describe('one we have', () => {
       otherLake: 'Lake Placid',
       off: true,
     });
+    // Just added, its first picture waiting for an age: nobody is told that it's off.
+    await w.t.run(async (ctx) => {
+      const pictureFileId = await ctx.storage.store(new Blob(['a picture']));
+      await ctx.db.insert('lakeCamStates', {
+        cameraId,
+        pictureFileId,
+        firstPictureAt: NOW - 3_600_000,
+      });
+    });
+    expect(await both(w, url)).toMatchObject({ did: 'have_it', cameraId, off: false });
   });
 
   test('by its page or channel on this lake only, since either can hold several cameras', async () => {

@@ -27,7 +27,7 @@ export type HaveIt = {
   waterBodyId: Id<'waterBodies'>;
   /** The lake it's on, where that isn't the one they're on. */
   otherLake: string | null;
-  /** Nothing to see right now. */
+  /** Nothing to see right now. One just added isn't off, as far as we know. */
   off: boolean;
 };
 export type Recognized = HaveIt | { did: 'known' };
@@ -86,12 +86,13 @@ export async function recognize(
     const { waterBodyId } = camera;
     if (waterBodyId === undefined || cameraStanding(rightsOf(camera)) === 'hidden') continue;
     if (!(await showsCams(ctx, waterBodyId))) continue;
+    const shows = cameraShows(await factsOf(ctx, camera, now), now);
     return {
       did: 'have_it',
       cameraId: camera._id,
       waterBodyId,
       otherLake: waterBodyId === here ? null : ((await ctx.db.get(waterBodyId))?.name ?? null),
-      off: cameraShows(await factsOf(ctx, camera, now), now).as === 'off',
+      off: shows.as === 'off' && shows.newUntil === undefined,
     };
   }
   return { did: 'known' };

@@ -129,6 +129,15 @@ describe('a suggested camera', () => {
     expect((await screen.findAllByText(/Camera added/)).length).toBeGreaterThan(0);
   });
 
+  it('YouTube hears nothing of a stream until its player is asked for', () => {
+    open(LIVE);
+    expect(document.querySelector('iframe')).toBeNull();
+    press('Watch live');
+    expect(document.querySelector('iframe')?.src).toMatch(
+      /^https:\/\/www\.youtube-nocookie\.com\/embed\//,
+    );
+  });
+
   it('one that isn’t opens the form instead, and goes up from there', async () => {
     const unnamed = {
       ...LIVE,

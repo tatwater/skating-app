@@ -113,8 +113,13 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
   const asking = useRef(false);
   if (ask !== undefined && !asking.current) opened.current = false;
   asking.current = ask !== undefined;
-  // A form takes the full screen's place, and closing it gives back the card.
-  if (camLarge && (cams.cam === undefined || ask !== undefined)) setCamLarge(false);
+  if (camLarge && cams.cam === undefined) setCamLarge(false);
+  // A form that opens takes the full screen's place. The camera beside it can still be made large again.
+  const [askOpen, setAskOpen] = useState(ask);
+  if (ask !== askOpen) {
+    setAskOpen(ask);
+    if (ask !== undefined) setCamLarge(false);
+  }
   // Its button is a new one where a phone's sheet came back after the form: it's told it was the one.
   const lastAsked = useRef(ask);
   if (ask !== undefined || !camsOn) lastAsked.current = ask;

@@ -747,6 +747,19 @@ describe('full screen', () => {
     expect(large()).toHaveTextContent('This camera is off.');
   });
 
+  it.each(['wrong', 'suggest'])('goes as a form opens under it: %s', (ask) => {
+    const { go } = open([STILL, LIVE], 'act=cams&cam=cam1');
+    press('Full screen');
+    expect(large()).not.toBeNull();
+    // By the browser's own forward button: nothing under the full screen can be pressed.
+    go(`/water/mascoma${at('cam1')}&ask=${ask}`);
+    expect(large()).toBeNull();
+    expect(question()).not.toBeNull();
+    go(`/water/mascoma${at('cam1')}`);
+    expect(large()).toBeNull();
+    expect(pane()).toHaveTextContent(STILL.name);
+  });
+
   it('is there for every camera on the card, so its arrows never move', () => {
     open(MANY, 'act=cams&cam=cam1');
     for (const _ of MANY) {
@@ -917,6 +930,16 @@ describe('the page around them', () => {
       expect(inPane('Know another one?')).toHaveFocus();
       expect(pane()).toHaveTextContent(LIVE.name);
       expect(answerCount()).toBe(1);
+    });
+
+    it('is in one row with what’s wrong, after it', () => {
+      open([STILL]);
+      const foot = inPane(/Something’s wrong/).parentElement as HTMLElement;
+      expect(
+        within(foot)
+          .getAllByRole('button')
+          .map((b) => b.textContent),
+      ).toEqual(['Something’s wrong', 'Know another one?']);
     });
 
     it('is offered under the list, and where the one in the address is gone', () => {

@@ -7,7 +7,7 @@ import { Note } from '@/components/kit/note';
 import { Section } from '@/components/kit/section-slug';
 import { cn } from '@/lib/utils';
 import { type CamDraft, kindOf } from '../../body/tabs/cams/camDraft';
-import { CamPlayer } from '../../cams/CamPicture';
+import { PressToPlay } from '../../cams/CamPicture';
 import type { CamPlaceMapProps } from '../../cams/placing/CamPlaceMap';
 import { Turning } from '../../cams/placing/PlacingView';
 import { type LakeOutline, placeFrame } from '../../cams/placing/placeFrame';
@@ -91,7 +91,7 @@ export function SuggestedCamView({
   onPutBack,
   onLookAgain,
   renderMap,
-  player = (videoId) => <CamPlayer videoId={videoId} name="The camera" />,
+  player = (videoId) => <PressToPlay videoId={videoId} name="The camera" />,
 }: SuggestedCamViewProps) {
   const lakeName = item.body?.name ?? 'this lake';
   const size = item.body?.areaSqM == null ? null : acres(item.body.areaSqM);
