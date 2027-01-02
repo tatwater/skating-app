@@ -15,6 +15,7 @@ import { AuthorBlock } from '../../blocks/AuthorBlock';
 import { FlagBlock } from '../../blocks/FlagBlock';
 import { LinkChip } from '../../blocks/LinkChip';
 import { listTotalOf } from '../../blocks/listCut';
+import { UnfinishedNote } from '../../blocks/UnfinishedNote';
 import { FlagActions } from './FlagActions';
 import { allows, flaggersOf, flagHead, type HistoryLink, isDown } from './flagModel';
 import type { FlagItem } from './flagTypes';
@@ -429,6 +430,11 @@ export function FlagBodyView({
             <DownNote status={down} canRestore={allows(item.can, 'restore')} />
           </div>
         )
+      )}
+      {item.flagsUnfinished !== undefined && (
+        <div className="px-gutter pt-(--space-4)">
+          <UnfinishedNote item={item} />
+        </div>
       )}
       {subject}
       {under}

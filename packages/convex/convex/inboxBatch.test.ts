@@ -6,12 +6,18 @@
  */
 
 import { requestNameKeyFor } from '@skating/core';
+import { getFunctionName } from 'convex/server';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { DECISION_FLAGS_MAX, FLAG_CLOSE_COST, FLAG_REOPEN_COST } from './lib/inboxFlags';
+import {
+  DECISION_FLAGS_MAX,
+  FLAG_CLOSE_COST,
+  FLAG_REOPEN_COST,
+  FLAGS_PER_PAGE,
+} from './lib/inboxFlags';
 import {
   AXES,
   CLOSER_RESERVE,
@@ -170,23 +176,23 @@ async function under<R>(limits: Partial<typeof CONVEX_LIMITS>, body: () => Promi
   }
 }
 
+const PAGES = [
+  internal.corpusRequests.closeSiblings,
+  internal.inboxWrites.closeFlagsRest,
+  internal.inboxWrites.closeTakedownFlags,
+] as const;
+
 /** Every scheduled drain page run to the end, by hand (each page schedules the next). */
 async function drain(t: T) {
   const seen = new Set<string>();
   for (let pages = 0; pages < 400; pages++) {
     const next = (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).find(
-      (s) =>
-        !seen.has(s._id) && (s.name.includes('closeSiblings') || s.name.includes('closeFlagsRest')),
+      (s) => !seen.has(s._id) && PAGES.some((page) => s.name === getFunctionName(page)),
     );
     if (!next) return pages;
     seen.add(next._id);
-    await limited(
-      t,
-      next.name.includes('closeSiblings')
-        ? internal.corpusRequests.closeSiblings
-        : internal.inboxWrites.closeFlagsRest,
-      next.args[0] as never,
-    );
+    const page = PAGES.find((p) => next.name === getFunctionName(p)) as (typeof PAGES)[number];
+    await limited(t, page, next.args[0] as never);
   }
   throw new Error('the drain did not end');
 }
@@ -466,9 +472,11 @@ describe('a decision costs per member, not per member squared — measured small
 
   test('a takedown of a report: each further flag costs no more than the closer budgets — its hold moved once', async () => {
     const t = harness();
+    // What closes with the takedown: past it none do (D717).
+    const large = FLAGS_PER_PAGE;
     const lakeId = await lake(t);
     const [author] = await people(t, 1, 'author');
-    const flaggers = await people(t, LARGE);
+    const flaggers = await people(t, large);
     await staff(t, 'admin');
     const reports = [
       await aReport(t, author as Id<'profiles'>, lakeId),
@@ -500,13 +508,13 @@ describe('a decision costs per member, not per member squared — measured small
         'admin',
       );
     };
-    const each = marginal(await takeDown(SMALL), await takeDown(LARGE), LARGE - SMALL);
+    const each = marginal(await takeDown(SMALL), await takeDown(large), large - SMALL);
     const budget = sum2(FLAG_CLOSE_COST, RECONCILE_COST);
     expect(each.documentsRead).toBeLessThanOrEqual(budget.documentsRead);
     expect(each.databaseQueries).toBeLessThanOrEqual(budget.databaseQueries);
     expect((await itemsNow(t)).items.map((i) => [i.status, i.closed]).sort()).toEqual([
       ['decided', SMALL],
-      ['decided', LARGE],
+      ['decided', large],
     ]);
   });
 });

@@ -14,6 +14,7 @@ import {
   POST_MAX_REPORTS,
   type PostDraft,
   type PostSheet,
+  type ReportSheetState,
   reportEndMs,
   type SheetReport,
   SPOT_CLOSED_WORDS,
@@ -164,15 +165,17 @@ vi.mock('convex/react', () => ({
   },
   // The lakes' own reads: every lake is one, unless a test says what the server answers.
   // And what they've answered before, which is nothing.
-  useQueries: (spec: Record<string, { query: unknown }>) =>
+  useQueries: (spec: Record<string, { query: unknown; args: unknown }>) =>
     Object.fromEntries(
-      Object.entries(spec).map(([id, { query }]) => [
+      Object.entries(spec).map(([id, { query, args }]) => [
         id,
         getFunctionName(query as never) === 'hazardAnswers:mine'
           ? []
-          : h.lakes.has(id)
-            ? h.lakes.get(id)
-            : { available: true, body: { _id: id } },
+          : getFunctionName(query as never) === 'hazards:listOwn'
+            ? (h.queries.get('hazards:listOwn') as (args: unknown) => unknown)(args)
+            : h.lakes.has(id)
+              ? h.lakes.get(id)
+              : { available: true, body: { _id: id } },
       ]),
     ),
 }));
@@ -1369,6 +1372,78 @@ describe('sharing to a skating group (9.7, 9.8)', () => {
     expect(
       screen.getByText(new RegExp(`cancel it\\. ${THIN_ICE_EMAIL_NOTE}$`)),
     ).toBeInTheDocument();
+  });
+
+  it('says so for thin ice they drew on the map, and for an answer that will put it there', () => {
+    const note = () => screen.queryByText(new RegExp(THIN_ICE_EMAIL_NOTE));
+    const skim = (where?: unknown) =>
+      sheetWith((sheet) => {
+        const picked = sheetReducer(sheet, {
+          type: 'select',
+          field: 'sightings',
+          key: 'skim',
+          value: { type: 'skim' },
+        });
+        return where === undefined
+          ? picked
+          : sheetReducer(picked, {
+              type: 'setWhere',
+              field: 'sightings',
+              key: 'skim',
+              where: where as never,
+            });
+      });
+    const sheetWith = (edit: (sheet: ReportSheetState) => ReportSheetState) => {
+      const post = withEnd(withLake(openSheet()));
+      setSheet({ ...post, reports: post.reports.map((r) => ({ ...r, sheet: edit(r.sheet) })) });
+      return render(<Connected />);
+    };
+    h.queries.set('groupShares:sheetOffer', OFFER);
+
+    // Nothing on the map is asked about being the same one.
+    h.lakes.set('asked', []);
+
+    // Skim ice with no place goes nowhere on the map, and with one it does.
+    const plain = skim();
+    expect(note()).toBeNull();
+    plain.unmount();
+    const placed = skim({ sector: 'N' });
+    expect(note()).not.toBeNull();
+    placed.unmount();
+
+    const drawn = (type: string) => {
+      h.queries.set('hazards:listOwn', () => ({ hazards: [{ _id: 'h1', type }], takenBack: [] }));
+      return sheetWith((sheet) =>
+        sheetReducer(sheet, { type: 'setScalar', key: 'hazardIds', value: ['h1'] }),
+      );
+    };
+    const ridge = drawn('pressure_ridge');
+    expect(note()).toBeNull();
+    ridge.unmount();
+    const thin = drawn('thin_ice');
+    expect(note()).not.toBeNull();
+    thin.unmount();
+
+    // Each lake's are asked about by themselves: one request holds no more than a report does.
+    const asked: unknown[] = [];
+    h.queries.set('hazards:listOwn', (args: { hazardIds: string[] }) => {
+      asked.push(args.hazardIds);
+      const type = args.hazardIds.includes('h2') ? 'thin_ice' : 'pressure_ridge';
+      return { hazards: args.hazardIds.map((_id) => ({ _id, type })), takenBack: [] };
+    });
+    const post = withEnd(withLake(openSheet()));
+    const one = post.reports[0] as (typeof post.reports)[number];
+    const holding = (id: string, hazardId: string) => ({
+      ...one,
+      id,
+      sheet: sheetReducer(one.sheet, { type: 'setScalar', key: 'hazardIds', value: [hazardId] }),
+    });
+    setSheet({ ...post, reports: [holding(one.id, 'h1'), holding('second', 'h2')] });
+    render(<Connected />);
+    expect(note()).not.toBeNull();
+    expect(asked).toContainEqual(['h1']);
+    expect(asked).toContainEqual(['h2']);
+    expect(asked).not.toContainEqual(['h1', 'h2']);
   });
 
   it('one unticked box; ticked, Post reads Post and share and the post carries it', async () => {

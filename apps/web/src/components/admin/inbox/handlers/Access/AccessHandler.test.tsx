@@ -112,6 +112,24 @@ describe('the slots', () => {
     );
   });
 
+  it('says when reports were left part way by a ruling or its undo, and nothing otherwise', () => {
+    const said = () => document.querySelector('[data-slot="flags-unfinished"]')?.textContent;
+    const shown = (item: AccessItem) =>
+      inShell(<Pane item={item} onRule={vi.fn(async () => true)} />).unmount;
+    let gone = shown(DISPUTE);
+    expect(said()).toBeUndefined();
+    gone();
+    gone = shown({ ...DISPUTE, flagsUnfinished: 'closing' });
+    expect(said()).toBe(
+      'Some of these reports didn’t close after the last ruling, and are still open.',
+    );
+    gone();
+    shown({ ...DISPUTE, flagsUnfinished: 'opening' });
+    expect(said()).toBe(
+      'Some of these reports didn’t open again after the undo, so there may be more than you see here.',
+    );
+  });
+
   it('draws the three buttons, Clear with no key', () => {
     inShell(<Pane item={DISPUTE} onRule={vi.fn(async () => true)} />);
     expect(screen.getByRole('button', { name: 'No public access' })).toHaveAttribute(

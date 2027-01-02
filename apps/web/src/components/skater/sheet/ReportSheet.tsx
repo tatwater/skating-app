@@ -21,7 +21,6 @@ import {
   type SheetReport,
   sectionsFilled,
   sentWithNoAnswer,
-  sheetThinIce,
   unassignedPhotos,
   updateReport,
 } from '@skating/core';
@@ -137,6 +136,7 @@ import { useAccidentSpot } from './useAccidentSpot';
 import { useAddPhotos } from './useAddPhotos';
 import { ArrivedAtProvider, useOwnArrivedAt } from './useArrivedAt';
 import { useFromBay } from './useBayBehind';
+import { useEmailWarns } from './useEmailWarns';
 import { isLake, isNoLake, useLakeReads } from './useLakeReads';
 import { forgetOfferedHazards } from './useOfferedHazards';
 import { usePhotoDrop } from './usePhotoDrop';
@@ -366,6 +366,11 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
       : 'skip',
   );
   const sharing = !editing && sheetShares(shareOffer, shareTicked);
+  const canPin = profile?.canPostHazards !== false;
+  const emailWarns = useEmailWarns(post.reports, {
+    offered: !editing && sheetOffers(shareOffer),
+    canPin,
+  });
   shareRef.current = sharing;
   useEffect(() => {
     if (active && active.id !== activeId) setActiveId(active.id);
@@ -641,7 +646,6 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   const drop = usePhotoDrop(minor || posting || sent ? null : addPhotos);
 
   const dayZone = body?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const canPin = profile?.canPostHazards !== false;
   if (!active) return null;
   const asksAbout = post.reports.find((r) => r.id === unfinishedOn);
   const finishing = post.reports.find((r) => r.id === finishingOn)?.sheet.waterBodyId;
@@ -830,7 +834,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
                 offer={shareOffer}
                 checked={shareTicked}
                 disabled={posting || sent || offlineCreate}
-                thinIce={post.reports.some((r) => sheetThinIce(r.sheet) !== null)}
+                thinIce={emailWarns}
                 onCheckedChange={setShareTicked}
               />
             )}

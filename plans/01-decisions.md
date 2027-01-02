@@ -17820,11 +17820,11 @@ report says what was seen: the report, the cards, the group email, the sheet and
 - **From the ice it isn't offered, or taken** (D210): somebody out on the lake says which part they saw. Said first and the
   vantage changed after, it no longer looks chosen, and *where* is to answer again.
 - **It's no hazard on the map**, which needs a place, and the sheet says so.
-- **Changed to this in an edit, the hazards of the open water and skim ice said before stay on the map**, where any other
-  answer's goes with it. Somebody who says there's no ice anywhere hasn't said the water they found first isn't there. They're
-  still listed in the report, and its author can take them off. Said there again later, it's the same hazard and not a second
-  one; with the answer changed again or taken off, what it doesn't say goes as any answer's does. Held this way until the
-  founder rules.
+- **Changed to this in an edit, the hazards the first answers put on the map come off**, as any changed answer's do (amended
+  2027-01-01, the founder: "yes, it comes off"; until then they stayed up, waiting on his ruling). That's the open water's, and
+  the *Skim ice* it puts aside. One they drew themselves stays, and so does one somebody else has confirmed. Said there again
+  later, one that stayed is the same hazard and not a second one. The form says no more about it than it does for any other
+  changed answer, which is nothing.
 - **The other questions are left alone.** A thickness, a kind of ice, snow or a drawn hazard can be on the same report: candled
   ice blown up on a shore is there with the whole lake open. Whether any of them should be refused is with the founder.
 
@@ -18082,6 +18082,56 @@ the lake's shape opened a report. People press the title.
 - **Web only for now.**
 
 **Related:** D186, D607, D641, [`phase-B03`](./phases/B03-skater-web.md) §8.52.
+
+---
+
+## D717 — Hiding is at once, and its flags close behind it (B03; extends D685)
+
+**Decided (2027-01-01, the founder):** hiding something closed its flags in the same step (D685), so a report with some hundreds
+of them could fail to hide at all. That is the report that most needs to come down.
+
+- **The hide is first and never waits.** Up to 25 flags close with it, as before. With more, all of them close in the background,
+  25 at a time, a second apart: about 40 seconds for 1,000. The receipt says "the flags on it are closing now".
+- **Every flag there was at the hide is closed**, where it stopped at 500. One that comes in afterward stays open, and so does the
+  moderator's own (D289).
+- **In between, the flag's page says the flags are closing.** *Restore* works. *Dismiss* alone is refused, with the reason, so two
+  decisions never race for the same flags.
+- **Undo works at any point**: what had closed opens again, and the closing stops. So does it for another moderator's undo. Past 25,
+  five open with the undo, so it's back in the queue at once, and the rest follow.
+- **A batch that fails is finished, either way.** Two minutes after each was due, something looks whether it ran, and runs it
+  again if it didn't, with fewer flags each time. After three tries it stops, and the flag's page says that some didn't close, or
+  didn't open again. What's left open can then be dismissed. Nothing runs a press again that ran out of its second, so what
+  goes with one is no more than a batch.
+- **The latest decision has the flags.** Hiding it again, undoing an undo, or ruling again on a lake, while an earlier decision is
+  still closing or opening its flags, takes over whatever is left. Undone in its turn, it gives back both.
+- **Each sender is told once**, a minute after their flag closes, and not at all if the hide was undone by then.
+- **The same from the report's own page and from the Inbox.** A writer deleting their own report never closed its flags, and
+  doesn't now: staff still see them.
+
+**Not chosen:** closing as many as fit and leaving the rest open. The moderator would have to come back to each.
+
+**Related:** D226, D289, D645, D685, D688, D689, [`phase-B03`](./phases/B03-skater-web.md) §8.56.
+
+---
+
+## D718 — The group's email warns for a thin ice mark too (B03; extends D502, D655)
+
+**Decided (2027-01-01, the founder):** the email to the skating groups warned of thin ice only where a reading was thin. Somebody
+who marked thin ice on the map and measured nothing sent the groups an email with no warning, where the report's own page had one.
+
+- **The page's rule, and no other**: a thin ice mark in the report, or one its author put on that lake that day apart from it. One
+  that has healed since still counts, as it does there (D655). Somebody else's mark doesn't.
+- **"Thin ice marked by Pat."**, under the lake's name, with no figure, since a mark has none. Where there's a thin reading too, the
+  reading is the one said. The inbox preview leads with it, and the long part about thin ice comes once, as before.
+- **With neither, the email says nothing about it** (D3). It never says that none was marked. Where not every mark could be read, it
+  says "May have hazards", as a card does (D657).
+- **The author is told before it goes**, on the report's page and in the sheet, in the words they already read for a reading. The
+  sheet can't see a mark they put up apart from the report, so for that one it's the report's page that says so, in the ten minutes
+  before the email goes.
+- **A flag that waits on a mark put up apart from the report doesn't hold the email or the warning.** Nothing of the mark's own words
+  goes out. A flag on a hazard the report filed still stops the email, as before.
+
+**Related:** D3, D446, D502, D655, [`phase-B03`](./phases/B03-skater-web.md) §8.56.
 
 ---
 

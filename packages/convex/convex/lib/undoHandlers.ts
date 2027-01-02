@@ -25,7 +25,7 @@ import type {
 } from '../moderation';
 import type { ModerationAction, ModerationTargetType } from './audit';
 import { AUTHOR_DELETED_OVERTURN } from './authorDeletion';
-import { reopenFlagsClosedBy } from './inboxFlags';
+import { settleFlagsOfContentUndo } from './inboxFlags';
 import {
   bountyLimitAlreadyIs,
   type PersonWrite,
@@ -203,9 +203,7 @@ const contentUndoTakedown: UndoHandler = {
   run: async (call) => {
     await takeContentBackTo(meta(call.row).priorStatus as ContentStatus)(call);
     // A takedown made from the Inbox closed every flag on the content with it (B01-5): they reopen.
-    await reopenFlagsClosedBy(call.ctx, call.actor, call.row._id, call.reason, {
-      withUndoOf: true,
-    });
+    await settleFlagsOfContentUndo(call.ctx, call.actor, call.row, call.reason);
   },
 };
 
@@ -230,9 +228,7 @@ const contentUndoRestore: UndoHandler = {
   run: async (call) => {
     await takeContentBackTo(meta(call.row).priorStatus as ContentStatus)(call);
     // A restore made from the Inbox dismissed the item's flags with it (B01-5): they reopen.
-    await reopenFlagsClosedBy(call.ctx, call.actor, call.row._id, call.reason, {
-      withUndoOf: true,
-    });
+    await settleFlagsOfContentUndo(call.ctx, call.actor, call.row, call.reason);
   },
 };
 
