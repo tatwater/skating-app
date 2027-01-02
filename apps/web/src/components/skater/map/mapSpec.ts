@@ -105,11 +105,12 @@ export interface MapOverlay {
 /**
  * - `track`: one report's own path, over the lake's aggregate (a line).
  * - `photos`: a report's photo pins (points).
+ * - `readings`: a report's thickness readings that have a spot (points).
  * - `draft`: the hazard being authored — `hazardDraftToFeatureCollection`'s shape.
  * - `samples`: the lake's weather sample points on its Weather tab (board 1.7) — points with a
  *   `name` and `lit` (the one being read).
  */
-export const MAP_OVERLAYS = ['track', 'photos', 'draft', 'samples'] as const;
+export const MAP_OVERLAYS = ['track', 'photos', 'readings', 'draft', 'samples'] as const;
 export type MapOverlayName = (typeof MAP_OVERLAYS)[number];
 export type MapOverlays = Readonly<Record<MapOverlayName, MapOverlay | null>>;
 
@@ -143,6 +144,10 @@ export interface MapSpec {
   overlays: MapOverlays;
   /** The key's words for the `track` overlay; `null` when it isn't keyed. */
   trackKey: MapTrackKey | null;
+  /** What the key says where the map has no hazard to show, so an empty one never looks like a clear lake (D3). */
+  hazardWords: string | null;
+  /** Say how many of the lake's hazards there are while none of them is in view: the map went in to a part without. */
+  countsHazards: boolean;
   mode: MapMode | null;
   dock: DockControls;
 }
@@ -167,7 +172,13 @@ const NO_LAYERS: SpecLayers = {
   favorites: false,
 };
 
-const NO_OVERLAYS: MapOverlays = { track: null, photos: null, draft: null, samples: null };
+const NO_OVERLAYS: MapOverlays = {
+  track: null,
+  photos: null,
+  readings: null,
+  draft: null,
+  samples: null,
+};
 
 const DEFAULT_INTERACTIONS: MapInteractions = {
   pan: true,
@@ -197,6 +208,8 @@ export function defineMapSpec(input: MapSpecInput): MapSpec {
     fit: input.fit ?? null,
     overlays: { ...NO_OVERLAYS, ...input.overlays },
     trackKey: input.trackKey ?? null,
+    hazardWords: input.hazardWords ?? null,
+    countsHazards: input.countsHazards ?? false,
     mode: input.mode ?? null,
     dock: { ...NO_DOCK, ...input.dock },
   };
@@ -328,7 +341,8 @@ export function panelLoadingSpec(held: MapSpec | null, holdFit: boolean): MapSpe
 /**
  * `/report|hazard|bounty/$id`: an inset card over its lake's sidebar (rows 2). Same map as the lake,
  * and the fit has the lake's own key, so opening a card from the lake doesn't move the camera. A
- * hazard's does where its mark can't be seen, and only as far as that takes (`reveal`). A card about a bay, or opened from one, passes `subAreaId`, which selects the bay, frames it and
+ * hazard's does where its mark can't be seen, and only as far as that takes (`reveal`), and a report's goes to
+ * what it drew where that's a small part of its lake (D690). A card about a bay, or opened from one, passes `subAreaId`, which selects the bay, frames it and
  * scrims the rest of the lake exactly as the lake's `?sub=` does, under the same key.
  */
 export function panelMapSpec(
@@ -341,7 +355,12 @@ export function panelMapSpec(
     track?: MapOverlay | null;
     /** The track's words in the key, once the view knows whose it is. */
     trackKey?: MapTrackKey | null;
+    /** See {@link MapSpec.hazardWords}. */
+    hazardWords?: string | null;
+    /** See {@link MapSpec.countsHazards}. */
+    countsHazards?: boolean;
     photos?: MapOverlay | null;
+    readings?: MapOverlay | null;
     /**
      * Frame something other than the lake, or **`null` to frame nothing yet**.
      *
@@ -350,7 +369,8 @@ export function panelMapSpec(
      * there was none) while it still has only half the answer — the hazard's box back and the
      * lake's not. Either holds the camera where the skater left it rather than flying it to a lake
      * that may turn out to be the wrong one, **without** giving up the lake's focus and layers, so
-     * the pin they clicked stays drawn. A phone's cards pass their own (`panelPhoneFit`).
+     * the pin they clicked stays drawn. A report passes the part of a big lake it's about, and a phone's
+     * cards their own (`panelPhoneFit`).
      */
     fit?: MapFit | null;
   } = {},
@@ -361,7 +381,10 @@ export function panelMapSpec(
     reveal,
     track = null,
     trackKey = null,
+    hazardWords = null,
+    countsHazards = false,
     photos = null,
+    readings = null,
     fit,
   } = options;
   return defineMapSpec({
@@ -374,9 +397,11 @@ export function panelMapSpec(
     },
     layers: ALL_LAYERS,
     fit: fit === undefined ? bodyFit(bodyId, subAreaId) : fit,
-    overlays: { track, photos },
+    overlays: { track, photos, readings },
     // Nothing to key without a line.
     trackKey: track === null ? null : trackKey,
+    hazardWords,
+    countsHazards,
     dock: { zoom: true, layers: true, imagery: true, cams: true, legend: true },
   });
 }
@@ -455,6 +480,8 @@ export type MapSpecOp =
   | { kind: 'fit'; fit: MapFit | null }
   | { kind: 'overlay'; name: MapOverlayName; overlay: MapOverlay | null }
   | { kind: 'trackKey'; trackKey: MapTrackKey | null }
+  | { kind: 'hazardWords'; hazardWords: string | null }
+  | { kind: 'countsHazards'; countsHazards: boolean }
   | { kind: 'mode'; mode: MapMode | null }
   | { kind: 'dock'; control: DockControl; on: boolean };
 
@@ -515,6 +542,12 @@ export function diffMapSpec(prev: MapSpec | null, next: MapSpec): MapSpecOp[] {
   if (!prev || !sameTrackKey(prev.trackKey, next.trackKey)) {
     ops.push({ kind: 'trackKey', trackKey: next.trackKey });
   }
+  if (prev?.hazardWords !== next.hazardWords) {
+    ops.push({ kind: 'hazardWords', hazardWords: next.hazardWords });
+  }
+  if (prev?.countsHazards !== next.countsHazards) {
+    ops.push({ kind: 'countsHazards', countsHazards: next.countsHazards });
+  }
   if (!prev || !sameMode(prev.mode, next.mode)) ops.push({ kind: 'mode', mode: next.mode });
   for (const control of DOCK_CONTROLS) {
     if (prev?.dock[control] !== next.dock[control]) {
@@ -552,6 +585,12 @@ export function applyMapSpecOps(base: MapSpec, ops: readonly MapSpecOp[]): MapSp
         break;
       case 'trackKey':
         spec = { ...spec, trackKey: op.trackKey };
+        break;
+      case 'hazardWords':
+        spec = { ...spec, hazardWords: op.hazardWords };
+        break;
+      case 'countsHazards':
+        spec = { ...spec, countsHazards: op.countsHazards };
         break;
       case 'mode':
         spec = { ...spec, mode: op.mode };

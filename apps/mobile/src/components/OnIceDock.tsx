@@ -1,6 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-native-fontawesome';
 import { faIceSkate } from '@fortawesome/sharp-light-svg-icons';
-import { formatDistance, NO_ALERT_IS_NOT_ALL_CLEAR } from '@skating/core';
+import { formatDistance, NO_ALERT_IS_NOT_ALL_CLEAR, unbroken } from '@skating/core';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
@@ -244,7 +244,7 @@ export function OnIceDock({
 
                   {armed ? (
                     <Paragraph color="foregroundMuted" fontSize={11}>
-                      {NO_ALERT_IS_NOT_ALL_CLEAR}
+                      {unbroken(NO_ALERT_IS_NOT_ALL_CLEAR)}
                     </Paragraph>
                   ) : null}
                 </>

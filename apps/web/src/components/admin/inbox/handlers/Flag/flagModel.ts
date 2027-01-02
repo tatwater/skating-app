@@ -44,7 +44,15 @@ const PHOTO_SUBJECT = PHOTO_WORDS.subject;
 // ── The verbs ──────────────────────────────────────────────────────────────────────────────────
 
 /** The verbs a flag handler can draw. */
-export type FlagVerb = 'dismiss' | 'hide' | 'remove' | 'restore' | 'pin' | 'unpin' | 'retract';
+export type FlagVerb =
+  | 'dismiss'
+  | 'fixed'
+  | 'hide'
+  | 'remove'
+  | 'restore'
+  | 'pin'
+  | 'unpin'
+  | 'retract';
 
 /** Whether `can` allows `verb`: only an explicit `null`. */
 export const allows = (can: InboxCanData, verb: FlagVerb): boolean =>
@@ -69,7 +77,7 @@ export type VerbGroup = { id: 'content' | 'flag'; label: string; verbs: FlagVerb
 export function verbGroups(item: Pick<FlagItem, 'can' | 'target'>): VerbGroup[] {
   const { can, target } = item;
   const pick = (verbs: FlagVerb[]) => verbs.filter((v) => allows(can, v));
-  const flag: VerbGroup = { id: 'flag', label: W.groupFlag, verbs: pick(['dismiss']) };
+  const flag: VerbGroup = { id: 'flag', label: W.groupFlag, verbs: pick(['fixed', 'dismiss']) };
   let content: VerbGroup | null = null;
   if (target.exists) {
     const label = TARGET_WORDS[target.targetType];
@@ -171,7 +179,7 @@ export function historyLinkOf(target: FlagTarget, author: FlagItem['author']): H
 
 /**
  * The Safety lane's head says whose claim it is and what it claims, per subject — never a finding of
- * the console's: every flag in this lane is an `unsafe_false_report`, which over a report means "it
+ * the console's: every flag in this lane is a camera's `shows_a_home` or an `unsafe_false_report`, which over a report means "it
  * says the ice is better than it is" and over a hazard means the warning is false; the hazard vote's
  * own flag (every member the app's) says the warning was never there.
  */

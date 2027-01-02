@@ -39,6 +39,8 @@ export type ReasonAskProps = {
   label?: ReactNode;
   /** The reason may be left empty (a note, not a reason). */
   optional?: boolean;
+  /** `false` while a choice in `extra` is still to make: the action waits for it. */
+  ready?: boolean;
   placeholder?: string;
   /** Fields above the reason (a choice of why). */
   extra?: ReactNode;
@@ -62,6 +64,7 @@ export function ReasonAsk({
   confirm,
   label = 'Reason',
   optional = false,
+  ready = true,
   placeholder,
   extra,
   maxLength,
@@ -133,7 +136,7 @@ export function ReasonAsk({
           <AlertDialogCancel />
           <AlertDialogAction
             destructive={destructive}
-            waiting={(!optional && trimmed.length === 0) || busy}
+            waiting={!ready || (!optional && trimmed.length === 0) || busy}
             onClick={() => {
               setBusy(true);
               const mine = opening.current;

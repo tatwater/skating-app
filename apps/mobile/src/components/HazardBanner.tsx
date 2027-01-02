@@ -5,6 +5,7 @@ import {
   confirmRequestPrompt,
   hazardTypeLabel,
   NO_ALERT_IS_NOT_ALL_CLEAR,
+  unbroken,
   warningHeadline,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
@@ -164,7 +165,7 @@ export function HazardBanner() {
         fontSize={11}
         opacity={0.9}
       >
-        {hazardTypeLabel(banner.type)} · {NO_ALERT_IS_NOT_ALL_CLEAR}
+        {hazardTypeLabel(banner.type)} · {unbroken(NO_ALERT_IS_NOT_ALL_CLEAR)}
       </Paragraph>
     </YStack>
   );

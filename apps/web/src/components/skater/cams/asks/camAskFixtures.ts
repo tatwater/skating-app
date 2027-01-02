@@ -12,6 +12,7 @@ export const RESORT = {
   pageUrl: 'https://www.lakemoreyresort.com/webcam',
   pin: null,
   facing: null,
+  onlyALink: false,
   shows: { as: 'off', lastSeenAt: null },
 } as unknown as LakeCamView;
 
@@ -20,5 +21,6 @@ export const cam = (over: Partial<LakeCamView>): LakeCamView => ({ ...RESORT, ..
 export const LINK_ONLY = cam({
   _id: 'cam-link' as LakeCamView['_id'],
   kind: 'link',
+  onlyALink: true,
   shows: { as: 'link', url: 'https://www.lakemoreyresort.com/webcam' },
 });

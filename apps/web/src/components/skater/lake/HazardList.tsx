@@ -8,12 +8,14 @@ import {
   type BodyFeatureType,
   isHazardVisibleByDefault,
   type PlaceNamesNear,
+  unbroken,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { type MouseEvent as ReactMouseEvent, useMemo, useState } from 'react';
 
 import { Button } from '@/components/kit/button';
 import { Section } from '@/components/kit/section-slug';
+import { KeptWhole } from '@/components/kit/sentences';
 import { Skeleton } from '@/components/kit/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { useUnits } from '@/lib/units';
@@ -113,7 +115,7 @@ export function HazardListView({
     >
       {copy.empty !== null ? (
         <p data-slot="hazard-empty" className="m-0 text-row text-fg2 [text-wrap:pretty]">
-          {copy.empty}
+          <KeptWhole>{unbroken(copy.empty)}</KeptWhole>
         </p>
       ) : (
         <div className="flex flex-col gap-(--space-2)">

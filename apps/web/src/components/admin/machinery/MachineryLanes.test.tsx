@@ -139,7 +139,7 @@ describe('the sidebar’s Retention lane', () => {
     expect(laneOfFamily('notifications')).toBe('notifications');
     expect(laneOfFamily('analytics')).toBe('analytics');
     expect(laneOfFamily('rollovers')).toBe('rollovers');
-    for (const family of ['privacy', 'lists', 'people', 'geometry']) {
+    for (const family of ['privacy', 'lists', 'people', 'geometry', 'lakeCams']) {
       expect(laneOfFamily(family)).toBe(family);
     }
     expect(laneOfFamily('health')).toBe('health');

@@ -3,7 +3,7 @@ import { BODY_TABS } from './bodySearch';
 import { BODY_TAB_LABELS, isBuilt, registerBodyTabs } from './tabRegistry';
 
 describe('the tab registry', () => {
-  it('holds nine slots in the grid’s order, each a word', () => {
+  it('holds ten slots in the grid’s order, each a word', () => {
     const registry = registerBodyTabs({});
     expect(Object.keys(registry)).toEqual([...BODY_TABS]);
     expect(Object.values(registry).map((s) => s.label)).toEqual([
@@ -16,6 +16,7 @@ describe('the tab registry', () => {
       'Hazards',
       'Standing',
       'Links',
+      'Lake cams',
     ]);
     expect(Object.values(registry).some(isBuilt)).toBe(false);
   });

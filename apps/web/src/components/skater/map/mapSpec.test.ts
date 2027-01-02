@@ -86,12 +86,15 @@ const specArb: fc.Arbitrary<MapSpec> = fc.record({
   overlays: fc.record({
     track: overlayArb,
     photos: overlayArb,
+    readings: overlayArb,
     draft: overlayArb,
     samples: overlayArb,
   }),
   trackKey: fc.option(fc.record({ title: id, credit: id }, { requiredKeys: ['title'] }), {
     nil: null,
   }),
+  hazardWords: fc.option(id, { nil: null }),
+  countsHazards: bool,
   mode: fc.option(fc.record({ mode: id, line: id, step: id }, { requiredKeys: ['mode'] }), {
     nil: null,
   }),
@@ -265,8 +268,10 @@ describe('defineMapSpec', () => {
       },
       interactions: { pan: true, zoom: true, select: true, requestLake: false, click: 'navigate' },
       fit: null,
-      overlays: { track: null, photos: null, draft: null, samples: null },
+      overlays: { track: null, photos: null, readings: null, draft: null, samples: null },
       trackKey: null,
+      hazardWords: null,
+      countsHazards: false,
       mode: null,
       dock: {
         zoom: false,

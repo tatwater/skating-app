@@ -1,13 +1,16 @@
+import { NO_KNOWN_HAZARDS_SHORT } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-
+import { OSM_ATTRIBUTION } from '@/lib/waterMap';
 import type { Mode } from '../../../../.storybook/theme';
-import { must, phoneScreen } from '../../kit/storyKit';
+import { expectNotBySafe, must, phoneScreen } from '../../kit/storyKit';
+import { MapDockControls } from '../map/MapDockControls';
 import { fitPaddingFor, useMapCover } from '../map/mapCover';
 import { MapStill } from '../map/mapStill';
+import { MapCredits } from '../map/mapStillCredits';
 import { MASCOMA_RINGS } from '../map/mapStoryData';
-import { MASCOMA_TRACK } from '../map/mapStoryDepth';
+import { MASCOMA_RIDGE, MASCOMA_TRACK, type StoryHazard } from '../map/mapStoryDepth';
 import { BountyAnswers } from './BountyPanel';
 import { BountyPanelView } from './BountyPanelView';
 import { FlagDialogView } from './FlagDialogView';
@@ -16,8 +19,10 @@ import { HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelColumn } from './InsetCard';
 import { BOUNTY_NORTH, HAZARD_THIN, REPORT_PAT } from './panelFixtures';
 import { cardFit, overlaysBox } from './panelPhoneFit';
+import { wordsOver } from './pictureFixtures';
+import { NOT_ON_THE_MAP } from './pictureModel';
 import { RatingsRowView } from './RatingsRow';
-import { ReportPanelView } from './ReportPanelView';
+import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
 import { trackOverlay } from './reportMap';
 import { StoryRouter } from './storyRouter';
 
@@ -39,13 +44,19 @@ type Story = StoryObj<typeof meta>;
 const track = trackOverlay('r1', {
   path: { type: 'LineString', coordinates: MASCOMA_TRACK as never },
 });
-const fit = cardFit('report:r1', overlaysBox(track));
+const fit = cardFit('report:r1', overlaysBox(null, track));
 
 /**
  * The map as the card's own fit frames it. MapLibre centers a fit's bounds in what its padding
  * leaves, so the still is drawn in exactly that room, from the same bounds and the same padding.
  */
-function TrackMap({ mode }: { mode: Mode }) {
+function TrackMap({
+  mode,
+  onMap = [MASCOMA_RIDGE],
+}: {
+  mode: Mode;
+  onMap?: readonly StoryHazard[];
+}) {
   const cover = useMapCover((s) => s.bottom);
   if (fit?.kind !== 'bounds') throw new Error('The track gave the card nothing to frame.');
   const [[west, south], [east, north]] = fit.bounds;
@@ -59,7 +70,7 @@ function TrackMap({ mode }: { mode: Mode }) {
         mode={mode}
         view={{ bounds: [west, south, east, north], width, height }}
         water={[{ rings: MASCOMA_RINGS, selected: true }]}
-        overlays={{ track: MASCOMA_TRACK }}
+        overlays={{ track: MASCOMA_TRACK, hazards: onMap }}
       >
         {() => null}
       </MapStill>
@@ -122,7 +133,23 @@ async function expectFootInReach(sheet: HTMLElement, names: readonly RegExp[]) {
   }
 }
 
-const report = (width: number, height: number): Story => ({
+/** A skate a watch recorded. The map has no key on a phone, so its credit is the card's to show. */
+const WATCHED: ReportPanelData = { ...REPORT_PAT, credit: 'Garmin Forerunner 965' };
+
+/** Whole, over the sheet's foot, with the line the watch drew on the map above it. */
+async function expectCredited(sheet: HTMLElement, words: string) {
+  const credit = must(sheet.querySelector<HTMLElement>('[data-slot="device-credit"]'));
+  await expect(credit).toHaveTextContent(words);
+  const { left, right, bottom } = credit.getBoundingClientRect();
+  await expect(left).toBeGreaterThanOrEqual(0);
+  await expect(right).toBeLessThanOrEqual(window.innerWidth);
+  const foot = sheet.querySelector('[data-slot="inset-card-foot"]')?.getBoundingClientRect().top;
+  await expect(bottom).toBeLessThanOrEqual(foot ?? window.innerHeight);
+  // An inline box is never cut short: a long one takes a second line.
+  await expect(getComputedStyle(credit).display).toBe('inline');
+}
+
+const report = (width: number, height: number, data = WATCHED): Story => ({
   args: {} as never,
   render: (_args, { globals }) => (
     <Phone map={<TrackMap mode={globals.mode as Mode} />}>
@@ -133,13 +160,17 @@ const report = (width: number, height: number): Story => ({
         label="Report"
         foot={thumbs}
       >
-        <ReportPanelView data={REPORT_PAT} />
+        <ReportPanelView data={data} />
       </InsetCard>
     </Phone>
   ),
   play: async () => {
     await phoneScreen(width, height);
     const sheet = await sheetAtRest();
+    await expectCredited(
+      sheet,
+      data.author === null ? 'Recorded on Garmin Forerunner 965' : 'via Garmin Forerunner 965',
+    );
     // The whole track is on the map that shows: above the sheet, off every edge.
     const line = must(
       document.querySelector<SVGElement>(
@@ -161,6 +192,82 @@ const report = (width: number, height: number): Story => ({
 export const ReportTrack390: Story = report(390, 664);
 export const ReportTrack360: Story = report(360, 640);
 export const ReportTrack320: Story = report(320, 568);
+/** With nobody to name it beside, the watch is named on its own. */
+export const NobodyNamed390: Story = report(390, 664, { ...WATCHED, author: null });
+export const NobodyNamed320: Story = report(320, 568, { ...WATCHED, author: null });
+
+/** The map's controls over the sheet, where the app's frame has them (`MapFrame`). */
+function Controls({ hazardWords }: { hazardWords: string | null }) {
+  const cover = useMapCover((s) => s.bottom);
+  return (
+    <div className="absolute inset-0" style={{ '--map-foot-room': `${cover}px` } as CSSProperties}>
+      <MapCredits credits={[OSM_ATTRIBUTION]} open={false} />
+      <MapDockControls
+        controls={{
+          zoom: true,
+          layers: true,
+          locate: false,
+          imagery: false,
+          cams: false,
+          legend: true,
+        }}
+        onZoomIn={fn()}
+        onZoomOut={fn()}
+        onLocate={fn()}
+        onReturnToRegion={fn()}
+        lakeName="Mascoma Lake"
+        contourCredit={null}
+        depthShown={false}
+        trackKey={{ title: 'Pat’s track' }}
+        hazardWords={hazardWords}
+      />
+    </div>
+  );
+}
+
+/** With no hazard on the lake's map, which says so by the page's own rule for what the report lists. */
+const noneOnIt = (width: number, height: number, data: ReportPanelData, said: string): Story => ({
+  args: {} as never,
+  render: (_args, { globals }) => (
+    <Phone
+      map={
+        <>
+          <TrackMap mode={globals.mode as Mode} onMap={[]} />
+          <Controls hazardWords={wordsOver(data, 0)} />
+        </>
+      }
+    >
+      <InsetCard backTo="Mascoma Lake" onClose={fn()} returnKey="story" label="Report">
+        <ReportPanelView data={data} />
+      </InsetCard>
+    </Phone>
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(width, height);
+    const sheet = await sheetAtRest();
+    await expectCredited(sheet, 'via Garmin Forerunner 965');
+    const words = must(canvasElement.querySelector<HTMLElement>('[data-slot="map-hazard-words"]'));
+    await expect(words).toHaveTextContent(said);
+    const plate = must(words.parentElement).getBoundingClientRect();
+    const credits = must(
+      canvasElement.querySelector('.maplibregl-ctrl-attrib'),
+    ).getBoundingClientRect();
+    await expect(plate.left).toBeGreaterThanOrEqual(0);
+    await expect(plate.bottom).toBeLessThan(sheet.getBoundingClientRect().top);
+    await expect(plate.right).toBeLessThan(credits.left);
+    if (/safe/.test(said)) await expectNotBySafe(words, true);
+  },
+});
+
+/** With no hazard known on the lake, its map says what that means over the sheet too. */
+const NONE_TOLD: ReportPanelData = { ...WATCHED, hazards: [] };
+export const NoKnownHazards390: Story = noneOnIt(390, 664, NONE_TOLD, NO_KNOWN_HAZARDS_SHORT);
+export const NoKnownHazards360: Story = noneOnIt(360, 640, NONE_TOLD, NO_KNOWN_HAZARDS_SHORT);
+export const NoKnownHazards320: Story = noneOnIt(320, 568, NONE_TOLD, NO_KNOWN_HAZARDS_SHORT);
+
+/** Nor one that the report lists: it says that, and never that none is known. */
+export const OnlyInTheReport390: Story = noneOnIt(390, 664, WATCHED, NOT_ON_THE_MAP);
+export const OnlyInTheReport320: Story = noneOnIt(320, 568, WATCHED, NOT_ON_THE_MAP);
 
 /** The narrowest phone keeps both of a bounty's answers on one line. */
 export const Bounty320: Story = {

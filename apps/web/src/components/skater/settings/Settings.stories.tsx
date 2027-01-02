@@ -8,7 +8,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ReactNode, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
-import { must, rootPx } from '../../kit/storyKit';
+import { drawnLines, must, rootPx } from '../../kit/storyKit';
 import { KATE, SkaterPair, undimmed } from '../storySupport';
 import { AboutView } from './AboutView';
 import { AccountSection } from './AccountSection';
@@ -1460,6 +1460,14 @@ export const About: Story = {
         /are the ones we show first and notify about\.$/,
       );
       await expect(within(q).queryByText(/recommend/i)).toBeNull();
+      // And where its reports are no guarantee, the "never" is on the line with the "safe", on phones too.
+      const never = within(q).getByText(/^never a guarantee that ice is safe\.$/);
+      const words = must(never.closest('p'));
+      for (const width of [328, 358, words.offsetWidth]) {
+        words.style.width = `${width}px`;
+        await expect(drawnLines(never)).toEqual(['never a guarantee that ice is safe.']);
+      }
+      words.style.width = '';
       await expectEmailLine(q);
     }
   },

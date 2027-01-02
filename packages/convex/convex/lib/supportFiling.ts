@@ -94,8 +94,8 @@ export interface TicketArgs {
   category: Doc<'supportTickets'>['category'];
   body: string;
   context?: Doc<'supportTickets'>['context'];
-  /** The camera it's about (B10). */
-  lakeCamId?: Id<'lakeCams'>;
+  /** The camera its owner asks about, and what they'd like done with it (B10). */
+  lakeCam?: { id: Id<'lakeCams'>; wants: NonNullable<Doc<'supportTickets'>['lakeCamWants']> };
   /** Where to answer, when they'd rather it weren't their account's address (B10). */
   replyTo?: string;
 }
@@ -104,7 +104,7 @@ export interface TicketArgs {
 export async function fileTicket(
   ctx: MutationCtx,
   clerkUserId: string,
-  { category, body, context, lakeCamId, replyTo }: TicketArgs,
+  { category, body, context, lakeCam, replyTo }: TicketArgs,
 ): Promise<Id<'supportTickets'>> {
   const trimmed = body.trim();
   if (trimmed.length === 0) throw new ConvexError('Please describe the issue');
@@ -141,7 +141,7 @@ export async function fileTicket(
     body: trimmed,
     status: 'open',
     ...(context !== undefined ? { context } : {}),
-    ...(lakeCamId !== undefined ? { lakeCamId } : {}),
+    ...(lakeCam !== undefined ? { lakeCamId: lakeCam.id, lakeCamWants: lakeCam.wants } : {}),
     ...(answerAt !== undefined ? { replyToEmail: answerAt } : {}),
     createdAt: now,
   });

@@ -217,9 +217,11 @@ export const REOPEN_FACT_ROWS = 2 + OPEN_FLAG_STATUSES.length * PERSON_OPEN_FLAG
  * still holds one more of these.
  */
 export const FLAG_REOPEN_COST: TxCost = {
-  bytesRead: (2 + REOPEN_FACT_ROWS) * ROW_MAX.contentFlag + 2 * ROW_MAX.inboxMember,
-  documentsRead: 14 + REOPEN_FACT_ROWS,
-  databaseQueries: 7 + REOPEN_FACT_READS,
+  // The camera is one of the facts' rows, and its `reopen_flag` row's lake reads it once more.
+  bytesRead:
+    (1 + REOPEN_FACT_ROWS) * ROW_MAX.contentFlag + 2 * ROW_MAX.lakeCam + 2 * ROW_MAX.inboxMember,
+  documentsRead: 15 + REOPEN_FACT_ROWS,
+  databaseQueries: 8 + REOPEN_FACT_READS,
   documentsWritten: 4,
   // The flag written back whole, its member, and its `reopen_flag` row: a reason of at most the cap
   // and a small metadata object (the lead's list of every flag it reopens is one row, in headroom).
@@ -245,7 +247,7 @@ export type FlagDecision =
 
 /** Every open flag on a target, in every lane (every reason), oldest first: to `most` a status, or `FLAGS_READ`. */
 export async function openFlagsOn(
-  ctx: MutationCtx,
+  ctx: QueryCtx,
   targetType: Doc<'contentFlags'>['targetType'],
   targetId: string,
   most?: number,
@@ -646,7 +648,12 @@ export type ReopenFacts = {
 };
 
 /** A read of at most `rows`, charged as the caller charges (an undo's offer through its reservation). */
-export type FactRead = <T>(rows: number, read: () => Promise<T[]>) => Promise<T[]>;
+export type FactRead = <T>(
+  rows: number,
+  read: () => Promise<T[]>,
+  /** What the rows are; a flag's own where it isn't said. */
+  kind?: 'contentFlag' | 'lakeCam',
+) => Promise<T[]>;
 const plainRead: FactRead = (_rows, read) => read();
 
 /**
@@ -676,7 +683,7 @@ export async function reopenFactsOf(
   const cameraId = t.type === 'lakeCam' ? ctx.db.normalizeId('lakeCams', t.id) : null;
   const cameraGone =
     t.type === 'lakeCam' &&
-    (await take(1, async () => [cameraId && (await ctx.db.get(cameraId))]))[0] === null;
+    (await take(1, async () => [cameraId && (await ctx.db.get(cameraId))], 'lakeCam'))[0] === null;
   let reporterOpen = false;
   let autoOpen = false;
   for (const status of OPEN_FLAG_STATUSES) {

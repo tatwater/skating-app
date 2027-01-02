@@ -1,5 +1,10 @@
 import { SEARCH_MIN_CHARS, seasonOf } from '@skating/core';
 import { z } from 'zod';
+import {
+  CAMERA_PLACES_LANE,
+  placingQueryOf,
+  placingSearchFor,
+} from '../cams/placing/placingSearch';
 import { HAZARD_MERGES_LANE, mergesQueryOf, mergesSearchFor } from '../corpus/merges/mergesSearch';
 import { anyTaskLaneById } from '../corpus/taskLanes';
 import { ITEM_MAX_CHARS, TAB_MAX_CHARS, taskQueryOf, taskSearchFor } from '../corpus/taskSearch';
@@ -74,7 +79,8 @@ export const bodiesSearchSchema = z.object({
       (id) =>
         (BODY_LANES.some((l) => l.id === id) && id !== DEFAULT_LANE_ID) ||
         anyTaskLaneById(id) !== null ||
-        id === HAZARD_MERGES_LANE,
+        id === HAZARD_MERGES_LANE ||
+        id === CAMERA_PLACES_LANE,
     )
     .optional()
     .catch(() => undefined),
@@ -104,6 +110,8 @@ export const bodiesSearchSchema = z.object({
     const year = typeof raw === 'string' ? Number(raw) : raw;
     return typeof year === 'number' && Number.isInteger(year) ? year : undefined;
   }, z.number().optional()),
+  /** The lake's page a camera was opened from (`cams/placing/placingSearch`, which checks it). */
+  from: optionalText(600),
 });
 
 export type BodiesSearch = z.infer<typeof bodiesSearchSchema>;
@@ -114,7 +122,9 @@ export function validateBodiesSearch(raw: Record<string, unknown>): BodiesSearch
   // Hazard merges (Co2): its winter, its tab and its merge; nothing of the library's or a task's.
   const merges = mergesQueryOf(parsed, seasonOf(Date.now()));
   if (merges !== null) return mergesSearchFor(merges) as BodiesSearch;
-  const { season: _season, ...rest } = parsed;
+  const placing = placingQueryOf(parsed);
+  if (placing !== null) return placingSearchFor(placing) as BodiesSearch;
+  const { season: _season, from: _from, ...rest } = parsed;
   const task = taskQueryOf(rest);
   if (task === null) {
     // A library lane: a task lane's tab and item mean nothing here.

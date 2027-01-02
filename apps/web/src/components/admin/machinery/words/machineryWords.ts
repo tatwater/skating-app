@@ -37,6 +37,8 @@ export const PRIVACY_LANE = 'Privacy';
 export const LISTS_LANE = 'Lists';
 export const PEOPLE_LANE = 'People';
 export const GEOMETRY_LANE = 'Geometry';
+/** One row a camera, watched as a job is. Its tail is its two crons'. */
+export const LAKE_CAMS_LANE = 'Lake cams';
 /** The Summer aerial lane (B05-3): a build's own entry, beside Imagery. */
 export const SUMMER_AERIAL = 'Summer aerial';
 /** The Corpus lane, and the list's page word. */

@@ -6,6 +6,8 @@ import {
   Outlet,
   type RouterHistory,
   RouterProvider,
+  useNavigate,
+  useRouterState,
 } from '@tanstack/react-router';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -23,7 +25,12 @@ vi.mock('convex/react', async (load) => ({
 import { hearBackFirst } from '@/lib/backStack';
 import { BackToCloseProvider, backStackOf } from '@/lib/useBackToClose';
 import { OwnActions } from './OwnActions';
-import { panelLinkState, useClosePanel } from './panelNavigation';
+import {
+  panelLinkState,
+  useClosePanel,
+  useLeaveForList,
+  usePictureLinkState,
+} from './panelNavigation';
 import { TakeBackHazard } from './TakeBackHazard';
 
 /**
@@ -120,4 +127,76 @@ it.each([
   await act(async () => go.call(window.history, -1));
   await settled();
   expect(router.state.location.pathname).toBe('/before');
+});
+
+/** Latest, with a report over it or none, and the way from its picture to the full map. */
+function Latest() {
+  const open = useRouterState({ select: (s) => 'report' in (s.location.search as object) });
+  const navigate = useNavigate();
+  const state = usePictureLinkState('Latest');
+  return open ? (
+    <button
+      type="button"
+      onClick={() => void navigate({ to: '/report/$id', params: { id: 'r1' }, state } as never)}
+    >
+      The picture
+    </button>
+  ) : (
+    <p>The list</p>
+  );
+}
+function FullMap() {
+  const leave = useLeaveForList();
+  return (
+    <OwnActions
+      reportId="r1"
+      leaves={{ access: { count: 0, kept: 0 }, hazards: [], answers: [] }}
+      onDeleted={leave}
+    />
+  );
+}
+
+it.each([
+  ['the list, and Back from there is the page before it', true, '/before'],
+  // There's no list behind a report loaded at its own address: that page is the one before.
+  ['Latest, where the report was loaded at its address', false, '/latest?report=r1'],
+])('a report deleted on its full map goes to %s', async (_, fromList, before) => {
+  await act(async () => history.push('/before'));
+  if (fromList) await act(async () => history.push('/latest'));
+  await act(async () =>
+    history.push('/latest?report=r1', (fromList ? panelLinkState('latest') : {}) as never),
+  );
+  const root = createRootRoute({
+    component: () => (
+      <BackToCloseProvider overlays>
+        <Outlet />
+      </BackToCloseProvider>
+    ),
+  });
+  const route = (path: string, component: () => React.ReactNode) =>
+    createRoute({ getParentRoute: () => root, path, component });
+  const router = createRouter({
+    routeTree: root.addChildren([
+      route('/before', () => <p>Before</p>),
+      route('/latest', Latest),
+      route('/report/$id', FullMap),
+    ]),
+    history,
+  });
+  render(<RouterProvider router={router as never} />);
+  destroy = () => backStackOf(router as never).destroy();
+  fireEvent.click(await screen.findByRole('button', { name: 'The picture' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+  await settled();
+  for (const _press of [1, 2]) {
+    await act(
+      async () => void fireEvent.click(screen.getByRole('button', { name: /^Delete report/ })),
+    );
+    await act(async () => new Promise((r) => setTimeout(r, 400)));
+  }
+  expect(router.state.location.href).toBe('/latest');
+  expect(screen.getByText('The list')).toBeVisible();
+  await act(async () => go.call(window.history, -1));
+  await settled();
+  expect(router.state.location.href).toBe(before);
 });

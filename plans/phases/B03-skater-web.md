@@ -3167,9 +3167,90 @@ was refused.
 
 **Not tried:** a real phone, and the notice itself on a phone or in an email.
 
-### 8.48 A report's own map (2027-01-01)
+### 8.48 A report's map over Latest (2027-01-01)
 
-*Built, and in review.*
+The founder's call after the same look. Built for the web only: nothing on the server, nothing to run. Decisions: D690 to D693.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A report opened from Latest** | no map | its map as a picture, under its head |
+| **The order of a report** | the lake, the ways on, who, claims, the warning, title and words | the lake, who and when, title, the warning, the map, words, claims |
+| ***More reports · Weather · Getting there*** | over the report | at its foot, with *Open lake detail* |
+| **Hazards the report doesn't mention** | a count, in words | on the picture, where they are |
+| **Its photos' numbers** | only over its lake | here too, on the picture and on each photo |
+| **Where the ice was measured** | in words, where its author gave them | a plate with the figure at each spot, on this picture and on the map over the lake; a reading without one says so |
+| **A photo in the viewer** | its number | its number, and what it was taken near, where that has a name |
+| **With no signal (D700)** | | a picture that's drawn stays; one that isn't says it will be there once the signal is back |
+| **Back on the full map, opened from the picture** | | the report over Latest again |
+
+**What it costs**, on a desktop slowed six times to stand for a slow phone: 5 ms to work out for Mascoma, and about 50 ms for
+a made-up lake with a 12,000-point outline, 70 islands and 120 hazards. It opens no canvas.
+
+**What the first look at it signed in found** (test accounts, a phone's screen and a laptop's, 2027-01-01):
+
+- **Back from the full map could land part-way down a report nobody had scrolled.** The router knew the drawer's scroller by its
+  spot in the page, which is every report's, and Latest opens one without moving the page, so the place the last report was
+  read to went along unseen and was used on Back. The drawer's scroller is now named for each opening. The card over a lake
+  (`InsetCard`) has no name either, and nothing was seen to go wrong there.
+- **Hazards covered plates where marks are close**, once the very reading the thin-ice warning was about. Plates were tried on
+  four sides, and took the least covered. Two made-up lakes as crowded are the test now (`CROWDED_LAKES`).
+- **A hazard opened from the full map goes back to the report by Back, and to its lake by Esc.** That's how every card opened from
+  a pin works, so it's left.
+
+**What the review of the whole found** (2027-01-01), past the wording in D690 and D691:
+
+- **The lowest of five readings at one spot could be one of *+2 more*.** Only the thin ones were sorted.
+- ***No known hazards* could stand under a report that says *Open water, the whole lake*.** The picture asks the report too now
+  (`tellsOfHazards`): a hazard it lists, open water, skim ice, overflow, an accident, or thin ice with no spot.
+- **A photo from the road could frame a picture with no lake in it.**
+- **A report deleted from its full map was one Back away again.** Opened from the list, it goes two steps back, to the list. Loaded
+  at its own address over Latest, there's no list behind it, and Back from Latest still comes to *Report not available*.
+- **The lake's hazards (`hazards.listForBody`) are read with no limit**, and now by every report opened over Latest. The most on
+  dev is 42 on a lake: 43 kB, and 10 answers. `aroundReport` reads the same rows already, up to 300 and only this season's.
+  Nothing was changed on the server.
+
+**What the second look at it found** (2027-01-01):
+
+- **An author's page opened part-way down, at the report just read.** A card that goes away gives focus back to the row that opened
+  it, and looked for that row on whatever page came next. An author's page lists the same report, so it was scrolled to. It
+  did that from any open report, before this work too. Now a card left for another page looks for no row there
+  (`useSteppedOn`): focus is on the page, at its top. Closed, or gone back from, it's as before.
+- **At a desktop's width the full map fitted the whole of a big lake**, and its put-ins covered the track and the readings. It uses the
+  picture's rule now (`partOfLake`).
+- **The full map said nothing of hazards where the picture says none is known.** Its key does now (`hazardWords`).
+- **An author who had moved a hazard and then taken it back still read *No known hazards*** over it, though their report lists it
+  for them. What's said goes by that whole list now, on both maps.
+- **On a phone's full map, with nobody to name, no one was told which watch drew the line.** The card says it now.
+- ***Open lake detail* and *More reports* open the same view.** Neither lost its target: the lake's page opens on its *Reports* tab. Known
+  hazards come first there, and going straight to the list would pass them by, so it's left.
+- **Left: a phone on its side, under a title of three lines, shows none of the thin-ice warning** until it's scrolled (390 px tall, 32 of
+  them the test site's own bar). The bar over the card and the actions under it take 120 px between them, and only making those
+  smaller for every sheet, or cutting the title, would show it in the order the founder picked.
+
+**What the second review and the last look found** (2027-01-01):
+
+- **On a small map two figures stood at each other's spots.** Each was in the clear, as near its own as there was room, and nothing
+  asked whose dot it was beside. The rule is in D691 now, and a test holds it for layouts at random. Plates no longer share for want of
+  room, which put one reading's figure at another's spot by design.
+- ***No known hazards* could stand over a spring or a gas hole.** Neither map read what the lake is known for (D53). Both do.
+- **One photo taken far away made the lake a speck**, since the closest frame around it was as huge as the lake's. What's too far off
+  is left out first (`reachOf`).
+- **Pressing a hazard from a report that had gone in to its part flew out to the whole lake, and so did closing the report.** Neither
+  does beside a column. Over a phone's sheet each page still frames its own, since the sheet's height is part of it.
+- **The full map was blank with nothing said while it loaded, or said the sentence over an empty field.** It says it's loading until the
+  lake is on it.
+- **On a phone its key said only *Track*** where a launch had been kept back. It has the whole title now.
+- **Where a report's weather came from is behind an (i) by its heading**, on the web and in the phone app, in the founder's words:
+  *Weather from Open-Meteo*, or *Given by the skater.*
+- **On a phone the last line of the sentence was *ice is safe.* alone.** A "not" and its "safe" are never on two lines now, here
+  and wherever else we say it. Stories measure where the lines break at 320, 360 and 390 px, and at twice the size of text.
+- **Two letters could cover each other, or be under a hazard**, so the list said *B on the map* and the map showed none. They share a
+  mark, or go on a stem, and the test of layouts at random checks that each can be seen.
+- **Left: a tall lake is small in the picture.** In a phone's 168 px strip one twice as tall as it's wide is about 70 px across. Going in to
+  what the report drew would make the one that was looked at only a fifth bigger, since it lists hazards at both ends, and would put
+  some known hazards outside it. A strip half as tall again for a lake like that would make it half as big again.
+
+**Not tried:** a real phone.
 
 ### 8.49 Open water on the whole lake (2027-01-01)
 
@@ -3584,6 +3665,9 @@ on, and the flag's page said so.
 
 **What the measuring found.** With nothing between one go and the next, an undo pressed while the flags were closing lost to them
 five times running and failed. They leave each other a second now, and the undo leaves the flags to the background as the hide does.
+
+**With the lake cams (B10).** *Fixed* on a camera, and deleting one, close flags as a *Dismiss* does: 25 with the press and the rest
+behind it, and *Fixed* is undone the same way. Tested with 30, not measured.
 
 **What it left.**
 - Restoring and dismissing from the Inbox still takes the 500 flags its page shows at a time. More than that stay, and are shown.

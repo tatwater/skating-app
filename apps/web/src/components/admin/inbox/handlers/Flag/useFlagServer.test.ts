@@ -6,7 +6,7 @@ import { expect, test, vi } from 'vitest';
  * Each lever's write is the Inbox's own, by name — a takedown pointed at another mutation (the old
  * `moderation.resolveFlag`, say) would leave every behavior test green, so the names are pinned here.
  */
-test('each of the four writes is its own Inbox mutation', async () => {
+test('each write is its own Inbox mutation', async () => {
   vi.resetModules();
   vi.doMock('convex/react', () => ({
     // Each returned function says which mutation it stands for.
@@ -22,6 +22,7 @@ test('each of the four writes is its own Inbox mutation', async () => {
   );
   expect(named).toEqual({
     dismissFlags: 'inboxWrites:dismissFlags',
+    fixedFlags: 'inboxWrites:fixedFlags',
     takeDown: 'inboxWrites:takeDown',
     alertVerdict: 'inboxWrites:alertVerdict',
     restoreAndDismiss: 'inboxWrites:restoreAndDismiss',

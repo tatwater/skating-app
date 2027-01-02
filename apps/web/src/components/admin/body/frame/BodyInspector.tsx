@@ -7,7 +7,7 @@ import { BODY_TABS, type BodyTabKey } from './bodySearch';
 import { BODY_TAB_LABELS } from './tabRegistry';
 
 /**
- * The inspector (§5.4's right column): the nine tabs as the kit's 3 × 3 grid (Review 11), the amber
+ * The inspector (§5.4's right column): the ten tabs as the kit's three-column grid (Review 11), the amber
  * square on any tab whose part of the record is missing something, and the open tab under it. The
  * grid never scrolls a tab out of sight; the panel scrolls under it and ends with room to spare.
  */

@@ -143,6 +143,13 @@ export type TicketViewProps = {
    * where `can.hold` or `can.liftHold` allows it.
    */
   hold?: Pick<TicketHoldProps, 'onPlace' | 'onLift' | 'busy'>;
+  /** The lake cam it's about, or the way to pick one for an email. */
+  camera?: {
+    /** Its lake's link, for a head with no person to open. */
+    headLink?: ReactNode;
+    panel?: ReactNode;
+    pick?: ReactNode;
+  };
   pending: TicketAct | null;
   /** The inspector pane: R acts only while focus is inside it. */
   pane?: RefObject<HTMLElement | null>;
@@ -202,6 +209,12 @@ export function TicketView(props: TicketViewProps) {
           >
             <Thread {...props} />
           </div>
+          {/* One column: the camera comes down before the answer under it is written. */}
+          {!wide && props.camera?.panel !== undefined && (
+            <div className="border-0 border-t border-solid border-line px-gutter py-(--space-4)">
+              {props.camera.panel}
+            </div>
+          )}
           {locked === null && <Dock {...props} />}
         </div>
         <aside
@@ -214,8 +227,10 @@ export function TicketView(props: TicketViewProps) {
               : 'border-0 border-t border-solid border-line pb-(--space-4)',
           )}
         >
+          {wide && props.camera?.panel}
           <UserBlock {...props} />
           <RelatedBlock {...props} />
+          {props.camera?.pick}
           <ResolvedLine {...props} />
           {props.hold !== undefined && (
             <TicketHold
@@ -240,16 +255,18 @@ export function TicketView(props: TicketViewProps) {
 
 // ── Head ─────────────────────────────────────────────────────────────────────────────────────
 
-function TicketHead({ item, now, personLink }: TicketViewProps) {
+function TicketHead({ item, now, personLink, camera }: TicketViewProps) {
   const person = peopleTarget(item);
   return (
     <>
       <InspectorHeadTitle>{headTitle(item)}</InspectorHeadTitle>
       <InspectorHeadAge>{headAge(item, now)}</InspectorHeadAge>
-      {person !== null && (
+      {person !== null ? (
         <InspectorHeadEnd>
           <LinkChip link={personLink(person)} label={W.openInPeople} slot="ticket-open-in-people" />
         </InspectorHeadEnd>
+      ) : (
+        camera?.headLink !== undefined && <InspectorHeadEnd>{camera.headLink}</InspectorHeadEnd>
       )}
     </>
   );

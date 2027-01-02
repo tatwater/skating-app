@@ -957,9 +957,14 @@ export async function bodiesOfTarget(
       return one(id ? (await ctx.db.get(id))?.waterBodyId : null);
     }
     case 'contentFlag': {
-      // A flag on a body is one of its asks; a flag on anything else is not about a body.
+      // A flag on a body is one of its asks, and one on a lake cam is about the lake it looks at; a flag
+      // on anything else is not about a body.
       const id = ctx.db.normalizeId('contentFlags', targetId);
       const flag = id ? await ctx.db.get(id) : null;
+      if (flag?.targetType === 'lakeCam') {
+        const cameraId = ctx.db.normalizeId('lakeCams', flag.targetId);
+        return one(cameraId ? (await ctx.db.get(cameraId))?.waterBodyId : null);
+      }
       return one(
         flag?.targetType === 'waterbody' ? ctx.db.normalizeId('waterBodies', flag.targetId) : null,
       );

@@ -166,7 +166,7 @@ const base = {
   decided: null,
 };
 
-/** Every flag verb allowed. */
+/** Every flag verb allowed but *Fixed*, which is a lake cam's alone. */
 export const CAN_ALL = {
   dismiss: null,
   hide: null,

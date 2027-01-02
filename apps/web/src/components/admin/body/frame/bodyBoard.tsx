@@ -78,6 +78,8 @@ export type BodyBoardProps = Partial<
   loading?: boolean;
   /** The record in, completeness, the towns and the trust still on their way. */
   extrasLoading?: boolean;
+  /** The open tab's content, where a tab's own stories draw it in the console. */
+  tabPanel?: ReactNode;
   /** The open tab (Shape by default). */
   tab?: BodyTabKey;
   /** The lit item. */
@@ -151,6 +153,7 @@ export function BodyBoard({
   asks: givenAsks = MASCOMA_ASKS,
   history: givenHistory = MASCOMA_HISTORY_ENTRIES,
   shape,
+  tabPanel,
   foot,
   loading = false,
   extrasLoading = false,
@@ -228,7 +231,9 @@ export function BodyBoard({
           )
         }
         tabPanel={
-          tab === 'shape' ? (
+          tabPanel !== undefined && tab === initialTab ? (
+            tabPanel
+          ) : tab === 'shape' ? (
             <ShapeTabView
               outline={shapeOutline({
                 polygon: MASCOMA_POLYGON,

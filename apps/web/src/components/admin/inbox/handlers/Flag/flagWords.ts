@@ -226,6 +226,7 @@ export const FLAG_WORDS = {
   groupFlag: 'Flag',
   groupAuthor: 'Author',
   dismiss: 'Dismiss',
+  fixed: 'Fixed',
   hide: 'Hide',
   remove: 'Remove',
   restore: 'Restore',
@@ -234,6 +235,7 @@ export const FLAG_WORDS = {
   retract: 'Retract',
   what: {
     dismiss: 'Clears the flags on this item and tells each flagger; the content stays as it is',
+    fixed: 'Closes the flags here and tells each flagger they were right',
     hide: 'Hides it from skaters and closes every open flag on it, in every lane',
     remove: 'Removes it and closes every open flag on it, in every lane',
     restore: 'Brings it back and dismisses the flags here',
@@ -269,6 +271,7 @@ export const FLAG_WORDS = {
   notSaved: (subject: string) => (subject === '' ? 'Not saved' : `Not saved · ${subject}`),
   receipt: {
     dismissed: 'Dismissed',
+    fixed: 'Fixed',
     hidden: 'Hidden',
     removed: 'Removed',
     pinned: 'Pinned',

@@ -315,8 +315,8 @@ export const NO_SUCH_TASK_BODY =
 export const ITEM_PENDING = 'Not yet';
 export const ITEM_PENDING_BODY =
   'The corpus’s tasks are still being filed. This one may be there once they are.';
-/** The pane head's link to the body's console. */
-export const OPEN_IN_BODY = 'Open in Body →';
+/** The pane head's link to the body's console. The link's own face draws its arrow. */
+export const OPEN_IN_BODY = 'Open in Body';
 /** The lock's link to the body's history. */
 export const HISTORY = 'History →';
 /** A decider whose profile is gone. */
