@@ -27,7 +27,7 @@ import { useUnits } from '@/lib/units';
 import { mapRowsToFeatureCollection } from '@/lib/waterMap';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { agedCams, camsClock } from '../cams/useLakeCams';
-import { hasPutInCard } from '../lake/access/putInAsked';
+import { hasPutInCard, togetherAt } from '../lake/access/putInAsked';
 import { type PlacedCam, placedCams } from './camMarks';
 import type { PutInMarkModel } from './MapMarksLayer';
 import {
@@ -249,6 +249,7 @@ export function useSkaterMapData({
         ...(p.called ? { name: p.called } : {}),
         opens: hasPutInCard(access, p),
         ...(p.cluster === true ? { fromReports: true } : {}),
+        ...togetherAt(access, p),
       })),
     [focusId, putIns, access],
   );

@@ -78,6 +78,8 @@ export interface SheetBody {
    * (`unlistedPutIns`). Apart from the launches because none is one: an id here never goes on a report.
    */
   spots?: SheetAccessPoint[];
+  /** How many more launches the lake has than `putIns` does (`accessForBody`). */
+  leftOut?: number;
   parking: SheetAccessPoint[];
   hazards: SheetHazard[];
   /** What those hazards cover, as the lake's page draws it. */
@@ -283,6 +285,7 @@ export function useSheetBody(
         kind: 'putIn' as const,
       })),
       spots,
+      leftOut: access?.leftOut ?? 0,
       parking: (access?.parking ?? []).map((lot) => ({
         id: lot.id,
         coord: lot.coord,

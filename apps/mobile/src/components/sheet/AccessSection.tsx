@@ -11,6 +11,7 @@ import {
   gotOnByHand,
   isUnlistedPutIn,
   type LatLng,
+  launchesNotOfferedWords,
   PUT_IN_OFF_SHORE_WORDS,
   putInOnShore,
   putInsByDistance,
@@ -79,6 +80,8 @@ export function AccessSection({
   /** The named spot they're at, when where they got on is one the lake has no launch at. */
   const spot = putInId === undefined ? unlistedAt(body?.spots ?? [], point) : undefined;
   const chosenPutIn = putInId ?? spot?.id;
+  // A big lake has more than the list and the map here hold.
+  const notOffered = launchesNotOfferedWords(body?.leftOut);
   const elsewhereSet = chosenPutIn === undefined && point !== undefined;
   const pins: LakeMapPin[] = useMemo(
     () => [
@@ -233,6 +236,7 @@ export function AccessSection({
               ? 'Tap the shore where you got on.'
               : 'The launches are lit on the lake. Tap one, or tap the shore for somewhere else.'}
           </SheetHint>
+          {notOffered !== undefined ? <SheetHint>{notOffered}</SheetHint> : null}
         </QuestionBlock>
       ) : (
         <XStack gap="2" alignItems="center" flexWrap="wrap">

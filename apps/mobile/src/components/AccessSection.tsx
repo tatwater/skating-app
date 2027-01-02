@@ -14,8 +14,10 @@ import {
   describeApproach,
   groupFindings,
   isHikeIn,
+  launchesHereWords,
   launchesToList,
   lotSaidAs,
+  midSentence,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
@@ -95,6 +97,10 @@ export function AccessSection({
     new Set(access.blockedIds),
   );
   const lot = access.parking.find((p) => p.id === target?.parking?.id);
+  const lotName = lotSaidAs(lot?.called);
+  const putInName = target?.putIn.name;
+  const at = access.putIns.find((p) => p.id === target?.putIn.id);
+  const together = at && launchesHereWords(at);
   const approach = target ? describeApproach(target, units) : null;
   const amenities = [
     ...new Set(access.parking.flatMap((p) => p.amenities.map((a) => AMENITY_LABELS[a] ?? a))),
@@ -214,14 +220,16 @@ export function AccessSection({
         <XStack gap="2" alignItems="center" flexWrap="wrap">
           <Paragraph flexShrink={1}>
             {target.via === 'parking'
-              ? `Park at ${lotSaidAs(lot?.called) ?? 'the lot'}, then put in at ${target.putIn.name ?? 'the shore'}.`
-              : `Put in at ${target.putIn.name ?? 'the shore'}.`}
+              ? `Park at ${lotName ? midSentence(lotName) : 'the lot'}, then put in at ${putInName ? midSentence(putInName) : 'the shore'}.`
+              : `Put in at ${putInName ? midSentence(putInName) : 'the shore'}.`}
           </Paragraph>
           {/* Derived from `approachKind`, never entered — the chip exists so nobody discovers the walk
               at the trailhead. */}
           {isHikeIn(target.approachKind) ? <Badge>Hike-in</Badge> : null}
         </XStack>
       ) : null}
+
+      {together ? <Paragraph color="foregroundMuted">{together}</Paragraph> : null}
 
       {/* The hedge ("about" vs "at least") is decided in core: a straight-line fallback under-reports,
           so it is a floor rather than an estimate (D87). */}
