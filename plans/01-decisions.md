@@ -18661,12 +18661,11 @@ track. Its photos go by the same rule.
   gets the spots picked by hand and no others. From then on staff don't see the spots that came off either.
 - **A spot taken off in an edit takes the line about it along, a lot picked or not** (D742; the founder, the same day): the line is hidden
   and shown with that spot, and is about it. With a lot picked the form says, before saving, in words he approved: "You took off the spot you
-  placed, so saving leaves your line about it off this report. Mark the spot again to keep it." It goes the same whether an app says so or is
-  from before this.
-- **While the launch is hidden that line never goes to the lake's page**, whatever else is picked: a lot beside the spot, or a launch in
-  its place. The report keeps it while it keeps the spot, for its author and staff alone; otherwise it goes, and the form says which before
-  saving. Turning the switch off in the same edit counts. What they write about the lot itself goes up as ever. The server holds to it
-  for every app, and refuses no edit over it.
+  placed, so saving leaves your line about it off this report. Mark the spot again to keep it."
+- **With the switch off, the form keeps their line about a spot they placed on the report, and doesn't send it to the lake's page**, a lot
+  picked beside the spot or not. It's there for its author and staff alone while the report keeps the spot; otherwise it goes, and the form
+  says which before saving. Turning the switch off in the same edit counts. What they write about the lot itself goes up as ever. The server
+  doesn't file a note that is the report's own line, and refuses no edit over it.
 - **With no launch, lot or track known, every spot the app placed is held back.** The report's point is then the lake's own default,
   where nobody got on, so no photo can be said to be far enough away. Somebody may have left the launch out to keep it private,
   too. D478 fails closed the same way. It goes too for a launch, a lot or a track the report names that has

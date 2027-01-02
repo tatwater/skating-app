@@ -3785,7 +3785,7 @@ nothing to run. Decision: D746.
 | **The words by *Show where I got on the ice*, and the privacy notice** | cover a photo taken near either. On a desk, where they're a tip, one line of it is printed while it's off |
 | **Moving a photo that carries its own location** | nobody can: it's on the map at the one spot it has, or off it |
 | **The same photo once a watch's track has gone with its author's account** | no spot, for anybody: it came off as the track was erased. The report's other photos keep theirs |
-| **The line about a spot they placed** | never on the lake's page, whatever else is picked. It stays on the report while the spot does |
+| **The line about a spot they placed** | the form keeps it on the report while the spot is there, and doesn't send it to the lake's page |
 
 **One way out.** `servedReportPhotos` (`lib/reportVisibility.ts`) is how a report's photos leave the server, for the report's page and
 for the group email. It asks `photoSpotWithheld` in core of each. `resolvePhotoUrls` won't run without being told which places are
