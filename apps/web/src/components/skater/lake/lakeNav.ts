@@ -23,6 +23,26 @@ export function hrefWith(pathname: string, search: string, edit: SearchEdit): st
   return query ? `${pathname}?${query}` : pathname;
 }
 
+/** What search passes along with a lake's page, in the history entry: never in its address (D242). */
+interface ChosenState {
+  lakeChosen?: unknown;
+}
+
+/** The state of a lake's page picked by name, so that its map goes to it even from that same page. */
+export function chosenState(now = Date.now()): object {
+  return { lakeChosen: now } satisfies ChosenState;
+}
+
+/** When the lake in hand was picked by name, if it was. */
+export function useLakeChosen(): number | undefined {
+  return useRouterState({
+    select: (s) => {
+      const at = (s.location.state as ChosenState | undefined)?.lakeChosen;
+      return typeof at === 'number' ? at : undefined;
+    },
+  });
+}
+
 export interface PageNav {
   pathname: string;
   search: string;
