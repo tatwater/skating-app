@@ -18862,8 +18862,8 @@ to "Still true / Not any more", as cautions and notes ask. "Gate locked", "Road 
 
 ## D760 — A hazard is in every bay it's in, and the report form knows what the lake's page does (B03; extends D175, amends D690)
 
-**Decided (2027-01-02, from two faults found while D690's words were looked over; the founder can change it, and the words marked
-new are waiting on him).**
+**Decided (2027-01-02, from two faults found while D690's words were looked over; the founder can change it). The founder approved the
+form's words on 2027-01-02.**
 
 - **A bay's list has every hazard with any of it in the bay.** It had the ones whose middle was in it, so a ridge across the mouth was
   missing from it, and the bay could say that no hazard was known in it. A ridge from one bay into the next is in both lists. The
@@ -18875,10 +18875,9 @@ new are waiting on him).**
 - **The report form says none is known only where the lake's page would.** With no hazard up to ask about, it asks for the lake's weak
   spots and its accident, on the web and the phone, and `knownHere` decides. It has no row for a weak spot and no notice for an
   accident, so both are in the words: *No hazards are marked on this lake now, but someone went through the ice. Weak every season:
-  spring / current.* Each half was approved for D690. New is the first half by itself, over a weak spot with no accident: *No hazards
-  are marked on this lake now.*
+  spring / current.* Over a weak spot with no accident it's *No hazards are marked on this lake now. Weak every season: spring / current.*
 - **What hasn't been read is never none.** The form says *Looking up the hazards here…* until all of it is in, and where it can't be, with no
-  signal or a lake that won't load, *We couldn't look up the hazards on this lake, so there may be some that aren't listed here* (new). The phone
+  signal or a lake that won't load, *We couldn't look up the hazards on this lake, so there may be some that aren't listed here.* The phone
   said that none was known in both.
 
 **Related:** D3, D53, D175, D503, D690, D695, [`phase-B03`](./phases/B03-skater-web.md) §8.69.
