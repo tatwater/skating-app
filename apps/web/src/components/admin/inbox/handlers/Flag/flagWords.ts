@@ -286,6 +286,8 @@ export const FLAG_WORDS = {
    */
   closesAcross: (n: number, elsewhere: number) =>
     `Closes ${n === 1 ? '1 flag' : `${n} flags`}${elsewhere > 0 ? `, ${elsewhere} in other lanes` : ''}`,
+  /** A takedown with more flags than close with it: they close behind it, and aren't counted. */
+  flagsClosing: 'The flags on it are closing now',
   /** A dismissal, a restore and a pin side with the content: its flags are dismissed. */
   dismissesAcross: (n: number, elsewhere: number) =>
     `Dismisses ${n === 1 ? '1 flag' : `${n} flags`}${elsewhere > 0 ? `, ${elsewhere} in other lanes` : ''}`,

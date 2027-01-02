@@ -15,7 +15,7 @@ export function HeldChips({
 }: {
   held: boolean | undefined;
   onChange: (held: boolean | undefined) => void;
-  /** A spot with no figure is only this word, so the chosen one stays until the other is chosen. */
+  /** A spot with no figure is only this word, so the chosen one stays until the other is (core `heldStays`). */
   required?: boolean;
   /** The spot is somebody else's, who told them of it. */
   theirs?: boolean;
@@ -28,7 +28,7 @@ export function HeldChips({
   const pick = (next: boolean) => onChange(held === next && !required ? undefined : next);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset's own box and legend fight the chip row.
-    <div role="group" aria-label={question} className="flex flex-col gap-2">
+    <div role="group" aria-label={question} data-slot="held" className="flex flex-col gap-2">
       <SubLabel>{question}</SubLabel>
       <div className="flex flex-wrap gap-1.5">
         {choices.map((one) => (

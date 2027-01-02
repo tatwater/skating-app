@@ -15,6 +15,8 @@ import {
   stripBold,
   TERMS,
   TERMS_SHA256,
+  type TermsChangeNote,
+  termsChangeNote,
   termsSectionHeading,
   termsVersionLabel,
 } from '@skating/core';
@@ -140,10 +142,17 @@ function Reader({
   const openTerms = useMutation(api.consent.openTerms);
   const reachTermsEnd = useMutation(api.consent.reachTermsEnd);
   const acceptTerms = useMutation(api.consent.acceptTerms);
+  const profile = useQuery(api.profiles.current, {});
 
   const [state, setState] = useState<TermsReadingState>({ end: 'unseen', progress: 0 });
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
+  // What the profile was before this acceptance, which lands on it before the receipt is drawn: what
+  // changed since the version they had stays on the screen until then. The root loads the profile
+  // before it opens this screen, so the first frame has it.
+  const before = useRef(profile);
+  if (!busy) before.current = profile;
+  const changed = termsChangeNote(before.current);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const metrics = useRef<ScrollMetrics>({ offsetY: 0, viewportHeight: 0, contentHeight: 0 });
   const markerY = useRef<number | null>(null);
@@ -342,7 +351,16 @@ function Reader({
         kicker={ONBOARDING_COPY.terms.kicker}
         step={showStep ? ONBOARDING_COPY.terms.step : null}
         heading={ONBOARDING_COPY.terms.heading}
-        lede={ONBOARDING_COPY.terms.lede}
+        lede={
+          changed === null ? (
+            ONBOARDING_COPY.terms.lede
+          ) : (
+            <YStack gap="3">
+              <WhatChanged note={changed} />
+              <Paragraph color="foregroundMuted">{ONBOARDING_COPY.terms.lede}</Paragraph>
+            </YStack>
+          )
+        }
       />
       <Text color="foregroundMuted" fontSize={12} letterSpacing={0.5}>
         {unlocked
@@ -387,6 +405,25 @@ function Reader({
         <Separator flex={1} borderColor="border" />
       </XStack>
     </OnboardingFrame>
+  );
+}
+
+/** Why the terms are asking again (D753), above the lede, so it's read out before the terms. */
+function WhatChanged({ note }: { note: TermsChangeNote }) {
+  return (
+    <YStack gap="1-5" paddingLeft="3" borderLeftWidth={2} borderColor="foregroundMuted">
+      <Paragraph color="foreground">
+        {note.changed} {note.whatsNew}
+      </Paragraph>
+      {note.items.map((item) => (
+        <XStack key={item} gap="2" alignItems="flex-start">
+          <Paragraph color="foreground">•</Paragraph>
+          <Paragraph color="foreground" flex={1}>
+            {item}
+          </Paragraph>
+        </XStack>
+      ))}
+    </YStack>
   );
 }
 

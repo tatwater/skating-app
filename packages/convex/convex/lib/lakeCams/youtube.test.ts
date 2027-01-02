@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, test, vi } from 'vitest';
 import {
+  channelVideos,
   heldStream,
   type LiveStream,
   liveAmong,
@@ -109,6 +110,31 @@ describe('asking about the streams we hold', () => {
     });
     expect(await searchLive(call, CHANNEL)).toEqual({ ok: false, failure: { error } });
   });
+});
+
+test('a channel’s own list: its uploads, a page at a time, ids alone', async () => {
+  const fetch = answer({
+    items: [{ contentDetails: { videoId: ID } }, { contentDetails: {} }, {}],
+    nextPageToken: 'more',
+  });
+  expect(await channelVideos(call, CHANNEL, 'here')).toEqual({
+    ok: true,
+    found: [ID],
+    next: 'more',
+  });
+  const url = new URL(fetch.mock.calls[0]?.[0] as string);
+  expect(url.pathname).toBe('/youtube/v3/playlistItems');
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    part: 'contentDetails',
+    playlistId: `UU${CHANNEL.slice(2)}`,
+    maxResults: '50',
+    pageToken: 'here',
+  });
+  // A channel with nothing on it has no list. Any other failure is one.
+  answer({}, 404);
+  expect(await channelVideos(call, CHANNEL)).toEqual({ ok: true, found: [] });
+  answer({}, 403);
+  expect(await channelVideos(call, CHANNEL)).toEqual({ ok: false, failure: { status: 403 } });
 });
 
 test('a search asks for a channel’s live streams, and reads only their ids', async () => {

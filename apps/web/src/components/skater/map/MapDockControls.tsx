@@ -287,7 +287,8 @@ function MapDockControls({
       size="sm"
       data-attr="lake-cams-open"
       data-panel-trigger={LAKE_CAMS_KEY}
-      className="relative z-(--z-map-control) bg-map-plate text-fg1 max-md:min-h-btn"
+      // Nobody's opening of a lake's only camera is analytics' business (`CamsPane`).
+      className="ph-no-capture relative z-(--z-map-control) bg-map-plate text-fg1 max-md:min-h-btn"
       onClick={() => onOpenCams()}
     >
       <FontAwesomeIcon icon={faVideo} />

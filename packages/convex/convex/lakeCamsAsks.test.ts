@@ -22,6 +22,7 @@ import { FLAGGING_RESTRICTED, NOT_A_REASON_FOR_IT, NOTHING_TO_FLAG } from './con
 import { CAMERA_ALREADY_GONE } from './lakeCamsAsks';
 import { bodiesOfTarget } from './lib/bodyLibrary';
 import { CAMERA_REASONS } from './lib/enums';
+import { FLAGS_PER_PAGE } from './lib/inboxFlags';
 import { fileMember, ticketSource } from './lib/inboxItems';
 import { NOT_A_CHOICE_REFUSAL } from './lib/inboxRules';
 import { deleteCamera } from './lib/lakeCams/rows';
@@ -235,6 +236,71 @@ describe('a flag on a camera', () => {
     );
     await admin.as.mutation(api.undo.run, { actionId: done.actionId });
     for (const id of flags) expect(await row(id)).toMatchObject({ status: 'open' });
+  });
+
+  describe('with more flags on it than close at once', () => {
+    const MANY = FLAGS_PER_PAGE + 5;
+    async function flaggedByMany() {
+      const w = await world();
+      const flags: Id<'contentFlags'>[] = [];
+      for (let i = 0; i < MANY; i++) {
+        const who = await person(w.t, `skater${i}`);
+        flags.push(
+          await who.as.mutation(api.lakeCamsAsks.flag, {
+            cameraId: w.cameraId,
+            reason: 'points_another_way',
+          }),
+        );
+      }
+      return {
+        ...w,
+        flags,
+        /** Lets the pages behind a press run, short of the look at whether they did. */
+        behind: async () => {
+          for (let s = 0; s < 30; s++) {
+            vi.advanceTimersByTime(1000);
+            await w.t.finishInProgressScheduledFunctions();
+          }
+        },
+        statuses: async () =>
+          (await Promise.all(flags.map((id) => w.row(id)))).map((f) => f?.status),
+      };
+    }
+
+    test('put right, every one of them closes as handled; undone they open, and undone again they close', async () => {
+      const { t, admin, flags, behind, statuses } = await flaggedByMany();
+      const { item } = await admin.as.query(api.inbox.item, { ref: `flag:${flags[0]}` });
+      const { itemId } = item as { itemId: Id<'inboxItems'> };
+      const done = await admin.as.mutation(api.inboxWrites.fixedFlags, { itemId });
+      expect(done).toMatchObject({ flagsClosed: MANY, undoable: true });
+      await behind();
+      expect(await statuses()).toEqual(Array(MANY).fill('actioned'));
+      await admin.as.mutation(api.undo.run, { actionId: done.actionId });
+      await behind();
+      expect(await statuses()).toEqual(Array(MANY).fill('open'));
+      const undone = await t.run((ctx) =>
+        ctx.db
+          .query('moderationActions')
+          .withIndex('by_undoes', (q) => q.eq('undoesActionId', done.actionId))
+          .first(),
+      );
+      await admin.as.mutation(api.undo.run, {
+        actionId: undone?._id as Id<'moderationActions'>,
+        reason: 'Right the first time',
+      });
+      await behind();
+      expect(await statuses()).toEqual(Array(MANY).fill('actioned'));
+    });
+
+    test('removed, the rest close behind it, with the camera already gone', async () => {
+      const { t, admin, cameraId, flags, behind, statuses, row } = await flaggedByMany();
+      await t.run((ctx) => deleteCamera(ctx, cameraId, admin.id, NOW));
+      expect(await row(cameraId)).toBeNull();
+      await behind();
+      expect(await statuses()).toEqual(Array(MANY).fill('actioned'));
+      const { item } = await admin.as.query(api.inbox.item, { ref: `flag:${flags[0]}` });
+      expect(item).toMatchObject({ decided: { decision: 'removed', byMe: true } });
+    });
   });
 
   test('a home counts as safety wherever flags are counted, and is the one staff are led to first', async () => {

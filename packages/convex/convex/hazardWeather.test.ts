@@ -1,9 +1,10 @@
 import { cronLiveness, cronOpenRunAt, HAZARD_WEATHER_JOB, healthState } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { inMidwinter } from './clock.testing';
 import {
   dueForWeatherRefresh,
   WEATHER_REFRESH_MIN_INTERVAL_HOURS,
@@ -14,6 +15,10 @@ import { nearestSamplePoint } from './lib/sampling';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
+
+// Seeded from the clock, then counted by the day and the hour.
+beforeEach(inMidwinter);
+
 const HOUR_MS = 3_600_000;
 
 function convexTestWithGeo() {

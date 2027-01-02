@@ -77,6 +77,8 @@ const receiptLine = (
   target: Target,
   reports: number | null | undefined,
   flagsClosed: number,
+  /** Too many to close with it: they're closing now, and nobody has counted them. */
+  flagsClosing: boolean,
 ): string => {
   const gone =
     target !== 'post' || !reports
@@ -85,6 +87,7 @@ const receiptLine = (
         ? 'Its 1 report went with it'
         : `Its ${reports} reports went with it`;
   // Counted, never "the flag": one the moderator sent themselves may still be open.
+  if (flagsClosing) return `${gone}, and the flags on it are closing now`;
   if (flagsClosed === 0) return gone;
   return flagsClosed === 1
     ? `${gone}, and 1 flag on it is closed`
@@ -159,7 +162,12 @@ function Takedown({
       void announce({
         title: `${NOUN[targetType]} ${status}`,
         // What it did, not what the box had counted: that may still have been loading.
-        description: receiptLine(targetType, done.reportsMoved ?? reports, done.flagsClosed ?? 0),
+        description: receiptLine(
+          targetType,
+          done.reportsMoved ?? reports,
+          done.flagsClosed ?? 0,
+          done.flagsClosing === true,
+        ),
         target: { targetType, targetId },
         actionId: done.actionId,
         ...(done.undoable ? { undoNeedsReason: done.undoNeedsReason } : { undoable: false }),

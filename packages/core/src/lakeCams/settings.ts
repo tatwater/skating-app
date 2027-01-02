@@ -21,6 +21,11 @@ export const CAMERA_CLOCK_SLACK_MS = 5 * MINUTE;
  * and a stream that ended replays old footage in the same player.
  */
 export const VIDEO_TRUST_MS = 3 * HOUR;
+/**
+ * How long a camera counts as just added while its first picture hasn't changed: a night, since many
+ * stop at dusk. Past it we can only say that we haven't seen it working.
+ */
+export const NEW_CAMERA_MS = DAY;
 
 // --- How the checker behaves (visits.ts, pace.ts, trouble.ts)
 /** How often we visit an owner's server, unless the camera's row says otherwise, and its bounds. */
@@ -48,6 +53,25 @@ export const YOUTUBE_SEARCHES_WITH_STAFF = 100;
  */
 export const SEARCH_WAIT_MS = HOUR;
 export const MAX_SEARCH_WAIT_MS = 12 * HOUR;
+/**
+ * How soon a channel's list of videos is read again while one of its cameras is missing: at the next look
+ * when others there are live, since a search leaves some out, and each half hour when nothing is. Each is
+ * a little under the time it means, or a run a second early would wait for the one after.
+ */
+export const RELIST_ALIVE_MS = 9 * MINUTE;
+export const RELIST_QUIET_MS = 25 * MINUTE;
+/** And never sooner than this for the same cameras, whoever asks. */
+export const RELIST_ASKED_MS = MINUTE;
+/** The most pages of 50 read of one channel's videos, newest first, each page for two units. */
+export const MAX_LIST_PAGES = 10;
+/**
+ * No list is begun once this many of the day's units (UTC) are spent. Any day of YouTube's, which starts at
+ * midnight Pacific, holds parts of two of ours, so both together leave the 10,000 room for the streams
+ * we hold.
+ */
+export const YOUTUBE_LIST_UNITS_A_DAY = 4_000;
+/** The most pages of one search. Each costs one of the day's searches. */
+export const MAX_SEARCH_PAGES = 3;
 /** The change times kept to learn a pace from, newest last. */
 export const MAX_KEPT_CHANGES = 20;
 /** Changes needed before a pace is a pace. */
@@ -68,6 +92,12 @@ export const LOOK_TAKES_MS = 3 * MINUTE;
 export const PICTURE_RUN_MS = 5 * MINUTE;
 /** Looks in a row without a picture before a camera is dark: one failure is a passing one. */
 export const DARK_AFTER_FAILURES = 3;
+/** And this long since its last picture: one that answers now and then isn't dark. */
+export const DARK_AFTER_MS = 2 * HOUR;
+/** How long after a look that failed the one retry waits, so it meets its server at another moment. */
+export const RETRY_LOOK_MS = 35_000;
+/** The most kept of what came in place of a picture. */
+export const MAX_ANSWER_HINT_CHARS = 120;
 /** A certificate with less than this left is trouble. */
 export const CERTIFICATE_WARN_MS = 14 * DAY;
 /** How long a sudden change in a picture's size stays in front of staff. */

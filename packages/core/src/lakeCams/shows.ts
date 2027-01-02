@@ -7,7 +7,7 @@
 
 import { isWebAddress, isYouTubeVideoId } from './address';
 import { agoMs, type PictureAge, pictureAge } from './age';
-import { VIDEO_TRUST_MS } from './settings';
+import { NEW_CAMERA_MS, VIDEO_TRUST_MS } from './settings';
 import type { CameraHiddenReason, CameraKind, CameraPermission, OwnerNoSource } from './vocabulary';
 
 /** What the rule needs of a camera's row: who may see it, and how. */
@@ -40,14 +40,19 @@ export interface CameraFound {
   changedAt?: number;
   /** When it was last seen working, where nothing above says: staff's word, or a stream that ended. */
   lastSeenAt?: number;
+  /** When we first kept a picture from it, while none of them has an age yet. */
+  firstPictureAt?: number;
 }
 
 export type CameraShows =
   | { as: 'picture'; url: string; changedAt: number; age: Exclude<PictureAge, 'gone'> }
   | { as: 'video'; videoId: string; confirmedAt: number }
   | { as: 'link'; url: string }
-  /** `lastSeenAt: null`: we haven't seen it working yet. */
-  | { as: 'off'; lastSeenAt: number | null }
+  /**
+   * `lastSeenAt: null`: we haven't seen it working yet. **With `newUntil`, it isn't off as far as we know:**
+   * we have its first picture, and can't say how old that is until it changes. Until then it's just been added.
+   */
+  | { as: 'off'; lastSeenAt: number | null; newUntil?: number }
   | { as: 'hidden' };
 
 /** `play`: its own picture or video may be shown. `link`: only the owner's page. `hidden`: nothing. */
@@ -94,7 +99,19 @@ export function cameraShows(camera: CameraRights & CameraFound, now: number): Ca
   const { pictureUrl, changedAt } = camera;
   return pictureUrl !== undefined && changedAt !== undefined
     ? cameraShowsNow({ as: 'picture', url: pictureUrl, changedAt, age: 'fresh' }, now)
-    : { as: 'off', lastSeenAt: latestSeen(now, changedAt, camera.lastSeenAt) };
+    : stillOff(camera, now);
+}
+
+function stillOff(
+  { changedAt, lastSeenAt: seen, firstPictureAt }: CameraFound,
+  now: number,
+): Extract<CameraShows, { as: 'off' }> {
+  const off = { as: 'off', lastSeenAt: latestSeen(now, changedAt, seen) } as const;
+  // One that has a time has worked before, or has an age: it's no new camera.
+  if (off.lastSeenAt !== null || changedAt !== undefined) return off;
+  if (firstPictureAt === undefined || agoMs(firstPictureAt, now) === null) return off;
+  const newUntil = firstPictureAt + NEW_CAMERA_MS;
+  return now < newUntil ? { ...off, newUntil } : off;
 }
 
 /**
@@ -113,6 +130,9 @@ export function cameraShowsNow(shows: CameraShows, now: number): CameraShows {
     return ago === null || ago >= VIDEO_TRUST_MS
       ? { as: 'off', lastSeenAt: latestSeen(now, shows.confirmedAt) }
       : shows;
+  }
+  if (shows.as === 'off' && shows.newUntil !== undefined && !(now < shows.newUntil)) {
+    return { as: 'off', lastSeenAt: shows.lastSeenAt };
   }
   return shows;
 }

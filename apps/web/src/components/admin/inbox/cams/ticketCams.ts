@@ -114,7 +114,9 @@ export function showingWords(cam: StaffCam, at: number): string {
     case 'link':
       return 'A link to their site';
     case 'off':
-      return 'Nothing right now: it’s off';
+      return shows.newUntil === undefined
+        ? 'Nothing right now: it’s off'
+        : 'Nothing yet: it’s just been added';
     case 'hidden':
       return 'Nothing: it’s hidden';
   }

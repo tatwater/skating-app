@@ -25,7 +25,6 @@ import {
   type HazardShape,
   hazardFootprint,
   isInSeason,
-  isWholeLakeOpen,
   type LocatedSighting,
   type MappedHazard,
   mayBeSameHazard,
@@ -77,9 +76,9 @@ export interface ReportPinsUp {
    */
   drawn: DrawnHazard[];
   /**
-   * The answers, by key, whose own pin is where it was put: one the whole lake took the place of left its pin
-   * (`takeBackSightingPins`), and said again it has that one. Not one its author has moved since, which is no
-   * warning at the place they're saying now.
+   * The answers, by key, whose own pin is where it was put: one somebody else had confirmed stayed up when its
+   * answer was changed (`takeBackSightingPins`), and said again it has that one. Not one its author has moved
+   * since, which is no warning at the place they're saying now.
    */
   answers: Set<string>;
 }
@@ -112,30 +111,23 @@ export async function reportPinsUp(
  * someone else has confirmed, or that has been folded into another, is everyone's now and stays. The
  * caller refreshes the lake's card.
  *
- * **Changed to open water on the whole lake, all of them stay up** (D695), for as long as that's what the
- * report says: it puts every other answer aside, which isn't taking back the open water or the skim ice they
- * found first, and a warning taken down is harder to get back than one left up. Once it says something else,
- * the ones it doesn't say go as any other answer's do.
+ * Changed to open water on the whole lake, they go like any other changed answer's (D695), the skim ice it
+ * put aside among them: the report says none of them now.
  */
 export async function takeBackSightingPins(
   ctx: MutationCtx,
   report: Pick<Doc<'reports'>, '_id' | 'authorId'>,
-  before: readonly LocatedSighting[] | undefined,
-  after: readonly LocatedSighting[] | undefined,
+  dropped: readonly LocatedSighting[],
   now: number,
 ): Promise<void> {
-  const gone = new Set(addedSightings(after, before).map(sightingKey));
-  if (gone.size === 0 || after?.some(isWholeLakeOpen)) return;
-  const was = before?.some(isWholeLakeOpen) === true;
-  const said = new Set((after ?? []).map(sightingKey));
+  if (dropped.length === 0) return;
+  const gone = new Set(dropped.map(sightingKey));
   const pins = await ctx.db
     .query('hazards')
     .withIndex('by_origin_report', (q) => q.eq('originReportId', report._id))
     .take(PINS_READ);
   for (const pin of pins) {
-    if (pin.fromSighting === undefined) continue;
-    const left = was && !said.has(pin.fromSighting);
-    if (!gone.has(pin.fromSighting) && !left) continue;
+    if (pin.fromSighting === undefined || !gone.has(pin.fromSighting)) continue;
     if (pin.authorDeletedAt !== undefined || !isUserVisibleHazard(pin)) continue;
     if ((await hazardWithdrawRefusal(ctx, pin, report.authorId)) !== null) continue;
     await withdrawHazard(ctx, pin, now);

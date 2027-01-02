@@ -126,6 +126,14 @@ export const cameraVideo = v.object({
   fetchedAt: v.number(),
 });
 
+/** What one reading of a channel came to: the videos it gave, those live, and whether there were more. */
+export const channelRead = v.object({
+  at: v.number(),
+  videos: v.number(),
+  live: v.number(),
+  more: v.boolean(),
+});
+
 /** One camera as the launch data gives it. Nothing in it may say a person placed it. */
 const loadPlaced = v.union(published, guess);
 export const cameraToLoad = v.object({
@@ -143,6 +151,15 @@ export const cameraToLoad = v.object({
   lastSeenOn: v.optional(v.string()),
 });
 
+/** What a server sent in place of a picture (`request.ts`'s `Answer`). Staff only: its words are a stranger's. */
+export const cameraAnswer = v.object({
+  status: v.number(),
+  type: v.optional(v.string()),
+  server: v.optional(v.string()),
+  bytes: v.optional(v.number()),
+  hint: v.optional(v.string()),
+});
+
 /** One look at a camera, as its row of recent checks keeps it. */
 export const cameraCheck = v.object({
   at: v.number(),
@@ -152,6 +169,10 @@ export const cameraCheck = v.object({
   trouble: v.optional(literals(CAMERA_TROUBLES)),
   /** Why it got no picture. */
   why: v.optional(literals(LOOK_FAILURES)),
+  /** What came in its place; with `ok`, at the first of its two tries. */
+  answer: v.optional(cameraAnswer),
+  /** It took a second try. */
+  retried: v.optional(v.boolean()),
 });
 
 export const lookFailure = literals(LOOK_FAILURES);

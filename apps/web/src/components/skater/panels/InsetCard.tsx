@@ -131,6 +131,8 @@ export interface InsetCardProps {
   children: ReactNode;
   /** Portal target, when not inside a `PanelColumn`. */
   container?: HTMLElement | null;
+  /** Analytics hears nothing pressed in it, its way back and its foot included. */
+  unheard?: boolean;
 }
 
 /**
@@ -284,6 +286,7 @@ export function InsetCard({
   foot,
   children,
   container,
+  unheard = false,
 }: InsetCardProps) {
   const column = useContext(ColumnContext);
   const phone = useIsPhone() && container == null;
@@ -333,7 +336,10 @@ export function InsetCard({
               ref={phone ? popupRef : undefined}
               tabIndex={phone ? -1 : undefined}
               data-slot={phone ? 'phone-card' : 'inset-card-face'}
-              className="flex min-h-0 flex-1 flex-col outline-none"
+              className={cn(
+                'flex min-h-0 flex-1 flex-col outline-none',
+                unheard && 'ph-no-capture',
+              )}
               // Typing wants the room: at half the keyboard would leave nothing of the card.
               onFocus={(event) => {
                 if (event.target.matches('textarea, input:not([type=checkbox], [type=radio])')) {
@@ -398,6 +404,7 @@ export function InsetCard({
             finalFocus={false}
             data-slot="inset-card"
             className={cn(
+              unheard && 'ph-no-capture',
               // The card's place: 12 px in from every edge of what it covers.
               // Above the scrim that dims what it covers. The column is its own stacking context
               // (`isolate`), so these layers never rise over the page's menus and tips.

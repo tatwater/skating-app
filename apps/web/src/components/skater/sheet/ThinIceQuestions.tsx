@@ -1,15 +1,15 @@
 import {
   type ReportSheetState,
   type SheetAction,
+  selectedValues,
   sheetAudienceMovedByThinIce,
   sheetReachChoices,
   sheetThinIce,
   THIN_ICE_COMPANIES,
-  THIN_ICE_COMPANY_LABELS,
   THIN_ICE_GEAR,
   THIN_ICE_GEAR_LABELS,
-  THIN_ICE_QUESTIONS,
   THIN_ICE_REACH_LABELS,
+  thinIceAsks,
 } from '@skating/core';
 import { useId } from 'react';
 import { AnswerRow } from './AnswerRow';
@@ -31,6 +31,7 @@ export function ThinIceQuestions({
   const titleId = useId();
   if (sheetThinIce(sheet) === null) return null;
   const context = sheet.scalars.thinIceContext ?? {};
+  const { questions, companies } = thinIceAsks(selectedValues(sheet, 'observedFrom')[0]);
   const set = (patch: Parameters<typeof patchThinIceContext>[1]) =>
     dispatch({
       type: 'setScalar',
@@ -45,15 +46,13 @@ export function ThinIceQuestions({
       className="mt-(--space-1_5) flex flex-col gap-(--space-2) border-0 border-s-(length:--stroke-note) border-solid border-warn ps-(--space-3)"
     >
       <h3 id={titleId} className="m-0 text-row leading-body font-semibold text-fg">
-        {THIN_ICE_QUESTIONS.title}
+        {questions.title}
       </h3>
-      <SheetHint>{THIN_ICE_QUESTIONS.lead}</SheetHint>
+      <SheetHint>{questions.lead}</SheetHint>
       {/* *Who is it for?* is further up the sheet, so a pick this reading changed is said here too. */}
-      {sheetAudienceMovedByThinIce(sheet) ? (
-        <SheetHint>{THIN_ICE_QUESTIONS.audienceMoved}</SheetHint>
-      ) : null}
+      {sheetAudienceMovedByThinIce(sheet) ? <SheetHint>{questions.audienceMoved}</SheetHint> : null}
       <AnswerRow
-        question={THIN_ICE_QUESTIONS.reach}
+        question={questions.reach}
         options={sheetReachChoices(sheet)}
         labels={THIN_ICE_REACH_LABELS}
         chosen={(o) => context.reach === o}
@@ -62,7 +61,7 @@ export function ThinIceQuestions({
       {/* Asked with what happened, when someone went through, and the one answer is both. */}
       {sheet.scalars.accident === undefined ? (
         <AnswerRow
-          question={THIN_ICE_QUESTIONS.gear}
+          question={questions.gear}
           options={THIN_ICE_GEAR}
           labels={THIN_ICE_GEAR_LABELS}
           chosen={(o) => context.gear?.includes(o) === true}
@@ -70,9 +69,9 @@ export function ThinIceQuestions({
         />
       ) : null}
       <AnswerRow
-        question={THIN_ICE_QUESTIONS.company}
+        question={questions.company}
         options={THIN_ICE_COMPANIES}
-        labels={THIN_ICE_COMPANY_LABELS}
+        labels={companies}
         chosen={(o) => context.company === o}
         onPick={(o) => set({ company: context.company === o ? undefined : o })}
       />

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TERMS, TERMS_CHANGES, TERMS_HASHES } from './legal/terms';
 import {
   ACCOUNT_REFUSAL_CODES,
   ADDRESS_FIELD_COPY,
@@ -21,8 +22,10 @@ import {
   questionsLastAnswered,
   receiptLine,
   seasonCardLede,
+  termsChangeNote,
   termsUnchangedSince,
 } from './onboardingCopy';
+import { DELETED_DISPLAY_NAME } from './profile';
 
 /** Every string in a nested copy object. */
 function strings(value: unknown): string[] {
@@ -42,6 +45,7 @@ const ALL = [
   ...Object.values(ONE_FIELD_NAME_REFUSAL_MESSAGES),
   ...Object.values(DATE_OF_BIRTH_MESSAGES),
   CONSENT_REFUSAL_FALLBACK,
+  ...Object.values(TERMS_CHANGES),
 ];
 
 describe('the copy', () => {
@@ -106,6 +110,63 @@ describe('the season card', () => {
     const at = Date.UTC(2026, 10, 17, 3);
     expect(questionsLastAnswered(at, 'America/New_York')).toBe('Last answered Nov 16, 2026');
     expect(formatCardDay(at, 'UTC')).toBe('Nov 17, 2026');
+  });
+});
+
+describe('termsChangeNote', () => {
+  const versions = Object.keys(TERMS_HASHES).sort();
+  const before = versions.at(-2);
+
+  it('says the one thing that changed in a sentence', () => {
+    expect(termsChangeNote({ displayName: 'Kate Donovan', termsVersion: before })).toEqual({
+      changed: 'The terms have changed since you agreed to them.',
+      whatsNew: `What’s new: ${TERMS_CHANGES[TERMS.version]}`,
+      items: [],
+    });
+  });
+
+  it('is in the founder’s words (D753)', () => {
+    const { changed, whatsNew, whatsNewList } = ONBOARDING_COPY.terms;
+    expect(changed).toBe('The terms have changed since you agreed to them.');
+    expect(whatsNew).toBe('What’s new:');
+    expect(whatsNewList).toBe('The main changes:');
+    // By version, so the next one adds its own line and leaves these.
+    expect(TERMS_CHANGES).toMatchObject({
+      '2026-12-13':
+        'as far as the law allows, nobody who runs Gli or posts on it is liable for any injury or loss, even from their own negligence, and a launch on the map isn’t permission to use it.',
+      '2026-12-21':
+        'as far as the law allows, the companies whose services Gli uses, like maps and weather, aren’t liable for any injury or loss, and they give no warranty.',
+      '2027-01-01':
+        'lake camera video comes from YouTube, so by using Gli you also agree to YouTube’s terms.',
+    });
+  });
+
+  it('lists what changed for somebody who skipped versions, newest first', () => {
+    const note = termsChangeNote({ displayName: 'Kate Donovan', termsVersion: versions[0] });
+    expect(note?.whatsNew).toBe(ONBOARDING_COPY.terms.whatsNewList);
+    expect(note?.items).toHaveLength(versions.length - 1);
+    // The newest first, each line whole, starting a sentence where it started small.
+    versions
+      .slice(1)
+      .reverse()
+      .forEach((version, i) => {
+        const line = TERMS_CHANGES[version] as string;
+        expect(note?.items[i]).toBe(`${line[0]?.toUpperCase()}${line.slice(1)}`);
+      });
+  });
+
+  it('says nothing to anybody not known to have accepted an earlier version', () => {
+    for (const profile of [
+      undefined, // still loading
+      null, // a newcomer
+      { displayName: 'Kate Donovan' }, // came in before the terms were accepted this way
+      { displayName: 'Kate Donovan', termsVersion: '2020-01-01' }, // not one of ours
+      { displayName: 'Kate Donovan', termsVersion: '2999-01-01' }, // a later build's
+      { displayName: 'Kate Donovan', termsVersion: TERMS.version },
+      { displayName: DELETED_DISPLAY_NAME, termsVersion: before }, // a canceled deletion's
+    ]) {
+      expect(termsChangeNote(profile)).toBeNull();
+    }
   });
 });
 
