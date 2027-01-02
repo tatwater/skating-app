@@ -59,6 +59,28 @@ describe('putInCards', () => {
     expect(byId('dam').here).toBeNull();
   });
 
+  it('names a lot nobody named as the report’s form does, and the only one is “the lot”', () => {
+    const cardWith = (called: string) =>
+      putInCards(
+        {
+          ...MASCOMA_ACCESS,
+          parking: MASCOMA_ACCESS.parking.map((lot) =>
+            lot.id === 'lot-launch' ? { ...lot, name: undefined, called } : lot,
+          ),
+        } as AccessData,
+        'web',
+        ACCESS_NOW,
+      ).find((c) => c.id === 'launch');
+    expect(cardWith('Alton Bay parking, north')).toMatchObject({
+      lede: 'Park at Alton Bay parking, north, then put in at Mascoma Lake Boat Launch.',
+      sub: 'Put-in with a lot · Alton Bay parking, north',
+    });
+    expect(cardWith('Parking lot')).toMatchObject({
+      lede: 'Park at the lot, then put in at Mascoma Lake Boat Launch.',
+      sub: 'Put-in with a lot',
+    });
+  });
+
   it('keeps the hike-in apart, in core’s words', () => {
     const ramp = byId('ramp');
     expect(ramp.hikeIn).toBe(true);

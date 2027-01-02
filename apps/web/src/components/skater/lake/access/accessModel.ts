@@ -14,6 +14,7 @@ import {
   isHikeIn,
   type LatLng,
   launchesToList,
+  lotSaidAs,
   ONE_LOT,
   orderAccessPutIns,
   type PostedAccess,
@@ -223,13 +224,15 @@ export function putInCards(
         (p.parkingAreaId !== undefined && a.parkingAreaId === p.parkingAreaId),
     );
     const name = p.name ?? 'Put-in';
+    // One nobody named is told from the next lot along as the report's form tells it.
+    const lotName = lotSaidAs(lot?.called);
     return {
       id: p.id,
       name,
-      sub: lot ? `Put-in with a lot${lot.name ? ` · ${lot.called}` : ''}` : 'Shore put-in',
+      sub: lot ? `Put-in with a lot${lotName ? ` · ${lotName}` : ''}` : 'Shore put-in',
       recommended: bestId === p.id,
       lede: lot
-        ? `Park at ${lot.name ? lot.called : 'the lot'}, then put in at ${p.name ?? 'the shore'}.`
+        ? `Park at ${lotName ?? 'the lot'}, then put in at ${p.name ?? 'the shore'}.`
         : null,
       hikeIn: isHikeIn(target.approachKind),
       approach: describeApproach(target, units),

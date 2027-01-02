@@ -92,6 +92,10 @@ function called(pin: PinToName, places: PlacesToNameBy, noun: Noun): string | un
 /** The only lot with no name of its own, which needs telling from no other. */
 export const ONE_LOT = 'Parking lot';
 
+/** What a lot is called, where that says more than that it's one: a sentence has "the lot" for the rest. */
+export const lotSaidAs = (called: string | undefined): string | undefined =>
+  called === ONE_LOT ? undefined : called;
+
 /** A lot named for being one, as every lot is: "Public Parking", "Boat launch parking lot". */
 const ONLY_A_LOT =
   /^(?:(?:the|public|visitor|guest|main|boat|launch|ramp|beach|trail|trailhead|overflow|free|town|trailer|access) )*(?:parking|lot|car park|parking (?:lot|area))$/;

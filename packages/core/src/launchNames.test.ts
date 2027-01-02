@@ -9,6 +9,7 @@ import {
   launchesToOffer,
   launchNames,
   launchPlaces,
+  lotSaidAs,
   type PinToName,
   type PlacesToNameBy,
   parkingNames,
@@ -246,6 +247,14 @@ describe('the spots from skaters’ reports, and the lots', () => {
     expect(
       parkingNames(unnamed.slice(0, 2), { landmarks: [], interiorPoint: undefined }).get('b'),
     ).toBe('Parking lot, north');
+  });
+
+  it('a sentence says “the lot” for one called no more than that', () => {
+    expect(['Parking lot', undefined, 'Alton Bay parking, north'].map(lotSaidAs)).toEqual([
+      undefined,
+      undefined,
+      'Alton Bay parking, north',
+    ]);
   });
 });
 
