@@ -226,11 +226,14 @@ export function PhoneLakeSheet({
   useCoverMapFoot(half.px);
   const points = useMemo(() => [half.point, SNAP_POINT.full], [half.point]);
 
+  /** The height it last stood at, from the one it opened at: before there's anything drawn in it. */
+  const stood = useRef<PhoneDrawerSnap>('half');
   // Every sheet opens at half: the map keeps the top of the screen until the skater asks for more.
   // One they've come back to is as they left it, and they'd asked for this one.
   useLayoutEffect(() => {
-    const left = opening === undefined ? undefined : heights.get(opening);
-    useChromeStore.getState().setPhoneDrawerSnap(left ?? 'half');
+    const left = (opening === undefined ? undefined : heights.get(opening)) ?? 'half';
+    stood.current = left;
+    useChromeStore.getState().setPhoneDrawerSnap(left);
     if (opening === undefined) return;
     return useChromeStore.subscribe((chrome) => {
       heights.set(opening, chrome.phoneDrawerSnap);
@@ -239,13 +242,13 @@ export function PhoneLakeSheet({
 
   // Back at half the content is back at its top: a finger can't scroll it there.
   // Only when it comes down there: one just opened may hold a place kept from before a turn.
-  const stood = useRef<PhoneDrawerSnap | null>(null);
   useEffect(() => {
-    if (body.current === null) return;
+    // As it opens, this can still be the height the last sheet was left at.
+    if (snap !== useChromeStore.getState().phoneDrawerSnap) return;
     const came = stood.current;
     stood.current = snap;
     if (came !== 'full' || snap !== 'half') return;
-    const scroller = body.current.querySelector<HTMLElement>(SCROLLER);
+    const scroller = body.current?.querySelector<HTMLElement>(SCROLLER);
     if (scroller) scroller.scrollTop = 0;
   }, [snap]);
 

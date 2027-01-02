@@ -454,6 +454,25 @@ describe('a page’s place', () => {
       expect([body()?.scrollTop, snap()]).toEqual([0, phone ? 'half' : 'full']);
     });
 
+    it('is at half, at its top, if it was lowered once it had been come back to', async () => {
+      await openCard('report');
+      await raise('full');
+      scroll(body(), 640);
+      await openCard('hazard');
+      await step(-1);
+      await screen.findByRole('textbox', { name: 'Words on /card/report' });
+      await waitFor(() => expect([body()?.scrollTop, snap()]).toEqual([640, 'full']));
+      fireEvent.pointerDown(document.body);
+      await raise('half');
+      // A finger can't scroll it there, so what it lowers is back at its top.
+      const left = phone ? 0 : 640;
+      expect(body()?.scrollTop).toBe(left);
+      await openCard('hazard');
+      await step(-1);
+      await screen.findByRole('textbox', { name: 'Words on /card/report' });
+      await waitFor(() => expect([body()?.scrollTop, snap()]).toEqual([left, 'half']));
+    });
+
     it('is at half if that’s where it was left', async () => {
       await openCard('report');
       await raise('full');

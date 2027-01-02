@@ -284,7 +284,16 @@ function fromLatest(phone: boolean): Story {
       const readTo = await readDown();
       await userEvent.click(await ridge());
       await backToTheReport(readTo);
-      if (phone) await expect(sheet().dataset.snap).toBe('full');
+      if (phone) {
+        await expect(sheet().dataset.snap).toBe('full');
+        // Lowered by hand, half is what it was left at: a pin from there, and back, doesn't raise it.
+        await userEvent.click(page.getByRole('button', { name: 'Show less of Report' }));
+        await settled(sheet());
+        await expect(card().scrollTop).toBe(0);
+        await userEvent.click(page.getByRole('button', { name: 'A hazard’s pin' }));
+        await backToTheReport(0);
+        await expect(sheet().dataset.snap).toBe('half');
+      }
 
       await userEvent.click(
         phone
