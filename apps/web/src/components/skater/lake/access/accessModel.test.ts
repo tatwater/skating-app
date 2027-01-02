@@ -88,6 +88,7 @@ describe('putInCards', () => {
     expect(beach.alerts).toEqual([
       {
         id: 'alert-snow',
+        createdAt: expect.any(Number),
         reason: 'Snowed in',
         finding: 'blocked',
         answers: { holds: 'Still blocked', over: 'It’s open' },

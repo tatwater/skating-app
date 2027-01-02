@@ -9,8 +9,11 @@ import {
   ACCESS_CONDITION_REASONS,
   ACCESS_FINDING_CLASSES,
   ACCESS_PROBLEM_CHOICE_LABELS,
+  ACCESS_READ_CHOICES,
   ACCESS_REASON_LABELS,
   ACCESS_REASONS,
+  ACCESS_REPORT_CHOICES,
+  ACCESS_REPORT_PROBLEMS,
   type AccessAlertRecord,
   type AccessAlertVote,
   accessAlertAnswers,
@@ -20,10 +23,13 @@ import {
   accessAlertVoteControls,
   accessConditionTarget,
   accessFindingClass,
+  accessOppositeOf,
   accessReasonNeedsNote,
   deriveAccessAlertLifecycle,
+  groupFindings,
   isAccessCondition,
-  isAccessConditionChoice,
+  isAccessReportChoice,
+  isAccessReportReason,
 } from './accessAlert';
 import { seasonEndMs, seasonOf } from './season';
 
@@ -306,10 +312,8 @@ describe('what somebody writes in their own words (D620)', () => {
     expect(ACCESS_CONDITION_CHOICES).toEqual(
       ACCESS_CONDITION_REASONS.filter((r) => r !== 'other_condition'),
     );
-    expect(isAccessConditionChoice('other_condition')).toBe(false);
-    expect(isAccessConditionChoice('gate_locked')).toBe(false);
-    for (const reason of ACCESS_CONDITION_CHOICES)
-      expect(isAccessConditionChoice(reason)).toBe(true);
+    expect(isAccessReportChoice('other_condition')).toBe(false);
+    expect(isAccessReportReason('other_condition')).toBe(true);
   });
 
   test('needs the note only where the reason says nothing by itself', () => {
@@ -335,6 +339,122 @@ describe('what somebody writes in their own words (D620)', () => {
         reason === 'other' ? 'Something else' : ACCESS_REASON_LABELS[reason],
       );
     expect(ACCESS_REASON_LABELS.other).toBe('Access problem');
+  });
+});
+
+describe('what a report may say it found there (D743)', () => {
+  test('is every condition with a chip, and the three problems somebody at the lot can see', () => {
+    expect([...ACCESS_REPORT_CHOICES].sort()).toEqual(
+      [...ACCESS_CONDITION_CHOICES, ...ACCESS_REPORT_PROBLEMS].sort(),
+    );
+    for (const reason of ACCESS_REPORT_CHOICES) {
+      expect(isAccessReportChoice(reason)).toBe(true);
+      expect(isAccessReportReason(reason)).toBe(true);
+    }
+    // The lake page's to say, and no chip here.
+    for (const reason of ['road_closed', 'private_no_access', 'other', 'who_knows'])
+      expect(isAccessReportReason(reason)).toBe(false);
+  });
+
+  test('a problem is the same problem it is from the lake’s page', () => {
+    for (const reason of ACCESS_REPORT_PROBLEMS) {
+      expect(accessAlertKindOf(reason)).toBe('blocker');
+      expect(accessFindingClass(reason)).toBe('blocked');
+      expect(accessAlertAnswers(reason).over).toBe('It’s open');
+    }
+  });
+
+  test('Lot plowed is a plain note about the lot, and says nothing is open', () => {
+    expect(accessAlertKindOf('lot_plowed')).toBe('condition');
+    expect(accessFindingClass('lot_plowed')).toBe('note');
+    expect(accessAlertAnswers('lot_plowed')).toEqual(accessAlertAnswers('walk_in'));
+    expect(ACCESS_REASON_LABELS.lot_plowed).toBe('Lot plowed');
+  });
+
+  test('only plowed and not plowed let go of each other', () => {
+    expect(accessOppositeOf('lot_plowed')).toBe('not_plowed');
+    expect(accessOppositeOf('not_plowed')).toBe('lot_plowed');
+    for (const reason of ACCESS_REASONS)
+      if (reason !== 'lot_plowed' && reason !== 'not_plowed')
+        expect(accessOppositeOf(reason)).toBeUndefined();
+  });
+
+  test('what’s the lot’s is filed against the lot, and a gate against the launch', () => {
+    const both = { putInId: 'p', parkingAreaId: 'l' };
+    for (const reason of ['lot_plowed', 'not_plowed', 'lot_full'])
+      expect(accessConditionTarget(reason, both)).toEqual({
+        targetType: 'parking_area',
+        parkingAreaId: 'l',
+      });
+    expect(accessConditionTarget('gate_locked', both)).toEqual({
+      targetType: 'put_in',
+      putInId: 'p',
+    });
+  });
+
+  test('a reader of prose is offered no problem, and not the lot, which it was never measured on', () => {
+    expect(ACCESS_READ_CHOICES).not.toContain('lot_plowed');
+    for (const reason of ACCESS_READ_CHOICES) expect(isAccessCondition(reason)).toBe(true);
+  });
+});
+
+describe('groupFindings (D742)', () => {
+  const found = (id: string, note: string | null | undefined, createdAt = JAN) => ({
+    id,
+    note,
+    createdAt,
+  });
+  const shape = (findings: ReturnType<typeof found>[]) =>
+    groupFindings(findings).map((g) => [g.note, ...g.findings.map((f) => f.id)]);
+
+  test('puts one report’s findings together under its line, where the first of them stood', () => {
+    expect(
+      shape([
+        found('a', 'Park on the left.'),
+        found('b', 'Gate code is out.', JAN + 1),
+        found('c', ' Park on the left. '),
+      ]),
+    ).toEqual([
+      ['Park on the left.', 'a', 'c'],
+      ['Gate code is out.', 'b'],
+    ]);
+  });
+
+  test('never joins two days’, two lines’, or two with no line', () => {
+    expect(
+      shape([
+        found('a', 'Icy.'),
+        found('b', 'Icy.', JAN + 1),
+        found('c', undefined),
+        found('d', null),
+        found('e', ' '),
+      ]),
+    ).toEqual([
+      ['Icy.', 'a'],
+      ['Icy.', 'b'],
+      [undefined, 'c'],
+      [undefined, 'd'],
+      [undefined, 'e'],
+    ]);
+  });
+
+  test('keeps every finding once', () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.record({
+            note: fc.constantFrom('a', ' a', 'b', '', undefined, null),
+            createdAt: fc.integer({ min: 0, max: 2 }),
+          }),
+          { maxLength: 12 },
+        ),
+        (findings) => {
+          const out = groupFindings(findings).flatMap((g) => g.findings);
+          expect(out).toHaveLength(findings.length);
+          expect(new Set(out)).toEqual(new Set(findings));
+        },
+      ),
+    );
   });
 });
 
@@ -369,7 +489,7 @@ describe('accessFindingClass (D609)', () => {
 
   test('reads how you get there as a note, and what to slow down for as a caution', () => {
     const of = (kind: string) => ACCESS_REASONS.filter((r) => accessFindingClass(r) === kind);
-    expect(of('note')).toEqual(['walk_in', 'plowed_trail', 'other_condition']);
+    expect(of('note')).toEqual(['walk_in', 'plowed_trail', 'lot_plowed', 'other_condition']);
     expect(of('caution')).toEqual(['icy_lot', 'plank_needed']);
     expect(ACCESS_REASONS.filter((r) => ACCESS_CONDITION_REASONS.includes(r as never))).toEqual(
       expect.arrayContaining([...of('note'), ...of('caution')]),

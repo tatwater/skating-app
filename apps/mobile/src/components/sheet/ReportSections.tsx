@@ -89,12 +89,14 @@ export function ReportSections({
   gaps,
   accidentNeeded,
   editing,
+  keptLine,
 }: {
   report: SheetReport;
   gaps: SectionProps['gaps'];
   /** *Post* wants to know who went in (D503). The section is outside the counted ones, and so is this. */
   accidentNeeded: boolean;
   editing: boolean;
+  keptLine?: SectionProps['keptLine'];
 }) {
   const body = useSheetBody(report.sheet.waterBodyId);
   const timeZone = body?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -111,7 +113,16 @@ export function ReportSections({
       updateSheet((post) => updateReport(post, id, update, opts)),
     [id],
   );
-  const props: SectionProps = { report, body, dispatch, setReport, gaps, editing, timeZone };
+  const props: SectionProps = {
+    report,
+    body,
+    dispatch,
+    setReport,
+    gaps,
+    editing,
+    keptLine,
+    timeZone,
+  };
 
   // Other skaters' recent reports on the body, as ghosts (§4.4 / D188) — offered once per body.
   usePeerGhosts(props, body);

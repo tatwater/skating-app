@@ -22,5 +22,7 @@ export interface SectionProps {
   gaps: ReadonlySet<SheetSection>;
   /** Is this an edit of a published Report? A few affordances differ (no bundle, kept photos). */
   editing: boolean;
+  /** In an edit, the line the report had about a spot placed by hand (`gettingOnNoteLeft`). */
+  keptLine?: string | undefined;
   timeZone: string;
 }

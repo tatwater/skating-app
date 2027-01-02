@@ -82,6 +82,7 @@ import {
 } from './types';
 import { seenMoment, seenOffIce } from './whenSeen';
 import { isWholeLakeOpen, validateWhere, type Where, whereCoversBody } from './where';
+import { ACCESS_LINE_MAX_CHARS } from './writeCaps';
 
 /** A skate-end time more than this far past `now` is treated as implausibly future and rejected. */
 export const SKATE_TIME_FUTURE_TOLERANCE_MS = 60 * 60 * 1000;
@@ -174,6 +175,12 @@ export interface ReportInput {
    */
   parkingAreaId?: string | null;
   /**
+   * Their own line about a put-in they placed by hand (D742): a spot no launch or lot stands at has nothing
+   * to hang an alert on, so it's kept here and goes nowhere else. On an edit, absent leaves it alone, since
+   * an older app doesn't know it's there, and `null` takes it off.
+   */
+  gettingOnNote?: string | null;
+  /**
    * The per-report put-in opt-out (Phase 04 decision #7): `false` keeps the precise put-in off the map
    * and, for a report published from a track, clips the path's ends (D58). Omitted means shown — the
    * stored field is optional with that default, so the form only sends the opt-out. See
@@ -231,6 +238,7 @@ export interface NormalizedReport {
   point?: LatLng;
   putInId?: string;
   parkingAreaId?: string;
+  gettingOnNote?: string;
 }
 
 /**
@@ -388,6 +396,8 @@ function errorSentence(
   // A cap's words count something out already: "31 places is more than one report can carry; …".
   if (/^\d.* more than one report can carry; /.test(message)) return sentence(message);
   if (message.includes(' characters; shorten ')) {
+    if (field === 'gettingOnNote')
+      return sentence(`the line about where you got on ${message}, under Access`);
     return sentence(field === 'notes' ? `your notes ${message}` : `one of your notes ${message}`);
   }
   if (/^iceThickness\.readings\[\d+\]$/.test(field)) {
@@ -922,6 +932,14 @@ export function validateReportInput(
     });
   }
 
+  const gettingOnNote = input.gettingOnNote?.trim() ?? '';
+  if (gettingOnNote.length > ACCESS_LINE_MAX_CHARS) {
+    errors.push({
+      field: 'gettingOnNote',
+      message: `is ${gettingOnNote.length.toLocaleString('en-US')} characters; shorten it to ${ACCESS_LINE_MAX_CHARS} or fewer`,
+    });
+  }
+
   if (errors.length > 0) return { ok: false, errors };
 
   const normalized: NormalizedReport = {
@@ -969,6 +987,7 @@ export function validateReportInput(
   if (input.point !== undefined) normalized.point = input.point;
   if (input.putInId !== undefined) normalized.putInId = input.putInId;
   if (input.parkingAreaId) normalized.parkingAreaId = input.parkingAreaId;
+  if (gettingOnNote) normalized.gettingOnNote = gettingOnNote;
 
   return { ok: true, normalized };
 }

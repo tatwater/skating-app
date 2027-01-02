@@ -41,7 +41,7 @@ import {
   ACCESS_NOTE_NEEDED,
   type AccessAlertKind,
   type AccessAlertVote,
-  type AccessConditionReason,
+  type AccessReportReason,
   accessAlertExpiryFor,
   accessAlertIsLive,
   accessAlertKindOf,
@@ -50,13 +50,12 @@ import {
   currentSeason,
   deriveAccessAlertLifecycle,
   IDEMPOTENCY_KEY_MAX_CHARS,
-  isAccessCondition,
+  isAccessReportReason,
   isMinor,
   noonOf,
   type PartOfDay,
   partOfDay,
   RETRACT_REFUSALS,
-  resolvePutInName,
   seasonEndMs,
   seasonOf,
   tooLongMessage,
@@ -91,6 +90,7 @@ import { lakeClock } from './lib/lakeTimeZone';
 import { lotServesBody } from './lib/lots';
 import { enqueueModeratorDecision } from './lib/notificationQueue';
 import { ownContentRefusal } from './lib/ownContent';
+import { type LaunchLandmarks, launchNameOf } from './lib/putInNames';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
 import { accessNoteOf, alertsOfReport, keepsPutInBack, pinnedEver } from './lib/reportAccess';
 import { canSeePutIn, getViewableReport } from './lib/reportVisibility';
@@ -1087,18 +1087,26 @@ export const forReport = query({
     const parked = lot?.status === 'visible';
     const launch = report.putInId === undefined ? null : await ctx.db.get(report.putInId);
     const gotOn = launch?.status === 'visible';
-    if (alerts.length === 0 && !parked && !gotOn) return null;
+    // What they wrote of a spot they placed by hand, which no alert holds (D742).
+    const line = report.gettingOnNote?.trim();
+    if (alerts.length === 0 && !parked && !gotOn && !line) return null;
+    const landmarks: LaunchLandmarks = new Map();
     const places = new Map<string, { name: string; reasons: string[] }>();
     for (const alert of alerts) {
       const id = alert.parkingAreaId ?? alert.putInId ?? '';
-      const place = places.get(id) ?? { name: await alertPlaceName(ctx, alert), reasons: [] };
+      const place = places.get(id) ?? {
+        name: await alertPlaceName(ctx, alert, landmarks),
+        reasons: [],
+      };
       if (!place.reasons.includes(alert.reason)) place.reasons.push(alert.reason);
       places.set(id, place);
     }
     return {
       places: [...places.values()],
-      notes: [...new Set(alerts.flatMap((alert) => (alert.note ? [alert.note] : [])))],
-      ...(gotOn ? { gotOnAt: { name: (await launchName(ctx, launch)) ?? null } } : {}),
+      notes: [
+        ...new Set([...alerts.flatMap((alert) => alert.note ?? []), ...(line ? [line] : [])]),
+      ],
+      ...(gotOn ? { gotOnAt: { name: (await launchName(ctx, launch, landmarks)) ?? null } } : {}),
       ...(parked ? { parkedAt: { id: lot._id, name: lot.name?.trim() || null } } : {}),
       ...(report.showPutIn === false ? { hidden: true as const } : {}),
     };
@@ -1114,7 +1122,7 @@ export const forReportEdit = query({
   handler: async (
     ctx,
     { reportId },
-  ): Promise<{ conditions: AccessConditionReason[]; note?: string } | null> => {
+  ): Promise<{ conditions: AccessReportReason[]; note?: string } | null> => {
     if (await signedOut(ctx)) return null;
     const report = await getViewableReport(ctx, reportId);
     const viewer = await getCurrentProfile(ctx);
@@ -1122,7 +1130,7 @@ export const forReportEdit = query({
     const alerts = await alertsOfReport(ctx, reportId);
     const note = accessNoteOf(alerts);
     return {
-      conditions: [...new Set(alerts.map(({ reason }) => reason).filter(isAccessCondition))],
+      conditions: [...new Set(alerts.map(({ reason }) => reason).filter(isAccessReportReason))],
       ...(note !== undefined ? { note } : {}),
     };
   },
@@ -1173,20 +1181,28 @@ export const mayTakeBack = query({
 });
 
 /** The launch or lot by name, or by what it is when it has none or a moderator has hidden it. */
-async function alertPlaceName(ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<string> {
+async function alertPlaceName(
+  ctx: QueryCtx,
+  alert: Doc<'accessAlerts'>,
+  landmarks: LaunchLandmarks,
+): Promise<string> {
   if (alert.parkingAreaId !== undefined) {
     const lot = await ctx.db.get(alert.parkingAreaId);
     return (lot?.status === 'visible' && lot.name?.trim()) || 'The parking lot';
   }
   const putIn = alert.putInId === undefined ? null : await ctx.db.get(alert.putInId);
   if (putIn?.status !== 'visible') return 'The launch';
-  return (await launchName(ctx, putIn)) ?? 'The launch';
+  return (await launchName(ctx, putIn, landmarks)) ?? 'The launch';
 }
 
-/** What a launch is called: its own name, or the side of its lake it's on. */
-async function launchName(ctx: QueryCtx, putIn: Doc<'putIns'>): Promise<string | undefined> {
+/** What a launch is called: its own name, or where on its lake it is. */
+async function launchName(
+  ctx: QueryCtx,
+  putIn: Doc<'putIns'>,
+  landmarks: LaunchLandmarks,
+): Promise<string | undefined> {
   const body = await ctx.db.get(putIn.waterBodyId);
-  return resolvePutInName(putIn.name, putIn.coord, body?.interiorPoint);
+  return launchNameOf(ctx, putIn, body?.interiorPoint, landmarks);
 }
 
 /**

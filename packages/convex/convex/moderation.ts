@@ -101,7 +101,13 @@ import {
 } from './lib/recordRules';
 import { clearFailure } from './lib/recurringWork';
 import { mirrorReportSubAreas } from './lib/reportSubAreas';
-import { hasOwnWords, type PostWords, postWordsOf, reportLine } from './lib/reportWords';
+import {
+  hasOwnWords,
+  ownWordsOf,
+  type PostWords,
+  postWordsOf,
+  reportLine,
+} from './lib/reportWords';
 import { isSeedProfile } from './lib/seedPeople';
 import { signedOut } from './lib/signedIn';
 import { type UndoState, undoState, undoStates } from './lib/undo';
@@ -883,7 +889,7 @@ export const ownReportTakedown = query({
       status,
       title: words?.title ?? null,
       ...(words !== null ? { post: words } : {}),
-      notes: (hidden && report.notes) || null,
+      notes: hidden ? ownWordsOf(report) : null,
       lake: body?.name ?? null,
       skateEndTime: report.skateEndTime,
     };

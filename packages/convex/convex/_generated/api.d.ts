@@ -281,6 +281,7 @@ import type * as lib_profileIdentity from "../lib/profileIdentity.js";
 import type * as lib_profileName from "../lib/profileName.js";
 import type * as lib_pulse from "../lib/pulse.js";
 import type * as lib_putInMarkers from "../lib/putInMarkers.js";
+import type * as lib_putInNames from "../lib/putInNames.js";
 import type * as lib_putInSuppression from "../lib/putInSuppression.js";
 import type * as lib_r2 from "../lib/r2.js";
 import type * as lib_r2Meter from "../lib/r2Meter.js";
@@ -726,6 +727,7 @@ declare const fullApi: ApiFromModules<{
   "lib/profileName": typeof lib_profileName;
   "lib/pulse": typeof lib_pulse;
   "lib/putInMarkers": typeof lib_putInMarkers;
+  "lib/putInNames": typeof lib_putInNames;
   "lib/putInSuppression": typeof lib_putInSuppression;
   "lib/r2": typeof lib_r2;
   "lib/r2Meter": typeof lib_r2Meter;

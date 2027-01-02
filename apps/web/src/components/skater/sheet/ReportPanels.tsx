@@ -119,6 +119,7 @@ export function ReportPanels({
   gaps,
   editing,
   accessKept = false,
+  keptLine,
   accident,
   photoEnd,
 }: {
@@ -128,6 +129,7 @@ export function ReportPanels({
   gaps: SectionProps['gaps'];
   editing: boolean;
   accessKept?: SectionProps['accessKept'];
+  keptLine?: SectionProps['keptLine'];
   /** What the accident section needs from the sheet around it (D503). */
   accident: Pick<AccidentPanelProps, 'spot' | 'needsWho' | 'canPin' | 'movePin'>;
   photoEnd?: SectionProps['photoEnd'];
@@ -159,6 +161,7 @@ export function ReportPanels({
     gaps,
     editing,
     accessKept,
+    keptLine,
     canPin: accident.canPin,
     timeZone,
   };

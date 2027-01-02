@@ -804,6 +804,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
                     gaps={gapsFor(refusals, active.id)}
                     editing={editing}
                     accessKept={post.mode.kind === 'edit' && post.mode.access === undefined}
+                    keptLine={post.mode.kind === 'edit' ? post.mode.gettingOnNote : undefined}
                     photoEnd={endFromPhotos(post, active, {
                       now: Date.now(),
                       dayOf: (ms) => dayKey(ms, dayZone),

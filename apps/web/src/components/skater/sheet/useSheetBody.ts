@@ -17,6 +17,7 @@ import {
   sectorFrame,
   silhouetteRings,
   sunTimes,
+  unlistedPutIns,
   type WhereBay,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
@@ -71,6 +72,11 @@ export interface SheetBody {
   /** Its places' names as the map writes them, the bays' too. */
   places?: PlaceNames;
   putIns: SheetAccessPoint[];
+  /**
+   * Where else people get on: what the lake's map marks from skaters' reports, and a lot at the shore
+   * (`unlistedPutIns`). Apart from the launches because none is one: an id here never goes on a report.
+   */
+  spots?: SheetAccessPoint[];
   parking: SheetAccessPoint[];
   hazards: SheetHazard[];
   /** What those hazards cover, as the lake's page draws it. */
@@ -126,6 +132,10 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
     api.accessPoints.accessForBody,
     skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
   );
+  const markers = useQuery(
+    api.putIns.listForBody,
+    skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
+  );
   const landmarkRows = useQuery(
     api.landmarks.listForBody,
     skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
@@ -145,7 +155,7 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const loading =
     bodyResult === undefined ||
-    (!skip && [bays, access, landmarkRows, hazardRows].some((read) => read === undefined));
+    (!skip && [bays, access, markers, landmarkRows, hazardRows].some((read) => read === undefined));
 
   const outlinePending = bodyResult === undefined;
 
@@ -190,7 +200,21 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
       polygon && frame ? { ...silhouetteRings(polygon), origin: frame.origin } : null;
     return { frame, silhouette };
   }, [shape]);
-  const { polygon } = shape;
+  const { polygon, interior } = shape;
+  const spots = useMemo(
+    () =>
+      access === undefined || markers === undefined || landmarkRows === undefined
+        ? []
+        : unlistedPutIns({
+            markers,
+            putIns: access.putIns,
+            parking: access.parking,
+            outline: polygon,
+            interiorPoint: interior,
+            landmarks: landmarkRows,
+          }).map((spot) => ({ ...spot, kind: 'putIn' as const })),
+    [access, markers, landmarkRows, polygon, interior],
+  );
   const result = useMemo<SheetBody | null>(() => {
     if (waterBodyId === undefined) return null;
     const anchor = frame?.origin ?? (body?.centroid as LatLng | undefined);
@@ -246,6 +270,7 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
         name: p.name ?? UNNAMED_LAUNCH,
         kind: 'putIn' as const,
       })),
+      spots,
       parking: (access?.parking ?? []).map((lot) => ({
         id: lot.id,
         coord: lot.coord,
@@ -270,6 +295,7 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
     bays,
     landmarkRows,
     access,
+    spots,
     hazardRows,
     recent,
     timeZone,

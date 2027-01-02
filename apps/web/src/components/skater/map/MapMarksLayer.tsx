@@ -92,6 +92,10 @@ export interface PutInMarkModel {
   lng: number;
   lat: number;
   name?: string;
+  /** Getting there has a card for it, so a second press has somewhere to go. */
+  opens?: boolean;
+  /** Nobody's listed it as a launch: it's where skaters' reports say they got on. */
+  fromReports?: boolean;
 }
 
 export interface MapMarksLayerProps {
@@ -580,14 +584,22 @@ export function MapMarksLayer({
     const m = putIns.find((putIn) => putInKey(putIn.id) === key);
     if (!m) return;
     // A second press of the same pin: by finger, or by a key, which has no pointer to hold it.
-    if (heldId === m.id && (tapped.current !== null || byKey)) {
+    // One with no card there has nothing to open, so it only says itself again.
+    const open = m.opens === true ? onOpenPutIn : undefined;
+    if (open !== undefined && heldId === m.id && (tapped.current !== null || byKey)) {
       setHover(null);
-      onOpenPutIn?.(m);
+      open(m);
       return;
     }
+    const caption =
+      open !== undefined
+        ? 'Tap again for getting there'
+        : m.fromReports === true
+          ? 'From skaters’ reports'
+          : undefined;
     showPlate(key, 'Put-in', m.name ?? 'Unnamed', {
       held: m.id,
-      ...(onOpenPutIn ? { caption: 'Tap again for getting there' } : {}),
+      ...(caption !== undefined ? { caption } : {}),
     });
   };
 

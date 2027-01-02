@@ -1,8 +1,7 @@
-import { nearestFirst } from '@skating/core';
+import { nearestFirst, pinNames, pinWords } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { PIN_HANDFUL, pinNames, pinsNamed, pinsShown, settlePins } from './pinList';
-import { pinWords } from './spotWords';
+import { PIN_HANDFUL, pinsNamed, pinsShown, settlePins } from './pinList';
 import type { SheetAccessPoint, SheetBody } from './useSheetBody';
 
 const at = (lat: number, lng = -71.4) => ({ lat, lng });

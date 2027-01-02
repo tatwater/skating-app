@@ -1695,6 +1695,48 @@ describe('a hidden coordinate suppresses the launch everywhere, not just on the 
     expect(access.putIns).toEqual([]);
   });
 
+  /** A report offers a lot at the shore as a place to get on, so a hidden launch could come back as its lot. */
+  test('the lot beside a hidden launch is listed, and not as a place to get on', async () => {
+    const t = convexTest(schema, modules);
+    const body = await seedSquareBody(t);
+    const launch = await seedHikeInLaunch(t, body);
+    const mod = await seedModerator(t);
+    const lot = (meters: number) =>
+      t.run(async (ctx) => {
+        const parkingAreaId = await ctx.db.insert('parkingAreas', {
+          coord: northOfShore(meters),
+          source: 'osm' as const,
+          amenities: [],
+          status: 'visible' as const,
+          createdAt: Date.now(),
+        });
+        await ctx.db.insert('parkingAreaBodies', {
+          parkingAreaId,
+          waterBodyId: body,
+          inferred: true,
+          createdAt: Date.now(),
+        });
+        return parkingAreaId;
+      });
+    const beside = await lot(40);
+    const linked = await lot(600);
+    const apart = await lot(900);
+    await t.run((ctx) => ctx.db.patch(launch, { parkingAreaId: linked }));
+    const held = async () =>
+      (await t.query(api.accessPoints.accessForBody, { waterBodyId: body })).parking
+        .filter((p) => p.shoreOffered === false)
+        .map((p) => p.id)
+        .sort();
+    expect(await held()).toEqual([]);
+    await mod.mutation(api.putIns.hide, {
+      waterBodyId: body,
+      coord: northOfShore(5),
+      reason: 'private',
+    });
+    expect(await held()).toEqual([beside, linked].sort());
+    expect(apart).toBeDefined();
+  });
+
   /** A hide is a statement about *one* launch, not about the lake. */
   test('a launch beyond the suppression radius is untouched', async () => {
     const t = convexTest(schema, modules);

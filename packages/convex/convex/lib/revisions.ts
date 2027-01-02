@@ -26,6 +26,7 @@ export type ReportSnapshot = Pick<
   | 'point'
   | 'putInId'
   | 'parkingAreaId'
+  | 'gettingOnNote'
   | 'skateEndTime'
   | 'skateStartTime'
   | 'skateEndPrecision'
@@ -49,6 +50,7 @@ const REPORT_CONTENT_KEYS = [
   'point',
   'putInId',
   'parkingAreaId',
+  'gettingOnNote',
   'skateEndTime',
   'skateStartTime',
   'skateEndPrecision',
