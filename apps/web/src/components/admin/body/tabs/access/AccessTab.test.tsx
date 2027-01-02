@@ -190,7 +190,7 @@ describe('AccessTab', () => {
           coord: { lat: 43.61, lng: -72.13 },
           name: 'South side launch',
           reportCount: 3,
-          lastUsedAt: Date.UTC(2026, 1, 14, 17),
+          lastUsedAt: new Date(2026, 1, 14, 12).getTime(),
           covers: [],
         },
       ],
@@ -199,7 +199,7 @@ describe('AccessTab', () => {
         {
           id: 'hid0',
           name: 'West side launch',
-          hiddenAt: Date.UTC(2026, 9, 2, 17),
+          hiddenAt: new Date(2026, 9, 2, 12).getTime(),
           reportCount: 0,
           covers: [],
           hiddenTwice: false,
