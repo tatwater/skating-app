@@ -18349,7 +18349,8 @@ terms that forbid it. Silence doesn't.
   covers a "no" we found and one that comes later.
 - **When a server won't give us its picture, we find out why first** (the founder, later the same day). An
   intentional block is a "no", and the camera becomes a link. A fault on the owner's side we try hard to get past. A
-  host's general filter is neither, and comes to the founder. We always say truthfully who we are.
+  host's general filter is neither, and comes to the founder. We always say truthfully who we are. The three cameras it
+  has happened to are links, and nothing on them says their owner said no.
 - **The way to ask ships with the first cameras:** a *Camera owners* section on the support page, and *It's my
   camera* on the flag in the app. Both reach the Inbox's Support lane.
 - **The picture comes down first, and staff check who asked after.** A wrong takedown costs one picture for a

@@ -80,7 +80,8 @@ requests (§12), the tests (§13), and what is still open (§14).
     the camera becomes a link. A fault on the owner's side is worth trying hard to get past: spread-out
     retries, a slower pace, a picture sent under the wrong type. A host's general filter, aimed at nobody in
     particular, is neither, and comes to the founder with the evidence. In every case we say truthfully who
-    we are: no browser's name, no rented addresses, no solving challenges (§2.6).
+    we are: no browser's name, no rented addresses, no solving challenges (§2.6). The three it has happened to went in
+    as links, with nothing recorded as a "no".
 
 ## What the scoping checked (2027-01-01, late morning)
 
@@ -154,7 +155,7 @@ reliable says which lake a camera is on. Every camera we show has an owner we ca
 | --- | --- | --- |
 | **Live video** (YouTube) | YouTube's own player, which starts by itself without sound (§3.1) | "It starts live." and the channel's name. Never "Live" beside an open player, which can be dragged hours back without telling us: the list and the menu say that. While it waits for a press, that it was live when we last checked |
 | **Still picture** (USGS, roads, any owner who hasn't said no) | Our viewer, refreshed while open | How old the picture is, always |
-| **Link** (an owner who says no, or a player we can't use) | A card with the name and place, and a button that opens the owner's page in a new tab | That it only plays on the owner's site |
+| **Link** (an owner who says no, a player we can't use, or a server that turns ours away) | A card with the name and place, and a button that opens the owner's page in a new tab | That it only plays on the owner's site |
 
 Nobody's yes is needed for a link, so a "no" never makes a camera disappear.
 
@@ -466,7 +467,7 @@ changes.
   | The day the list is loaded | about 400: the same, and about 60 to read every channel once | 10, all for the two dark ones, and up to 3 more for each channel whose list leaves one out |
   | **A bad one:** all 13 channels go dark and stay dark | about 2,700; lists stop at 4,000 | **65** |
 
-  The units are worked out from one list of about 340 videos, one guessed to be like it, and short ones elsewhere. The 65 and the 624 lists behind the 2,700
+  The units are worked out from one list of about 340 videos (the API later gave 426), one guessed to be like it, and short ones elsewhere. The 65 and the 624 lists behind the 2,700
   are tested. One large channel with a camera missing while its others run is the dearest case: 14 units every ten minutes,
   about 2,000 a day.
 - **The public feed isn't used.** YouTube's `robots.txt` disallows it (§11.7).
@@ -590,7 +591,7 @@ while a key is broken, and the day's budget would be gone when it's fixed. *Chec
 
 **A search left out three live streams** on Boston and Maine Live, and found others a try later. That channel's public page of videos
 had 9 of 10 of its running streams in the first 100, among about 340 videos, which is why its list is read
-first. The list as the API gives it is not yet seen.
+first. The API gives the same list (below).
 
 **We don't put stream ids in the launch data.** They're YouTube's, due for erasing by day 30, and a public repository's
 history never erases. The list makes them unneeded.
@@ -617,6 +618,9 @@ like their hosts' own filters, and nothing says their owners chose it.
 owners for work. Nothing of ours asks their servers for anything, and that goes for the two cameras marked off on Lake
 View Landing's server as well (§11.5). Their permission stays *nothing found against it*, because that's the truth. If a host or an owner lets
 our server in, each picture's address and pace are in its `notes`, and its pin and direction are still on its row.
+
+**What that leaves open:** a link isn't recognized by its picture's address. Suggested that way, it reads as new, and a
+camera added at that address would be asked for again. Until the checker's next change, staff look for the lake's own links first.
 
 **A channel's list through the API has its running streams.** Boston and Maine Live's gave 426 videos, 80 of them live, and a
 camera that had lost its stream found it there without a search, for about 20 units. How soon a restarted stream joins the list isn't known.
@@ -959,8 +963,8 @@ Each opens in a new tab.
 | Winnipesaukee, Wolfeboro NH | [Wolfeboro](https://www.skylinewebcams.com/webcam/united-states/new-hampshire/wolfeboro/lake-winnipesaukee.html) | Only on Skyline, which forbids copying. It refused my requests, so open it before it goes in |
 | Inlet NY (name the lake) | [Inlet](https://www.skylinewebcams.com/webcam/united-states/new-york/inlet/inlet.html) | The same |
 | Lake Morey VT | [Lake Morey Resort](https://www.lakemoreyresort.com/the-resort/webcam/) | **Not forbidden.** Its server mostly turned ours away (§2.6). One picture across the lake, every 5 minutes by day, with the time, temperature and wind printed on it |
-| Schoodic Lake ME | [Lake View Landing](https://maine-webcams.com/schoodic-lake-webcam/) | The same. An excellent view, from Three Rivers Community Webcams |
-| West Pond, Ebeemee ME | [Ebeemee](https://maine-webcams.com/ebeemee-maine-webcam/) | The same, and the same owner. New ice was plain to see |
+| Schoodic Lake ME | [Lake View Landing](https://trcwebcams.org/camera29/) | The same. An excellent view, from Three Rivers Community Webcams |
+| West Pond, Ebeemee ME | [Ebeemee](https://trcwebcams.org/camera25/) | The same, and the same owner. New ice was plain to see |
 
 The last three would be pictures if their servers let ours in. What that needs, from `cameras.json`:
 
@@ -982,8 +986,8 @@ Landing's server.
 | Blue Mountain Lake NY | [Adirondack Experience](https://www.theadkx.org/about/webcams/) | Not seen working yet | Its stream is offline |
 | Rich Lake, Newcomb NY | [Goodnow Mountain](https://phenocam.nau.edu/webcam/sites/goodnow/) | Last seen March 13, 2026 | It stopped that day. It's on the fire tower (43.96018, −74.20994), looking north-northwest. Its `robots.txt` rules out the picture's address, so our checker may not fetch it |
 | Winnipesaukee NH | [Echo Shores](http://www.echoshores.com/) | Last seen May 5, 2020 | Its picture hasn't changed since. Browsers warn people away from the secure address, so it gets no link |
-| Schoodic Lake ME | [North End](https://maine-webcams.com/schoodic-lake-webcam/) | Last seen June 23, 2026 | Frozen on that day's picture, which its page still shows |
-| Schoodic Lake ME | Third camera, same page | Not seen working yet | It sends empty files |
+| Schoodic Lake ME | [North End](https://trcwebcams.org/camera28/) | Last seen June 23, 2026 | Frozen on that day's picture, which its page still shows |
+| Schoodic Lake ME | [Third camera](https://trcwebcams.org/camera27/) | Not seen working yet | It sends empty files |
 | Lake Champlain, Charlotte | Point Bay Marina, second camera | Not seen working yet | It didn't answer. A link if it comes back |
 | Winnisquam NH | [Winnisquam Marine](https://winnisquammarine.com/webcams/) (two) | Not seen working yet | The YouTube streams have ended. Embedding is allowed when they're live |
 | Winnipesaukee NH | Winnisquam Marine's other docks, and the Weirs (two) | Not seen working yet | The same |

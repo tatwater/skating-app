@@ -95,8 +95,11 @@ test('only a link says it is dark, and a day is sent only where there is one', (
   expect(row('champlain-point-bay-marina-2')).toMatchObject({ off: true });
   expect(row('champlain-point-bay-marina-2')).not.toHaveProperty('lastSeenOn');
   expect(row('schoodic-north-end')).toMatchObject({ off: true, lastSeenOn: '2026-06-23' });
-  // The checker finds this one dark for itself.
+  // One its site rules out is never asked for. The checker finds the next two dark for itself.
+  expect(row('rich-lake-goodnow-mountain')).toHaveProperty('off', true);
   expect(row('wentworth-moose-point')).not.toHaveProperty('off');
+  const still = list.cameras.find((c) => c.key === 'stillwater-reservoir') as Camera;
+  expect(rowOf({ ...still, standing: 'off', lastSeen: null }, 'lake')).not.toHaveProperty('off');
 });
 
 test('a camera at a home sends no place', () => {
