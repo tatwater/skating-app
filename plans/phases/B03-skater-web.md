@@ -3764,23 +3764,30 @@ Decision: D754.
 | **The hazard's own button** | "Back to Newfound Lake", and there | "Back to the report", and there |
 | ***Edit report* over Latest, then Close or Save** | the report's own page over the map, with Latest gone | the report over Latest, both where they were |
 | **Back from a report after an edit** | the edit's sheet again | the page before the report |
+| ***New report* over a report or a hazard, then closed** | a page more in the history, and the hazard's button names the lake | the page it was opened over, as it was |
 | **"Frozen over, north end" with a reading in the south** | the small map shaded in the south | shaded in the north |
+| **A bay that was frozen over** | the bay shaded beside "part of the lake" | "Frozen over, Malletts Bay" |
 
 **Why the card forgot.** The router keeps a scroller's place by its name, and `pageScroll` holds it there while the page fills. The
 drawer over Latest had a name for each opening (`useOpeningName`), and the card over a lake had none. A phone's sheet went to half
-whenever one was drawn; it keeps its height by the same name now.
+whenever one was drawn; it keeps its height by the same name now. The name is kept by the history entry *and* the card, and apart
+for the drawer and the card: the page being left is still drawn as the address changes, so by the entry alone the drawer gave the
+full map its own place, and a hazard gone back from wrote over the report's.
 
 **How a hazard knows its report.** The history entry says how many steps back the report is (`panelReport`), beside the steps to the
 lake. It's written by the line in the report and by a pin pressed over one.
 
 **How an edit knows its page.** *Edit report* marks the entry it makes as being over the page just behind it (`overPageState`), and only
-that mark makes closing a step back. The question about losing an edit is asked as it is for the browser's Back.
+that mark makes closing a step back. *New report* makes the same mark (`useOpenNewReport`). The question about losing an edit is
+asked as it is for the browser's Back. A save that lands under it lets the held step through, since the browser has made it.
 
 **The small map.** `reportWhereSummary` left sightings out. It sits beside `describeSightings` now. A sighting whose hazard was moved
-since has no part shaded, as its words name none (D615).
+since has no part shaded, as its words name none (D615). The card is sent the name of the bay that was read to shade it, and of any
+the report is stamped with (`bayNames`), so nothing more is read.
 
-**Not done.** *New report* opened over a report on Latest, then closed, still leaves an entry of its own, so *Back to Latest* there is a
-page more in the history. **Not tried:** a signed-in app, or a real phone.
+**Not done.** A card's second sighting, in a bay that is neither shaded nor the report's own, still says "part of the lake", or only
+"north end" for the north of that bay: its name would be a read more. Back from a report just posted still opens an empty *New report*.
+**Not tried:** a real phone.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 
