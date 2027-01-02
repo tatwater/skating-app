@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { LatLng } from './geometry';
 import {
+  inShownOrder,
   keepOrder,
   NOTHING_OFFERED,
   nearestHazards,
@@ -255,6 +256,23 @@ describe('offeredHazards', () => {
         }
       }),
     );
+  });
+});
+
+describe('inShownOrder', () => {
+  const row = (id: string, at = 0) => ({ id, at });
+  const idOf = (r: { id: string }) => r.id;
+
+  it('keeps each where it was, as it is now, drops what’s gone and adds what’s new at the end', () => {
+    expect(inShownOrder([row('new'), row('b', 2), row('a', 1)], ['a', 'gone', 'b'], idOf)).toEqual([
+      row('a', 1),
+      row('b', 2),
+      row('new'),
+    ]);
+  });
+
+  it('is the order it’s given when nothing has been shown', () => {
+    expect(inShownOrder([row('b'), row('a')], [], idOf).map(idOf)).toEqual(['b', 'a']);
   });
 });
 

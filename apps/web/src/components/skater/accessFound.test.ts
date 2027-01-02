@@ -39,12 +39,9 @@ describe('parkedLine', () => {
   it('says only that they parked there', () => {
     const id = 'lot' as Id<'parkingAreas'>;
     expect(parkedLine({ parkedAt: { id, name: 'Church lot' } })).toBe('Parked at Church lot');
-    // With no name, where it is; and neither known, no more than that there was one.
-    const unnamed = { parkedAt: { id, name: null } };
-    expect(parkedLine(unnamed, 'toward the east, the south one')).toBe(
-      'Parked at the lot toward the east, the south one',
-    );
-    expect(parkedLine(unnamed)).toBe('Parked at one of the lake’s lots');
+    // The lake's only one with no name; and with none known, no more than that there was one.
+    expect(parkedLine({ parkedAt: { id, name: 'Parking lot' } })).toBe('Parked at the parking lot');
+    expect(parkedLine({ parkedAt: { id, name: null } })).toBe('Parked at one of the lake’s lots');
     expect(parkedLine({})).toBeNull();
   });
 });

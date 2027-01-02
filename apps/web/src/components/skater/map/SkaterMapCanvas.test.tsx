@@ -423,7 +423,7 @@ function seed() {
   results.set('subAreas:listInViewport', []);
   results.set('waterBodies:get', { available: true, body: MASCOMA });
   results.set('putIns:listForBody', [
-    { coord: { lat: 43.605, lng: -72.145 }, source: 'osm', name: 'Boat launch' },
+    { coord: { lat: 43.605, lng: -72.145 }, source: 'osm', called: 'Boat launch' },
   ]);
   results.set('landmarks:listForBody', []);
   results.set('hazards:listForBody', [

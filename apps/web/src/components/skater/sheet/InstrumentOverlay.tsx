@@ -716,7 +716,8 @@ function PlacedPoint({
  * carries it; the others are named by the chips beside the map — launches sit close enough that
  * every name would collide. A pin a chip is pointing at takes it instead, in any mode, so a lot
  * named only "Parking" reads on the map as the one the chip means. It sits right of the mark, or
- * left of it when the right would run off the frame.
+ * left of it when the right would run off the frame and the left has more room. A name too long for
+ * that side takes more lines: cut off at the frame it named nothing, and a phone's is narrow.
  */
 function PinLockup({
   projection,
@@ -743,15 +744,20 @@ function PinLockup({
         : 'PUT-IN';
   // Clear of the mark's brackets (16 px out from its point). No layout to measure in an SVG text
   // before it draws: the width is estimated from the glyph counts at these sizes.
-  const width = Math.max(kicker.length * 7.4, pin.name.length * 6.8);
-  const flip = x + HALF + 3 + width > projection.width;
-  const lx = flip ? x - HALF - 3 : x + HALF + 3;
+  const width = Math.max(kicker.length * 7.4, pin.name.length * NAME_GLYPH);
+  const out = HALF + 3;
+  const room = { left: x - out - LOCKUP_EDGE, right: projection.width - x - out - LOCKUP_EDGE };
+  const flip = width > room.right && room.left > room.right;
+  const lx = flip ? x - out : x + out;
+  const lines = linesWithin(pin.name, Math.floor((flip ? room.left : room.right) / NAME_GLYPH));
+  // Its last line is kept on the map too.
+  const top = Math.min(y - 4, projection.height - LOCKUP_EDGE - NAME_LINE * lines.length);
   return (
     <text
       data-slot="instrument-lockup"
       data-flip={flip ? '' : undefined}
       x={lx}
-      y={y - 4}
+      y={top}
       textAnchor={flip ? 'end' : 'start'}
       fontFamily="var(--family-sans)"
       paintOrder="stroke"
@@ -761,11 +767,32 @@ function PinLockup({
       <tspan fontSize={10} fontWeight={600} letterSpacing="0.12em" fill="var(--acc)">
         {kicker}
       </tspan>
-      <tspan x={lx} dy={15} fontSize={12} fontWeight={600} fill="var(--fg)">
-        {pin.name}
-      </tspan>
+      {lines.map((line, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a name's lines have no other identity.
+        <tspan key={i} x={lx} dy={NAME_LINE} fontSize={12} fontWeight={600} fill="var(--fg)">
+          {/* The space a break took, for whoever copies the name: on the ragged side, where it moves nothing. */}
+          {flip ? `${i > 0 ? ' ' : ''}${line}` : `${line}${i < lines.length - 1 ? ' ' : ''}`}
+        </tspan>
+      ))}
     </text>
   );
+}
+
+/** A letter of a lockup's name, px, and a line of it; what's kept clear at the frame's edge. */
+const NAME_GLYPH = 6.8;
+const NAME_LINE = 15;
+const LOCKUP_EDGE = 6;
+
+/** The words in lines of so many letters. One word longer than that has a line to itself. */
+function linesWithin(words: string, letters: number): string[] {
+  const lines: string[] = [];
+  for (const word of words.split(/\s+/)) {
+    const last = lines.at(-1);
+    if (last !== undefined && `${last} ${word}`.length <= letters)
+      lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  return lines;
 }
 
 function ringPath(ring: readonly Position[], projection: Projection): string {

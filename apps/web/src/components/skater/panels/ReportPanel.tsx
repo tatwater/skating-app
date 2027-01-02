@@ -60,7 +60,6 @@ import { useLakeSides } from '../lake/useLakeSides';
 import { HIDDEN_MAP_SPEC, type MapFit, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
 import { readingsOf } from '../map/readingSpots';
 import { useMapInstance, useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
-import { lotSpot } from '../sheet/spotWords';
 import { useBayBehind } from './bayBehind';
 import type { OpenCardPhoto } from './CardPhotos';
 import { Comments } from './Comments';
@@ -178,19 +177,12 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // the report shows in full without it.
   const aroundRead = useSpareRead(api.hazards.aroundReport, useSignedInArgs({ reportId }));
   const around = answerOf(aroundRead);
-  const lotUnnamed = report !== undefined && report !== null && access?.parkedAt?.name === null;
-  // Which lot, in words. Where that can't be read, they parked at one of the lake's.
-  const lotsRead = useSpareRead(
-    api.accessPoints.accessForBody,
-    lotUnnamed ? { waterBodyId: report.waterBodyId } : 'skip',
-  );
-  const lots = answerOf(lotsRead);
-  // For that lot, and for what an open photo was taken near: each hazard comes with its place already said.
-  // The report is whole without them too.
+  // For what an open photo was taken near: each hazard comes with its place already said. The report is whole
+  // without them too.
   const [photoOpened, setPhotoOpened] = useState(false);
   const landmarksRead = useSpareRead(
     api.landmarks.listForBody,
-    report && (lotUnnamed || (photoOpened && photos?.some(({ coord }) => coord !== undefined)))
+    report && photoOpened && photos?.some(({ coord }) => coord !== undefined)
       ? { waterBodyId: report.waterBodyId }
       : 'skip',
   );
@@ -209,9 +201,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     useSignedInArgs(isOwn ? { reportId: rid } : 'skip'),
   );
 
-  // Which way a lot with no name lies, or a hazard near nothing with one.
+  // Which way a hazard near nothing with a name lies.
   const sides = useLakeSides(body?.available ? body.body : null);
-  const frame = lotUnnamed ? sides() : null;
 
   // The map follows the lake by its *survivor* id (what the map's features carry, D36).
   const bodyId = body?.available ? body.body._id : report?.waterBodyId;
@@ -706,19 +697,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
           found: accessFound(access),
           notes: access.notes,
           gotOn: gotOnLine(access),
-          parked:
-            access.parkedAt?.name !== null
-              ? parkedLine(access)
-              : // Said once it's known where that is, so the words don't change as they're read.
-                lotsRead === undefined || landmarksRead === undefined || body === undefined
-                ? null
-                : parkedLine(
-                    access,
-                    lotSpot(access.parkedAt.id, lots?.parking ?? [], {
-                      landmarks: landmarks ?? [],
-                      frame,
-                    }),
-                  ),
+          parked: parkedLine(access),
           hidden: hiddenAccessLine(access, isOwn),
         }
       : null,

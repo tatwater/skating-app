@@ -1,4 +1,4 @@
-import { haversineMeters, type LatLng } from '@skating/core';
+import { haversineMeters, type LatLng, launchesToList } from '@skating/core';
 import { create } from 'zustand';
 
 /**
@@ -29,13 +29,15 @@ export function putInAt<P extends { coord: LatLng }>(
  * launches outside it. So the map can mark a put-in the tab has nothing to say of.
  */
 export function hasPutInCard(
-  access: { putIns: readonly { coord: LatLng }[] } | undefined,
+  access:
+    | { putIns: readonly { id: string; sameAs?: string; ownThings?: true; coord: LatLng }[] }
+    | undefined,
   putIn: { coord: LatLng; source: string },
 ): boolean {
   if (access === undefined) return false;
   return access.putIns.length === 0
     ? putIn.source === 'derived'
-    : putInAt(access.putIns, putIn.coord) !== undefined;
+    : putInAt(launchesToList(access.putIns), putIn.coord) !== undefined;
 }
 
 /** How long a card asked for is kept in place while the ones above it finish loading, ms. */
