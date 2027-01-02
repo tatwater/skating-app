@@ -176,6 +176,19 @@ describe('what’s read', () => {
     expect(asked('lakeCamsStaff:get')).toEqual([]);
   });
 
+  it('plays a live camera somebody opened, and only offers the one it opened on by itself', () => {
+    const live = { ...SHOWING, shows: { as: 'video', videoId: 'aaaaaaaaaaa', confirmedAt: NOW } };
+    answerWith([live as StaffCam]);
+    const { rerender } = mount();
+    expect(pane().querySelector('iframe')).toBeNull();
+    fireEvent.click(within(pane()).getByRole('button', { name: 'Watch live' }));
+    expect(pane().querySelector('iframe')).not.toBeNull();
+    h.search = { cam: live._id };
+    rerender(ui());
+    expect(pane().querySelector('iframe')).not.toBeNull();
+    expect(within(pane()).queryByRole('button', { name: 'Watch live' })).toBeNull();
+  });
+
   it('opens the camera its address names, and puts a chosen one in the address', () => {
     h.search = { cam: OFF._id };
     mount();

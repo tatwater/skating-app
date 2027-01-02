@@ -18477,6 +18477,8 @@ a live camera is asking to see it, so its YouTube player now starts on its own, 
 - **The silent start is `mute=1` in the player's address,** which YouTube honors and doesn't document. YouTube's player
   API is the documented way. It was turned down because its script would run in our page and have to be allowed on
   every page, and it sets youtube.com cookies, which the address alone doesn't.
+- **The same in the console:** a camera staff open plays, and one an Inbox item or the Machinery page brings up by
+  itself waits for a press.
 - **If YouTube drops it,** the browser refuses a start with sound and YouTube's own play button waits there. Nothing of
   ours covers it or tries again.
 - **The lawyer looks at the parameter** with the *Made for Kids* question (the plan's §14.1).
