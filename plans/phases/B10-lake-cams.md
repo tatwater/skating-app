@@ -71,10 +71,10 @@ requests (§12), the tests (§13), and what is still open (§14).
 19. **A flag that a camera shows somebody's home emails nobody.** It goes to the Inbox only, at the top, in the
     Safety lane (§5).
 20. **A live camera starts by itself, without sound, when it's opened** (§3.1). The plan first had it wait for
-    a tap. The privacy notice's two lines about it moved with this, in words the founder approved.
-20. **Full screen keeps the way to the lake's other cameras,** with the same arrows and count as the card, and
+    a tap. The privacy notice's two lines about it moved with this, in words the founder approved. (D752)
+21. **Full screen keeps the way to the lake's other cameras,** with the same arrows and count as the card, and
     it takes every kind of camera (§3.1).
-21. **The card has one button, *Something's wrong*,** and *It's my camera* is a choice inside it (§5).
+22. ***It's my camera* is in the *Something's wrong* menu,** not an option of its own (§5).
 
 ## What the scoping checked (2027-01-01, late morning)
 
@@ -146,7 +146,7 @@ reliable says which lake a camera is on. Every camera we show has an owner we ca
 
 | Kind | In the viewer | What the skater is told |
 | --- | --- | --- |
-| **Live video** (YouTube) | YouTube's own player, which starts by itself without sound (§3.1) | "Live", the channel's name, when we last checked |
+| **Live video** (YouTube) | YouTube's own player, which starts by itself without sound (§3.1) | "Live" and the channel's name; when we last checked, while it waits for a press |
 | **Still picture** (USGS, roads, any owner who hasn't said no) | Our viewer, refreshed while open | How old the picture is, always |
 | **Link** (an owner who says no, or a player we can't use) | A card with the name and place, and a button that opens the owner's page in a new tab | That it only plays on the owner's site |
 
@@ -560,7 +560,8 @@ Not proven: real YouTube answers, which need the key, and a real certificate's e
   - **The player loads after a beat** (half a second) on one camera with more than half of its place in view and
     nothing over it. So going past cameras with the arrows loads nothing, and neither does a phone's sheet on
     its way up. Our drawing holds the place until then.
-  - **A browser that asks for less motion or less data gets a *Watch live* button instead.**
+  - **A browser that asks for less motion or less data gets a *Watch live* button instead,** and so does a player
+    left resting half out of view.
   - **Leaving the camera takes the player away,** and coming back starts it again.
   - **The silent start is `mute=1` in the player's address,** which YouTube honors and doesn't document (§14.1).
     If it stops working, browsers refuse a start with sound, and YouTube's own play button waits there. Nothing
@@ -627,7 +628,7 @@ cameras** (D731).
 1. **Two ways to ask.** Most owners won't have an account, so the public support page gets a *Camera
    owners* section with the support address. In the app, *Something's wrong* on an open camera asks *What's wrong?*:
    a wrong place, a wrong direction, the wrong lake, somebody's home, or *It's my camera*, which opens a short
-   form of its own. That one isn't a second button on the card (the founder, 2027-01-01).
+   form of its own. It's in that menu and not an option of its own (the founder, 2027-01-01).
 2. **Both land in the Inbox's Support lane,** where email to support already goes. A request from the app
    arrives with its camera attached; staff pick the camera for one that came by email.
 3. **Staff press *Take it down*, then check who asked.** A wrong takedown costs skaters one picture for a

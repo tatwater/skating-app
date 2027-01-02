@@ -1,4 +1,4 @@
-import { mediaQueryStore, useMediaQuery } from './mediaQuery';
+import { type MediaQueryStore, mediaQueryStore, useMediaQuery } from './mediaQuery';
 
 /**
  * The phone's breakpoint: below Tailwind's `md` (48 rem) an app swaps its chrome and lays its pages
@@ -16,7 +16,26 @@ export const PHONE_QUERY = '(max-width: 47.99rem)';
  */
 export const MID_QUERY = '(min-width: 48rem) and (max-width: 79.99rem)';
 
-const phone = mediaQueryStore(PHONE_QUERY);
+const narrow = mediaQueryStore(PHONE_QUERY);
+let held: boolean | null = null;
+/**
+ * The answer stands while something fills the screen by the browser's own hand (a video's button): a phone
+ * turned on its side to watch is a wide window, and changing layouts would take away what's being watched.
+ */
+const phone: MediaQueryStore = {
+  subscribe(onChange) {
+    const stop = narrow.subscribe(onChange);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => {
+      stop();
+      document.removeEventListener('fullscreenchange', onChange);
+    };
+  },
+  getSnapshot() {
+    if (held === null || document.fullscreenElement == null) held = narrow.getSnapshot();
+    return held;
+  },
+};
 const mid = mediaQueryStore(MID_QUERY);
 
 /** True below `md`: the phone's layout. The server and the hydration pass say `false`. */

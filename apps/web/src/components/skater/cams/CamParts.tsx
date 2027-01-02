@@ -46,7 +46,7 @@ export function CamShows({ cam, outline, now, picture, onBroken, start }: OpenCa
     }
     return (
       <OnDrawing cam={cam} outline={outline}>
-        {!start.startsItself && (
+        {start.waits && (
           <Button
             variant="primary"
             className={INK_PRIMARY}

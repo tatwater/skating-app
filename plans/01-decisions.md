@@ -18462,3 +18462,23 @@ pass being looked at. Moderators and admins alike.
 - **Hidden, not secret.** The number is in the archive's public file for the pass, as it always was.
 
 **Related:** D3, D147, D750, [`phase-A06e`](./phases/A06e-satellite-imagery.md).
+
+---
+
+## D752 — A live lake camera starts by itself, without sound, when it's opened (B10)
+
+**Decided (2027-01-01, founder; the governor picked how).** The first build waited for a press each time. Opening
+a live camera is asking to see it, so its YouTube player now starts on its own, silent.
+
+- **Only for the camera that's open,** after half a second with more than half of its place in view and nothing over
+  it. The lake's page, the list and cameras gone past with the arrows load nothing from YouTube.
+- **A browser that asks for less motion or less data gets a *Watch live* button,** and so does a player resting half
+  out of view.
+- **The silent start is `mute=1` in the player's address,** which YouTube honors and doesn't document. YouTube's player
+  API is the documented way. It was turned down because its script would run in our page and have to be allowed on
+  every page, and it sets youtube.com cookies, which the address alone doesn't.
+- **If YouTube drops it,** the browser refuses a start with sound and YouTube's own play button waits there. Nothing of
+  ours covers it or tries again.
+- **The lawyer looks at the parameter** with the *Made for Kids* question (the plan's §14.1).
+
+**Related:** D29, D736, [`phase-B10`](./phases/B10-lake-cams.md) §3.1, §14.1.

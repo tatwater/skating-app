@@ -85,11 +85,12 @@ export function AskCard({
       onClose={onClose}
       returnKey={`cam:${cam._id}`}
       label={title}
-      foot={<div className="ph-no-capture contents">{foot}</div>}
+      foot={foot}
+      unheard
       {...(phone || place === null ? {} : { container: place })}
     >
       {/* All of it is the sheet's first screen: what's asked for shows before the button that sends it. */}
-      <div data-sheet-first="" className="ph-no-capture flex shrink-0 flex-col gap-(--space-5_5)">
+      <div data-sheet-first="" className="flex shrink-0 flex-col gap-(--space-5_5)">
         <h2 className="m-0 pt-(--space-6) text-[1.25rem] leading-(--lead-snug) font-semibold text-fg">
           {title}
         </h2>

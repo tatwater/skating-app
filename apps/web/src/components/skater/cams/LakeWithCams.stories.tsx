@@ -350,8 +350,10 @@ export const FullScreenAtEverySize: Story = {
     for (const [width, height] of [
       [390, 844],
       [320, 568],
+      [375, 548],
       [667, 375],
       [568, 320],
+      [360, 340],
       [1440, 900],
     ] as const) {
       await phoneScreen(width, height);
@@ -377,6 +379,11 @@ export const FullScreenAtEverySize: Story = {
           const count = within(large).getByRole('button', { name: /Choose a camera/ });
           await userEvent.click(count);
           await fits();
+          // The list stops where the words start, and there's some of it to see.
+          const list = within(large).getByRole('list').getBoundingClientRect();
+          const words = must(large.querySelector('p')).getBoundingClientRect();
+          await expect(list.bottom).toBeLessThanOrEqual(words.top + 0.5);
+          await expect(list.height).toBeGreaterThanOrEqual(100);
           await expect(large.querySelector('iframe')).toBe(player);
           await waitFor(clear);
           await userEvent.click(count);
@@ -396,6 +403,18 @@ export const FullScreenAtEverySize: Story = {
     await waitFor(() => expect(page.queryByRole('dialog')).toBeNull());
     await expect(page.getByRole('heading', { name: 'Sunset Cam' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Full screen' })).toHaveFocus();
+  },
+};
+
+/** On its side a phone's sheet is short: the player is no taller than it has to be, and starts once it's in view. */
+export const LiveOnAPhoneOnItsSide: Story = {
+  ...lakeStory(SEVERAL, `act=cams&cam=${LIVE._id}`),
+  tags: ['!dev'],
+  play: async () => {
+    await phoneScreen(667, 375);
+    useChromeStore.setState({ phoneDrawerSnap: 'full' });
+    const player = await waitFor(() => must(document.querySelector('iframe')));
+    await expect(player.getBoundingClientRect().height).toBeCloseTo(200, 0);
   },
 };
 

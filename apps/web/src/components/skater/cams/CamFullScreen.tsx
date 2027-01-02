@@ -15,12 +15,15 @@ import { AGE_TONE, agoWords, ONE_VIEW, timeWords } from './camWords';
  * nothing of ours may lie over YouTube's player.
  */
 export function CamFullScreen({
+  where,
   credit,
   place,
   opener,
   onClose,
   ...open
 }: OpenCam & {
+  /** Where it is and whose, and the credit its terms ask for where that doesn't say it. */
+  where: string | null;
   credit: string | null;
   place?: CamPlace;
   /** The button that opened it, or the one in its place since: where the focus goes back. */
@@ -33,15 +36,17 @@ export function CamFullScreen({
   const count = useRef<HTMLButtonElement>(null);
   const current = useRef<HTMLButtonElement>(null);
   const list = useId();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on to the next camera's row, when the arrows step.
   useEffect(() => {
     if (choosing) current.current?.focus();
-  }, [choosing]);
+  }, [choosing, cam._id]);
   const chosen = () => {
     count.current?.focus();
     setChoosing(false);
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    // Held down, it would go through every camera on the lake, and count each as opened.
+    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key === 'ArrowLeft') place?.onStep(-1);
     else if (event.key === 'ArrowRight') place?.onStep(1);
   };
@@ -116,11 +121,17 @@ export function CamFullScreen({
           </DialogClose>
         </div>
 
-        <div className="flex min-h-[12.5rem] flex-1 px-(--space-4) max-md:px-0 portrait:flex-col">
+        <div
+          className={cn(
+            'flex min-h-[12.5rem] flex-1 px-(--space-4) max-md:px-0 portrait:flex-col',
+            // Room for a player at its least and a few rows; shorter than that, it all scrolls.
+            choosing && 'portrait:min-h-[22.5rem]',
+          )}
+        >
           <div
             ref={start.stage}
             data-slot="cam-stage"
-            className="relative min-h-[12.5rem] min-w-0 flex-1 overflow-hidden"
+            className="relative min-h-[12.5rem] min-w-[12.5rem] flex-1 overflow-hidden"
           >
             <CamShows {...open} />
           </div>
@@ -128,7 +139,7 @@ export function CamFullScreen({
             <ul
               id={list}
               aria-label="Lake cams"
-              className="m-0 max-h-1/2 shrink-0 list-none overflow-y-auto border-0 border-solid border-line p-0 portrait:border-t landscape:max-h-none landscape:w-[min(24rem,50%)] landscape:border-s"
+              className="m-0 max-h-1/2 min-h-0 min-w-0 shrink list-none overflow-y-auto border-0 border-solid border-line p-0 portrait:border-t landscape:max-h-none landscape:w-[min(24rem,50%)] landscape:border-s"
             >
               {place.cams.map((other) => {
                 const here = other._id === cam._id;
@@ -160,6 +171,7 @@ export function CamFullScreen({
 
         <div className="flex shrink-0 flex-col gap-(--space-1) px-(--space-6) py-(--space-4) max-md:px-(--space-5)">
           <Says {...open} />
+          {where !== null && <p className="m-0 text-assist leading-normal text-fg2">{where}</p>}
           {as !== 'off' && (
             <p className="m-0 text-assist leading-normal text-fg2">
               {ONE_VIEW}

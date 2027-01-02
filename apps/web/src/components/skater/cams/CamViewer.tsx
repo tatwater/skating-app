@@ -192,8 +192,9 @@ export function CamViewer({
           // Under the full screen it holds our drawing, so there's only ever the one player.
           ref={large ? undefined : start.stage}
           data-slot="cam-stage"
-          // A picture's shape, and never under the least a player may be.
-          className="relative aspect-video min-h-[12.5rem] w-full shrink-0 overflow-hidden bg-raise"
+          // A picture's shape, and never under the least a player may be. On a phone on its side, no more
+          // than that either: full width at that shape is taller than the screen.
+          className="relative aspect-video min-h-[12.5rem] max-md:landscape:aspect-auto max-md:landscape:h-[12.5rem] w-full shrink-0 overflow-hidden bg-raise"
         >
           {large ? <CamDrawing cam={cam} outline={outline} /> : <CamShows {...open} />}
         </div>
@@ -258,6 +259,7 @@ export function CamViewer({
       {large && (
         <CamFullScreen
           {...open}
+          where={where}
           credit={credit}
           opener={fullScreen}
           {...(place ? { place } : {})}

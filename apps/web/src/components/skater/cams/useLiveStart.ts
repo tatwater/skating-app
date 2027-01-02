@@ -32,11 +32,13 @@ function covered(el: HTMLElement): boolean {
 export interface LiveStart {
   /** The player is on the page. */
   playing: boolean;
-  /** It will be by itself, so there's nothing to press. */
+  /** It will be by itself, once it can be seen. */
   startsItself: boolean;
+  /** There's a button for it: the browser asks for less, or its place has rested half out of view. */
+  waits: boolean;
   /** Where the player goes: what has to be in view. */
   stage: (el: HTMLElement | null) => void;
-  /** The press, for somebody whose browser asks for less motion or less data. */
+  /** The press. */
   watch: () => void;
 }
 
@@ -52,6 +54,7 @@ export function useLiveStart(stream: string | null, view: string): LiveStart {
   const [watching, setWatching] = useState<string | null>(null);
   const [pressed, setPressed] = useState<string | null>(null);
   const [stage, setStage] = useState<HTMLElement | null>(null);
+  const [outOfView, setOutOfView] = useState(false);
   const still = useMediaQuery(lessMotion);
   const sparing = useMediaQuery(lessData);
   const saving = useMediaQuery(savesData);
@@ -66,7 +69,9 @@ export function useLiveStart(stream: string | null, view: string): LiveStart {
     let inView = false;
     const wait = () => {
       window.clearTimeout(beat);
-      if (inView && !document.hidden) beat = window.setTimeout(start, BEAT_MS);
+      if (inView) setOutOfView(false);
+      if (document.hidden) return;
+      beat = window.setTimeout(inView ? start : () => setOutOfView(true), BEAT_MS);
     };
     const start = () => (covered(stage) ? wait() : setWatching(place));
     const observer = new IntersectionObserver(
@@ -82,8 +87,15 @@ export function useLiveStart(stream: string | null, view: string): LiveStart {
       window.clearTimeout(beat);
       observer.disconnect();
       document.removeEventListener('visibilitychange', wait);
+      setOutOfView(false);
     };
   }, [place, stage, playing, startsItself]);
 
-  return { playing, startsItself, stage: setStage, watch: () => setPressed(stream) };
+  return {
+    playing,
+    startsItself,
+    waits: !startsItself || outOfView,
+    stage: setStage,
+    watch: () => setPressed(stream),
+  };
 }

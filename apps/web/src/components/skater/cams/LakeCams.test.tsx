@@ -199,9 +199,13 @@ describe('a live camera', () => {
   it('sends nothing while no more than half of it is in view, or while it’s on its way', () => {
     sight.ratio = 0.5;
     open([LIVE]);
+    expect(within(pane()).queryByRole('button', { name: 'Watch live' })).toBeNull();
     wait(MINUTE);
     expect(reaches()).toEqual([]);
+    // Resting there, it's theirs to start, till it can by itself.
+    expect(inPane('Watch live')).toBeInTheDocument();
     inView(0.8);
+    expect(within(pane()).queryByRole('button', { name: 'Watch live' })).toBeNull();
     wait(BEAT_MS - 1);
     inView(0.3);
     wait(MINUTE);
@@ -213,6 +217,14 @@ describe('a live camera', () => {
     inView(0);
     wait(MINUTE);
     expect(player()).not.toBeNull();
+  });
+
+  it('starts on a press where it can’t be half in view, as on a phone on its side', () => {
+    sight.ratio = 0.3;
+    open([LIVE]);
+    beat();
+    press('Watch live');
+    expect(reaches()).toHaveLength(1);
   });
 
   it('sends nothing from under something of ours, or from a tab nobody is looking at', () => {
@@ -579,6 +591,9 @@ describe('full screen', () => {
     fireEvent.click(within(rows[1] as HTMLElement).getByRole('button'));
     expect(player()).toBe(playing);
     pressLarge(/^2 of 5/);
+    // The arrows take the focus along the menu.
+    key('ArrowRight');
+    expect(inLarge(/^The Trading Post/)).toHaveFocus();
     pressLarge(/^Town Beach/);
     expect(large()).toHaveAccessibleName('Town Beach');
     expect(within(large() as HTMLElement).queryByRole('list')).toBeNull();
@@ -597,6 +612,8 @@ describe('full screen', () => {
     // The browser's own, by Alt: Back.
     fireEvent.keyDown(large() as Element, { key: 'ArrowLeft', altKey: true });
     key('ArrowDown');
+    // Nor does one held down race through them, each counted as opened.
+    fireEvent.keyDown(large() as Element, { key: 'ArrowLeft', repeat: true });
     expect(large()).toHaveAccessibleName('Town Beach');
     pressLarge(/^5 of 5/);
     key('Escape');
@@ -668,6 +685,7 @@ describe('full screen', () => {
     expect(large()).toHaveTextContent('Last picture, 5:00 AM · 7 hours ago');
     expect(large()).toHaveTextContent('can’t show how thick');
     expect(large()).toHaveTextContent(ROAD.credit as string);
+    expect(large()).toHaveTextContent('Enfield, NH · from State road cameras');
     fireEvent.error(within(large() as HTMLElement).getByRole('img'));
     expect(large()).toHaveTextContent('The picture didn’t load.');
     expect(large()).not.toHaveTextContent('5:00 AM');
@@ -706,9 +724,10 @@ describe('the page around them', () => {
     (_, size) => {
       size();
       const heard = () =>
-        [...document.querySelectorAll('[data-attr^="cam"]')].filter(
-          (el) => el.closest('.ph-no-capture') === null,
-        );
+        [
+          ...document.querySelectorAll('[data-attr^="cam"]'),
+          ...(question()?.querySelectorAll('button, a, input, textarea') ?? []),
+        ].filter((el) => el.closest('.ph-no-capture') === null);
       const { go } = open(MANY);
       const checks = ['cams-open', 'cams-next', 'cams-choose', 'cam-flag-send', 'cam-its-mine'];
       const seen = new Set<string>();
