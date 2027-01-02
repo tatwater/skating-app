@@ -1181,7 +1181,7 @@ its owner is shown, and comes down when its owner asks; one we may not show open
 picture carries its age, turns amber at six hours and red at a day, and comes off at three days. The app
 never reads a picture for ice. Staff add cameras by hand, and one is marked on the map only once its place
 is checked. A checker watches each one, and a camera that goes dark stays listed, marked off. Skaters can
-suggest one. At launch 37 show in full, 6 are links and 13 are marked off. The phase closes when the
+suggest one. At launch 34 show in full, 9 are links and 13 are marked off. The phase closes when the
 website has it. Built so far: the foundation, the checker, what skaters see and ask, and the console's
 screens: a lake's cameras, *Place cameras*, the Inbox and Machinery's *Lake cams*. A skater can suggest
 a camera, and staff add it from the Inbox. Nothing shows until cameras are loaded.

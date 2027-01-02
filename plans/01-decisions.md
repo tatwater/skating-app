@@ -18348,13 +18348,15 @@ somebody did. A report from shore was still asked *Did it hold you?*
 terms that forbid it. Silence doesn't.
 
 - **All 37 cameras on the launch list show in full at launch,** including the nine pictures with no terms found
-  against them, because the takedown ships at the same time.
+  against them, because the takedown ships at the same time. It came to 34: three of the
+  nine are links, because their servers mostly turned ours away (the rule below, and B10 §2.6).
 - **The lawyer isn't a gate.** Legal advice comes later, in one batch with the other open questions.
 - **A camera we may not show is still listed,** as a link that opens its owner's site in a new tab. That
   covers a "no" we found and one that comes later.
 - **When a server won't give us its picture, we find out why first** (the founder, later the same day). An
   intentional block is a "no", and the camera becomes a link. A fault on the owner's side we try hard to get past. A
-  host's general filter is neither, and comes to the founder. We always say truthfully who we are.
+  host's general filter is neither, and comes to the founder. We always say truthfully who we are. The three cameras it
+  has happened to are links, and nothing on them says their owner said no.
 - **The way to ask ships with the first cameras:** a *Camera owners* section on the support page, and *It's my
   camera* on the flag in the app. Both reach the Inbox's Support lane.
 - **The picture comes down first, and staff check who asked after.** A wrong takedown costs one picture for a
