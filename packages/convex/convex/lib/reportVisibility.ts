@@ -17,10 +17,12 @@ import {
   type HiddenPlaces,
   hiddenLaunchPlaces,
   isLeaving,
+  type LatLng,
+  photoSpotWithheld,
 } from '@skating/core';
 import type { LineString } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
-import type { QueryCtx } from '../_generated/server';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { hasCapability } from './auth';
 import { lessHiddenSpot } from './hiddenSpot';
 import { type ResolvedPhoto, resolvePhotoUrls } from './photoAccess';
@@ -182,9 +184,9 @@ export async function redactPutIn(
  * **A report's photos as anyone may be handed them**: the one way out of the server for a report's
  * photos and where each was (D746). With `showPutIn === false`, everyone but the author and staff gets
  * a photo taken near the launch, the lot or either end of the track without its spot, unless its author
- * picked that spot on the map. With none of those known, that's every photo nobody picked one for. It comes
- * as any photo that was never placed, so nothing says one was kept back. A `null` viewer is someone who
- * may see nothing more: a reader with no account, or an email.
+ * picked that spot on the map. With no launch or track known, a lot or none, that's every photo nobody
+ * picked one for (D762). It comes as any photo that was never placed, so nothing says one was kept back.
+ * A `null` viewer is someone who may see nothing more: a reader with no account, or an email.
  */
 export async function servedReportPhotos(
   ctx: QueryCtx,
@@ -205,6 +207,31 @@ export async function servedReportPhotos(
   return resolvePhotoUrls(ctx, report.photoIds, await hiddenPlacesOf(ctx, report, track));
 }
 
+/** What a report names of where its author got on, its track in hand (`null`: it has none). */
+async function placesNamed(
+  ctx: QueryCtx,
+  report: Doc<'reports'>,
+  track: Doc<'gpsActivities'> | null,
+): Promise<{ gotOn: LatLng[]; places: LatLng[]; gone: boolean }> {
+  const launch = report.putInId !== undefined ? await ctx.db.get(report.putInId) : undefined;
+  const lot =
+    report.parkingAreaId !== undefined ? await ctx.db.get(report.parkingAreaId) : undefined;
+  const path = track?.path?.type === 'LineString' ? (track.path as LineString) : undefined;
+  const gotOn = hiddenLaunchPlaces(
+    [report.pointPlaced === true ? report.point : undefined, launch?.coord],
+    path,
+  );
+  const trackGone =
+    report.source === 'activity' &&
+    path === undefined &&
+    (track === null || track.path !== undefined);
+  return {
+    gotOn,
+    places: lot ? [...gotOn, lot.coord] : gotOn,
+    gone: launch === null || lot === null || trackGone,
+  };
+}
+
 /**
  * Where a report that hides its launch keeps its photos away from (D746), its track in hand (`null`: it
  * has none). Asked as the report is read, and once more as an account's deletion erases the track.
@@ -213,32 +240,68 @@ export async function servedReportPhotos(
  * point can be a way along the shore from the launch it was matched to. A `point` nobody placed is the
  * lake's default, where nobody got on, so it isn't one. The lot they parked at says where as plainly.
  *
- * `unknown`, so that every photo is held back, when there's nothing to measure from, or something it
- * names is gone: a launch or a lot taken off the lake's list, or a track. A spot that was held back must
- * not come out because of that. A watch skate that was only ever kept without its points isn't a track
- * gone: its row is here and has none, and nothing takes a row's points off and leaves it. Once the photos were checked as the track was erased
- * (`trackPhotosChecked`), what's left was already shown, and stays so.
+ * `unknown`, so that every photo is held back, when the report doesn't say where they got on (a lot is
+ * where they parked, so by itself it isn't enough, D762), or something it names is gone: a launch or a lot
+ * taken off the lake's list, or a track. A spot that was held back must not come out because of that. A
+ * watch skate that was only ever kept without its points isn't a track gone: its row is here and has none,
+ * and nothing takes a row's points off and leaves it. Once the photos were checked as the track was erased
+ * (`trackPhotosChecked`), what's left was already shown, and stays so, even with only a lot left.
  */
 export async function hiddenPlacesOf(
   ctx: QueryCtx,
   report: Doc<'reports'>,
   track: Doc<'gpsActivities'> | null,
 ): Promise<HiddenPlaces> {
-  const launch = report.putInId !== undefined ? await ctx.db.get(report.putInId) : undefined;
-  const lot =
-    report.parkingAreaId !== undefined ? await ctx.db.get(report.parkingAreaId) : undefined;
-  const path = track?.path?.type === 'LineString' ? (track.path as LineString) : undefined;
-  const places = hiddenLaunchPlaces(
-    [report.pointPlaced === true ? report.point : undefined, launch?.coord, lot?.coord],
-    path,
-  );
+  const { gotOn, places, gone } = await placesNamed(ctx, report, track);
   if (report.trackPhotosChecked === true) return places;
-  const trackGone =
-    report.source === 'activity' &&
-    path === undefined &&
-    (track === null || track.path !== undefined);
-  const gone = launch === null || lot === null || trackGone;
-  return gone || places.length === 0 ? 'unknown' : places;
+  return gone || gotOn.length === 0 ? 'unknown' : places;
+}
+
+/**
+ * **An edit that leaves the launch hidden never gives a reader a photo's place they didn't have** (D762).
+ * A photo near a place the report named before the edit, and no longer names, is marked as kept back
+ * (`photos.keptBack`): only that it is, never near what. Its own place stays on it, so its author and staff
+ * still have it, and everybody does once the launch is shown.
+ *
+ * With nothing named before, nothing is marked: saying where you got on is what lets a photo far from
+ * there be shown. With something named that's gone, nobody can tell, so every photo is.
+ *
+ * A photo the edit takes off the report (in `before`'s list and not in `after`'s) is marked if its spot was
+ * held back at all, so that added again it's as it was.
+ */
+export async function keepBackPhotos(
+  ctx: MutationCtx,
+  before: Doc<'reports'>,
+  after: Doc<'reports'>,
+): Promise<void> {
+  if (before.showPutIn !== false) return;
+  const mark = async (photoIds: Id<'photos'>[], held: (photo: Doc<'photos'>) => boolean) => {
+    for (const photoId of photoIds) {
+      const photo = await ctx.db.get(photoId);
+      if (photo === null || photo.keptBack === true || !held(photo)) continue;
+      await ctx.db.patch(photoId, { keptBack: true });
+    }
+  };
+  const track = after.activityId !== undefined ? await ctx.db.get(after.activityId) : null;
+  const dropped = before.photoIds.filter((id) => !after.photoIds.includes(id));
+  if (dropped.length > 0) {
+    const hidden = await hiddenPlacesOf(ctx, before, track);
+    await mark(dropped, (photo) => photoSpotWithheld(photo, hidden));
+  }
+  if (after.showPutIn !== false) return;
+  const covers = async (report: Doc<'reports'>): Promise<HiddenPlaces> => {
+    const { places, gone } = await placesNamed(ctx, report, track);
+    return gone ? 'unknown' : places;
+  };
+  const [was, is] = [await covers(before), await covers(after)];
+  const same = (a: LatLng, b: LatLng) => a.lat === b.lat && a.lng === b.lng;
+  // Most edits name what was named before, and read no photo.
+  if (is === 'unknown' || (was !== 'unknown' && was.every((p) => is.some((q) => same(p, q)))))
+    return;
+  await mark(
+    after.photoIds,
+    (photo) => photoSpotWithheld(photo, was) && !photoSpotWithheld(photo, is),
+  );
 }
 
 /**

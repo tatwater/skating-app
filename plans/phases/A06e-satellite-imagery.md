@@ -1260,8 +1260,13 @@ Two more things came out of cutting Champlain's 2026-12-17 pass:
 
 - **The index's mean says nothing over dark water.** Open Champlain averaged 0.93, so PR 4 and A06g read
   `ndsiSnowPixels` (bright as well as high), never `ndsiMean`, for snow.
-- **Two full-size pictures don't fit in a 2 GB Machine's memory together.** Each is now finished before the next is
-  started; the timings are in the README.
+- **Fly throttles the cutter's shared CPU about 100 s into a cut**, and everything after runs 6–8× slower. That, not
+  memory as #434 said, is why a Champlain pass takes anywhere from 2 to 32 minutes; the numbers are in the README.
+
+**The re-cut ran 2027-01-01 to 01-02.** All 2,112 optical passes of winter 2026-27 landed with four pictures and
+snow counts: 148 Machine-hours, about $2.75. The last 2,052 took 7.5 hours, and three passes needed a second try.
+Twelve passes checked pixel by pixel against true color had no holes. The two infrared pictures add 6.4 GB to the
+season's folder, now 12.5 GB.
 
 ## Open questions
 

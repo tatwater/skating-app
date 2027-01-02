@@ -496,6 +496,7 @@ describe('what a row keeps once its bytes or its account go', () => {
         coord: { lat: 1, lng: 2 },
         placeOnMap: true,
         placedByHand: true,
+        keptBack: true,
       }),
     );
     await t.mutation(internal.photoPurge.purgeDuePhotos, { now: T0 });
@@ -505,6 +506,7 @@ describe('what a row keeps once its bytes or its account go', () => {
     expect(row.takenAt).toBeUndefined();
     expect(row.coord).toBeUndefined();
     expect(row.placedByHand).toBeUndefined();
+    expect(row.keptBack).toBeUndefined();
   });
 
   test('a deleted account’s held photo keeps its row and bytes, but not its caption, time taken or place', async () => {
@@ -516,6 +518,7 @@ describe('what a row keeps once its bytes or its account go', () => {
       coord: { lat: 1, lng: 2 },
       placeOnMap: true,
       placedByHand: true,
+      keptBack: true,
     });
     await HOLDS['open flag']?.(t, held, flagger);
     await t.mutation(internal.accountDeletion.finalizeNow, { userId: uploader });
@@ -525,6 +528,7 @@ describe('what a row keeps once its bytes or its account go', () => {
     expect(row.takenAt).toBeUndefined();
     expect(row.coord).toBeUndefined();
     expect(row.placedByHand).toBeUndefined();
+    expect(row.keptBack).toBeUndefined();
     expect(row.caption).toBeUndefined();
     expect(row.placeOnMap).toBe(false);
   });
