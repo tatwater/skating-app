@@ -93,7 +93,7 @@ import {
   ACCESS_REASONS,
 } from './lib/enums';
 import { authorRetracted, refreshClockOf, refreshEraseClock } from './lib/eraseClock';
-import { spotHidden } from './lib/hiddenSpot';
+import { lineHidden } from './lib/hiddenSpot';
 import { lakeClock } from './lib/lakeTimeZone';
 import { lotServesBody } from './lib/lots';
 import { enqueueModeratorDecision } from './lib/notificationQueue';
@@ -344,9 +344,11 @@ export const vote = mutation({
       throw new ConvexError('Users under 18 cannot vote on access alerts');
     }
     const alert = await ctx.db.get(accessAlertId);
+    // Nor is one that was only its report's line, to somebody the line isn't told to, or once it's told to nobody.
     if (
       !alert ||
-      (!canSeeHidden(profile, alert) && (await atHiddenPlace(ctx, alert, launchNamesRead())))
+      (!canSeeHidden(profile, alert) && (await atHiddenPlace(ctx, alert, launchNamesRead()))) ||
+      (await lessHiddenLines(ctx, lessLineTakenBack(alert))).length === 0
     )
       throw new ConvexError('Access alert not found');
     if (alert.status === 'retracted') {
@@ -868,9 +870,9 @@ const canSeeHidden = (
 /**
  * Of these findings, the ones whoever is asking is told of: one at a launch or lot a moderator has hidden is
  * its author's and staff's to see (D770). **The one place that's decided**, for every read that hands a finding
- * to a skater. Whether a line filed at a place still shown is about a spot staff have hidden is another question,
- * and `lessHiddenSpotLines` answers it first: it can leave a finding out, and the answers here go by position. Who is asking is read only where something is hidden: the lake's answer is one copy for
- * everybody until then.
+ * to a skater. Whether the words beside a finding at a place still shown are theirs to read is another question,
+ * and `lessHiddenLines` answers it first: it can leave a finding out, and the answers here go by position. Who is
+ * asking is read only where something is hidden: the lake's answer is one copy for everybody until then.
  */
 async function toldOf(
   ctx: QueryCtx,
@@ -922,27 +924,36 @@ async function viewsOf(
 }
 
 const viewOf = async (ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<AccessAlertView> => {
-  const [held = { ...alert, note: undefined }] = await lessHiddenSpotLines(ctx, [alert]);
+  const [held = { ...alert, note: undefined }] = await lessHiddenLines(ctx, [alert]);
   return (await viewsOf(ctx, [held], alert.waterBodyId))[0] as AccessAlertView;
 };
 
 /**
- * These alerts without a line about a spot staff have hidden, which only its author and staff read then. What
- * else was found stands, and one that was the line and nothing more isn't there. Who is asking is read only
- * where there's such a line: the lake's answer is one copy for everybody until then.
+ * These alerts without a line that's its author's and staff's alone, because staff have hidden a place its report
+ * names (`lineHidden`). What else was found stands, and one that was the line and nothing more isn't there. Who is
+ * asking is read only where there's such a line: the lake's answer is one copy for everybody until then.
  */
-async function lessHiddenSpotLines(
+async function lessHiddenLines(
   ctx: QueryCtx,
   alerts: readonly Doc<'accessAlerts'>[],
 ): Promise<Doc<'accessAlerts'>[]> {
   const shown: Doc<'accessAlerts'>[] = [];
+  /** The report of each line, where it's kept: a report says one line beside all it found. */
+  const kept = new Map<Id<'reports'>, Doc<'reports'> | null>();
   let viewer: Doc<'profiles'> | null | undefined;
   for (const alert of alerts) {
-    const about =
-      alert.noteOfSpot === true && alert.note !== undefined && alert.reportId !== undefined
-        ? await ctx.db.get(alert.reportId)
-        : null;
-    if (about === null || !(await spotHidden(ctx, about))) {
+    const { reportId } = alert;
+    if (alert.note === undefined || reportId === undefined) {
+      shown.push(alert);
+      continue;
+    }
+    let about = kept.get(reportId);
+    if (about === undefined) {
+      const report = await ctx.db.get(reportId);
+      about = report !== null && (await lineHidden(ctx, report)) ? report : null;
+      kept.set(reportId, about);
+    }
+    if (about === null) {
       shown.push(alert);
       continue;
     }
@@ -1192,7 +1203,7 @@ export async function loadLiveAlertsForBody(
           : 1
         : b.createdAt - a.createdAt || a._creationTime - b._creationTime,
     );
-  const told = await toldOf(ctx, await lessHiddenSpotLines(ctx, live), isHidden);
+  const told = await toldOf(ctx, await lessHiddenLines(ctx, live), isHidden);
   const views = await viewsOf(
     ctx,
     told.map(({ alert }) => alert),
@@ -1247,7 +1258,7 @@ export const forReport = query({
     const sees = canSeePutIn(await getCurrentProfile(ctx), report);
     if (report.showPutIn === false && !sees) return null;
     const names = launchNamesRead();
-    const found = await lessHiddenSpotLines(ctx, await alertsOfReport(ctx, reportId));
+    const found = await lessHiddenLines(ctx, await alertsOfReport(ctx, reportId));
     const told = await toldOf(ctx, found, hiddenPlaces(ctx, names));
     const alerts = told.map(({ alert }) => alert);
     const lot =
@@ -1262,7 +1273,7 @@ export const forReport = query({
       !(await (await namesOfLake(ctx, launch.waterBodyId, names)).hides(launch.coord));
     // What they wrote of a spot they placed by hand, which no alert holds (D742).
     const line =
-      sees || !(await spotHidden(ctx, report)) ? report.gettingOnNote?.trim() : undefined;
+      sees || !(await lineHidden(ctx, report)) ? report.gettingOnNote?.trim() : undefined;
     if (alerts.length === 0 && !parked && !gotOn && !line) return null;
     // A lot by the name its lake's page has for it. One the lake no longer lists goes by its own.
     const lake = (await resolveSurvivor(ctx, report.waterBodyId))?._id;
@@ -1347,13 +1358,8 @@ export const leftByReport = query({
       const placeId = alert.parkingAreaId ?? alert.putInId;
       const place = placeId === undefined ? null : await ctx.db.get(placeId);
       if (place?.status !== 'visible' || (await atHiddenPlace(ctx, alert, names))) continue;
-      // Nothing but a line about a spot staff have hidden, which nobody else reads there either.
-      if (
-        alert.noteOfSpot &&
-        accessReasonNeedsNote(alert.reason) &&
-        (await spotHidden(ctx, report))
-      )
-        continue;
+      // Nothing but the line, and staff have hidden a place the report names: nobody else reads it there either.
+      if (accessReasonNeedsNote(alert.reason) && (await lineHidden(ctx, report))) continue;
       left.count += 1;
       if (await pinnedEver(ctx, alert)) left.kept += 1;
     }

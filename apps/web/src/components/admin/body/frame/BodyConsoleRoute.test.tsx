@@ -975,6 +975,7 @@ describe('BodyConsoleRoute', () => {
         blockedIds: [],
         alerts: [],
       });
+      set(api.putIns.forStaff, { reported: [], covering: [], hidden: [] });
       mocks.search = { tab: 'access' };
       hold();
       const { rerender } = render(<Mounted />);

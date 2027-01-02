@@ -142,6 +142,14 @@ function approachOf(row: Doc<'putIns'>): {
 /** How many of a body's newest reports a put-in derivation reads — the scan `listForBody` makes. */
 export const PUT_IN_REPORT_SCAN = PUTIN_REPORT_SCAN_LIMIT;
 
+/** The reports a put-in derivation reads, for a caller that derives twice from one read. */
+export const putInReports = (ctx: QueryCtx, waterBodyId: Id<'waterBodies'>) =>
+  ctx.db
+    .query('reports')
+    .withIndex('by_water_body_skate_end_time', (q) => q.eq('waterBodyId', waterBodyId))
+    .order('desc')
+    .take(PUTIN_REPORT_SCAN_LIMIT);
+
 /**
  * A body's put-in markers, as `listForBody` returns them — one rule for the map and for the Bodies
  * library's put-ins fact (B01-3), so the two cannot disagree about whether a body has a launch.
@@ -149,15 +157,22 @@ export const PUT_IN_REPORT_SCAN = PUTIN_REPORT_SCAN_LIMIT;
  * `reports`, when given, are the body's newest reports by skate end (`by_water_body_skate_end_time`,
  * descending) the caller already read; the first {@link PUT_IN_REPORT_SCAN} stand in for this read.
  * `firstOnly` returns as soon as one marker is known, reading reports only when no stored marker
- * survives its suppression.
+ * survives its suppression. `nothingHidden` is the markers as they'd be if no moderator had hidden any:
+ * staff's alone, to say what a hidden spot is.
  */
 export async function putInMarkersForBody(
   ctx: QueryCtx,
   body: Doc<'waterBodies'>,
-  opts: { reports?: readonly Doc<'reports'>[]; firstOnly?: boolean } = {},
+  opts: {
+    reports?: readonly Doc<'reports'>[];
+    firstOnly?: boolean;
+    nothingHidden?: boolean;
+  } = {},
 ): Promise<PutInMarker[]> {
   const waterBodyId = body._id;
-  const { official, osm, persisted, hidden } = await loadPutInRows(ctx, waterBodyId);
+  const rows = await loadPutInRows(ctx, waterBodyId);
+  const { official, osm, persisted } = rows;
+  const hidden = opts.nothingHidden === true ? [] : rows.hidden;
 
   // Derived clusters from the visible reports that didn't opt out of showing a put-in (decision #7).
   //
@@ -177,16 +192,14 @@ export async function putInMarkersForBody(
   const reports =
     opts.reports !== undefined
       ? opts.reports.slice(0, PUTIN_REPORT_SCAN_LIMIT)
-      : await ctx.db
-          .query('reports')
-          .withIndex('by_water_body_skate_end_time', (q) => q.eq('waterBodyId', waterBodyId))
-          .order('desc')
-          .take(PUTIN_REPORT_SCAN_LIMIT);
+      : await putInReports(ctx, waterBodyId);
   const points = reports
     // A pinless report's point is its lake's default, no put-in: only a placed point counts.
     .filter(
       (r) => r.moderationStatus === 'visible' && r.showPutIn !== false && r.pointPlaced === true,
     )
+    // Nor one inside a hide, which belongs to that hide alone (D761).
+    .filter((r) => !isSuppressed(r.point, hidden))
     // Carry the skate time along so each cluster can say when its access point was last used. A
     // departed skater's report still counts here — it is kept and redacted (D62 second amendment),
     // so their put-in survives by the ordinary derivation rather than by a special case.

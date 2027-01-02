@@ -147,7 +147,7 @@ const ROWS: Row[] = [
             ? undefined
             : { entries: [], capped: false };
       const ruling = rulingFrom(RULED, 'wb1', read as never);
-      const d = accessFrom(ACCESS_INPUT, ruling, undefined, []);
+      const d = accessFrom(ACCESS_INPUT, ruling, undefined, [], null);
       return {
         failed: d.failures.includes('who ruled') && isFailed(ruling.history),
         // Landed without the row that made the ruling: *Who ruled …: Not recorded yet*.
@@ -163,13 +163,27 @@ const ROWS: Row[] = [
     read: 'Access: where each launch is (`landmarks.listForBody`)',
     answer: (state) => {
       const read = state === 'failed' ? FAILED_READ : state === 'loading' ? undefined : [];
-      const d = accessFrom(ACCESS_INPUT, rulingFrom(RULED, 'wb1', 'hidden'), undefined, read);
+      const d = accessFrom(ACCESS_INPUT, rulingFrom(RULED, 'wb1', 'hidden'), undefined, read, null);
       const where = d.putIns[0]?.where;
       return {
         failed: d.failures.includes('where each launch is') && isFailed(where),
         // Settled with no landmark: *No landmark near it*, never on its way.
         notRecorded: where === null,
         loading: where === undefined,
+      };
+    },
+  },
+  {
+    read: 'Access: the launches from reports and the hidden ones (`putIns.forStaff`)',
+    answer: (state) => {
+      const none = { reported: [], covering: [], hidden: [] };
+      const read = state === 'failed' ? FAILED_READ : state === 'loading' ? undefined : none;
+      const d = accessFrom(ACCESS_INPUT, rulingFrom(RULED, 'wb1', 'hidden'), undefined, [], read);
+      return {
+        failed: isFailed(d.spots) && d.failures.length === 1,
+        // Settled with none: no group is drawn, and nothing waits.
+        notRecorded: d.spots !== undefined && !isFailed(d.spots),
+        loading: d.spots === undefined,
       };
     },
   },

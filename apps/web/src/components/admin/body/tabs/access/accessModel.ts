@@ -1,6 +1,7 @@
 import {
   ACCESS_REASON_LABELS,
   type AccessReason,
+  DEFAULT_PUTIN_MERGE_METERS,
   describePostedAccess,
   describePublicAccess,
   haversineMeters,
@@ -9,6 +10,8 @@ import {
   type PublicAccessVerdict,
 } from '@skating/core';
 import { isFailed, type Loadable } from '@/components/admin/reads/consoleReads';
+import { dayMonthYear } from '@/components/admin/shell/timeWords';
+import { listWords } from '@/lib/words';
 import type { BodyMapScene, MapItem } from '../../map/mapDescriptors';
 
 type LatLng = { lat: number; lng: number };
@@ -63,6 +66,30 @@ export type PutInRow = {
   where: Loadable<string | null>;
 };
 
+/** What skaters' reports say of a spot: how many got on there, and when the last of them did. */
+type FromReports = { reports: number; lastAt: number | null };
+
+/** A launch only skaters' reports tell of. It has no row of its own on the server, so it can only be hidden. */
+export type ReportedRow = FromReports & { id: string; name: string; at: LatLng };
+
+/** A spot a moderator has hidden, listed for staff for as long as it is. */
+export type HiddenRow = FromReports & {
+  id: string;
+  name: string;
+  hiddenAt: number;
+  /** The other launches it keeps off the map, by name. */
+  covers: readonly string[];
+  /** Another hide reaches it too: putting this one back doesn't show it. */
+  hiddenTwice: boolean;
+};
+
+export type StaffSpots = {
+  reported: readonly ReportedRow[];
+  hidden: readonly HiddenRow[];
+  /** What a hide would take along, by the id of the row it's pressed on; nothing where there's no entry. */
+  covers: ReadonlyMap<string, readonly string[]>;
+};
+
 export type LotRow = { id: string; name: string | null; at: LatLng };
 
 export type AlertRow = {
@@ -81,6 +108,7 @@ export type AlertRow = {
  *   `approachAscentM`, its `approachKindOverride` past whether it asserts a hike-in, and `postedAccess`: the skater's
  *   sheet says these; the console's tab is about who rules and who vouches, and the board draws
  *   none of them. `blockedIds` is drawn through the alerts that block.
+ * - `putIns.forStaff`: where each hidden spot is: its name says it, and the map draws none of them.
  * - `landmarks.listForBody`: only the name and point, for where each launch is.
  * - `bodyConsole.history`: each row's `id`, `action` (the read asks for rulings only), `reason`,
  *   `via`, `undoesActionId` and `undo`: the ruling's statement is the record's own, and the full
@@ -90,6 +118,8 @@ export type AlertRow = {
 export type AccessData = {
   ruling: Ruling;
   putIns: PutInRow[];
+  /** The launches from reports, and the hidden ones; `null` for a viewer who can't read them. */
+  spots: Loadable<StaffSpots> | null;
   lots: LotRow[];
   /** The body's posted rule, in words; `null` when none is set. */
   postedRule: string | null;
@@ -282,6 +312,105 @@ export type AccessInput = {
   }>;
 };
 
+/** `putIns.forStaff`'s answer, trimmed to what the tab reads. */
+export type SpotsInput = {
+  reported: ReadonlyArray<{
+    mark: number;
+    coord: LatLng;
+    name?: string | undefined;
+    reportCount: number;
+    lastUsedAt?: number | undefined;
+    covers: readonly string[];
+  }>;
+  covering: ReadonlyArray<{ id: string; covers: readonly string[] }>;
+  hidden: ReadonlyArray<{
+    id: string;
+    name?: string | undefined;
+    hiddenAt: number;
+    reportCount: number;
+    lastUsedAt?: number | undefined;
+    covers: readonly string[];
+    hiddenTwice: boolean;
+  }>;
+};
+
+/** The server names every launch on a lake with a point to name it by. */
+const UNNAMED = 'Unnamed put-in';
+
+export function spotsFrom(input: SpotsInput): StaffSpots {
+  // The frame draws a launch with no row by its place among the map's marks (`useBodyConsole`).
+  const markId = (mark: number) => `derived-${mark}`;
+  return {
+    reported: input.reported.map((r) => ({
+      id: markId(r.mark),
+      name: r.name ?? UNNAMED,
+      at: r.coord,
+      reports: r.reportCount,
+      lastAt: r.lastUsedAt ?? null,
+    })),
+    hidden: input.hidden.map((h) => ({
+      id: h.id,
+      name: h.name ?? UNNAMED,
+      hiddenAt: h.hiddenAt,
+      reports: h.reportCount,
+      lastAt: h.lastUsedAt ?? null,
+      covers: h.covers,
+      hiddenTwice: h.hiddenTwice,
+    })),
+    covers: new Map([
+      ...input.covering.map((c) => [c.id, c.covers] as const),
+      ...input.reported.map((r) => [markId(r.mark), r.covers] as const),
+    ]),
+  };
+}
+
+/** "State Ramp", "State Ramp and 2 more called Alton Bay launch": the others, those with the spot's own name counted. */
+function othersWords(name: string, covers: readonly string[]): string {
+  const same = covers.filter((c) => c === name).length;
+  const others = [...new Set(covers.filter((c) => c !== name))];
+  return listWords([...others, ...(same > 0 ? [`${same} more called ${name}`] : [])]);
+}
+
+/** "3 reports, the last 28 Dec 2026"; nothing where no report says it. */
+export function reportsWords({ reports, lastAt }: FromReports, timeZone?: string): string | null {
+  if (reports === 0) return null;
+  const day = lastAt === null ? '' : dayMonthYear(lastAt, timeZone);
+  if (reports === 1) return day === '' ? '1 report' : `1 report, ${day}`;
+  return `${reports.toLocaleString('en-US')} reports${day === '' ? '' : `, the last ${day}`}`;
+}
+
+/** A hidden spot's second line: since when, what reports say of it, and what else it keeps off the map. */
+export function hiddenWords(row: HiddenRow, timeZone?: string): string {
+  return [
+    `Hidden ${dayMonthYear(row.hiddenAt, timeZone)}`,
+    reportsWords(row, timeZone),
+    row.covers.length > 0 ? `hides ${othersWords(row.name, row.covers)} too` : null,
+    row.hiddenTwice ? 'another hide covers it, so it takes both to put it back' : null,
+  ]
+    .filter((part) => part !== null)
+    .join(' · ');
+}
+
+/** What the hide dialog says before it's confirmed: what comes off, and what goes with it. */
+export function hideWords(name: string, covers: Loadable<readonly string[]>): string {
+  const reach = `${DEFAULT_PUTIN_MERGE_METERS} m`;
+  if (covers === undefined) return `Checking what else is within ${reach} of it.`;
+  if (isFailed(covers)) {
+    return `What else is within ${reach} of it couldn’t be read, so it can’t be hidden yet.`;
+  }
+  const off =
+    'It comes off the map and the lake’s page, and more reports from there don’t bring it back.';
+  return covers.length === 0
+    ? `${off} Nothing else is within ${reach} of it.`
+    : `${off} So does everything within ${reach} of it: ${othersWords(name, covers)}.`;
+}
+
+/** What a hide of this row would take along, in the state of the read that says. */
+export const coversOf = (spots: AccessData['spots'], id: string): Loadable<readonly string[]> =>
+  spots === null || spots === undefined || isFailed(spots)
+    ? (spots ?? undefined)
+    : (spots.covers.get(id) ?? []);
+
 const SOURCE_ORDER = { official: 0, osm: 1, derived: 2 } as const;
 
 export function accessFrom(
@@ -289,6 +418,7 @@ export function accessFrom(
   ruling: Ruling,
   postedAccess: PostedAccess | undefined,
   landmarks: Loadable<ReadonlyArray<{ name: string; point: LatLng }>>,
+  spots: Loadable<SpotsInput> | null,
 ): AccessData {
   const putIns: PutInRow[] = input.putIns
     .map((p) =>
@@ -302,7 +432,7 @@ export function accessFrom(
       return {
         id: p.id,
         // The server resolves a compass name for any launch on a body with an interior point.
-        name: p.name ?? 'Unnamed put-in',
+        name: p.name ?? UNNAMED,
         ...(p.name === undefined ? { unnamed: true } : {}),
         source,
         at: p.coord,
@@ -328,6 +458,7 @@ export function accessFrom(
   return {
     ruling,
     putIns,
+    spots: spots === null || spots === undefined || isFailed(spots) ? spots : spotsFrom(spots),
     lots: input.parking.map((l) => ({ id: l.id, name: l.name ?? null, at: l.coord })),
     postedRule: postedAccess ? describePostedAccess(postedAccess) : null,
     alerts: input.alerts.map((a) => ({
@@ -341,6 +472,7 @@ export function accessFrom(
     failures: [
       ...(isFailed(ruling.history) ? ['who ruled'] : []),
       ...(isFailed(landmarks) ? ['where each launch is'] : []),
+      ...(isFailed(spots) ? ['the launches from reports and the hidden ones'] : []),
     ],
   };
 }
@@ -354,6 +486,10 @@ export const litId = {
   lot: (id: string) => `lot:${id}`,
   ruling: 'publicAccess:ruling',
 };
+
+/** The launches from reports, once they're read. */
+export const reportedOf = ({ spots }: Pick<AccessData, 'spots'>): readonly ReportedRow[] =>
+  spots === null || spots === undefined || isFailed(spots) ? [] : spots.reported;
 
 /**
  * What Access asks the map to draw beyond the frame's own (which draws the put-ins and lots as
@@ -377,6 +513,7 @@ export function accessMapScene(data: AccessData, lit: string | null): BodyMapSce
   const onMap =
     lit !== null &&
     (data.putIns.some((p) => litId.putIn(p.id) === lit) ||
+      reportedOf(data).some((p) => litId.putIn(p.id) === lit) ||
       data.lots.some((l) => litId.lot(l.id) === lit));
   return { items, lit: onMap ? lit : null };
 }

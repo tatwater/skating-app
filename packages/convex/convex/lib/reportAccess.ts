@@ -27,13 +27,12 @@ import {
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
+import { MAX_ALERTS_PER_REPORT } from './accessLimits';
 import { applyRetraction } from './alertRetraction';
 import { ACCESS_REPORT_REASONS } from './enums';
+import { lineHidden } from './hiddenSpot';
 import { hasOpenFlag } from './openFlags';
 import { literals } from './validators';
-
-/** Past any report's: the sheet files one row a chip, and there are about ten. */
-export const MAX_ALERTS_PER_REPORT = 32;
 
 /** The report shows nobody where they got on (`showPutIn`), so what it found there can't say the hour. */
 export const keepsPutInBack = (report: Pick<Doc<'reports'>, 'showPutIn'>): boolean =>
@@ -173,17 +172,19 @@ async function takeOff(
   ctx: MutationCtx,
   alert: Doc<'accessAlerts'>,
   dayOnly: boolean,
+  /** Staff have a place hidden that the report named (`lineHidden`). */
+  kept: boolean,
   now: number,
 ): Promise<void> {
   if (alert.status === 'active' && !(await pinnedEver(ctx, alert)))
     await applyRetraction(ctx, alert, alert.createdByUserId, now);
   // Nothing can ask the report after this, so whether to say the hour goes on the alert. Nor can hiding the
-  // launch later reach it, so a line about the spot doesn't stay up on it.
+  // launch later reach it, so a line about the spot doesn't stay up on it, nor one nobody else was being told.
   else
     await ctx.db.patch(alert._id, {
       reportId: undefined,
       dayOnly,
-      ...(alert.noteOfSpot ? { lineTakenBack: true as const } : {}),
+      ...(alert.noteOfSpot || kept ? { lineTakenBack: true as const } : {}),
     });
 }
 
@@ -253,6 +254,8 @@ export async function followReportAccess(
   if (access === undefined && report.skateEndTime === was.skateEndTime && !switched) return;
   const at = seenOn(report, now);
   const filed = await alertsOfReport(ctx, report._id);
+  // By the places it named until now: this edit may be what takes the hidden one off it.
+  const kept = filed.length > 0 && (await lineHidden(ctx, was));
   if (switched) for (const alert of filed) await ctx.db.patch(alert._id, { dayOnly });
   const standing = dayOnly ? await takeLinesBack(ctx, filed, now) : filed;
   if (access === undefined) {
@@ -284,16 +287,16 @@ export async function followReportAccess(
     // The sheet has no chip for it, so it's never the sheet's to take off.
     if (!isAccessReportReason(alert.reason) || !offered.has(alert.reason))
       await followDay(ctx, alert, at, now);
-    else if (!wanted.has(key)) await takeOff(ctx, alert, dayOnly, now);
+    else if (!wanted.has(key)) await takeOff(ctx, alert, dayOnly, kept, now);
     else if (sameNote || alert.note === note) {
       wanted.delete(key);
       await followDay(ctx, alert, at, now);
-    } else if (answeredAsWorded(alert)) await takeOff(ctx, alert, dayOnly, now);
+    } else if (answeredAsWorded(alert)) await takeOff(ctx, alert, dayOnly, kept, now);
     else if (alert.status === 'official') {
       wanted.delete(key);
       await followDay(ctx, alert, at, now);
     } else if (await hasOpenFlag(ctx, 'accessAlert', alert._id))
-      await takeOff(ctx, alert, dayOnly, now);
+      await takeOff(ctx, alert, dayOnly, kept, now);
     else {
       wanted.delete(key);
       await ctx.db.patch(alert._id, words);

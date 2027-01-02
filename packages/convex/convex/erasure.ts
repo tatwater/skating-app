@@ -64,6 +64,7 @@ import {
   withdrawnAtOf,
 } from './lib/eraseClock';
 import { deleteShare } from './lib/groupShares';
+import { lineHidden } from './lib/hiddenSpot';
 import { flagSource, leaveMember, requestSource } from './lib/inboxItems';
 import { chainedLease, handOn, LEASE_ARG, LEASE_READS, VERDICTS_DONE } from './lib/peopleRuns';
 import { deletePhotoAndBlobs } from './lib/photoOrphans';
@@ -1563,7 +1564,32 @@ async function eraseReport(
     (putIn) => ctx.db.patch(putIn._id, { originReportId: undefined }),
   );
   if (!putIns) return false;
-  // An access alert filed from it keeps its own life (others vote on it); its link goes.
+  // An access alert filed from it keeps its own life (others vote on it), and its words stay as they're told now:
+  // while staff have a place hidden that the Report names, its author's and staff's alone. Every one is marked
+  // before any loses its link, since the places are read from them too, and a later pass would have fewer.
+  const said = () =>
+    ctx.db
+      .query('accessAlerts')
+      .withIndex('by_report', (q) => q.eq('reportId', report._id))
+      .filter((q) =>
+        q.and(q.neq(q.field('note'), undefined), q.neq(q.field('lineTakenBack'), true)),
+      );
+  if (tick.reads.rows('accessAlert', 1, reserve) === 0) return false;
+  if ((await tick.reads.take('accessAlert', 1, (n) => said().take(n))).length > 0) {
+    // Its lake, whose shore says where the Report's spot is.
+    if (tick.reads.rows('waterBody', 1, reserve) === 0) return false;
+    tick.reads.touch('waterBody');
+    if (await lineHidden(ctx, report)) {
+      const marked = await drain(
+        tick,
+        'accessAlert',
+        reserve,
+        (n) => said().take(n),
+        (alert) => ctx.db.patch(alert._id, { lineTakenBack: true }),
+      );
+      if (!marked) return false;
+    }
+  }
   const alerts = await drain(
     tick,
     'accessAlert',
@@ -1574,11 +1600,13 @@ async function eraseReport(
         .withIndex('by_report', (q) => q.eq('reportId', report._id))
         .take(n),
     // Nobody is left to ask after this whether to say the hour, and one that was taken down when the report
-    // changed its mind says what it said before.
+    // changed its mind says what it said before. A line about the spot its author placed goes with the spot, as
+    // when they take the finding off the Report (`lib/reportAccess`).
     (alert) =>
       ctx.db.patch(alert._id, {
         reportId: undefined,
         dayOnly: keepsPutInBack(report),
+        ...(alert.noteOfSpot ? { lineTakenBack: true as const } : {}),
       }),
   );
   if (!alerts) return false;

@@ -1008,6 +1008,238 @@ describe('a note sent with an edit by an app that can’t say what it’s about'
   });
 });
 
+describe('while staff have hidden a place its report names', () => {
+  type World = Awaited<ReturnType<typeof world>>;
+  /** A launch and a lot picked, each with something found at it, and the one line beside both. */
+  const up = async (reasons: readonly ('mud_at_launch' | 'icy_lot' | 'other_condition')[]) => {
+    const w = await world();
+    const [putInId, parkingAreaId] = [await w.launch(), await w.lot()];
+    const reportId = await w.post({ gettingOnNote: undefined, putInId, parkingAreaId });
+    for (const reason of reasons)
+      await w.author.as.mutation(api.accessAlerts.create, {
+        ...(reason === 'mud_at_launch'
+          ? { targetType: 'put_in', putInId }
+          : { targetType: 'parking_area', parkingAreaId }),
+        reportId,
+        reason,
+        note: LINE,
+        noteAbout: 'place',
+      });
+    const told = async (as: World['reader']['as']) => ({
+      page: (await as.query(api.accessAlerts.listForBody, { waterBodyId: w.waterBodyId })).map(
+        ({ reason, note }) => [reason, note],
+      ),
+      report: (await as.query(api.accessAlerts.forReport, { reportId }))?.notes,
+    });
+    const hide = () =>
+      w.mod.as.mutation(api.putIns.hide, {
+        waterBodyId: w.waterBodyId,
+        coord: { lat: 43.99, lng: -72 },
+        reason: 'Private land',
+      });
+    return { w, parkingAreaId, putInId, reportId, told, hide };
+  };
+
+  test('only its author and staff read it, what was found at the lot stays, and taking the hide back gives it back', async () => {
+    const { w, told, hide } = await up(['mud_at_launch', 'icy_lot']);
+    const before = await told(w.reader.as);
+    expect(before.page).toHaveLength(2);
+    expect(before.report).toEqual([LINE]);
+    const { actionId } = await hide();
+    expect(await told(w.reader.as)).toEqual({ page: [['icy_lot', undefined]], report: [] });
+    for (const who of [w.author, w.mod])
+      expect(await told(who.as)).toEqual({ page: before.page, report: [LINE] });
+    // What an answer to it says back is the same.
+    const lot = (await w.alerts()).find(({ reason }) => reason === 'icy_lot');
+    const vote = {
+      accessAlertId: lot?._id as Id<'accessAlerts'>,
+      verdict: 'still_blocked',
+    } as const;
+    expect((await w.reader.as.mutation(api.accessAlerts.vote, vote)).note).toBeUndefined();
+    await w.mod.as.mutation(api.undo.run, { actionId });
+    expect(await told(w.reader.as)).toEqual(before);
+  });
+
+  test('a finding that was the line and nothing more isn’t there', async () => {
+    const { w, reportId, told, hide } = await up(['other_condition']);
+    const left = () => w.author.as.query(api.accessAlerts.leftByReport, { reportId });
+    expect((await told(w.reader.as)).page).toEqual([['other_condition', LINE]]);
+    expect(await left()).toMatchObject({ count: 1 });
+    await hide();
+    expect((await told(w.reader.as)).page).toEqual([]);
+    expect((await told(w.author.as)).page).toEqual([['other_condition', LINE]]);
+    expect(await left()).toMatchObject({ count: 0 });
+  });
+
+  test('a lot taken off the map counts, for the report and for a search, until it’s put back', async () => {
+    const w = await world();
+    const parkingAreaId = await w.lot();
+    const reportId = await w.post({ parkingAreaId });
+    const told = async (as: World['reader']['as']) => [
+      (await as.query(api.reports.get, { reportId }))?.gettingOnNote,
+      (await as.query(api.accessAlerts.forReport, { reportId }))?.notes ?? [],
+      (
+        await as.query(api.posts.searchFeed, {
+          query: 'pull-off',
+          paginationOpts: { numItems: 5, cursor: null },
+        })
+      ).page.length,
+    ];
+    expect(await told(w.reader.as)).toEqual([LINE, [LINE], 1]);
+    const { actionId } = await w.mod.as.mutation(api.accessPoints.removeLot, {
+      parkingAreaId,
+      reason: 'Private land',
+    });
+    await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await told(w.reader.as)).toEqual([undefined, [], 0]);
+    expect((await told(w.author.as)).slice(0, 2)).toEqual([LINE, [LINE]]);
+    await w.mod.as.mutation(api.undo.run, { actionId });
+    await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await told(w.reader.as)).toEqual([LINE, [LINE], 1]);
+  });
+
+  test('a finding that was only the line can’t be answered by anybody who isn’t told of it', async () => {
+    const { w, hide } = await up(['other_condition']);
+    const [line] = await w.alerts();
+    const vote = {
+      accessAlertId: line?._id as Id<'accessAlerts'>,
+      verdict: 'still_blocked',
+    } as const;
+    const { actionId } = await hide();
+    await expect(w.reader.as.mutation(api.accessAlerts.vote, vote)).rejects.toThrow(
+      'Access alert not found',
+    );
+    expect((await w.mod.as.mutation(api.accessAlerts.vote, vote)).note).toBe(LINE);
+    await w.mod.as.mutation(api.undo.run, { actionId });
+    expect((await w.reader.as.mutation(api.accessAlerts.vote, vote)).note).toBe(LINE);
+  });
+
+  /** Erased, as 30 days after its author deleted it, `pageSize` of it a pass. */
+  const erase = async (w: World, reportId: Id<'reports'>, pageSize?: number) => {
+    await w.author.as.mutation(api.reports.remove, { reportId });
+    vi.setSystemTime(Date.now() + 31 * 86_400_000);
+    await w.t.mutation(internal.erasure.eraseDue, pageSize === undefined ? {} : { pageSize });
+    await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await w.row(reportId)).toBeNull();
+  };
+  const pin = async (w: World, accessAlertId: Id<'accessAlerts'>) =>
+    w.mod.as.mutation(api.accessAlerts.setOfficial, {
+      accessAlertId,
+      official: true,
+      reason: 'Checked.',
+    });
+
+  test('a line held back for what its report found elsewhere stays so once the report is erased, in one pass or in many', async () => {
+    for (const pageSize of [undefined, 1]) {
+      vi.setSystemTime(NOW);
+      const w = await world();
+      const [putInId, parkingAreaId] = [await w.launch(), await w.lot()];
+      const reportId = await w.post({ gettingOnNote: undefined, parkingAreaId });
+      // Found at a launch the report doesn't say it got on at, with no words: as many of them as a small pass writes.
+      const lot = await w.t.run(async (ctx) => {
+        const rest = {
+          waterBodyId: w.waterBodyId,
+          kind: 'condition',
+          createdByUserId: w.author.id,
+          reportId,
+          createdAt: NOW,
+          season: 2026,
+          expiresAt: NOW + 86_400_000,
+          status: 'active',
+          confirmCount: 0,
+          denyCount: 0,
+        } as const;
+        for (let i = 0; i < 20; i++)
+          await ctx.db.insert('accessAlerts', {
+            ...rest,
+            targetType: 'put_in',
+            putInId,
+            reason: 'mud_at_launch',
+          });
+        return ctx.db.insert('accessAlerts', {
+          ...rest,
+          targetType: 'parking_area',
+          parkingAreaId,
+          reason: 'icy_lot',
+          note: LINE,
+        });
+      });
+      await pin(w, lot);
+      await w.mod.as.mutation(api.putIns.hide, {
+        waterBodyId: w.waterBodyId,
+        coord: { lat: 43.99, lng: -72 },
+        reason: 'Private land',
+      });
+      const read = async () =>
+        (await w.reader.as.query(api.accessAlerts.listForBody, { waterBodyId: w.waterBodyId })).map(
+          ({ reason, note }) => [reason, note],
+        );
+      expect(await read()).toEqual([['icy_lot', undefined]]);
+      await erase(w, reportId, pageSize);
+      expect(await read()).toEqual([['icy_lot', undefined]]);
+    }
+  });
+
+  test('nor can one whose report is gone while its line was held back', async () => {
+    const { w, reportId, hide } = await up(['other_condition']);
+    const accessAlertId = (await w.alerts())[0]?._id as Id<'accessAlerts'>;
+    await pin(w, accessAlertId);
+    await hide();
+    await erase(w, reportId);
+    expect(await w.alerts()).toMatchObject([{ status: 'official', lineTakenBack: true }]);
+    await expect(
+      w.reader.as.mutation(api.accessAlerts.vote, { accessAlertId, verdict: 'still_blocked' }),
+    ).rejects.toThrow('Access alert not found');
+  });
+
+  test('a line about a spot its author placed goes with its report, whoever pinned what it’s beside', async () => {
+    const w = await world();
+    const parkingAreaId = await w.lot();
+    const reportId = await w.post({ gettingOnNote: undefined, parkingAreaId });
+    for (const reason of ['icy_lot', 'not_plowed'] as const)
+      await pin(
+        w,
+        await w.author.as.mutation(api.accessAlerts.create, {
+          targetType: 'parking_area',
+          parkingAreaId,
+          reportId,
+          reason,
+          note: LINE,
+          noteAbout: reason === 'icy_lot' ? 'spot' : 'place',
+        }),
+      );
+    const read = async () =>
+      (await w.reader.as.query(api.accessAlerts.listForBody, { waterBodyId: w.waterBodyId }))
+        .map(({ reason, note }) => [reason, note])
+        .sort();
+    expect(await read()).toEqual([
+      ['icy_lot', LINE],
+      ['not_plowed', LINE],
+    ]);
+    await erase(w, reportId);
+    expect(await read()).toEqual([
+      ['icy_lot', undefined],
+      ['not_plowed', LINE],
+    ]);
+  });
+
+  test('a pinned finding its author takes off the report, or whose report is erased, stays without it', async () => {
+    for (const how of ['edit', 'erase'] as const) {
+      const { w, parkingAreaId, putInId, reportId, told, hide } = await up(['icy_lot']);
+      const [pinned] = await w.alerts();
+      await pin(w, pinned?._id as Id<'accessAlerts'>);
+      await hide();
+      if (how === 'edit')
+        await w.edit(reportId, { putInId, parkingAreaId, access: { conditions: [] } });
+      else await erase(w, reportId);
+      const [row] = await w.alerts();
+      expect(row).toMatchObject({ status: 'official', note: LINE });
+      expect(row?.reportId).toBeUndefined();
+      expect((await told(w.reader.as)).page).toEqual([['icy_lot', undefined]]);
+    }
+  });
+});
+
 describe('judging it', () => {
   test('comes down with its report, and its author reads it back while it’s hidden', async () => {
     const { t, author, reader, post } = await world();

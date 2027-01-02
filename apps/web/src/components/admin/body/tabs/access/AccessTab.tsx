@@ -32,11 +32,12 @@ import { useLotCard } from './useLotCard';
 /**
  * Body › Access, wired. Reads: the body's record (the ruling, the posted rule), its access in one
  * round trip (`accessPoints.accessForBody`: put-ins, lots, alerts), its landmarks for where a launch
- * is (`landmarks.listForBody`), and the ruling's history for who ruled, what stood before and how
+ * is (`landmarks.listForBody`), the launches only reports tell of with the hidden ones
+ * (`putIns.forStaff`, `body.read`), and the ruling's history for who ruled, what stood before and how
  * many rulings came earlier (`bodyConsole.history` by verb, `audit.read`). Writes, each behind its
  * capability and announced for undo: the ruling (`waterBodies.setPublicAccess`, `access.rule` — no
  * public access asks its reason), and a mapped launch made official in place (`putIns.promote`)
- * or hidden (`putIns.hide`), `body.access`. Placing a put-in or a lot and linking a lot to a
+ * or hidden (`putIns.hide`) and put back (`putIns.unhide`), `body.access`. Placing a put-in or a lot and linking a lot to a
  * put-in are map tasks on the console map (`useAccessTask`, B01-6b), `body.access` too; the
  * posted-rules editor is still to come.
  */
@@ -59,6 +60,7 @@ export function useAccessRead(bodyId: string): {
     body: read(api.waterBodies.get, { waterBodyId }),
     access: read(api.accessPoints.accessForBody, { waterBodyId }),
     landmarks: read(api.landmarks.listForBody, { waterBodyId }),
+    spots: can('body.read') ? read(api.putIns.forStaff, { waterBodyId }) : null,
     rulings: readsAudit
       ? read(api.bodyConsole.history, {
           waterBodyId,
@@ -67,7 +69,7 @@ export function useAccessRead(bodyId: string): {
         })
       : null,
   });
-  const { body: got, access, landmarks, rulings } = reads;
+  const { body: got, access, landmarks, spots, rulings } = reads;
   const body = isFailed(got) ? got : got?.available ? got.body : undefined;
   // While the role loads, the history is on its way, not withheld.
   const history = readsAudit ? rulings : isLoading ? undefined : 'hidden';
@@ -79,8 +81,9 @@ export function useAccessRead(bodyId: string): {
       rulingFrom(body.publicAccess, bodyId, history),
       body.postedAccess,
       landmarks,
+      spots,
     );
-  }, [body, access, landmarks, history, bodyId]);
+  }, [body, access, landmarks, spots, history, bodyId]);
   const outline =
     body !== undefined && !isFailed(body)
       ? ((body.polygon as GeoJSON.Polygon | GeoJSON.MultiPolygon | undefined) ?? null)
@@ -100,6 +103,7 @@ export function AccessTab({ bodyId, lit = null, onLitChange }: BodyTabProps) {
   const { data, retry, pending, outline } = useAccessRead(bodyId);
   const setPublicAccess = useMutation(api.waterBodies.setPublicAccess);
   const hide = useMutation(api.putIns.hide);
+  const unhide = useMutation(api.putIns.unhide);
   const promote = useMutation(api.putIns.promote);
   const { act, attempt, words } = useTabAction(bodyId);
   const now = useTickingNow(3_600_000);
@@ -194,11 +198,38 @@ export function AccessTab({ bodyId, lit = null, onLitChange }: BodyTabProps) {
       }
       onHide={
         can('body.access')
-          ? (p, reason) =>
-              act(() => hide({ waterBodyId, coord: p.at, reason }), {
-                title: `Hid ${p.name}`,
-                target,
-              })
+          ? async (p, reason) => {
+              const title = `Hid ${p.name}`;
+              // Its undo is the hide's own, so a later change to the lake doesn't take it away.
+              const sent = await attempt(
+                () => hide({ waterBodyId, coord: p.at, reason }),
+                ({ putInId, actionId, undoNeedsReason }) => ({
+                  title,
+                  target: { targetType: 'putIn', targetId: putInId },
+                  actionId,
+                  undoNeedsReason,
+                }),
+                title,
+              );
+              return sent.landed;
+            }
+          : undefined
+      }
+      onPutBack={
+        can('body.access')
+          ? (h) => {
+              const title = `Put back ${h.name}`;
+              void attempt(
+                () => unhide({ putInId: h.id as Id<'putIns'> }),
+                ({ actionId, undoNeedsReason }) => ({
+                  title,
+                  target: { targetType: 'putIn', targetId: h.id },
+                  actionId,
+                  undoNeedsReason,
+                }),
+                title,
+              );
+            }
           : undefined
       }
     />

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * Body › Access as the console mounts it: four reads (mocked at the Convex hooks), the ruling and
+ * Body › Access as the console mounts it: its reads (mocked at the Convex hooks), the ruling and
  * the put-in writes behind their capabilities and announced for undo; a reason asked only when
  * access is taken away; each read's state said in its place.
  */
@@ -15,8 +15,8 @@ const mocks = vi.hoisted(() => ({
   can: new Set<string>(),
   roleLoading: false,
   announce: vi.fn(async () => {}),
-  /** The server's own effect of a write on the reads, applied when the write is called. */
-  server: null as ((name: string, args: Record<string, unknown>) => void) | null,
+  /** The server's own effect of a write on the reads, applied when the write is called, and its answer. */
+  server: null as ((name: string, args: Record<string, unknown>) => unknown) | null,
   /** A write held on its way until the test lets it land. */
   hold: null as Promise<void> | null,
 }));
@@ -34,7 +34,7 @@ vi.mock('convex/react', async () => {
     useMutation: (ref: Parameters<typeof getFunctionName>[0]) => async (args: unknown) => {
       mocks.calls.push([getFunctionName(ref), args]);
       if (mocks.hold !== null) await mocks.hold;
-      mocks.server?.(getFunctionName(ref), args as Record<string, unknown>);
+      return mocks.server?.(getFunctionName(ref), args as Record<string, unknown>);
     },
   };
 });
@@ -60,10 +60,15 @@ beforeEach(() => {
   mocks.results.clear();
   mocks.queryArgs.clear();
   mocks.calls.length = 0;
-  mocks.can = new Set(['access.rule', 'body.access', 'audit.read']);
+  mocks.can = new Set(['access.rule', 'body.access', 'body.read', 'audit.read']);
   mocks.roleLoading = false;
   mocks.announce.mockClear();
-  mocks.server = null;
+  mocks.server = (name) =>
+    name === 'putIns:hide'
+      ? { putInId: 'hid1', actionId: 'ma-hide', undoNeedsReason: false }
+      : name === 'putIns:unhide'
+        ? { actionId: 'ma-back', undoNeedsReason: true }
+        : undefined;
   mocks.hold = null;
   const set = (ref: Parameters<typeof getFunctionName>[0], value: unknown) =>
     mocks.results.set(getFunctionName(ref), value);
@@ -84,6 +89,7 @@ beforeEach(() => {
     alerts: [],
   });
   set(api.landmarks.listForBody, []);
+  set(api.putIns.forStaff, { reported: [], covering: [], hidden: [] });
   set(api.bodyConsole.history, {
     entries: [
       {
@@ -174,6 +180,103 @@ describe('AccessTab', () => {
         { waterBodyId: 'wb1', coord: { lat: 43.6489, lng: -72.1793 }, reason: 'A private dock' },
       ],
     ]);
+  });
+
+  describe('the launches from reports, and the hidden ones', () => {
+    const SPOTS = {
+      reported: [
+        {
+          mark: 1,
+          coord: { lat: 43.61, lng: -72.13 },
+          name: 'South side launch',
+          reportCount: 3,
+          lastUsedAt: new Date(2026, 1, 14, 12).getTime(),
+          covers: [],
+        },
+      ],
+      covering: [{ id: 'pi1', covers: ['Camp Dock'] }],
+      hidden: [
+        {
+          id: 'hid0',
+          name: 'West side launch',
+          hiddenAt: new Date(2026, 9, 2, 12).getTime(),
+          reportCount: 0,
+          covers: [],
+          hiddenTwice: false,
+        },
+      ],
+    };
+    const forStaff = getFunctionName(api.putIns.forStaff);
+    const row = (slot: string) =>
+      within(document.querySelector<HTMLElement>(`[data-slot="${slot}"]`) as HTMLElement);
+
+    it('hides one known only from reports, where it is, and its receipt undoes that hide', async () => {
+      mocks.results.set(forStaff, SPOTS);
+      render(<AccessTab bodyId="wb1" />);
+      expect(row('reported-put-in').getByText('3 reports, the last 14 Feb 2026')).toBeTruthy();
+      await userEvent.click(row('reported-put-in').getByRole('button', { name: 'Hide' }));
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog).toHaveTextContent('Nothing else is within 150 m of it.');
+      await userEvent.type(within(dialog).getByRole('textbox'), 'A private dock');
+      await userEvent.click(within(dialog).getByRole('button', { name: /^Hide/ }));
+      expect(mocks.calls).toEqual([
+        [
+          'putIns:hide',
+          { waterBodyId: 'wb1', coord: { lat: 43.61, lng: -72.13 }, reason: 'A private dock' },
+        ],
+      ]);
+      await waitFor(() =>
+        expect(mocks.announce).toHaveBeenCalledWith({
+          title: 'Hid South side launch',
+          target: { targetType: 'putIn', targetId: 'hid1' },
+          actionId: 'ma-hide',
+          undoNeedsReason: false,
+        }),
+      );
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    });
+
+    it('puts a hidden one back from its row, asking nothing', async () => {
+      mocks.results.set(forStaff, SPOTS);
+      render(<AccessTab bodyId="wb1" />);
+      await userEvent.click(row('hidden-put-in').getByRole('button', { name: 'Put back' }));
+      expect(mocks.calls).toEqual([['putIns:unhide', { putInId: 'hid0' }]]);
+      await waitFor(() =>
+        expect(mocks.announce).toHaveBeenCalledWith({
+          title: 'Put back West side launch',
+          target: { targetType: 'putIn', targetId: 'hid0' },
+          actionId: 'ma-back',
+          undoNeedsReason: true,
+        }),
+      );
+    });
+
+    it('says what a hide would take along, and can’t be confirmed until that’s read', async () => {
+      mocks.results.delete(forStaff);
+      const { rerender } = render(<AccessTab bodyId="wb1" />);
+      await userEvent.click(screen.getByRole('button', { name: 'Hide' }));
+      const dialog = await screen.findByRole('alertdialog');
+      const press = async () => {
+        await userEvent.click(within(dialog).getByRole('button', { name: /^Hide/ }));
+        return mocks.calls.length;
+      };
+      await userEvent.type(within(dialog).getByRole('textbox'), 'A private dock');
+      expect(dialog).toHaveTextContent('Checking what else is within 150 m of it.');
+      expect(await press()).toBe(0);
+      mocks.results.set(forStaff, SPOTS);
+      rerender(<AccessTab bodyId="wb1" />);
+      expect(dialog).toHaveTextContent('So does everything within 150 m of it: Camp Dock.');
+      expect(await press()).toBe(1);
+    });
+
+    it('says so where they couldn’t be read, and keeps the rest', () => {
+      mocks.results.set(forStaff, new Error('down'));
+      render(<AccessTab bodyId="wb1" />);
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Couldn’t read the launches from reports and the hidden ones.',
+      );
+      expect(screen.getByText('NW launch')).toBeTruthy();
+    });
   });
 
   it('draws no lever and skips the audit read for a viewer without the capabilities', () => {

@@ -2226,6 +2226,7 @@ export async function removeLotImpl(
   for (const waterBodyId of bodies) {
     await recomputeAccessKind(ctx, waterBodyId);
     await refreshBodyLibrary(ctx, waterBodyId);
+    await ctx.scheduler.runAfter(0, internal.putIns.refreshLineSearch, { waterBodyId });
   }
   return { actionId, putIns: putIns.length };
 }
@@ -2324,6 +2325,7 @@ export async function restoreLotImpl(
   for (const waterBodyId of bodies) {
     await recomputeAccessKind(ctx, waterBodyId);
     await refreshBodyLibrary(ctx, waterBodyId);
+    await ctx.scheduler.runAfter(0, internal.putIns.refreshLineSearch, { waterBodyId });
   }
   return { putIns: walked.walks };
 }

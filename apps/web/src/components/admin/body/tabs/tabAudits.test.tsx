@@ -255,6 +255,7 @@ const ACCESS_BARE: AccessData = {
       where: null,
     },
   ],
+  spots: null,
   lots: [{ id: 'lot-x', name: null, at: { lat: 43.63, lng: -72.15 } }],
   postedRule: null,
   alerts: [{ id: 'al-x', label: 'Gate locked', on: null, official: false }],

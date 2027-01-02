@@ -41,6 +41,7 @@ const { resetConsoleReads } = await import('@/components/admin/reads/consoleRead
 const { MASCOMA_EXTRAS, MASCOMA_ID, MASCOMA_RECORD } = await import('./bodyFixtures');
 const { BATHY_WORDS } = await import('../map/bathyContours');
 const { useBodyConsole } = await import('./useBodyConsole');
+const { litId, spotsFrom } = await import('../tabs/access/accessModel');
 
 const set = (ref: Parameters<typeof getFunctionName>[0], value: unknown) =>
   mocks.results.set(getFunctionName(ref), value);
@@ -85,6 +86,22 @@ describe('the frame’s Bathy offer', () => {
     const scene = sceneOf();
     expect(scene.items.some((i) => i.kind === 'contours')).toBe(false);
     expect(scene.notes).toEqual({ bathy: null });
+  });
+});
+
+describe('the frame’s marks for the launches from reports', () => {
+  it('are the ones the Access tab’s rows light', () => {
+    const coord = { lat: 43.6, lng: -72.1 };
+    set(api.putIns.listForBody, [
+      { id: 'p1', coord, source: 'official' },
+      { coord, source: 'derived', reportCount: 2 },
+    ]);
+    const [row] = spotsFrom({
+      reported: [{ mark: 1, coord, reportCount: 2, covers: [] }],
+      covering: [],
+      hidden: [],
+    }).reported;
+    expect(sceneOf().items.map((i) => i.id)).toContain(litId.putIn(row?.id ?? ''));
   });
 });
 

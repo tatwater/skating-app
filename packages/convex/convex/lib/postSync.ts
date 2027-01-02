@@ -12,7 +12,7 @@
 import { postPhotoIds } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { spotHidden } from './hiddenSpot';
+import { lineHidden } from './hiddenSpot';
 
 /**
  * Keep `posts.latestSkateEndTime` current: the max over the Post's **visible** members, so a Post
@@ -105,12 +105,12 @@ export async function postSearchText(
     for (const chip of member.sightings ?? []) typed(chip);
     // An accident's story, and never who helped (D503): nobody's name is a search result.
     words.push(member.accident?.whyNote, member.accident?.gotOutNote);
-    // Where they got on, unless they keep that to themselves or staff have hidden it: being found by it would
-    // say it.
+    // Where they got on, unless they keep that to themselves or staff have hidden a place they name: being found
+    // by it would say it.
     if (
       member.gettingOnNote !== undefined &&
       member.showPutIn !== false &&
-      !(await spotHidden(ctx, member))
+      !(await lineHidden(ctx, member))
     )
       words.push(member.gettingOnNote);
   }

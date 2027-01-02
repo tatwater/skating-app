@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { FAILED_READ } from '@/components/admin/reads/readFailureFixtures';
-import { BOARD_TODAY, MASCOMA_ACCESS } from './accessFixtures';
+import { BOARD_TODAY, FROM_REPORTS, MASCOMA_ACCESS } from './accessFixtures';
 import {
   accessFrom,
   accessMapScene,
+  coversOf,
   dayCount,
   daysSince,
   earlierWords,
+  hiddenWords,
+  hideWords,
+  reportedOf,
+  reportsWords,
   rulingFrom,
   rulingOf,
   rulingStatement,
   rulingWithPick,
+  spotsFrom,
   verdictWords,
   whereOf,
 } from './accessModel';
@@ -114,6 +120,7 @@ describe('accessFrom', () => {
       rulingFrom(undefined, 'wb1', 'hidden'),
       undefined,
       landmarks,
+      null,
     );
     expect(data.putIns.map((p) => [p.id, p.source, p.walk, p.where])).toEqual([
       ['f', 'official', null, null],
@@ -161,6 +168,7 @@ describe('accessFrom', () => {
         rulingFrom(undefined, 'wb1', 'hidden'),
         undefined,
         landmarks,
+        null,
       ).putIns[0];
     expect(read()).toMatchObject({ lotId: 'lot', hikeIn: true });
     expect(read(true)).toMatchObject({ lotId: null, walk: null, approach: null, hikeIn: false });
@@ -186,6 +194,7 @@ describe('accessFrom', () => {
         rulingFrom(undefined, 'wb1', 'hidden'),
         undefined,
         [],
+        null,
       ).putIns[0]?.walk;
     // `linkLot` stores the crow-flies leg with `approachRouted: false`; trails weave, so it's a floor.
     expect(walkOf(false)).toEqual({ meters: 412, atLeast: true });
@@ -198,10 +207,10 @@ describe('accessFrom', () => {
     const empty = { putIns: [], parking: [], alerts: [] };
     const none = rulingFrom(undefined, 'wb1', 'hidden');
     expect(
-      accessFrom(empty, none, { dailyWindow: { kind: 'daylight', offsetMinutes: 0 } }, [])
+      accessFrom(empty, none, { dailyWindow: { kind: 'daylight', offsetMinutes: 0 } }, [], null)
         .postedRule,
     ).toMatch(/sunrise/i);
-    expect(accessFrom(empty, none, { note: 'A sign' }, []).postedRule).toBeNull();
+    expect(accessFrom(empty, none, { note: 'A sign' }, [], null).postedRule).toBeNull();
   });
 
   it('names where a launch is by the nearest landmark’s real name within reach, else nothing', () => {
@@ -213,17 +222,100 @@ describe('accessFrom', () => {
     expect(whereOf({ lat: 43.5, lng: -72.5 }, FAILED_READ)).toBe(FAILED_READ);
   });
 
-  it('names what failed: the landmarks, and the ruling’s history', () => {
+  it('names what failed: the landmarks, the ruling’s history, and the launches from reports', () => {
     const one = {
       putIns: [{ id: 'o', coord: { lat: 1, lng: 1 }, source: 'osm' }],
       parking: [],
       alerts: [],
     };
-    const data = accessFrom(one, rulingFrom(undefined, 'wb1', FAILED_READ), undefined, FAILED_READ);
+    const data = accessFrom(
+      one,
+      rulingFrom(undefined, 'wb1', FAILED_READ),
+      undefined,
+      FAILED_READ,
+      FAILED_READ,
+    );
     expect(data.putIns[0]?.where).toBe(FAILED_READ);
-    expect(data.failures).toEqual(['who ruled', 'where each launch is']);
-    expect(accessFrom(one, rulingFrom(undefined, 'wb1', 'hidden'), undefined, []).failures).toEqual(
-      [],
+    expect(data.failures).toEqual([
+      'who ruled',
+      'where each launch is',
+      'the launches from reports and the hidden ones',
+    ]);
+    expect(data.spots).toBe(FAILED_READ);
+    expect(
+      accessFrom(one, rulingFrom(undefined, 'wb1', 'hidden'), undefined, [], null).failures,
+    ).toEqual([]);
+  });
+});
+
+describe('the launches from reports, and the hidden ones', () => {
+  const at = { lat: 43.6, lng: -72.1 };
+  const FEB = Date.UTC(2026, 1, 14, 17);
+  const hidden = {
+    id: 'h',
+    name: 'West side launch',
+    hiddenAt: Date.UTC(2026, 9, 2, 17),
+    reports: 0,
+    lastAt: null,
+    covers: [],
+    hiddenTwice: false,
+  };
+
+  it('marks each as the map does, and files what its hide takes along under the same id', () => {
+    const spots = spotsFrom({
+      reported: [
+        { mark: 4, coord: at, name: 'South side launch', reportCount: 3, covers: ['Camp Dock'] },
+        { mark: 6, coord: at, reportCount: 1, lastUsedAt: FEB, covers: [] },
+      ],
+      covering: [{ id: 'pi', covers: ['South side launch'] }],
+      hidden: [{ id: 'h', hiddenAt: FEB, reportCount: 0, covers: [], hiddenTwice: true }],
+    });
+    expect(spots.reported).toEqual([
+      { id: 'derived-4', name: 'South side launch', at, reports: 3, lastAt: null },
+      { id: 'derived-6', name: 'Unnamed put-in', at, reports: 1, lastAt: FEB },
+    ]);
+    expect(spots.hidden).toEqual([
+      { ...hidden, name: 'Unnamed put-in', hiddenAt: FEB, hiddenTwice: true },
+    ]);
+    expect(coversOf(spots, 'derived-4')).toEqual(['Camp Dock']);
+    expect(coversOf(spots, 'pi')).toEqual(['South side launch']);
+    expect(coversOf(spots, 'elsewhere')).toEqual([]);
+  });
+
+  it('knows nothing of them until they’re read', () => {
+    expect([coversOf(undefined, 'pi'), coversOf(null, 'pi')]).toEqual([undefined, undefined]);
+    expect(coversOf(FAILED_READ, 'pi')).toBe(FAILED_READ);
+    for (const spots of [undefined, null, FAILED_READ]) expect(reportedOf({ spots })).toEqual([]);
+  });
+
+  it('says how many reports, and the last one’s day where it’s known', () => {
+    const words = (reports: number, lastAt: number | null) =>
+      reportsWords({ reports, lastAt }, 'UTC');
+    expect(words(0, null)).toBeNull();
+    expect(words(1, FEB)).toBe('1 report, 14 Feb 2026');
+    expect(words(1, null)).toBe('1 report');
+    expect(words(1200, FEB)).toBe('1,200 reports, the last 14 Feb 2026');
+    expect(words(2, null)).toBe('2 reports');
+  });
+
+  it('says since when one is hidden, and what else it keeps off the map', () => {
+    expect(hiddenWords(hidden, 'UTC')).toBe('Hidden 2 Oct 2026');
+    expect(
+      hiddenWords(
+        { ...hidden, reports: 2, lastAt: FEB, covers: ['Camp Dock'], hiddenTwice: true },
+        'UTC',
+      ),
+    ).toBe(
+      'Hidden 2 Oct 2026 · 2 reports, the last 14 Feb 2026 · hides Camp Dock too · another hide covers it, so it takes both to put it back',
+    );
+  });
+
+  it('says what goes with a hide before it’s made: the others by name, its own name counted', () => {
+    expect(hideWords('NW launch', undefined)).toBe('Checking what else is within 150 m of it.');
+    expect(hideWords('NW launch', FAILED_READ)).toMatch(/couldn’t be read, so it can’t be hidden/);
+    expect(hideWords('NW launch', [])).toMatch(/ Nothing else is within 150 m of it\.$/);
+    expect(hideWords('NW launch', ['Camp Dock', 'NW launch', 'Dam Beach', 'NW launch'])).toMatch(
+      / So does everything within 150 m of it: Camp Dock, Dam Beach,? and 2 more called NW launch\.$/,
     );
   });
 });
@@ -336,6 +428,9 @@ describe('accessMapScene', () => {
     expect(scene.lit).toBe('putIn:pi-dam');
     expect(accessMapScene(data, 'lot:lot-smith').lit).toBe('lot:lot-smith');
     expect(accessMapScene(data, 'publicAccess:ruling').lit).toBeNull();
+    // One only reports tell of is drawn by the frame too; a hidden one is on no map.
+    expect(accessMapScene(FROM_REPORTS, 'putIn:derived-7').lit).toBe('putIn:derived-7');
+    expect(accessMapScene(FROM_REPORTS, 'putIn:pi-hidden').lit).toBeNull();
     expect(accessMapScene(MASCOMA_ACCESS, null)).toEqual({ items: [], lit: null });
   });
 });

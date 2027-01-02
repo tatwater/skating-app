@@ -559,6 +559,8 @@ interface Shore {
   spots: { step: number; who: 'shown' | 'kept' | 'hidden' }[];
   /** Where a moderator has hidden whatever launch is there. */
   hides: number[];
+  /** Where one has, and has put it back. */
+  putBack?: number[];
 }
 
 const stepArb = fc.integer({ min: -10, max: 10 });
@@ -594,6 +596,25 @@ const shoreArb: fc.Arbitrary<Shore> = fc.record({
 
 const isHidden = (shore: Shore, step: number) =>
   shore.hides.some((at) => Math.abs(at - step) <= REACH);
+
+/** Each hidden through the console's own write, then put back: from its receipt, or later from its row. */
+async function hideAndPutBack(t: T, waterBodyId: Id<'waterBodies'>, steps: number[]) {
+  await t.run((ctx) => ctx.db.insert('profiles', { ...profile('mod'), role: 'moderator' }));
+  const mod = t.withIdentity({ subject: 'mod' });
+  const hidden = [];
+  for (const step of steps) {
+    if (steps.slice(0, steps.indexOf(step)).some((at) => Math.abs(at - step) <= REACH)) continue;
+    const spot = { waterBodyId, coord: along(step), reason: 'Private land' };
+    hidden.push(await mod.mutation(api.putIns.hide, spot));
+  }
+  expect((await mod.query(api.putIns.forStaff, { waterBodyId })).hidden).toHaveLength(
+    hidden.length,
+  );
+  for (const [i, { putInId, actionId }] of hidden.entries())
+    await (i % 2 === 0
+      ? mod.mutation(api.undo.run, { actionId })
+      : mod.mutation(api.putIns.unhide, { putInId }));
+}
 
 /**
  * Everything one lake tells somebody who is neither staff nor an author, with each row by its number. Without
@@ -647,7 +668,9 @@ async function toldOf(shore: Shore, withHidden: boolean) {
       label.set(found, `gate ${i}`);
     }
     if (icyLot && lot !== undefined) {
-      const over = { reportId, note: `Lot ${i}`, reason: 'icy_lot', kind: 'condition' } as const;
+      // Its report's one line goes with the launch: nobody else is told it while a place the report names is hidden.
+      const said = id === null ? {} : { note: `Lot ${i}` };
+      const over = { reportId, ...said, reason: 'icy_lot', kind: 'condition' } as const;
       label.set(await seedFinding(t, lake, { parkingAreaId: lot }, over), `ice ${i}`);
     }
   }
@@ -661,6 +684,7 @@ async function toldOf(shore: Shore, withHidden: boolean) {
       ...(who === 'hidden' ? { moderationStatus: 'hidden' } : {}),
     });
   }
+  if (shore.putBack !== undefined) await hideAndPutBack(t, lake, shore.putBack);
   if (withHidden)
     for (const at of shore.hides)
       await seedLaunch(t, lake, along(at), { status: 'hidden', source: 'derived' });
@@ -718,6 +742,17 @@ describe('names and groups are made from what a reader may see', () => {
         expect(await toldOf(shore, true)).toEqual(await toldOf(shore, false));
       }),
       { numRuns: 40 },
+    );
+  }, 120_000);
+
+  test('whatever is hidden and put back, everybody is told what they were before (property)', async () => {
+    const all = fc.tuple(shoreArb, fc.uniqueArray(stepArb, { minLength: 1, maxLength: 3 }));
+    await fc.assert(
+      fc.asyncProperty(all, async ([one, putBack]) => {
+        const shore = { ...one, hides: [] };
+        expect(await toldOf({ ...shore, putBack }, true)).toEqual(await toldOf(shore, true));
+      }),
+      { numRuns: 30 },
     );
   }, 120_000);
 
@@ -1012,6 +1047,23 @@ describe('every launch and lot has a name of its own, and the answer says what i
     const after = await access(t, lake);
     expect(after.putIns.map((p) => p.id)).toEqual(putIns.map((p) => p.id));
     expect(after.leftOut).toBe(leftOut);
+  });
+
+  test('hidden and put back, a lake past what the list holds has the same list and the same count', async () => {
+    const t = convexTest(schema, modules);
+    const lake = await seedLake(t);
+    for (let i = 0; i < 70; i++) await seedLaunch(t, lake, round(i));
+    await seedLaunch(t, lake, round(71), { name: 'Town Docks' });
+    await t.run((ctx) => ctx.db.insert('profiles', { ...profile('mod'), role: 'moderator' }));
+    const mod = t.withIdentity({ subject: 'mod' });
+    const before = await access(t, lake);
+    const spot = { waterBodyId: lake, coord: round(71), reason: 'Private land' };
+    const { actionId } = await mod.mutation(api.putIns.hide, spot);
+    const during = await access(t, lake);
+    expect(during.leftOut).toBe(before.leftOut - 1);
+    expect(JSON.stringify(during)).not.toContain('Town Docks');
+    await mod.mutation(api.undo.run, { actionId });
+    expect(await access(t, lake)).toEqual(before);
   });
 
   test('one staff posted a rule at is never left out, since the rule is read and taken down there', async () => {

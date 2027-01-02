@@ -5,7 +5,7 @@ import { computedColor, sameColor } from '@/components/kit/measure';
 import { faceLoaded, must } from '@/components/kit/storyKit';
 import { InspectorFrame } from '../tabStoryFrame';
 import { AccessView } from './AccessView';
-import { BOARD_TODAY, MASCOMA_ACCESS, NO_ACCESS } from './accessFixtures';
+import { BOARD_TODAY, FROM_REPORTS, MASCOMA_ACCESS, NO_ACCESS } from './accessFixtures';
 
 /**
  * Board 5.4.4, Body › Access: the tab's column at the board's size. Render `Board` beside
@@ -39,6 +39,7 @@ const EVERY_LEVER = {
   onRule: fn(async () => true),
   onMakeOfficial: fn(),
   onHide: fn(async () => true),
+  onPutBack: fn(),
   onAddPutIn: fn(),
   onAddLot: fn(),
   onLinkLot: fn(),
@@ -275,6 +276,63 @@ export const HideALaunch: Story = {
       expect.objectContaining({ id: 'pi-dam' }),
       'A private dock',
     );
+  },
+};
+
+/**
+ * Launches only reports tell of, each with *Hide* and nothing to make official or link, since none has a row of
+ * its own; and the hidden ones, last, each with *Put back*.
+ */
+export const FromReportsAndHidden: Story = {
+  args: { ...EVERY_LEVER, data: FROM_REPORTS, lit: 'putIn:derived-6' },
+  play: async ({ canvasElement, args }) => {
+    await expect(slot(slot(canvasElement, 'put-ins'), 'section-count')).toHaveTextContent('8');
+    await expect(slots(canvasElement, 'put-in-group').map((g) => g.textContent)).toEqual([
+      'OfficialWalk',
+      'FromOSMShown in the app',
+      'From reportsShown in the app',
+      'HiddenOnly staff see these',
+    ]);
+    const [knox, south] = slots(canvasElement, 'reported-put-in');
+    await expect(must(knox)).toHaveTextContent('3 reports, the last 14 Feb 2026');
+    await expect(must(south)).toHaveTextContent('1 report, 31 Jan 2026');
+    await expect(
+      within(must(knox))
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Hide']);
+    const hidden = slot(canvasElement, 'hidden-put-in');
+    await expect(hidden).toHaveTextContent(
+      'Hidden 2 Oct 2026 · 2 reports, the last 20 Feb 2026 · hides Camp Dock too',
+    );
+    // Its words wrap in the inspector's column, never past it.
+    const [words, back] = [must(hidden.firstElementChild), must(hidden.lastElementChild)];
+    await expect(words.getBoundingClientRect().right).toBeLessThanOrEqual(
+      back.getBoundingClientRect().left,
+    );
+    await userEvent.click(within(hidden).getByRole('button', { name: 'Put back' }));
+    await expect(args.onPutBack).toHaveBeenCalledWith(expect.objectContaining({ id: 'pi-hidden' }));
+  },
+};
+
+/** What goes with it is said before it's hidden, each launch by name. */
+export const HideTakesOthers: Story = {
+  args: { ...EVERY_LEVER, data: FROM_REPORTS },
+  play: async ({ canvasElement }) => {
+    const [hide] = within(canvasElement).getAllByRole('button', { name: 'Hide' });
+    await userEvent.click(must(hide));
+    await expect(await within(document.body).findByRole('alertdialog')).toHaveTextContent(
+      'So does everything within 150 m of it: Dam Beach and 2 more called NW launch.',
+    );
+  },
+};
+
+/** The launches from reports are on their way: a line holds their place. */
+export const SpotsLoading: Story = {
+  args: { ...EVERY_LEVER, data: { ...MASCOMA_ACCESS, spots: undefined } },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'spots-loading')).toBeVisible();
+    await expect(slots(canvasElement, 'put-in')).toHaveLength(6);
   },
 };
 
