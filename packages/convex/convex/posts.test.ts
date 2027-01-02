@@ -1623,6 +1623,30 @@ describe('the silhouette on a card (A10 §12.3)', () => {
     expect(s?.bayRing?.length).toBe(5);
   });
 
+  test('seen from shore, the part it shades is the one the card says, not a reading’s', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'clerk_author');
+    const bodyId = await seedBody(t);
+    await author.as.mutation(api.posts.create, {
+      reports: [
+        {
+          waterBodyId: bodyId,
+          skateEndTime: T0,
+          observedFrom: 'shore',
+          surfaceTags: [],
+          iceTypes: [],
+          sightings: [{ type: 'frozen', where: { sector: 'N' } }],
+          iceThickness: {
+            readings: [{ method: 'measured', valueCm: 12.7, where: { sector: 'S' } }],
+          },
+        },
+      ],
+    });
+    const card = (await author.as.query(api.posts.listFeed, ALL)).page[0]?.reports[0];
+    expect(card?.sightings).toMatchObject([{ type: 'frozen', where: { sector: 'N' } }]);
+    expect(card?.silhouette?.sector).toBe('N');
+  });
+
   test('a withheld put-in drops the pin and trims the skate for a stranger, not for the author', async () => {
     const t = convexTest(schema, modules);
     const author = await seedUser(t, 'clerk_author');

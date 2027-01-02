@@ -28,7 +28,6 @@ import {
   type PartitionSector,
 } from './lakeParts';
 import type { Sector } from './types';
-import type { Where } from './where';
 
 /** A `[lng, lat]` pair, the GeoJSON order — what the outline arrives in and what the SVG consumes. */
 export type LngLat = [number, number];
@@ -157,31 +156,6 @@ export function silhouettePath(coordinates: readonly number[][], bbox: BBox): Ln
   );
   const points = coordinates.map(([lng, lat]) => ({ lat: lat as number, lng: lng as number }));
   return simplifyPath(points, spanM / SILHOUETTE_MAX_POINTS).map((p): LngLat => [p.lng, p.lat]);
-}
-
-/**
- * The `where` the highlight draws, for a report whose chips may each say a different place: the
- * **first located chip's `where`, whole** — its sector and its bay together, as that one
- * observation stated them. Never a sector from one chip beside a bay from another: "black ice,
- * south end" plus a thickness reading in North Bay is not "the south end of North Bay", and a card
- * that drew both would compose a place no one claimed. One highlight per card — a report that says
- * "black ice north, slush south" is a report the reader opens. A chip located by a point alone is
- * not one the card can draw.
- */
-export function reportWhereSummary(report: {
-  iceTypes: readonly { where?: Where }[];
-  surfaceTags: readonly { where?: Where }[];
-  iceThickness?: { readings: readonly { where?: Where }[] };
-}): { sector?: Sector; subAreaId?: string } {
-  const located = [
-    ...report.iceTypes,
-    ...report.surfaceTags,
-    ...(report.iceThickness?.readings ?? []),
-  ].find((c) => c.where?.sector !== undefined || c.where?.subAreaId !== undefined)?.where;
-  return {
-    ...(located?.sector !== undefined ? { sector: located.sector } : {}),
-    ...(located?.subAreaId !== undefined ? { subAreaId: located.subAreaId } : {}),
-  };
 }
 
 // ── Drawing ───────────────────────────────────────────────────────────────────────────────────────

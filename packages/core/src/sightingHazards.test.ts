@@ -20,6 +20,7 @@ import {
   landmarkPointsOf,
   mayBeSameHazard,
   pinGroundOf,
+  reportWhereSummary,
   SIGHTING_PIN_HINT,
   SIGHTING_PIN_REFUSED_HINT,
   SIGHTING_PIN_UNSURE_HINT,
@@ -821,5 +822,71 @@ describe('what the sheet says will be on the map', () => {
     const hint = (where: Where) => sightingPinHints([{ type: 'open', where }], long)[1];
     expect(hint({ subAreaId: 'sea' })).toMatch(/^All of Inland Sea goes on the map for now\./);
     expect(hint({ subAreaId: 'sea', sector: 'N' })).toMatch(/^All of the north end of Inland Sea /);
+  });
+});
+
+describe('reportWhereSummary', () => {
+  it('draws the first located chip’s where whole — its sector and bay together', () => {
+    expect(
+      reportWhereSummary({
+        iceTypes: [{ where: { extent: 'patches' } }, { where: { sector: 'N', subAreaId: 'b1' } }],
+        surfaceTags: [{ where: { sector: 'S' } }],
+        iceThickness: { readings: [{ where: { subAreaId: 'b2' } }] },
+      }),
+    ).toEqual({ sector: 'N', subAreaId: 'b1' });
+    expect(reportWhereSummary({ iceTypes: [], surfaceTags: [] })).toEqual({});
+  });
+
+  it('never composes a sector from one chip with a bay from another', () => {
+    // "Black ice, south" then a reading in bay b2: the south wedge alone — not "the south end of b2".
+    expect(
+      reportWhereSummary({
+        iceTypes: [{ where: { extent: 'patches' } }, { where: { sector: 'S' } }],
+        surfaceTags: [],
+        iceThickness: { readings: [{ where: { subAreaId: 'b2' } }] },
+      }),
+    ).toEqual({ sector: 'S' });
+    // A bay alone is the ring alone, even when a later chip names a sector.
+    expect(
+      reportWhereSummary({
+        iceTypes: [{ where: { subAreaId: 'b1' } }],
+        surfaceTags: [{ where: { sector: 'E' } }],
+      }),
+    ).toEqual({ subAreaId: 'b1' });
+    // A point-only where is not a highlight; the next located chip is.
+    expect(
+      reportWhereSummary({
+        iceTypes: [{ where: { point: { coord: { lat: 0, lng: 0 }, radiusMeters: 50 } } }],
+        surfaceTags: [{ where: { sector: 'W' } }],
+      }),
+    ).toEqual({ sector: 'W' });
+  });
+
+  it('draws the place its words name: what was seen, never a reading’s beside it', () => {
+    const report = {
+      iceTypes: [{ where: { sector: 'E' as const } }],
+      surfaceTags: [],
+      iceThickness: { readings: [{ where: { sector: 'S' as const } }] },
+    };
+    const frozen = { type: 'frozen' as const, where: { sector: 'N' as const } };
+    expect(describeSightings({ sightings: [frozen] })).toEqual(['Frozen over, north end']);
+    expect(reportWhereSummary({ ...report, sightings: [frozen] })).toEqual({ sector: 'N' });
+    // The words name no part, so none is drawn: another's would be taken for it.
+    for (const where of [undefined, { extent: 'whole' as const }, { extent: 'mostly' as const }]) {
+      const open = { type: 'open' as const, ...(where ? { where } : {}) };
+      expect(reportWhereSummary({ ...report, sightings: [open] })).toEqual({});
+    }
+    expect(reportWhereSummary({ ...report, sighting: 'open' })).toEqual({});
+    expect(reportWhereSummary({ ...report, sightings: [] })).toEqual({ sector: 'E' });
+  });
+
+  it('never draws where a hazard was before its author moved it, as its words don’t say it', () => {
+    const open = { type: 'open' as const, where: { sector: 'N' as const } };
+    const frozen = { type: 'frozen' as const, where: { subAreaId: 'b1' } };
+    const moved = { iceTypes: [], surfaceTags: [], movedSightings: [sightingKey(open)] };
+    expect(reportWhereSummary({ ...moved, sightings: [open] })).toEqual({});
+    expect(reportWhereSummary({ ...moved, sightings: [open, frozen] })).toEqual({
+      subAreaId: 'b1',
+    });
   });
 });
