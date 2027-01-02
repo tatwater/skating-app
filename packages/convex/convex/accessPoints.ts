@@ -195,6 +195,7 @@ async function dropLotOnlyItUsed(
 const REFUSED_WORDS = {
   closed: 'OpenStreetMap marks it private or closed',
   water: 'it is the lake itself, tagged as a place to fish',
+  island: 'it is on an island with no road, bridge or causeway to it',
 } as const;
 
 /** The bodies a coordinate is close enough to, nearest first. Shared by both import lanes. */
@@ -604,8 +605,8 @@ export const matchAndImportPutIns = internalMutation({
         approachPath: v.optional(v.array(latLng)),
         /** A pier or beach's drawn outline: each part's outer ring, every corner. */
         shape: v.optional(v.array(v.array(v.array(v.number())))),
-        /** Why it is no launch, when its own tags say so. */
-        refused: v.optional(v.union(v.literal('closed'), v.literal('water'))),
+        /** Why it is no launch: by its own tags, or on an island no road leads to (D788). */
+        refused: v.optional(v.union(v.literal('closed'), v.literal('water'), v.literal('island'))),
       }),
     ),
   },
@@ -659,9 +660,17 @@ export const matchAndImportPutIns = internalMutation({
       if (raw.refused !== undefined) {
         refused++;
         const stored = await storedAs(raw.externalId);
-        // An operator who made it official has settled that it is one, whatever its tags say.
-        if (stored?.source === 'official') operatorHeld++;
-        else await takeOff(raw.externalId, stored, REFUSED_WORDS[raw.refused]);
+        // An operator who made it official has settled that it is one, whatever the map says.
+        // Where it is isn't a tag they'd have read, so that one is named for somebody to look at.
+        if (stored?.source === 'official') {
+          operatorHeld++;
+          if (raw.refused === 'island') {
+            notes.push({
+              key: raw.externalId,
+              reason: `left on the map though ${REFUSED_WORDS.island}: an operator made it official`,
+            });
+          }
+        } else await takeOff(raw.externalId, stored, REFUSED_WORDS[raw.refused]);
         continue;
       }
       const candidate = {
@@ -902,7 +911,7 @@ export const matchAndImportPutIns = internalMutation({
       lookupPartial,
       /** Launches a staffer took off their paired lot, left off it (`lotLinkHolds`). */
       parkingHeld,
-      /** Candidates whose own tags say they are no launch: private, closed, or the lake itself. */
+      /** Candidates the transform says are no launch: private, closed, the lake itself, or cut off. */
       refused,
       /** Candidates out on the water that reach no shore. */
       adrift,

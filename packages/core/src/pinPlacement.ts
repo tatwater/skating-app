@@ -124,11 +124,11 @@ function edgesOf(outline: Outline): Edge[] {
 }
 
 /**
- * Does a drawn shape come within `meters` of the lake's edge? Only the shore beside the shape is
+ * Does a drawn shape come within `meters` of an outline's edge? Only the shore beside the shape is
  * measured: Lake Champlain's outline has thousands of corners, and an import asks this of hundreds of
  * its docks.
  */
-function reachesShore(shape: Outline, outline: Outline, meters: number): boolean {
+export function shapeReaches(shape: Outline, outline: Outline, meters: number): boolean {
   const drawn = edgesOf(shape);
   const lngs = drawn.map(([[lng]]) => lng);
   const lats = drawn.map(([[, lat]]) => lat);
@@ -183,7 +183,7 @@ export function importedLaunchOnLake(
   if (off <= ON_SHORE_M || !Number.isFinite(off)) return coord;
   if (!pointInPolygon(coord, outline)) return snapToEdge(coord, outline);
   if (shape !== undefined) {
-    return off <= PUTIN_SHORE_RADIUS_M || reachesShore(shape, outline, PUTIN_SHORE_RADIUS_M)
+    return off <= PUTIN_SHORE_RADIUS_M || shapeReaches(shape, outline, PUTIN_SHORE_RADIUS_M)
       ? coord
       : null;
   }

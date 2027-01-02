@@ -371,6 +371,51 @@ describe('where an imported launch stands (D509)', () => {
     ]);
   });
 
+  test('one on an island no road leads to goes, and what skaters and staff put there stays (D788)', async () => {
+    const t = convexTest(schema, modules);
+    const body = await seedSquareBody(t);
+    const beach = { externalId: 'way/beach', point: northOfShore(5) };
+    const theirs = { externalId: 'way/theirs', point: { ...northOfShore(5), lng: -72.001 } };
+    await load(t, [beach, theirs]);
+    await t.run(async (ctx) => {
+      const row = (await ctx.db.query('putIns').collect()).find(
+        (r) => r.externalId === theirs.externalId,
+      );
+      await ctx.db.patch(row?._id as Id<'putIns'>, { source: 'official' });
+      // One from a report and one placed in the console, at the very spot: neither is the import's.
+      for (const source of ['derived', 'official'] as const) {
+        await ctx.db.insert('putIns', {
+          waterBodyId: body,
+          coord: beach.point,
+          source,
+          status: 'visible',
+          createdAt: 1,
+        });
+      }
+    });
+    const result = await load(t, [
+      { ...beach, refused: 'island' },
+      { ...theirs, refused: 'island' },
+    ]);
+    expect(result).toMatchObject({ refused: 2, removed: 1, operatorHeld: 1, removalHeld: 0 });
+    expect(result.notes).toEqual([
+      {
+        key: 'way/beach',
+        reason: 'taken off the map: it is on an island with no road, bridge or causeway to it',
+      },
+      {
+        key: 'way/theirs',
+        reason:
+          'left on the map though it is on an island with no road, bridge or causeway to it: an operator made it official',
+      },
+    ]);
+    expect((await launches(t)).map((r) => [r.externalId, r.source])).toEqual([
+      ['way/theirs', 'official'],
+      [undefined, 'derived'],
+      [undefined, 'official'],
+    ]);
+  });
+
   test('a lake tagged as a place to fish is no launch, wherever its middle is', async () => {
     const t = convexTest(schema, modules);
     await seedSquareBody(t);

@@ -15,6 +15,12 @@
  * before it can resolve that — a mixed stream would work only until a pair straddled a batch
  * boundary, which is a bug that shows up once at scale and never in a fixture.
  *
+ * ## The islands (D788)
+ *
+ * Before anything is paired, a launch on an island with no road, bridge or causeway to shore is
+ * marked `refused`, and the loader takes it off. It reads the same archived extracts, and the states'
+ * outlines from `merge`'s `boundaries.ndjson`; `./islandAccess` has the rule.
+ *
  * ## The ORS stage, and why it is here rather than in the loader
  *
  * D87 routes the approach with `foot-hiking` on Phase 04's existing key. The quota is a non-issue
@@ -34,7 +40,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -44,8 +50,10 @@ import {
   type LatLng,
   PARKING_INFER_RADIUS_M,
   plausibleApproach,
+  pointInPolygon,
 } from '@skating/core';
 import { Effect } from 'effect';
+import type { Feature, Geometry, MultiPolygon, Polygon } from 'geojson';
 import {
   type AccessFeature,
   applyTrailPairings,
@@ -53,13 +61,28 @@ import {
   pairAccessFeatures,
   parseAccessFeature,
 } from './accessTransform';
+import { readBoundaries } from './boundariesFile';
 import {
   osmAccessExportArgs,
   osmAccessFilterArgs,
+  osmExportArgs,
+  osmIslandWaterFilterArgs,
+  osmLinkFilterArgs,
+  osmLinksInLakesArgs,
   osmTrailExportArgs,
   osmTrailFilterArgs,
 } from './extract';
 import { readGeoJsonSequence } from './geojsonSequence';
+import {
+  type IslandLake,
+  islandLakesOf,
+  judgeIslandLaunches,
+  type LinkWay,
+  lakesToRead,
+  landingsOnIslands,
+  linkWayOf,
+  refuseCutOff,
+} from './islandAccess';
 import { createApproachRouter } from './orsApproach';
 import { createTrailGraphBuilder, pairByTrailConnectivity } from './trailGraph';
 
@@ -108,18 +131,9 @@ function accessFeatureFile(state: string, refresh: boolean): string {
   const out = join(SCRATCH, `osm-access-${state}.geojsonseq`);
   if (existsSync(out) && !refresh) return out;
 
-  const dir = join(OSM_DIR, state);
-  const manifestPath = join(dir, 'manifest.json');
-  if (!existsSync(manifestPath)) {
-    throw new Error(
-      `${state}: no archived extract at ${dir}. Run \`pnpm --filter @skating/etl archive ${state.toUpperCase()}\` first — this pass deliberately reuses the water pass's pinned .pbf rather than downloading its own.`,
-    );
-  }
-  const { filename } = JSON.parse(readFileSync(manifestPath, 'utf8')) as { filename: string };
-
   const filtered = join(SCRATCH, `osm-access-${state}.pbf`);
   log(`${state}: filtering access features…`);
-  const step1 = spawnSync('osmium', osmAccessFilterArgs(join(dir, filename), filtered), {
+  const step1 = spawnSync('osmium', osmAccessFilterArgs(archivedExtract(state), filtered), {
     encoding: 'utf8',
   });
   if (step1.status !== 0) throw new Error(`${state}: osmium tags-filter exited ${step1.status}`);
@@ -134,18 +148,9 @@ function trailFile(state: string, refresh: boolean): string {
   const out = join(SCRATCH, `osm-trails-${state}.geojsonseq`);
   if (existsSync(out) && !refresh) return out;
 
-  const dir = join(OSM_DIR, state);
-  const manifestPath = join(dir, 'manifest.json');
-  if (!existsSync(manifestPath)) {
-    throw new Error(
-      `${state}: no archived extract at ${dir}. Run \`pnpm --filter @skating/etl archive ${state.toUpperCase()}\` first.`,
-    );
-  }
-  const { filename } = JSON.parse(readFileSync(manifestPath, 'utf8')) as { filename: string };
-
   const filtered = join(SCRATCH, `osm-trails-${state}.pbf`);
   log(`${state}: filtering trails…`);
-  const step1 = spawnSync('osmium', osmTrailFilterArgs(join(dir, filename), filtered), {
+  const step1 = spawnSync('osmium', osmTrailFilterArgs(archivedExtract(state), filtered), {
     encoding: 'utf8',
   });
   if (step1.status !== 0) throw new Error(`${state}: osmium tags-filter exited ${step1.status}`);
@@ -235,6 +240,129 @@ async function readAccessFeatures(states: readonly string[], refresh: boolean) {
   return { features, refusedLines };
 }
 
+/** A state's archived extract, as the water pass pinned it. */
+function archivedExtract(state: string): string {
+  const dir = join(OSM_DIR, state);
+  const manifestPath = join(dir, 'manifest.json');
+  if (!existsSync(manifestPath)) {
+    throw new Error(
+      `${state}: no archived extract at ${dir}. Run \`pnpm --filter @skating/etl archive ${state.toUpperCase()}\` first.`,
+    );
+  }
+  const { filename } = JSON.parse(readFileSync(manifestPath, 'utf8')) as { filename: string };
+  return join(dir, filename);
+}
+
+function osmium(state: string, args: string[]): void {
+  const run = spawnSync('osmium', args, { encoding: 'utf8' });
+  if (run.status !== 0) {
+    throw new Error(`${state}: osmium ${args[0]} exited ${run.status}: ${run.stderr ?? run.error}`);
+  }
+}
+
+/**
+ * A cached osmium output. Written under a `.partial` name and renamed when it is whole: read short, a
+ * file of ways would take every launch on Grand Isle off the map.
+ */
+function cached(name: string, refresh: boolean, make: (partial: string) => void): string {
+  const out = join(SCRATCH, name);
+  if (existsSync(out) && !refresh) return out;
+  const partial = join(SCRATCH, `partial-${name}`);
+  make(partial);
+  renameSync(partial, out);
+  return out;
+}
+
+const STATE_NAMES: Record<string, string> = {
+  vt: 'Vermont',
+  nh: 'New Hampshire',
+  me: 'Maine',
+  ma: 'Massachusetts',
+  ny: 'New York',
+};
+
+/** Every feature of an export, and an error for a line that can't be read: see {@link cached}. */
+async function readWhole(file: string, each: (feature: OsmAnyFeature) => void): Promise<void> {
+  for await (const record of readGeoJsonSequence<OsmAnyFeature>(file)) {
+    if (!record.ok) throw new Error(`${file} has a line that can't be read: run with --refresh`);
+    each(record.feature);
+  }
+}
+type OsmAnyFeature = Feature<Geometry, Record<string, unknown>>;
+
+/** Refuse the launches on islands no road leads to (D788). Every rule is in `./islandAccess`. */
+async function refuseOnIslands(
+  features: readonly AccessFeature[],
+  states: readonly string[],
+  refresh: boolean,
+) {
+  // The outlines first: without them every island would read as somewhere we hold no roads.
+  const outlines = readBoundaries<{
+    name: string;
+    level: string;
+    polygon: Polygon | MultiPolygon;
+  }>()
+    .filter((b) => b.level === 'state' && states.some((s) => STATE_NAMES[s] === b.name))
+    .map((b) => b.polygon);
+  if (outlines.length !== states.length) {
+    throw new Error(
+      `the boundaries file has ${outlines.length} of ${states.length} states' outlines`,
+    );
+  }
+
+  const lakes: IslandLake[] = [];
+  const seen = new Set<unknown>();
+  for (const state of states) {
+    const water = cached(`osm-island-water-${state}.pbf`, refresh, (partial) =>
+      osmium(state, osmIslandWaterFilterArgs(archivedExtract(state), partial)),
+    );
+    const shapes = cached(`osm-island-water-${state}.geojsonseq`, refresh, (partial) =>
+      osmium(state, osmExportArgs(water, partial)),
+    );
+    await readWhole(shapes, (feature) => {
+      // A border lake is in two extracts.
+      const id = feature.properties['@id'];
+      if (seen.has(id)) return;
+      seen.add(id);
+      lakes.push(...islandLakesOf(feature));
+    });
+  }
+
+  const landings = landingsOnIslands(features, lakes);
+  const area = lakesToRead(landings);
+  const ways: LinkWay[] = [];
+  if (area !== null) {
+    const areaFile = join(SCRATCH, 'island-lakes.geojson');
+    writeFileSync(areaFile, JSON.stringify({ type: 'Feature', properties: {}, geometry: area }));
+    for (const state of states) {
+      const links = cached(`osm-links-${state}.pbf`, refresh, (partial) =>
+        osmium(state, osmLinkFilterArgs(archivedExtract(state), partial)),
+      );
+      // Cut afresh every run: which lakes it covers comes from the launches.
+      const inLakes = join(SCRATCH, `osm-island-links-${state}.pbf`);
+      const lines = join(SCRATCH, `osm-island-links-${state}.geojsonseq`);
+      osmium(state, osmLinksInLakesArgs(links, areaFile, inLakes));
+      osmium(state, osmTrailExportArgs(inLakes, lines));
+      await readWhole(lines, (feature) => {
+        const way = linkWayOf(feature);
+        if (way !== null) ways.push(way);
+      });
+    }
+  }
+  // No road at all in lakes this size is a broken read, and would take every island's launches off.
+  if (landings.length > 0 && ways.length === 0) {
+    throw new Error('no roads were read around the islands; run again with --refresh');
+  }
+  const verdict = judgeIslandLaunches(landings, ways, (point) =>
+    outlines.some((outline) => pointInPolygon(point, outline)),
+  );
+  log(
+    `islands: ${landings.length} launches on ${new Set(landings.map((l) => l.lake)).size} lakes' islands, ${ways.length} ways read, ${verdict.cutOff.size} cut off, ${verdict.unsure.length} left alone as unsure`,
+  );
+  for (const { externalId, why } of verdict.unsure) log(`  unsure ${externalId}: ${why}`);
+  return { features: refuseCutOff(features, verdict.cutOff), verdict };
+}
+
 /**
  * A cached leg, plus **whether we have already asked for its line** (A06e Workstream 0).
  *
@@ -281,7 +409,8 @@ async function main(): Promise<void> {
 
   mkdirSync(SCRATCH, { recursive: true });
 
-  const { features, refusedLines } = await readAccessFeatures(selected, refresh);
+  const { features: parsed, refusedLines } = await readAccessFeatures(selected, refresh);
+  const { features, verdict } = await refuseOnIslands(parsed, selected, refresh);
   let pairing = pairAccessFeatures(features, parkingRadius);
   log(
     `paired at ${parkingRadius} m: ${pairing.putIns.length} put-ins (${pairing.stats.putInsWithParking} with parking), ${pairing.parking.length} lots (${pairing.stats.parkingWithoutPutIn} unpaired)`,
@@ -435,6 +564,7 @@ async function main(): Promise<void> {
     features: features.length,
     refusedLines,
     ...pairing.stats,
+    islandLaunchesUnsure: verdict.unsure.length,
     routed,
     fellBackToStraightLine: fellBack,
     // Named apart from `fellBackToStraightLine`: this is the retryable half, and it is the number
