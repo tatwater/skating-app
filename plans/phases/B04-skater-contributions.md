@@ -326,7 +326,9 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   `<script>` markup, so support would read an email without them.
   `<li =="><svg width="16"><mtext>  </svg><svg><script/></mtext>aa</svg>` comes out empty where a browser
   shows "aa". Rare in real mail, but the randomized test that found it (`emailText.parse5.test.ts`, seed
-  `-1929787858`) can fail any pull request's CI until it's fixed; a re-run gets past it. *Not yet planned.*
+  `-1929787858`) can fail any pull request's CI until it's fixed; a re-run gets past it. Wider than it
+  looked: an `<svg>` left open in a link, a cell or a `<div>` lost the rest of the email. *Built 2027-01-01
+  (`openTags.ts`).*
 - **2026-12-29 · owed from** #351 — nobody has clicked its pin fix through in the signed-in app; tests
   cover it, through the real router. On a lake's *Weather* tab, press a pin, press another over its card,
   then Esc: it should land back on *Weather*, and Back from there should leave the lake. The same from a

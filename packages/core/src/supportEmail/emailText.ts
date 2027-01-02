@@ -20,7 +20,7 @@
  * limit, not by the email; {@link emailText} is the same with no limit. Two things are not: a run of
  * text between two tags is decoded whole before it is cut, so one long run costs memory in
  * proportion to its length (linearly, as before the limit); and the stacks of open quotes and
- * wrapper divs grow with the number of those tags, not with the limit.
+ * open elements grow with the number of those tags, not with the limit.
  *
  * **Quoted history keeps its marks.** A reply's HTML marks the thread it quotes with a
  * `<blockquote>`, where its text part would put `> ` before each line; read naively, the HTML loses
@@ -34,15 +34,16 @@
 import { cleanBodyText } from './bodyText';
 import { cutUnits, unitCap } from './cut';
 import { decodeEntities } from './entities';
+import { isTablePart, LabelStack, OpenHtml, reachesOut, staysOpen } from './openTags';
 
 /** Elements whose content is raw text up to their closing tag; unclosed, the rest of the email is theirs. */
 const RAW_TEXT = new Set(['script', 'style', 'title']);
 
-/** Elements whose content is parsed but never shown; unclosed, the rest of the email is theirs. */
-const HIDDEN = new Set(['template', 'noscript', 'svg', 'math']);
+/** HTML elements whose content is parsed but never shown; unclosed, the rest of the email is theirs. */
+const HIDDEN = new Set(['template', 'noscript']);
 
 /**
- * Foreign elements, where `/>` really does close the tag (`<svg/>` hides nothing after it). Read
+ * Foreign elements, never shown with what they hold, where `/>` really does close the tag (`<svg/>` hides nothing after it). Read
  * here as a `/` just before the tag's `>`, so `<svg width=16/>` closes too: a browser reads `16/`
  * as the value and leaves the `<svg>` open, but that errs toward hiding a person's words, and this
  * errs toward showing them.
@@ -53,7 +54,8 @@ const FOREIGN = new Set(['svg', 'math']);
  * The HTML start tags that end foreign content, as in a browser: inside an `<svg>` or `<math>` (but
  * not inside one of its {@link INTEGRATION_POINTS}), one of these closes every open foreign element
  * and is then read as HTML, so `<svg><div>words</div>` shows `words`; so do the end tags `</p>`
- * and `</br>`. (`<font>` is one too when it has a `color`, `face` or `size`; it is left out, so its
+ * and `</br>`, and the end tag of an HTML element open around the drawing ({@link OpenHtml}), so
+ * `<td><svg></td><td>words` does too. (`<font>` is one too when it has a `color`, `face` or `size`; it is left out, so its
  * words stay hidden, erring that way.)
  */
 const BREAKOUT = new Set([
@@ -121,6 +123,14 @@ const INTEGRATION_POINTS = new Map([
   ['mtext', 'math'],
   ['annotation-xml', 'math'],
 ]);
+
+// What an element open inside a drawing is, beside its name (no tag's name starts with `#`): a
+// foreign element, an integration point, whose content is HTML again, or an HTML element in one.
+const FOREIGN_ELEMENT = '#foreign';
+const POINT = '#point';
+const HTML_ELEMENT = '#html';
+/** The root of each kind of drawing: the last one open says which elements are its points. */
+const ROOTS = { svg: '#svg', math: '#math' } as const;
 
 /** The tags that may sit in `<head>`; any other tag ends it, as a browser's parser does. */
 const HEAD_CONTENT = new Set([
@@ -446,7 +456,7 @@ const HTML_SPACES = /[\t\n ]+/g;
  * cells a space; every other tag is dropped, its text kept. The head ends at its close, at any tag
  * that can't sit in a head, or at its first text that is more than whitespace — those words are the
  * body's, as a browser shows them; and an `<svg>` or `<math>` ends at an HTML tag that a browser
- * ends it at ({@link BREAKOUT}). In the text, control characters other than LF and tab are removed,
+ * ends it at ({@link BREAKOUT}), the end tag of an element around it included. In the text, control characters other than LF and tab are removed,
  * whitespace collapses as a browser collapses it (except inside `<pre>`), and then character
  * references are decoded (see `decodeEntities`). Then the whole takes the body's one cleaning step
  * (`cleanBodyText`), so nothing a reference decoded to can reorder or corrupt what staff read. Last,
@@ -470,12 +480,17 @@ const HTML_SPACES = /[\t\n ]+/g;
  * (`</desc>`) met while an HTML element inside it is still open, and an HTML element of a foreign
  * name inside one (`<math><mi><desc/></mi><p>`, where a browser's `<desc/>` stays open, so its
  * `</mi>` is ignored too); in both the words after the next breakout show here and not in a
- * browser. A `<head>` start tag met again in the body starts a head here; a browser ignores it.
+ * browser. An end tag inside a drawing that names an element opened around it and then misnested
+ * ends the drawing here, where a browser may ignore it ({@link OpenHtml}); the words it then shows are
+ * the drawing's own. Three shapes the other way, where a browser shows words that stay hidden here:
+ * `<font>` (see {@link BREAKOUT}); a foreign `<style>`, `<script>` or `<title>` left open when a
+ * later one is closed; and a table started in an integration point left open straight inside another
+ * table. A `<head>` start tag met again in the body starts a head here; a browser ignores it.
  *
  * Total and linear on any string. Without its quote prefixes, never longer than its input; so with
  * them, never longer than its input plus `2 × MAX_QUOTE_DEPTH` per line. A tag, comment or raw-text
- * element left open at the end takes the rest of the email with it, as it would in a browser — so a
- * `<script` is never followed by its content in the result.
+ * element left open at the end takes the rest of the email with it, as it would in a browser; in a
+ * drawing, as there, a raw-text element left open is hidden only until the drawing ends.
  */
 export function emailText(input: string): string {
   return emailTextWithin(input, Number.POSITIVE_INFINITY).text;
@@ -504,12 +519,13 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
   let pre = 0;
   const hidden = new Map<string, number>();
   let hiddenDepth = 0;
-  // Inside `<svg>`/`<math>`: which of the two opened first, how many of its integration points are
-  // open under each name (only a `</desc>` closes a `<desc>`), and how many in all: while any is, a
-  // breakout ends nothing.
-  let root = '';
-  const points = new Map<string, number>();
-  let integration = 0;
+  // The elements open inside the outermost `<svg>` or `<math>`, itself the first; empty outside one.
+  const drawing = new LabelStack();
+  let root = ''; // the outermost one's name
+  // The HTML elements open around it.
+  const around = new OpenHtml();
+  // Raw-text elements with no closing tag left in the email, so none is searched for twice.
+  const unclosed = new Set<string>();
   // Quotes: the shown `<blockquote>`s open, and the counts at which each one that is a quote opened;
   // the div depths at which each open wrapper div began.
   let blockquotes = 0;
@@ -519,8 +535,8 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
   // Per line of `parts`, the fewest quotes holding words on it; -1 while it has none.
   const lineDepths: number[] = [-1];
 
-  const shown = () => !inHead && hiddenDepth === 0;
-  const foreign = () => (hidden.get('svg') ?? 0) + (hidden.get('math') ?? 0);
+  const unhidden = () => hiddenDepth === 0 && drawing.size === 0;
+  const shown = () => !inHead && unhidden();
   const push = (whole: string) => {
     let s = whole;
     if (s.length > budget - produced) {
@@ -548,7 +564,7 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
   };
   const text = (raw: string) => {
     // Words in `<head>` end it, as in a browser: they are the body's first words.
-    if (inHead && hiddenDepth === 0 && NOT_HTML_SPACE.test(raw)) inHead = false;
+    if (inHead && unhidden() && NOT_HTML_SPACE.test(raw)) inHead = false;
     if (!shown()) return;
     const clean = raw.replace(CONTROLS, '');
     if (pre > 0) {
@@ -559,11 +575,47 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
     if (collapsed.startsWith(' ') && (lastIsSpace || newlines > 0)) collapsed = collapsed.slice(1);
     push(decodeEntities(collapsed));
   };
-  // A breakout: a browser closes every open foreign element and reads the tag as HTML.
+  // Whether a tag here is a foreign element's: in an integration point's content it is HTML's.
+  const inForeign = () => drawing.endsWith(FOREIGN_ELEMENT);
+  // A breakout: a browser closes the foreign elements open, out to the integration point they are
+  // in if there is one, and reads the tag as HTML.
   const breakOut = () => {
-    hiddenDepth -= foreign();
-    hidden.set('svg', 0);
-    hidden.set('math', 0);
+    while (inForeign()) drawing.cutTo(drawing.size - 1);
+  };
+  // Whether a drawing that ended here by a guess may still be open in a browser.
+  const mayHold = () => around.closes('svg') || around.closes('math');
+  /**
+   * Closes what is open in the drawing from `at` in. What a browser may still hold open then stays
+   * open around the drawing: the HTML left unclosed in it, and with `guessed` the drawing itself, as
+   * a browser may put the next one inside it, where this one's own end tag ends both.
+   */
+  const cut = (at: number, guessed: boolean) => {
+    const [first, ...held] = drawing.cutTo(at) as [readonly string[], ...(readonly string[])[]];
+    const html = held.filter((labels) => labels.includes(HTML_ELEMENT));
+    for (const [name] of html) around.open(name as string);
+    if (guessed || (html.length > 0 && !first.includes(HTML_ELEMENT))) around.open(root);
+  };
+  /**
+   * Reads an end tag inside a drawing, and says whether it closed something in it. One naming an
+   * element around the drawing ends it all, and is then read as HTML.
+   */
+  const closeInDrawing = (name: string): boolean => {
+    const at = drawing.last(name);
+    const point = drawing.last(POINT);
+    if (at >= 0) {
+      // HTML open in an integration point keeps in the end tags of plain foreign elements around it.
+      const keptIn = at < point && drawing.last(HTML_ELEMENT) > at;
+      if (!keptIn || FOREIGN.has(name) || INTEGRATION_POINTS.has(name) || reachesOut(name)) {
+        cut(at, false);
+      }
+      return true;
+    }
+    if (name === 'p' || name === 'br') breakOut();
+    else if ((point < 0 || reachesOut(name)) && around.closes(name)) {
+      // A misnested one a browser may ignore; a `</form>` closes the form and not what it holds.
+      cut(0, !around.endsWith(name) || name === 'form');
+    }
+    return false;
   };
   const breakTo = (count: number) => {
     if (shown() && newlines < count) push('\n'.repeat(count - newlines));
@@ -626,22 +678,14 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
     const selfClosed = lower.charCodeAt(tag.end - 1) === SLASH;
 
     if (closing) {
-      if (integration === 0 && foreign() > 0 && (name === 'p' || name === 'br')) breakOut();
-      const open = points.get(name) ?? 0;
+      if (drawing.size > 0 && closeInDrawing(name)) continue;
+      if (drawing.size === 0) around.close(name);
       if (name === 'head') inHead = false;
       else if (name === 'pre') pre = Math.max(0, pre - 1);
-      else if (open > 0) {
-        points.set(name, open - 1);
-        integration--;
-      }
       const depth = hidden.get(name) ?? 0;
       if (depth > 0) {
         hidden.set(name, depth - 1);
         hiddenDepth--;
-        if (foreign() === 0) {
-          points.clear();
-          integration = 0;
-        }
         continue;
       }
       blockFor(name);
@@ -656,31 +700,54 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
       continue;
     }
 
-    const inForeign = foreign() > 0;
-    if (inForeign && integration === 0 && BREAKOUT.has(name)) breakOut();
-    else if (inForeign && INTEGRATION_POINTS.get(name) === root && !selfClosed) {
-      points.set(name, (points.get(name) ?? 0) + 1);
-      integration++;
-    }
+    if (BREAKOUT.has(name)) breakOut();
+    // In an integration point with no table of its own, a cell is the next one of the table around.
+    const nextCell = drawing.last(POINT) >= 0 && !inForeign() && isTablePart(name);
+    if (nextCell && drawing.last('table') < 0 && around.closes('table')) cut(0, true);
     if (inHead && !HEAD_CONTENT.has(name)) inHead = false;
     // A foreign `<title/>`, `<style/>` or `<script/>` holds nothing, as in a browser; in HTML, and in
     // an integration point's HTML, the `/` means nothing and the element is raw text to its close.
-    if (RAW_TEXT.has(name) && inForeign && integration === 0 && selfClosed) continue;
+    if (RAW_TEXT.has(name) && (inForeign() || mayHold()) && selfClosed) continue;
     if (RAW_TEXT.has(name)) {
-      const close = closingTag(lower, name, i);
-      if (close < 0) break;
-      const end = scanTag(lower, close + name.length + 2).end;
-      if (end < 0) break;
-      i = end + 1;
-      continue;
+      const close = unclosed.has(name) ? -1 : closingTag(lower, name, i);
+      if (close >= 0) {
+        const end = scanTag(lower, close + name.length + 2).end;
+        if (end < 0) break;
+        i = end + 1;
+        continue;
+      }
+      // With no close, a foreign one is an element like any other, and ends where the drawing does.
+      if (!inForeign() && !mayHold()) break;
+      unclosed.add(name);
     }
     if (name === 'head') {
       inHead = true;
       continue;
     }
+    if (FOREIGN.has(name) && !inForeign()) {
+      if (drawing.size === 0) root = name;
+      if (!selfClosed) drawing.push(name, FOREIGN_ELEMENT, ROOTS[name as keyof typeof ROOTS]);
+      continue;
+    }
+    if (drawing.size > 0) {
+      // Nothing in a drawing shows, so all that matters here is what its end tags close.
+      if (inForeign()) {
+        const pointRoot = ROOTS[INTEGRATION_POINTS.get(name) as keyof typeof ROOTS];
+        const isPoint =
+          pointRoot !== undefined &&
+          drawing.last(pointRoot) > drawing.last(pointRoot === ROOTS.svg ? ROOTS.math : ROOTS.svg);
+        if (!selfClosed) drawing.push(name, isPoint ? POINT : FOREIGN_ELEMENT);
+      } else if (staysOpen(name)) drawing.push(name, HTML_ELEMENT);
+      continue;
+    }
+    if ((HIDDEN.has(name) || RAW_TEXT.has(name)) && mayHold()) {
+      // Hidden whether or not a browser still holds that drawing open; if it does, only until what
+      // would end the drawing, so read it as a piece of one.
+      if (!selfClosed) drawing.push(name, FOREIGN_ELEMENT);
+      continue;
+    }
+    around.open(name);
     if (HIDDEN.has(name)) {
-      if (FOREIGN.has(name) && selfClosed) continue;
-      if (FOREIGN.has(name) && !inForeign) root = name;
       hidden.set(name, (hidden.get(name) ?? 0) + 1);
       hiddenDepth++;
       continue;
