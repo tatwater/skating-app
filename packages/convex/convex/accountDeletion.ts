@@ -1202,6 +1202,7 @@ async function erasePhotos(
       coord: undefined,
       placeOnMap: false,
       placedByHand: undefined,
+      keptBack: undefined,
     });
     kept++;
   }

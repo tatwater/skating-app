@@ -6177,6 +6177,12 @@ export default defineSchema({
      */
     placedByHand: v.optional(v.boolean()),
     /**
+     * It was near a place its report named while hiding where its author got on, and an edit has taken
+     * that place off or changed it (`keepBackPhotos`, D762). While the report hides it, the photo goes
+     * without its spot to everyone but its author and staff. Only ever `true`; it doesn't say near what.
+     */
+    keptBack: v.optional(v.boolean()),
+    /**
      * The Report this photo documents (A10 / D186) — the back-link beside `posts.photoIds`, so a
      * body page shows its photos without loading the Post. Set by `posts.create` and kept by the
      * one photo writer (`lib/postSync.ts`). Absent on a hazard or access photo, and on
