@@ -1172,8 +1172,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
               type="line"
               source-layer={CONTOUR_SOURCE_LAYER}
               beforeId={PHONE_UNDERLAY_BEFORE_LAYER_ID}
-              // A guard rail, not the mechanism: a sheet can be open while the camera is zoomed out,
-              // and a lake's isobaths at z6 are a smear that says nothing.
+              // A guard rail, not the mechanism: it's where the archive starts.
               minzoom={CONTOUR_MIN_ZOOM}
               filter={contourFilter(contourBodyKey) as FilterSpecification}
               layout={{ 'line-join': 'round', 'line-cap': 'round' }}

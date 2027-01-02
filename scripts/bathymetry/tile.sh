@@ -5,6 +5,7 @@
 #
 #   scripts/bathymetry/tile.sh                      # tile only
 #   scripts/bathymetry/tile.sh --upload dev/bathymetry-20260801.pmtiles
+#   scripts/bathymetry/tile.sh --onto live.pmtiles  # new wide tiles on an archive's own z9-z14
 #
 # Input is `.scratch/build/contours.geojsonl`, written by `pnpm --filter @skating/bathymetry
 # build-contours`, plus `.scratch/build/bands.geojsonl` from `build-bands` when it exists. Output is
@@ -16,9 +17,9 @@
 #   look right is the one a drawer opens at. Tiling past 14 multiplies the artifact for detail nobody
 #   requests; z14 is ~9 m/px at our latitude, finer than the 25 m grid the surfaces were solved on, so
 #   there is no resolution left to serve anyway.
-# * `--minimum-zoom=9` — a hard floor rather than the mechanism. D81 keeps contours off the browse map
-#   entirely; this exists because a drawer can be open while the camera is zoomed out, and a whole
-#   state's isobaths at z5 is a lot of tile for a picture nobody can read.
+# * `--minimum-zoom=9` — where every lake's tiles start. A few lakes open wider than that, and they alone are
+#   in the wide tiles below it (next section). A whole state's isobaths at z6 is a lot of tile for a picture
+#   that draws one lake.
 # * `--drop-densest-as-needed` — NOT `--drop-fraction-as-needed`. Both keep tiles under the limit, but
 #   this one drops whole features from the densest tiles rather than thinning everywhere, so a sparse
 #   lake keeps every line it has. The alternative degrades the lakes that need help least.
@@ -42,63 +43,124 @@
 #   one feature per band per lake, so the tiles stay small without it (sizes measured in BANDS.md).
 # * `tile-join -pk` merges the two, again without its own size-limit dropping.
 #
+# ## The wide tiles, z6–z8 (D790)
+#
+# * **Only the lakes that open there** (`src/wide.ts`, run here as `pick-wide`): Champlain in any window, and ten
+#   more on a small phone. Sizes measured both ways are in BANDS.md.
+# * **Nothing is dropped, lines included**: no `--drop-*-as-needed`, and no size limit. What's drawn of them
+#   at each zoom is the clients' choice.
+# * They share no zoom with the rest, so `tile-join` passes z9–z14 through as it is. `--onto <archive>` takes those
+#   from an archive that exists instead of tiling them, for when its lines and bands haven't changed: then `bands.geojsonl`
+#   need only hold the wide lakes.
+#
 # Prereqs: tippecanoe + pmtiles (brew install tippecanoe pmtiles).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-IN="$HERE/.scratch/build/contours.geojsonl"
-BANDS="$HERE/.scratch/build/bands.geojsonl"
-MBTILES="$HERE/.scratch/build/bathymetry.mbtiles"
-LINES_MBTILES="$HERE/.scratch/build/bathymetry.lines.mbtiles"
-BANDS_MBTILES="$HERE/.scratch/build/bathymetry.bands.mbtiles"
-OUT="$HERE/.scratch/build/bathymetry.pmtiles"
+BUILD="$HERE/.scratch/build"
+OUT="$BUILD/bathymetry.pmtiles"
+NAME="Skating bathymetry (A06b, bands B03)"
+ATTRIBUTION="State agency bathymetry — see the lake drawer for the surveying agency"
+ONTO=""
+KEY=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --onto) ONTO="${2:-}"; [ -f "$ONTO" ] || { echo "--onto: no such archive: $ONTO" >&2; exit 1; } ;;
+    --upload) KEY="${2:-}"; [ -n "$KEY" ] || { echo "usage: tile.sh --upload <r2-key>" >&2; exit 1; } ;;
+    *) echo "unknown option: $1" >&2; exit 1 ;;
+  esac
+  shift 2
+done
 command -v tippecanoe >/dev/null || { echo "tippecanoe not found — brew install tippecanoe" >&2; exit 1; }
 command -v tile-join >/dev/null || { echo "tile-join not found — brew install tippecanoe" >&2; exit 1; }
+command -v sqlite3 >/dev/null || { echo "sqlite3 not found" >&2; exit 1; }
 command -v pmtiles >/dev/null || { echo "pmtiles not found — brew install pmtiles" >&2; exit 1; }
-[ -f "$IN" ] || { echo "no $IN — run: pnpm --filter @skating/bathymetry build-contours" >&2; exit 1; }
-echo "[bathymetry] tiling $(wc -l < "$IN" | tr -d ' ') contour lines…"
-rm -f "$MBTILES" "$LINES_MBTILES" "$BANDS_MBTILES" "$OUT"
+[ -f "$BUILD/contours.geojsonl" ] || { echo "no contours.geojsonl — run: pnpm --filter @skating/bathymetry build-contours" >&2; exit 1; }
+if [ -n "$ONTO" ]; then
+  ONTO="$(cd "$(dirname "$ONTO")" && pwd)/$(basename "$ONTO")"
+  [ "$ONTO" != "$OUT" ] || { echo "--onto: that's the file this writes; copy it elsewhere first" >&2; exit 1; }
+  HEADER="$(pmtiles show "$ONTO")"
+  grep -q '^min zoom: 9$' <<<"$HEADER" \
+    || { echo "--onto: that archive doesn't start at zoom 9, so the wide tiles would meet its own" >&2; exit 1; }
+fi
+cd "$BUILD"
+rm -f bathymetry.mbtiles bathymetry.{lines,bands,wide-lines,wide-bands}.mbtiles "$OUT"
+
+if [ -n "$ONTO" ]; then
+  PARTS=("$ONTO")
+else
+  echo "[bathymetry] tiling $(wc -l < contours.geojsonl | tr -d ' ') contour lines…"
+  tippecanoe \
+    --output=bathymetry.lines.mbtiles \
+    --layer=bathymetry \
+    --minimum-zoom=9 \
+    --maximum-zoom=14 \
+    --drop-densest-as-needed \
+    --no-tiny-polygon-reduction \
+    --preserve-input-order \
+    --quiet \
+    contours.geojsonl
+  PARTS=(bathymetry.lines.mbtiles)
+  if [ -s bands.geojsonl ]; then
+    echo "[bathymetry] tiling $(wc -l < bands.geojsonl | tr -d ' ') depth-band polygons…"
+    tippecanoe \
+      --output=bathymetry.bands.mbtiles \
+      --layer=bathymetry_bands \
+      --minimum-zoom=9 \
+      --maximum-zoom=14 \
+      --detect-shared-borders \
+      --no-tile-size-limit \
+      --no-tiny-polygon-reduction \
+      --quiet \
+      bands.geojsonl
+    PARTS+=(bathymetry.bands.mbtiles)
+  else
+    echo "[bathymetry] no bands.geojsonl — lines only (run build-bands for the filled bands)"
+  fi
+fi
+
+pnpm --dir "$HERE" run pick-wide
+echo "[bathymetry] tiling the wide lakes…"
 tippecanoe \
-  --output="$LINES_MBTILES" \
+  --output=bathymetry.wide-lines.mbtiles \
   --layer=bathymetry \
-  --name="Skating bathymetry (A06b)" \
-  --attribution="State agency bathymetry — see the lake drawer for the surveying agency" \
-  --minimum-zoom=9 \
-  --maximum-zoom=14 \
-  --drop-densest-as-needed \
+  --minimum-zoom=6 \
+  --maximum-zoom=8 \
+  --no-tile-size-limit \
+  --no-feature-limit \
   --no-tiny-polygon-reduction \
   --preserve-input-order \
   --quiet \
-  "$IN"
-if [ -s "$BANDS" ]; then
-  echo "[bathymetry] tiling $(wc -l < "$BANDS" | tr -d ' ') depth-band polygons…"
+  wide-contours.geojsonl
+PARTS+=(bathymetry.wide-lines.mbtiles)
+if [ -s bands.geojsonl ]; then
   tippecanoe \
-    --output="$BANDS_MBTILES" \
+    --output=bathymetry.wide-bands.mbtiles \
     --layer=bathymetry_bands \
-    --minimum-zoom=9 \
-    --maximum-zoom=14 \
+    --minimum-zoom=6 \
+    --maximum-zoom=8 \
     --detect-shared-borders \
     --no-tile-size-limit \
+    --no-feature-limit \
     --no-tiny-polygon-reduction \
     --quiet \
-    "$BANDS"
-  tile-join \
-    --output="$MBTILES" \
-    --name="Skating bathymetry (A06b, bands B03)" \
-    --attribution="State agency bathymetry — see the lake drawer for the surveying agency" \
-    -pk \
-    --quiet \
-    "$LINES_MBTILES" "$BANDS_MBTILES"
-  rm -f "$LINES_MBTILES" "$BANDS_MBTILES"
-else
-  echo "[bathymetry] no $BANDS — lines only (run build-bands for the filled bands)"
-  mv "$LINES_MBTILES" "$MBTILES"
+    wide-bands.geojsonl
+  PARTS+=(bathymetry.wide-bands.mbtiles)
 fi
-pmtiles convert "$MBTILES" "$OUT"
-rm -f "$MBTILES"
+
+tile-join \
+  --output=bathymetry.mbtiles \
+  --name="$NAME" \
+  --description="Depth contours and bands" \
+  --attribution="$ATTRIBUTION" \
+  -pk \
+  --quiet \
+  "${PARTS[@]}"
+# The commands it was made by, which name this machine's folders. The file is public.
+sqlite3 bathymetry.mbtiles "DELETE FROM metadata WHERE name = 'generator_options'"
+pmtiles convert bathymetry.mbtiles "$OUT"
+rm -f bathymetry.mbtiles bathymetry.{lines,bands,wide-lines,wide-bands}.mbtiles
 echo "[bathymetry] wrote $OUT ($(du -h "$OUT" | cut -f1))"
-if [ "${1:-}" = "--upload" ]; then
-  KEY="${2:-}"
-  [ -n "$KEY" ] || { echo "usage: tile.sh --upload <r2-key>" >&2; exit 1; }
+if [ -n "$KEY" ]; then
   # Reuses the basemap's upload lane deliberately: same bucket, same public base URL, same rclone
   # remote. The contour overlay is served to browsers by range-read exactly like the basemap, so it
   # belongs in the PUBLIC bucket — unlike `.raw/`, which is third-party source data and is mirrored

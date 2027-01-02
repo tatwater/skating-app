@@ -12,6 +12,7 @@ import {
   type DepthRamp,
 } from '@/components/skater/map/mapPalette';
 import {
+  CONTOUR_EVERY_LAKE_ZOOM,
   CONTOUR_LAYER_ID,
   CONTOUR_MIN_ZOOM,
   CONTOUR_OPACITY,
@@ -249,6 +250,11 @@ export function useBathyContours({
       // Under the floor no tile is asked for, so the archive's silence there says nothing.
       if (map.getZoom() < CONSOLE_CONTOUR_MIN_ZOOM || !map.isSourceLoaded(CONTOUR_SOURCE_ID))
         return;
+      // Out here only the lakes that open this wide are in the tiles, so silence is about the zoom.
+      if (map.getZoom() < CONTOUR_EVERY_LAKE_ZOOM) {
+        sayZoom();
+        return;
+      }
       if (!wholeBodyInView(map, bboxRef.current)) return;
       saidEmpty = true;
       toast({
@@ -257,9 +263,9 @@ export function useBathyContours({
         description: BATHY_WORDS.emptyBody,
       });
     };
-    // Under the floor nothing is drawn: said once, so the switch is never on over nothing unsaid.
-    const underFloor = () => {
-      if (drawn || saidZoom || map.getZoom() >= CONSOLE_CONTOUR_MIN_ZOOM) return;
+    // Nothing is drawn: said once, so the switch is never on over nothing unsaid.
+    const sayZoom = () => {
+      if (saidZoom) return;
       const box = map.getContainer();
       if (box.clientWidth <= 0 || box.clientHeight <= 0) return;
       saidZoom = true;
@@ -268,6 +274,10 @@ export function useBathyContours({
         title: BATHY_WORDS.zoomTitle,
         description: BATHY_WORDS.zoomBody,
       });
+    };
+    // Under the floor no tile is asked for, so there's none to wait for.
+    const underFloor = () => {
+      if (!drawn && map.getZoom() < CONSOLE_CONTOUR_MIN_ZOOM) sayZoom();
     };
     // A source's failure reaches the map's `error` with the source's id (its header, a tile). Once
     // lines are drawn, a tile that didn't come leaves them standing: nothing to say over them.
