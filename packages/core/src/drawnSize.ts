@@ -196,8 +196,10 @@ export interface SaidSize {
 
 /** Past a drawing by more than this is farther out than it: under it, it's how the outline was rounded. */
 const FARTHER_M = 0.5;
-/** And this share of the drawing's own margin, which is grown a little unevenly along a line miles long. */
+/** And this share of a line's or an area's margin, which is grown a little unevenly along one miles long. */
 const FARTHER_SHARE = 0.01;
+/** How many of its margins long a line with others in it has to be: what lies along it can be four of them wide. */
+const LINE_LEAST = 8;
 /** How close together an outline is looked at between its corners, and the most places along one that are. */
 const LOOKED_AT_M = 5;
 const LOOKED_AT_MOST = 1_000;
@@ -312,7 +314,8 @@ function headingAt(way: readonly XY[], meters: number): XY | undefined {
 
 /**
  * How long a line is with what's been folded into it, where that all lies along it or carries it on: its own length,
- * and how far the outline goes on past each end. `undefined` with anything off to a side, or in a piece of its own.
+ * and how far the outline goes on past each end. `undefined` with anything off to a side, or in a piece of its own, or
+ * where it's too short beside how wide they can be together to be called a line.
  */
 function lineWithOthers(
   shape: HazardShape & { geometry: LineString },
@@ -329,20 +332,25 @@ function lineWithOthers(
   const byWay = nearSides(sidesOf([way]), 2 * margin + rounded);
   if (!pieces.every((piece) => piece.some((p) => byWay.first(p) || byWay.rest(p))))
     return undefined;
-  const places = pieces.flat();
-  const byOwn = nearSides(sidesOf([way]), margin + rounded);
-  const beyond = places.filter((p) => !byOwn.first(p) && !byOwn.rest(p));
+  const sides = sidesOf([way]);
   const ends = [way, [...way].reverse()].map((to) => {
     const heading = headingAt(to, 2 * margin);
     const [ex, ey] = to.at(-1) as XY;
     if (heading === undefined) return { more: 0, on: [] };
     const [hx, hy] = heading;
-    const past = beyond.reduce((most, [x, y]) => {
-      const [dx, dy] = [x - ex, y - ey];
-      const beside = Math.abs(dx * hy - dy * hx) <= 2 * margin + rounded;
-      return beside ? Math.max(most, dx * hx + dy * hy) : most;
+    const past = pieces.flat().reduce((most, p) => {
+      const [dx, dy] = [p[0] - ex, p[1] - ey];
+      const on = dx * hx + dy * hy;
+      if (on <= most || Math.abs(dx * hy - dy * hx) > 2 * margin + rounded) return most;
+      // In front of this end, and not beside some other part of a line that comes round again.
+      const off = Math.hypot(dx, dy) - rounded;
+      return sides.some(([a, b]) => toSegment(p, a, b) < off) ? most : on;
     }, 0);
-    return { more: Math.max(0, past - margin), on: [[ex + hx * past, ey + hy * past] as const] };
+    // All of it, with the margin of what carries it on, which can be less than this one's: sooner too long than short.
+    return {
+      more: past > margin + rounded ? past : 0,
+      on: [[ex + hx * past, ey + hy * past] as const],
+    };
   });
   // The line itself, carried straight on as far as that, and as wide again each side.
   const [last, first] = ends;
@@ -358,8 +366,8 @@ function lineWithOthers(
     },
     bufferMeters: 2 * margin,
   };
-  if (goesPast(along, outline, rounded)) return undefined;
-  return ends.reduce((sum, { more }) => sum + more, drawnExtent(shape) ?? 0);
+  const long = ends.reduce((sum, { more }) => sum + more, drawnExtent(shape) ?? 0);
+  return long < LINE_LEAST * margin || goesPast(along, outline, rounded) ? undefined : long;
 }
 
 /**
@@ -381,7 +389,8 @@ export function saidSize(
   const drawn = drawnExtent(shape);
   const alone: SaidSize = { geometryKind, ...(drawn !== undefined ? { extentMeters: drawn } : {}) };
   if (outline === undefined) return alone;
-  const rounded = FARTHER_M + marginOf(shape) * FARTHER_SHARE;
+  const grown = geometry.type === 'Point' ? 0 : marginOf(shape);
+  const rounded = FARTHER_M + grown * FARTHER_SHARE;
   if (!goesPast(shape, outline, rounded)) {
     const shore = drawnShore(shape, outline);
     return { ...alone, ...(shore !== undefined ? { shore } : {}) };

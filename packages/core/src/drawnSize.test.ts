@@ -511,25 +511,39 @@ describe('a hazard with others folded into it', () => {
     expect(said(ridge, line(15, [0, 510], [1000, 510])).geometryKind).toBe('line');
     const longer = said(ridge, line(15, [0, 505], [1500, 505]));
     expect(longer.geometryKind).toBe('line');
-    expect(longer.extentMeters).toBeCloseTo(1500, -1);
+    /** As long as they come to, or that and a margin: what carries it on has one, and the map shows it. */
+    const aLine = (size: ReturnType<typeof said>, long: number) => {
+      expect(size.geometryKind).toBe('line');
+      expect(size.extentMeters).toBeGreaterThanOrEqual(long * 0.998);
+      expect(size.extentMeters).toBeLessThanOrEqual(long + 17);
+    };
+    aLine(longer, 1500);
     // No longer for being drawn twice, and by the way along it where it bends.
-    expect(said(line(15, [0, 500], [20, 500]), line(15, [0, 505], [20, 505]))).toEqual({
-      geometryKind: 'line',
-      extentMeters: expect.closeTo(20, -1),
-    });
+    aLine(said(line(15, [0, 500], [150, 500]), line(15, [0, 505], [150, 505])), 150);
     const bent = line(15, [0, 200], [0, 800], [600, 800]);
-    expect(said(bent, line(15, [600, 800], [1200, 800]))).toEqual({
+    aLine(said(bent, line(15, [600, 800], [1200, 800])), 1800);
+    // One that comes round to point at its own first leg isn't carried on by what lies beside that.
+    const round = line(15, [0, 1000], [0, 2000], [1000, 2000], [1000, 1000], [900, 1000]);
+    aLine(said(round, line(15, [-10, 1000], [-10, 2000])), 3100);
+    // By a thinner one, and a hook where the finger came up, or the last place twice, is no change of direction.
+    expect(said(line(20, [0, 500], [200, 500]), line(2, [150, 500], [500, 500]))).toEqual({
       geometryKind: 'line',
-      extentMeters: expect.closeTo(1800, -2),
+      extentMeters: expect.closeTo(501, -1),
     });
-    // A hook where the finger came up, or the last place twice, is no change of direction.
     for (const last of [
       [1000, 501],
       [1000, 500],
     ] as [number, number][])
-      expect(
-        said(line(15, [0, 500], [1000, 500], last), line(15, [900, 500], [1500, 500])),
-      ).toEqual({ geometryKind: 'line', extentMeters: expect.closeTo(1500, -1) });
+      aLine(said(line(15, [0, 500], [1000, 500], last), line(15, [900, 500], [1500, 500])), 1500);
+    // Short beside how wide they are together, it's an area, and so is one with no way to go.
+    const broad = said(
+      line(15, [0, 500], [40, 500]),
+      area([-15, 470], [55, 470], [55, 530], [-15, 530]),
+    );
+    expect(broad).toEqual({ geometryKind: 'polygon', extentMeters: expect.closeTo(92, -1) });
+    expect(said(line(5, [0, 500], [0, 500]), line(5, [0, 500], [300, 500])).geometryKind).toBe(
+      'polygon',
+    );
     // One in line with it and nowhere near it isn't any of it.
     expect(said(line(4, [0, 500], [20, 500]), spot(820, 500, 7)).geometryKind).toBe('polygon');
     expect(said(ridge, line(15, [500, 500], [500, 900])).geometryKind).toBe('polygon');
@@ -591,10 +605,12 @@ describe('a hazard with others folded into it', () => {
         // By places in the middle of it and not its edge: with any of them off what was drawn, the words aren't its own.
         const all = cornersOf(outline);
         const drawn = hazardFootprint(kept);
+        // A circle's drawn from corners on it, so its sides are a little inside.
+        const past = 1.5 + (kept.radiusMeters ?? 0) * 0.01;
         const more = all.some((a, i) => {
           const b = all[(i * 7 + 3) % all.length] as LatLng;
           const middle = { lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 };
-          return pointInPolygon(middle, outline) && distanceToPolygonMeters(middle, drawn) > 1.5;
+          return pointInPolygon(middle, outline) && distanceToPolygonMeters(middle, drawn) > past;
         });
         if (more && kept.geometryKind !== 'line') expect(size).not.toEqual(said(kept));
         if (size.shore !== undefined) {
@@ -611,7 +627,7 @@ describe('a hazard with others folded into it', () => {
         if (!same) size.geometryKind === 'line' ? lines++ : areas++;
         // One that's still as it was drawn has its own margin round it, as it always had, and a line the margin
         // of what lies along it.
-        const round = size.geometryKind === 'line' ? 4 * margin + 4 : same ? 2 * margin + 4 : 0;
+        const round = size.geometryKind === 'line' ? 3 * margin + 4 : same ? 2 * margin + 4 : 0;
         expect((size.extentMeters ?? 0) + round).toBeGreaterThanOrEqual(
           shownAcross(outline) * 0.999,
         );
