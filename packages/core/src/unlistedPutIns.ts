@@ -9,7 +9,7 @@
 
 import type { MultiPolygon, Polygon } from 'geojson';
 import { distanceToShorelineMeters, haversineMeters, type LatLng } from './geometry';
-import { ONE_LOT } from './launchNames';
+import { midSentence, ONE_LOT } from './launchNames';
 import { putInOnShore } from './pinPlacement';
 import { DEFAULT_PUTIN_MERGE_METERS } from './putIn';
 
@@ -34,15 +34,15 @@ export const isUnlistedPutIn = (id: string): boolean => id.startsWith(UNLISTED);
 /** It was placed from one of these, and the server keeps a spot on the shore where it is. */
 const SAME_SPOT_M = 2;
 
-/** "Parking lot" and "North side parking" after another word. A bay or a town keeps its capital. */
-const midSentence = (called: string): string =>
-  called.replace(/^(?:Parking|(?:North|South)(?:east|west)?|East|West)(?= lot\b| side )/, (word) =>
-    word.toLowerCase(),
-  );
-
-/** The shore by a lot. One told from another by a place says "by" already. */
-const beside = (called: string, named: boolean): string =>
-  called.includes(', by ') ? called : `By ${named ? called : `the ${midSentence(called)}`}`;
+/**
+ * The shore by a lot, which is where they'd get on. Said as *by* the lot, or a put-in would be called parking;
+ * and what tells the lot from another is then only *near* it, since "by" twice in a row says neither.
+ */
+const beside = (called: string, named: boolean): string => {
+  const lot = called.replace(', by ', ', near ');
+  const said = midSentence(lot);
+  return `By ${named || said !== lot ? said : `the ${lot}`}`;
+};
 
 /** The one standing where a report's spot is, so it reads as chosen. */
 export function unlistedAt<P extends { coord: LatLng }>(

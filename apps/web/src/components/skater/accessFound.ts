@@ -5,7 +5,7 @@ import {
   ACCESS_KEPT_BACK_STAFF,
   ACCESS_REASON_LABELS,
   type AccessReason,
-  ONE_LOT,
+  midSentence,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
@@ -25,14 +25,13 @@ export interface AccessFound {
  */
 export function parkedLine({ parkedAt }: Pick<ReportAccess, 'parkedAt'>): string | null {
   if (parkedAt === undefined) return null;
-  if (parkedAt.name === ONE_LOT) return 'Parked at the parking lot';
-  return `Parked at ${parkedAt.name ?? 'one of the lake’s lots'}`;
+  return `Parked at ${parkedAt.name ? midSentence(parkedAt.name) : 'one of the lake’s lots'}`;
 }
 
 /** The launch they got on at, by its name. */
 export function gotOnLine(view: Pick<ReportAccess, 'gotOnAt'>): string | null {
   if (view.gotOnAt === undefined) return null;
-  return `Got on at ${view.gotOnAt.name ?? 'one of the lake’s launches'}`;
+  return `Got on at ${view.gotOnAt.name ? midSentence(view.gotOnAt.name) : 'one of the lake’s launches'}`;
 }
 
 /** Said to staff when the skater keeps this off their report. The author has their own words for it (`ACCESS_KEPT_BACK`). */
