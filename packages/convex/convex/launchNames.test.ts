@@ -13,7 +13,7 @@ import {
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { LAUNCH_NAMES_READ, launchNameOf, launchNamesRead } from './lib/putInNames';
 import schema from './schema';
@@ -789,6 +789,91 @@ describe('names and groups are made from what a reader may see', () => {
         [second, 'North side parking'],
       ]),
     );
+  });
+});
+
+describe('launches the import takes off (D788)', () => {
+  const south = from(180, 5_500);
+  const east = from(90, 5_500);
+  /**
+   * Two the next import refuses: one with a name, which the bare ones along the shore are counted from, and
+   * one with a lot, which stands for the two docks beside it.
+   */
+  const named = { externalId: 'way/named', name: 'Island Landing', coord: south };
+  const stands = { externalId: 'way/stands', coord: east };
+  const staying = [
+    ...[700, 1_400, 2_100].map((m) => ({ externalId: `way/west${m}`, coord: from(270, m, south) })),
+    ...[60, 120].map((m) => ({ externalId: `way/dock${m}`, coord: from(0, m, east) })),
+  ];
+
+  /** Everything the lake, the map and the cards say of its launches, by which launch it is. */
+  async function said(t: T, lake: Id<'waterBodies'>) {
+    const keys = new Map(
+      await t.run(async (ctx) =>
+        (await ctx.db.query('putIns').collect()).map(
+          (r) => [r._id as string, r.externalId] as const,
+        ),
+      ),
+    );
+    const { putIns } = await access(t, lake);
+    const { page } = await t.withIdentity(READER).query(api.reports.listCardsByWaterBody, {
+      waterBodyId: lake,
+      paginationOpts: { numItems: 20, cursor: null },
+    });
+    return {
+      list: new Map(
+        putIns.map((p) => [
+          keys.get(p.id),
+          [p.name, p.launchesHere, p.sameAs === undefined ? undefined : keys.get(p.sameAs)],
+        ]),
+      ),
+      map: new Map((await marks(t, lake)).map((m) => [keys.get(m.id as string), m.called])),
+      cards: page.map((c) => c.putInName).sort(),
+    };
+  }
+
+  async function lakeWith(
+    launches: readonly { externalId: string; name?: string; coord: LatLng }[],
+  ) {
+    const t = convexTest(schema, modules);
+    const lake = await seedLake(t);
+    const lot = await seedLot(t, lake, from(90, 60, east));
+    for (const { coord, ...launch } of launches) {
+      const putInId = await seedLaunch(t, lake, coord, {
+        ...launch,
+        ...(launch.externalId === stands.externalId ? { parkingAreaId: lot } : {}),
+      });
+      if (staying.some((s) => s.externalId === launch.externalId))
+        await seedReport(t, lake, `at ${launch.externalId}`, { putInId, point: coord });
+    }
+    return { t, lake };
+  }
+
+  test('those that stay are named and grouped as if the others had never been there', async () => {
+    const { t, lake } = await lakeWith([named, stands, ...staying]);
+    const before = await said(t, lake);
+    expect(before.list.get('way/west700')?.[0]).toBe('South side launch, by Island Landing');
+    expect(before.list.get('way/west1400')?.[0]).toBe('Second launch west of Island Landing');
+    expect(before.list.get('way/dock60')?.slice(1)).toEqual([3, 'way/stands']);
+
+    const result = await t.mutation(internal.accessPoints.matchAndImportPutIns, {
+      putIns: [named, stands].map(({ externalId, coord }) => ({
+        externalId,
+        point: coord,
+        refused: 'island' as const,
+      })),
+    });
+    expect(result).toMatchObject({ refused: 2, removed: 2, removalHeld: 0 });
+
+    const after = await said(t, lake);
+    const never = await lakeWith(staying);
+    expect(after).toEqual(await said(never.t, never.lake));
+    expect([...after.list.keys()].sort()).toEqual(staying.map((s) => s.externalId).sort());
+    expect(JSON.stringify([[...after.list], [...after.map], after.cards])).not.toMatch(
+      /Island Landing|way\/stands/,
+    );
+    expect(after.list.get('way/dock60')?.[1]).toBe(2);
+    expect(after.cards).toHaveLength(staying.length);
   });
 });
 

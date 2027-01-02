@@ -21,6 +21,7 @@ import {
   heldByLake,
   importedLaunchOnLake,
   putInOnShore,
+  shapeReaches,
   spotOnWater,
 } from './pinPlacement';
 
@@ -395,5 +396,15 @@ describe('a launch from a map we import', () => {
         },
       ),
     );
+  });
+});
+
+describe('shapeReaches', () => {
+  it('measures between the nearest edges, not the corners or the middles', () => {
+    const wall: Polygon = { type: 'Polygon', coordinates: [box(0, 0, 10, 2_000)] };
+    const island: Polygon = { type: 'Polygon', coordinates: [box(50, 900, 150, 1_000)] };
+    expect(shapeReaches(island, wall, 41)).toBe(true);
+    expect(shapeReaches(island, wall, 39)).toBe(false);
+    expect(shapeReaches(wall, island, 41)).toBe(true);
   });
 });

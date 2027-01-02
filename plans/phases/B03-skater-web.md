@@ -4312,6 +4312,47 @@ has to be found or remade. Every lake would be in the wide tiles unless they're 
 
 **Not tried:** a real phone, a real trackpad, or a signed-in app. The old shell's own search is as it was.
 
+### 8.76 Launches on islands no road leads to (2027-01-02)
+
+The import's side of D509: a launch can stand at a real dock and still be one nobody can drive or walk to. Import and server, nothing on a
+screen changes. Decisions: D788, D789. The rule is `scripts/etl/src/islandAccess.ts`.
+
+**How it's told.** An island in a lake is a hole in the lake's outline, so anything that leads to shore has to cross that outline. The
+transform reads the lakes with islands, then only the ways with a point inside those lakes, from the extracts it already has. Ways that
+share a point are one way through, and an island they join to the shore, itself or by way of another, has access.
+
+**What it finds**, over all five states, against the lists the founder ruled on:
+
+| | Launches |
+| --- | --- |
+| **On an island, or off one** | 426, on or off a lake we list |
+| **Taken off, on a lake we list** | 41, the same 41 the founder approved |
+| **Ruled to stay, and staying** | 52 of 52 |
+| **Refused beside water we don't list** | 58: Lake Ontario, the St. Lawrence, harbors. They were never loaded |
+| **Left alone as unsure** | 49: close to land, or outside our states |
+
+**What the data did that the rule had to allow for:**
+
+- **Pilings and lock walls are drawn as holes too**, some of 4 m², and a dock beside one read as an island's. A hole under 500 m² isn't an
+  island here. The smallest with a launch of its own on a lake we list is about 900 m².
+- **A launch within 30 m of the mainland is the mainland's**, whatever island it's also near.
+- **A way drawn partway across the water leads nowhere**, as a path along a dock does.
+- **A ferry's line can pass an island, or fork beside one.** It lands where it ends, where it has a point on the island, or where it shares a
+  point with a pier or a road partway along. Winnipesaukee's cruises fork out on the water, and that end is no stop. No launch today turns on this.
+- **Québec's and Ontario's roads aren't in our extracts**, so an island there looks cut off whether or not it is.
+
+**What it does to the others' names (§8.73).** Nothing has to be worked out again: no name or group of launches is stored, so the next read
+makes them from the launches that are left. A launch called "second west of" one that's gone is called something else from then on, on the lake's
+page, the map and old reports alike. The run's notes go by OpenStreetMap's id, which doesn't change.
+
+**It needs the boundaries file**, which the merge already does, and stops without it: with no state outlines every island would look like
+somewhere we hold no roads. It also stops if it reads no ways at all, which would take every island's launches off.
+
+**To take effect:** the server first, since it refuses a reason it doesn't know; then the transform; then the put-ins stage of the load. The
+steps are in `scripts/etl/README.md`. Parking needn't be loaded again for this.
+
+**Not done:** it hasn't been loaded anywhere. A launch on the mainland with no road near it isn't looked for.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

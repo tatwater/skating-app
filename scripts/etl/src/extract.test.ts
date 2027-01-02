@@ -20,8 +20,11 @@ import {
   osmAccessFilterArgs,
   osmExportArgs,
   osmFilterArgs,
+  osmIslandWaterFilterArgs,
   osmLandmarkExportArgs,
   osmLandmarkFilterArgs,
+  osmLinkFilterArgs,
+  osmLinksInLakesArgs,
   THREE_DHP_SELECT,
   threeDhpExtractArgs,
 } from './extract';
@@ -159,5 +162,28 @@ describe('the federal extracts', () => {
   it('names the layer each product actually publishes', () => {
     expect(nhdExtractArgs('/a', '/o')).toContain('NHDWaterbody');
     expect(threeDhpExtractArgs('/a', '/o')).toContain('waterbody');
+  });
+});
+
+describe('the islands a road leads to (D788)', () => {
+  it('reads only relations for the water: one way has no room for an island', () => {
+    const args = osmIslandWaterFilterArgs('/in.pbf', '/out.pbf');
+    expect(args).toEqual(
+      expect.arrayContaining(['-t', 'r/natural=water', 'r/landuse=reservoir', '--overwrite']),
+    );
+    expect(args).not.toContain('-R');
+  });
+
+  it('reads every kind of way, so a footbridge counts', () => {
+    const args = osmLinkFilterArgs('/in.pbf', '/out.pbf');
+    expect(args).toEqual(
+      expect.arrayContaining(['-t', 'w/highway', 'w/man_made=pier', 'w/route=ferry']),
+    );
+  });
+
+  it('keeps a bridge whole past the water’s edge', () => {
+    expect(osmLinksInLakesArgs('/links.pbf', '/lakes.geojson', '/out.pbf').join(' ')).toBe(
+      'extract -p /lakes.geojson -s complete_ways /links.pbf -o /out.pbf --overwrite',
+    );
   });
 });
