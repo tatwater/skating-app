@@ -155,7 +155,9 @@ export const reportContent = {
     }),
   ),
   notes: v.optional(v.string()),
-  point: v.optional(latLng), // optional put-in pin; falls back to the body centroid
+  // Optional put-in pin; falls back to the body centroid. On an edit, absent leaves the stored one and
+  // `null` takes it off.
+  point: v.optional(v.union(latLng, v.null())),
   // The known A06d put-in the pin snapped to (A10 §7.1 / D198) — checked below to be a live put-in
   // of the report's body, so a condition chip filed on it (D197) has a target the lake can name.
   // A string at the wire, like core's `ReportInput`, so both clients pass the input through as it
@@ -195,7 +197,7 @@ export function toReportInput(
     snowCoverCm?: number;
     conditions?: ReportInput['conditions'];
     notes?: string;
-    point?: { lat: number; lng: number };
+    point?: { lat: number; lng: number } | null;
     putInId?: string;
     parkingAreaId?: string | null;
     gettingOnNote?: string | null;
@@ -1092,7 +1094,7 @@ export async function createPost(
     reportIds,
     photoIds: postPhotoIds(members),
     latestSkateEndTime: Math.max(...members.map((m) => m.skateEndTime)),
-    searchText: postSearchText(post.normalized, members),
+    searchText: await postSearchText(ctx, post.normalized, members),
   });
   return { postId, reportIds };
 }

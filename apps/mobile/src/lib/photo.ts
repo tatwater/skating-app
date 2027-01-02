@@ -6,7 +6,7 @@
  * EXIF), so the only location that can leave the device is one the user opts to place on the map.
  */
 
-import { fileTimeFields, type PhotoTimeFields } from '@skating/core';
+import { fileTimeFields, type PhotoTimeFields, photoFix } from '@skating/core';
 
 function toFiniteNumber(value: unknown): number | undefined {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -20,7 +20,7 @@ function toFiniteNumber(value: unknown): number | undefined {
 /**
  * Best-effort decimal `{ lat, lng }` from an image-picker asset's EXIF, or `undefined` when there's
  * no parseable GPS. Handles decimal `GPSLatitude`/`GPSLongitude` and applies the `N/S`/`E/W` ref to
- * the magnitude when present; validates the coordinate is in range so garbage never becomes a pin.
+ * the magnitude when present; garbage never becomes a pin (`photoFix`).
  */
 export function exifCoord(
   exif: Record<string, unknown> | null | undefined,
@@ -40,9 +40,7 @@ export function exifCoord(
   const lat = latRef === 'S' ? -Math.abs(rawLat) : latRef === 'N' ? Math.abs(rawLat) : rawLat;
   const lng = lngRef === 'W' ? -Math.abs(rawLng) : lngRef === 'E' ? Math.abs(rawLng) : rawLng;
 
-  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return undefined;
-  if (lat === 0 && lng === 0) return undefined; // null-island: almost always missing GPS, not a real fix
-  return { lat, lng };
+  return photoFix(lat, lng);
 }
 
 /**

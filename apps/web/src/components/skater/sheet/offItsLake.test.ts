@@ -62,6 +62,18 @@ describe('a Report off its lake (`withoutLake`)', () => {
     expect(withoutLake(r, 'new').sheet).toEqual(said);
   });
 
+  it('leaves behind the line about a spot there, in its box or held out of it, and counts it', () => {
+    const r = report(
+      { type: 'setScalar', key: 'showPutIn', value: false },
+      { type: 'setScalar', key: 'point', value: { lat: 43.6, lng: -72.1 } },
+      { type: 'setScalar', key: 'accessNote', value: 'By the bend.' },
+      { type: 'setScalar', key: 'parkingAreaId', value: 'lot' },
+    );
+    expect(r.sheet.spotLine?.words).toBe('By the bend.');
+    expect(lakeChangeWords(post(r), r)).toContain('what you said about getting on');
+    expect(JSON.stringify(withoutLake(r, 'new').sheet)).not.toMatch(/bend|lineFor|placeLine/);
+  });
+
   it('leaves behind what the whole of the last lake took the place of', () => {
     const open = (key: string, sector: 'N' | 'S'): SheetAction => ({
       type: 'select',
@@ -420,6 +432,36 @@ describe('what changing the lake is said to do', () => {
     };
     expect(placesThatGo(emptied)).toMatch(/goes: the place of a spot you hadn’t finished\.$/);
     expect(withoutLake(emptied, 'k2').sheet.fields.thickness.chips).toEqual([]);
+  });
+
+  it('names a spot they hadn’t finished, their line and their photos together, and keeps none of their places', () => {
+    const typed = { mode: 'spot', method: 'told', value: '', min: '', max: '', pokes: '' };
+    const base = report(
+      { type: 'setScalar', key: 'showPutIn', value: false },
+      { type: 'setScalar', key: 'point', value: { lat: 43.6, lng: -72.1 } },
+      { type: 'setScalar', key: 'accessNote', value: 'By the bend.' },
+      { type: 'setScalar', key: 'parkingAreaId', value: 'lot' },
+    );
+    const taken = { lat: 43.601, lng: -72.1 };
+    const r = {
+      ...base,
+      photos: [{ ...photo(true), coord: taken, fileCoord: taken }],
+      sheet: {
+        ...base.sheet,
+        typedThickness: { 'reading:1': { ...typed, where: { sector: 'N' } } },
+      },
+    } as never as SheetReport;
+    expect(placesThatGo(r)).toBe(
+      'What was about Mascoma Lake goes: where you got on, where you parked, what you said about getting on, the place of a spot you hadn’t finished, and where your photos are on its map.',
+    );
+    const off = withoutLake(r, 'new');
+    expect(off.sheet).not.toHaveProperty('typedThickness');
+    expect(off.sheet).not.toHaveProperty('spotLine');
+    // The photo's own word stays, for the lake they pick next, and so does the switch.
+    expect(off.photos).toMatchObject([
+      { fileCoord: taken, placeOnMap: false, unplacedByApp: true },
+    ]);
+    expect(off.sheet.scalars.showPutIn).toBe(false);
   });
 
   it('which of its hazards a sighting was goes too', () => {

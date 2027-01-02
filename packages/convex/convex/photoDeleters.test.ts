@@ -491,7 +491,12 @@ describe('what a row keeps once its bytes or its account go', () => {
     const uploader = await person(t, 'uploader');
     const id = await removedPhoto(t, uploader, T0 - 1);
     await t.run((ctx) =>
-      ctx.db.patch(id, { takenAt: T0 - 5, coord: { lat: 1, lng: 2 }, placeOnMap: true }),
+      ctx.db.patch(id, {
+        takenAt: T0 - 5,
+        coord: { lat: 1, lng: 2 },
+        placeOnMap: true,
+        placedByHand: true,
+      }),
     );
     await t.mutation(internal.photoPurge.purgeDuePhotos, { now: T0 });
     const row = (await t.run((ctx) => ctx.db.get(id))) as Doc<'photos'>;
@@ -499,6 +504,7 @@ describe('what a row keeps once its bytes or its account go', () => {
     expect(row.caption).toBeUndefined();
     expect(row.takenAt).toBeUndefined();
     expect(row.coord).toBeUndefined();
+    expect(row.placedByHand).toBeUndefined();
   });
 
   test('a deleted account’s held photo keeps its row and bytes, but not its caption, time taken or place', async () => {
@@ -509,6 +515,7 @@ describe('what a row keeps once its bytes or its account go', () => {
       takenAt: T0 - 5,
       coord: { lat: 1, lng: 2 },
       placeOnMap: true,
+      placedByHand: true,
     });
     await HOLDS['open flag']?.(t, held, flagger);
     await t.mutation(internal.accountDeletion.finalizeNow, { userId: uploader });
@@ -517,6 +524,7 @@ describe('what a row keeps once its bytes or its account go', () => {
     expect(await blobAlive(t, held)).toBe(true);
     expect(row.takenAt).toBeUndefined();
     expect(row.coord).toBeUndefined();
+    expect(row.placedByHand).toBeUndefined();
     expect(row.caption).toBeUndefined();
     expect(row.placeOnMap).toBe(false);
   });

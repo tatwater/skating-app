@@ -11,6 +11,7 @@ import {
 } from './draftQueue';
 import { haversineMeters } from './geometry';
 import { withoutStart } from './nextReport';
+import { byTheLake, onWater, trackPositionAt } from './photoAssignment';
 import {
   ACCESS_LINE_TOO_LONG,
   addEarlierVisit,
@@ -28,7 +29,7 @@ import {
   type PostSheet,
   photoCounts,
   placeAlongTracks,
-  placePhotoByHand,
+  placePhotoOnLake,
   postRefusals,
   postSheetForEdit,
   postSheetFromDraft,
@@ -57,7 +58,9 @@ import {
 } from './report';
 import { emptyReportForm } from './reportForm';
 import {
+  placedUnsaid,
   type ReportSheetState,
+  type SheetAction,
   selectedValues,
   sheetFromReport,
   sheetReducer,
@@ -66,9 +69,14 @@ import {
 import { SKATE_WINDOW_WORDS } from './skateWindow';
 import { PUT_IN_CLIP_M } from './track';
 import {
+  asTaken,
   heldOff,
+  offTheTrack,
+  ownLocation,
   placeOnReportLake,
+  putOnTheMap,
   sendablePlacement,
+  spotRule,
   takenOffTheMap,
   unplacedByTheApp,
 } from './trackPlacement';
@@ -903,7 +911,7 @@ describe('the photo pool (A10-7)', () => {
     expect(photoCounts(next)).toEqual({ total: 1, assigned: 1 });
     next = movePhotoToReport(next, 'q', c.id, assignCandidates(next, {}));
     expect(findPhoto(next, 'q')?.photo.attachTo).toBeUndefined();
-    next = placePhotoByHand(next, 'q', { lat: 43.64, lng: -72.13 });
+    next = placePhotoOnLake(next, 'q', crystal, { lat: 43.64, lng: -72.13 });
     expect(findPhoto(next, 'q')?.photo).toMatchObject({
       coord: { lat: 43.64, lng: -72.13 },
       placeOnMap: true,
@@ -1027,6 +1035,390 @@ describe('photos placed along a track on a new Post (D478)', () => {
     expect(onReport(next, 'own')?.placement).toBeUndefined();
     expect(onReport(next, 'off')).toMatchObject({ placeOnMap: true, placement: 'track' });
     expect(onReport(next, 'off')?.coord).not.toEqual(home);
+    // The file's own is still known, in a draft from before it was kept apart too.
+    expect(onReport(next, 'off')?.fileCoord).toEqual(home);
+    const again = placeAlongTracks(next, assignCandidates(next, { c: crystal }, { act: track }));
+    expect(again).toBe(next);
+  });
+
+  it('one by the shore has the spot a track gives it, unless its author put it on the map first (D478, D746)', () => {
+    const post = sheet();
+    const shore = { lat: 43.6302, lng: -72.13 };
+    const timed = { takenAtMs: T + 30_000, takenAtExact: true as const, coord: shore };
+    let next = addPostPhotos(
+      post,
+      [photo('pressed', timed), photo('kept off', timed), photo('nobody’s', timed)],
+      assignCandidates(post, { c: crystal }),
+    );
+    for (const id of ['pressed', 'kept off']) next = placePhotoOnLake(next, id, crystal);
+    next = unplacePhotoByHand(next, 'kept off');
+    const pressed = onReport(next, 'pressed');
+    expect(pressed).toMatchObject({ coord: shore, placeOnMap: true });
+    next = placeAlongTracks(next, assignCandidates(next, { c: crystal }, { act: track }));
+    const along = { lat: expect.closeTo(43.6452, 9), lng: -72.13 };
+    expect(onReport(next, 'pressed')).toBe(pressed);
+    expect(onReport(next, 'nobody’s')).toMatchObject({
+      coord: along,
+      fileCoord: shore,
+      placement: 'track',
+      placeOnMap: true,
+    });
+    // Off the map still, and that's where it goes back to.
+    expect(onReport(next, 'kept off')).toMatchObject({
+      coord: along,
+      placement: 'off',
+      placeOnMap: false,
+    });
+    next = placePhotoOnLake(next, 'kept off', crystal);
+    expect(onReport(next, 'kept off')).toMatchObject({ coord: along, placeOnMap: true });
+    // Another track, and then none: the one they pressed is where it was all along.
+    const other = track.map((f) => ({ ...f, lat: f.lat - 0.005 }));
+    next = placeAlongTracks(next, assignCandidates(next, { c: crystal }, { act: other }));
+    expect(onReport(next, 'nobody’s')?.coord?.lat).toBeCloseTo(43.6402, 9);
+    expect(onReport(next, 'pressed')).toBe(pressed);
+    next = updateReport(next, post.reports[0]?.id as string, ({ activityId: _gone, ...r }) => ({
+      ...r,
+      photos: r.photos.map(offTheTrack),
+    }));
+    next = placeAlongTracks(next, assignCandidates(next, { c: crystal }));
+    expect(onReport(next, 'pressed')).toEqual(pressed);
+    expect(onReport(next, 'nobody’s')).toMatchObject({ coord: shore, placeOnMap: false });
+  });
+
+  it('one sent to a launch and back has the track’s spot again, or its own once the track is gone', () => {
+    const post = sheet();
+    const known = (p: PostSheet, tracks = {}) => assignCandidates(p, { c: crystal }, tracks);
+    const on = post.reports[0]?.id as string;
+    const sent = sendPhotoToAccess(
+      addPostPhotos(
+        post,
+        [photo('far', { takenAtMs: T + 30_000, takenAtExact: true, coord: home })],
+        known(post, { act: track }),
+      ),
+      'far',
+      { kind: 'put_in', id: 'l' },
+    );
+    expect(sent.photos).toMatchObject([{ id: 'far', placeOnMap: false }]);
+    const back = (tracks?: object) =>
+      onReport(movePhotoToReport(sent, 'far', on, known(sent, tracks)), 'far');
+    expect(back({ act: track })).toMatchObject({ placement: 'track', placeOnMap: true });
+    expect(back()).toMatchObject({ coord: home, placeOnMap: false });
+    expect(back()).not.toHaveProperty('placement');
+  });
+
+  it('with the put-in hidden, a spot they placed and haven’t finished is still asked for (D746, D748)', () => {
+    const where = { sector: 'N' as const };
+    const began = sheet();
+    const id = began.reports[0]?.id as string;
+    const act = (p: PostSheet, ...actions: SheetAction[]) =>
+      updateReport(p, id, (r) => ({ ...r, sheet: actions.reduce(sheetReducer, r.sheet) }));
+    const known = (p: PostSheet) => assignCandidates(p, { c: crystal }, { act: track });
+    const typed = { mode: 'spot', method: 'told', value: '', min: '', max: '', pokes: '', where };
+    let p = act(
+      began,
+      { type: 'typeThickness', key: 'reading:1', typed } as SheetAction,
+      { type: 'setScalar', key: 'point', value: { lat: 43.63, lng: -72.13 } },
+      { type: 'setScalar', key: 'accessNote', value: 'By the bend.' },
+    );
+    p = addPostPhotos(
+      p,
+      [
+        photo('by the track', { takenAtMs: T + 30_000, takenAtExact: true }),
+        photo('own', { coord: water }),
+      ],
+      known(p),
+    );
+    expect(onReport(p, 'by the track')?.placement).toBe('track');
+    const steps: SheetAction[] = [
+      { type: 'setScalar', key: 'showPutIn', value: false },
+      { type: 'setScalar', key: 'parkingAreaId', value: 'lot' },
+      { type: 'setScalar', key: 'point', value: undefined },
+    ];
+    for (const step of steps) {
+      p = act(p, step);
+      p = placeAlongTracks(p, known(p));
+      const now = p.reports[0]?.sheet as ReportSheetState;
+      expect(placedUnsaid(now)).toBe('reading:1');
+      expect(now.typedThickness?.['reading:1']?.where).toEqual(where);
+      // So near both ends of the track it has no spot, and the one on the water is the server's to hold back.
+      expect(onReport(p, 'by the track')).toMatchObject({ placeOnMap: false });
+      expect(onReport(p, 'own')).toMatchObject({ coord: water, placeOnMap: true });
+    }
+    // Said, it's in the report, with its place.
+    p = act(p, {
+      type: 'select',
+      field: 'thickness',
+      key: 'reading:1',
+      value: { method: 'told', supportable: false, where },
+    } as SheetAction);
+    const said = p.reports[0]?.sheet as ReportSheetState;
+    expect(placedUnsaid(said)).toBeNull();
+    expect(toReportInput(said)).toMatchObject({
+      iceThickness: { readings: [{ supportable: false, where }] },
+      showPutIn: false,
+      gettingOnNote: null,
+    });
+  });
+
+  it('one with its own location is on the map at the one spot it has, or off it (D746)', () => {
+    const post = sheet();
+    const shore = { lat: 43.6302, lng: -72.13 }; // ~22 m out from the south shore: the author's press
+    let next = addPostPhotos(
+      post,
+      [
+        photo('own', { coord: water }),
+        photo('shore', { coord: shore }),
+        photo('far', { coord: home }),
+      ],
+      assignCandidates(post, { c: crystal }),
+    );
+    const on = (id: string, at?: { lat: number; lng: number }) =>
+      placePhotoOnLake(next, id, crystal, at);
+    expect(onReport(next, 'own')).toMatchObject({ coord: water, placeOnMap: true });
+    expect(onReport(next, 'shore')).toMatchObject({ coord: shore, placeOnMap: false });
+    // Another spot asked for changes nothing, on the map or off it.
+    expect(on('own', { lat: 43.641, lng: -72.14 })).toBe(next);
+    next = unplacePhotoByHand(next, 'own');
+    next = on('own', { lat: 43.641, lng: -72.14 });
+    next = on('shore');
+    expect(onReport(next, 'own')).toEqual(photo('own', { coord: water, placeOnMap: true }));
+    expect(onReport(next, 'shore')).toEqual(
+      photo('shore', { coord: shore, placeOnMap: true, pressedOn: 'c' }),
+    );
+    // With no time the track can say nothing of it, so it stays where it was pressed.
+    expect(placeAlongTracks(next, assignCandidates(next, { c: crystal }, { act: track }))).toBe(
+      next,
+    );
+    // Too far out, or no outline to tell by: nothing happens.
+    expect(on('far', water)).toBe(next);
+    expect(placePhotoOnLake(next, 'far', undefined, water)).toBe(next);
+    expect(placePhotoOnLake(next, 'nope', crystal, water)).toBe(next);
+  });
+
+  it('comes off the map when its Report’s lake is changed under it, and back with the lake (D746)', () => {
+    // As the phone changes a lake: only the id moves.
+    const other: Polygon = {
+      type: 'Polygon',
+      coordinates: [(crystal.coordinates[0] ?? []).map(([lng = 0, lat = 0]) => [lng - 1, lat])],
+    };
+    const post = sheet();
+    const first = assignCandidates(post, { c: crystal });
+    const on = addPostPhotos(post, [photo('own', asTaken(water))], first);
+    const lake = (p: PostSheet, polygon: Polygon) => {
+      const cands = assignCandidates(p, { c: crystal }).map((c) => ({ ...c, polygon }));
+      return placeAlongTracks(p, cands);
+    };
+    const gone = lake(on, other);
+    expect(onReport(gone, 'own')).toMatchObject({ coord: water, placeOnMap: false });
+    expect(onReport(lake(gone, crystal), 'own')).toEqual({ ...onReport(on, 'own') });
+  });
+
+  it('a track photo whose map was closed with nothing pressed is still the track’s (D746)', () => {
+    // Also as an older draft has it, with no word on whether the file had a location.
+    for (const read of [asTaken(undefined), {}]) {
+      const post = sheet();
+      const cands = assignCandidates(post, { c: crystal }, { act: track });
+      let next = addPostPhotos(
+        post,
+        [photo('g', { ...read, takenAtMs: T + 30_000, takenAtExact: true })],
+        cands,
+      );
+      const there = onReport(next, 'g')?.coord;
+      // The map opened on its spot, and *Done* was pressed without moving it.
+      expect(placePhotoOnLake(next, 'g', crystal, there)).toBe(next);
+      next = unplacePhotoByHand(next, 'g');
+      // So off the map it's still one to place by hand, on this lake and any other.
+      const off = onReport(next, 'g') as DraftPhoto;
+      expect(off.coord).toBeUndefined();
+      for (const lake of [crystal, undefined]) expect(spotRule(off, lake)).toBe('pick');
+      next = placePhotoOnLake(next, 'g', crystal, water);
+      expect(onReport(next, 'g')).toMatchObject({
+        coord: water,
+        placeOnMap: true,
+        spotPicked: true,
+      });
+    }
+  });
+
+  it('a press by the shore holds for its lake, there and back, until it’s taken off (D746)', () => {
+    const shore = { lat: 43.6302, lng: -72.13 };
+    const post = addLake(sheet(), { waterBodyId: 'm', bodyName: 'Mascoma' }, NOW, mint);
+    const [c, m] = post.reports.map((r) => r.id) as [string, string];
+    const cands = (p: PostSheet, known = true) => assignCandidates(p, known ? { c: crystal } : {});
+    let next: PostSheet = { ...post, photos: [photo('s', asTaken(shore))] };
+    next = movePhotoToReport(next, 's', c, cands(next));
+    expect(onReport(next, 's')?.placeOnMap).toBe(false);
+    next = placePhotoOnLake(next, 's', crystal);
+    next = movePhotoToReport(next, 's', m, cands(next));
+    expect(onReport(next, 's')).toMatchObject({ coord: shore, placeOnMap: false });
+    // Back before the outline is, and then it arrives.
+    next = movePhotoToReport(next, 's', c, cands(next, false));
+    expect(onReport(next, 's')?.placeOnMap).toBe(false);
+    next = placeAlongTracks(next, cands(next));
+    expect(onReport(next, 's')).toMatchObject({ coord: shore, placeOnMap: true });
+    expect(onReport(next, 's')).not.toHaveProperty('spotPicked');
+    next = unplacePhotoByHand(next, 's');
+    next = movePhotoToReport(next, 's', m, cands(next));
+    next = movePhotoToReport(next, 's', c, cands(next));
+    expect(onReport(next, 's')?.placeOnMap).toBe(false);
+  });
+
+  // ~1 km across the middle of Crystal, a fix every 20 m, so a hidden put-in trims part of it.
+  const long = Array.from({ length: 51 }, (_, i) => ({
+    lat: 43.64,
+    lng: -72.1415 + i * 0.00025,
+    timestamp: T + i * 10_000,
+  }));
+  const M = 1 / 111_195;
+  const lngs = fc.double({ min: -72.148, max: -72.122, noNaN: true });
+  const at = (min: number, max: number) =>
+    fc.record({ lat: fc.double({ min, max, noNaN: true }), lng: lngs });
+  const mascoma: Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [-72.2, 43.63],
+        [-72.1602, 43.63],
+        [-72.1602, 43.65],
+        [-72.2, 43.65],
+        [-72.2, 43.63],
+      ],
+    ],
+  };
+  const steps = fc.array(
+    fc.oneof(
+      // `done`: the map closed on the spot it opened with.
+      fc.record({
+        do: fc.constant('place' as const),
+        at: fc.option(at(43.62, 43.66), { nil: 'done' as const }),
+        known: fc.boolean(),
+      }),
+      fc.record({ do: fc.constant('off' as const) }),
+      fc.record({
+        do: fc.constantFrom('move' as const, 'arrive' as const),
+        to: fc.constantFrom(0, 1),
+        known: fc.boolean(),
+        track: fc.boolean(),
+      }),
+      fc.record({ do: fc.constant('launch' as const) }),
+      fc.record({ do: fc.constant('putIn' as const), show: fc.boolean() }),
+      fc.record({ do: fc.constant('untrack' as const) }),
+      fc.record({ do: fc.constant('otherLake' as const) }),
+    ),
+    { maxLength: 16 },
+  );
+
+  it('whatever anybody does, a photo is where its file says, where the track was, or where they picked (property, D746)', () => {
+    const outlines = { c: crystal, m: mascoma };
+    // None, on the water, either side of a shore inside the setback, and well out.
+    const taken = fc.option(
+      fc.oneof(at(43.631, 43.649), at(43.63 - 48 * M, 43.63 + 48 * M), at(43.5, 43.63 - 60 * M)),
+      { nil: undefined },
+    );
+    fc.assert(
+      fc.property(taken, fc.integer({ min: -60, max: 560 }), steps, (own, second, moves) => {
+        const ms = T + second * 1000;
+        let p = addLake(sheet(), { waterBodyId: 'm', bodyName: 'Mascoma' }, NOW, mint);
+        const ids = p.reports.map((r) => r.id) as [string, string];
+        const cands = (known: boolean, withTrack: boolean) =>
+          assignCandidates(p, known ? outlines : {}, withTrack ? { act: long } : {});
+        p = {
+          ...p,
+          photos: [photo('x', { ...asTaken(own), takenAtMs: ms, takenAtExact: true })],
+        };
+        p = movePhotoToReport(p, 'x', ids[0], cands(true, true));
+        const home = () => p.reports.find((r) => r.id === findPhoto(p, 'x')?.reportId);
+        const lake = () => home()?.sheet.waterBodyId as 'c' | 'm';
+        const along = trackPositionAt(ms, long) ?? undefined;
+        const same = (a?: { lat: number; lng: number }, b?: { lat: number; lng: number }) =>
+          a !== undefined && a.lat === b?.lat && a.lng === b.lng;
+        /** Where the author last picked, and the lake they last put it on by its shore. */
+        let picked: { lat: number; lng: number } | undefined;
+        let pressed: string | undefined;
+        for (const s of moves) {
+          const was = onReport(p, 'x') as DraftPhoto;
+          const swap = (next: DraftPhoto) =>
+            updateReport(p, home()?.id as string, (r) => ({ ...r, photos: [next] }));
+          if (s.do === 'place') {
+            const spot = s.at === 'done' ? was.coord : s.at;
+            p = placePhotoOnLake(p, 'x', s.known ? outlines[lake()] : undefined, spot);
+            const now = onReport(p, 'x') as DraftPhoto;
+            if (own === undefined && s.at !== 'done' && home()) picked = s.at;
+            if (own && !was.placeOnMap && now.placeOnMap)
+              pressed =
+                same(now.coord, own) && !onWater(own, outlines[lake()]) ? lake() : undefined;
+            if (s.at === 'done' && was.placement === 'track' && home() && !own)
+              expect(now).toBe(was);
+          } else if (s.do === 'off') {
+            p = unplacePhotoByHand(p, 'x');
+            if (was.placeOnMap) pressed = undefined;
+          } else if (s.do === 'move')
+            p = movePhotoToReport(p, 'x', ids[s.to] as string, cands(s.known, s.track));
+          else if (s.do === 'launch') p = sendPhotoToAccess(p, 'x', { kind: 'put_in', id: 'l' });
+          else if (s.do === 'arrive') p = placeAlongTracks(p, cands(s.known, s.track));
+          else if (s.do === 'otherLake') {
+            if (home()) p = swap(unplacedByTheApp(was));
+          } else
+            p = updateReport(p, ids[0], ({ activityId, ...r }) => ({
+              ...r,
+              ...(s.do === 'untrack' || activityId === undefined ? {} : { activityId }),
+              ...(s.do === 'untrack' ? { photos: r.photos.map(offTheTrack) } : {}),
+              sheet: {
+                ...r.sheet,
+                scalars: {
+                  ...r.sheet.scalars,
+                  ...(s.do === 'putIn' ? { showPutIn: s.show } : {}),
+                },
+              },
+            }));
+          const now = onReport(p, 'x') as DraftPhoto;
+          const here = outlines[lake()];
+          // The file's own word is never lost, or taken from anywhere else.
+          expect(now.fileCoord).toEqual(own ?? null);
+          expect(ownLocation(now)).toEqual(own);
+          expect(now.spotPicked === true).toBe(picked !== undefined && same(now.coord, picked));
+          if (own) expect(same(now.coord, own) || same(now.coord, along)).toBe(true);
+          if (!here) continue;
+          // Theirs once they've pressed it on: no track that comes, changes or goes moves it, on that lake.
+          if (
+            own &&
+            pressed === lake() &&
+            was?.placeOnMap &&
+            ['arrive', 'putIn', 'untrack'].includes(s.do)
+          )
+            expect(now).toMatchObject({ coord: own, placeOnMap: true });
+          if (now.placeOnMap) {
+            if (now.placement === 'track') {
+              expect(pressed).not.toBe(lake());
+              expect(same(now.coord, along)).toBe(true);
+              expect(own !== undefined && onWater(own, here)).toBe(false);
+            } else if (own) {
+              expect(same(now.coord, own)).toBe(true);
+              // By the shore it's only ever the author's press that puts it on, and keeps it on.
+              if (!onWater(own, here))
+                expect([byTheLake(own, here), pressed]).toEqual([true, lake()]);
+            } else expect(same(now.coord, picked)).toBe(true);
+          }
+          if (!own) expect(spotRule(now, here)).toBe('pick');
+          if (s.do !== 'arrive' || !s.known || !s.track || !own) continue;
+          // All of it here, and its one spot is the rule's: on the map there, or off it and knowing it.
+          const held = cands(true, true).find((c) => c.reportId === home()?.id)?.track ?? [];
+          const then = trackPositionAt(ms, held);
+          const byShore = pressed === lake() && byTheLake(own, here);
+          const track = !byShore && !onWater(own, here) && then !== null && onWater(then, here);
+          expect(now.coord).toEqual(track ? then : own);
+          if (now.placement === 'off') expect(now.placeOnMap).toBe(false);
+          else expect(now.placeOnMap).toBe(onWater(own, here) || track || byShore);
+          expect(spotRule(now, here)).toBe(track || byTheLake(own, here) ? 'own' : 'none');
+          // Off, and back on with no map: the same spot.
+          const back = putOnTheMap(takenOffTheMap(now), here);
+          expect(back.placeOnMap).toBe(track || byTheLake(own, here));
+          expect(back.coord).toEqual(now.coord);
+          expect(back.placement).toBe(track ? 'track' : back.placeOnMap ? undefined : 'off');
+        }
+      }),
+      { numRuns: 1000 },
+    );
   });
 
   it('places photos added before the track once the track arrives — and only by the track', () => {
@@ -1065,7 +1457,7 @@ describe('photos placed along a track on a new Post (D478)', () => {
       ],
       assignCandidates(post, { c: crystal }),
     );
-    let next = placePhotoByHand(added, 'hand', water);
+    let next = placePhotoOnLake(added, 'hand', crystal, water);
     expect(onReport(next, 'hand')).toMatchObject({
       coord: water,
       placeOnMap: true,
@@ -1090,7 +1482,7 @@ describe('photos placed along a track on a new Post (D478)', () => {
     );
     expect(onReport(next, 'g')?.placement).toBe('track');
     // Moved by hand: the click is its place, and it is the author's from here on.
-    next = placePhotoByHand(next, 'g', water);
+    next = placePhotoOnLake(next, 'g', crystal, water);
     expect(onReport(next, 'g')).toMatchObject({
       coord: water,
       placeOnMap: true,
@@ -1139,8 +1531,8 @@ describe('photos placed along a track on a new Post (D478)', () => {
       assignCandidates(post, { c: crystal }),
     );
     expect(post.reports[0]?.photos).toHaveLength(2);
-    post = placePhotoByHand(post, 'h', water);
-    post = placePhotoByHand(post, 'far', water);
+    post = placePhotoOnLake(post, 'h', crystal, water);
+    post = placePhotoOnLake(post, 'far', crystal, water);
     // Moved to Mascoma before its outline loaded: held, unplaced, its coordinate never sent.
     const noOutline = assignCandidates(post, { c: crystal });
     let moved = movePhotoToReport(post, 'h', m, noOutline);
@@ -1364,7 +1756,7 @@ describe('the lake’s zone and the hidden put-in (D478, founder 2026-12-19)', (
       ],
       cands(post),
     );
-    p = placePhotoByHand(p, 'hand', { lat: 43.64, lng: -72.1447 });
+    p = placePhotoOnLake(p, 'hand', crystal, { lat: 43.64, lng: -72.1447 });
     expect(at(p, 'early')?.placement).toBe('track');
     // Hidden: the photo on the trimmed stretch comes off, free; the middle one and the pin stay.
     p = setPutIn(p, false);
@@ -1927,13 +2319,13 @@ describe('what was found getting on, in an edit (D538)', () => {
     const post = opened({ conditions: ['icy_lot', 'plank_needed'], note: 'By the ramp' });
     expect(
       editedAccess(change(post, { type: 'deselect', field: 'accessConditions', key: 'icy_lot' })),
-    ).toEqual({ conditions: ['plank_needed'], note: 'By the ramp' });
+    ).toEqual({ conditions: ['plank_needed'], note: 'By the ramp', noteAbout: 'place' });
     expect(
       editedAccess(change(post, { type: 'setScalar', key: 'accessNote', value: ' ' })),
     ).toEqual({ conditions: ['icy_lot', 'plank_needed'] });
     expect(
       editedAccess(change(post, { type: 'setScalar', key: 'putInId', value: 'pi-2' })),
-    ).toEqual({ conditions: ['icy_lot', 'plank_needed'], note: 'By the ramp' });
+    ).toEqual({ conditions: ['icy_lot', 'plank_needed'], note: 'By the ramp', noteAbout: 'place' });
     // Nowhere to say it of: there is nothing left to keep.
     expect(
       editedAccess(
@@ -1960,6 +2352,7 @@ describe('what was found getting on, in an edit (D538)', () => {
     expect(editedAccess(change(post, say('Park on the road.')))).toEqual({
       conditions: ['other_condition'],
       note: 'Park on the road.',
+      noteAbout: 'place',
     });
     expect(editedAccess(change(post, say('')))).toEqual({ conditions: [] });
     // A condition picked beside it takes the line over.
@@ -1972,7 +2365,7 @@ describe('what was found getting on, in an edit (D538)', () => {
           value: 'walk_in',
         }),
       ),
-    ).toEqual({ conditions: ['walk_in'], note: 'Park on the left.' });
+    ).toEqual({ conditions: ['walk_in'], note: 'Park on the left.', noteAbout: 'place' });
   });
 
   it('is left as it was filed once the report names no launch or lot: the phone moved it', () => {

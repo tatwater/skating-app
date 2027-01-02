@@ -1,5 +1,6 @@
 import { api } from '@skating/convex/api';
 import {
+  type DraftPhoto,
   dropPhoto,
   limitRefusal,
   openPostSheet,
@@ -26,10 +27,12 @@ import {
 import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
+import type { Polygon } from 'geojson';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toastManager } from '@/components/kit/toast';
 import { forgetAccountScoped } from '@/lib/accountScoped';
+import { recordBodyOutline, resetBodyOutlinesForTests } from '@/lib/bodyOutlines';
 import { endGpxRunsFor, gpxDrafts, resetGpxRunsForTests } from '@/lib/gpxRuns';
 import * as sheetStore from '@/lib/sheetStore';
 import {
@@ -59,6 +62,7 @@ const h = vi.hoisted(() => ({
   convexQuery: vi.fn(),
   toast: vi.fn(),
   body: null as unknown,
+  bodyAsked: vi.fn(),
   captured: vi.fn(),
   doubleClickZoom: { enable: vi.fn(), disable: vi.fn() },
   resized: new Set<() => void>(),
@@ -97,7 +101,12 @@ vi.mock('../actions/HazardFlow', () => ({
     return <p>hazard questions</p>;
   },
 }));
-vi.mock('./useSheetBody', () => ({ useSheetBody: () => h.body }));
+vi.mock('./useSheetBody', () => ({
+  useSheetBody: (id: string | undefined) => {
+    h.bodyAsked(id);
+    return h.body;
+  },
+}));
 vi.mock('./InstrumentMap', async () => {
   const { useEffect } = await import('react');
   return {
@@ -139,7 +148,12 @@ vi.mock('./InstrumentMap', async () => {
 import { BOARD_NOON } from '@/test/boardNow';
 import { HazardSheetHost } from '../actions/HazardSheetHost';
 import { AnotherReport, addAnotherVisit, addDifferentLake } from './AnotherReport';
-import { ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
+import {
+  type ConsoleMode,
+  ConsoleModeProvider,
+  useConsoleMode,
+  useMapQuestion,
+} from './ConsoleMode';
 import { GooglePhotosSlot, missedWords } from './GooglePhotos';
 import {
   GPX_READ_MS,
@@ -1809,6 +1823,7 @@ describe('From your devices takes a file dropped anywhere on it', () => {
 // ── 5.19 / 5.20: the tile menu ────────────────────────────────────────────────────────────────
 
 describe('PhotoTileMenu', () => {
+  afterEach(resetBodyOutlinesForTests);
   function twoLakesWithPhoto(): PostSheet {
     const post = lakeSheet();
     const second = addDifferentLake(post, NOW, mint).post;
@@ -1844,10 +1859,18 @@ describe('PhotoTileMenu', () => {
     return null;
   }
 
+  /** A question left open in another section, which the map beside the sheet is answering. */
+  const ASKED: ConsoleMode = { kind: 'putIn', onPickPin: () => {}, onPickShore: () => {} };
+  function OpenQuestion() {
+    useMapQuestion(ASKED);
+    return null;
+  }
+
   function mount(
     post: PostSheet,
     onMode: (kind: string | null) => void = () => {},
     instrument = true,
+    asked = false,
   ) {
     setSheet(post);
     const photo = post.reports[0]?.photos[0] as never;
@@ -1860,6 +1883,7 @@ describe('PhotoTileMenu', () => {
             trigger={<span>1</span>}
           />
           <ModeProbe onMode={onMode} />
+          {asked ? <OpenQuestion /> : null}
         </SheetContainerProvider>
       </ConsoleModeProvider>,
     );
@@ -1950,7 +1974,10 @@ describe('PhotoTileMenu', () => {
   it('moves a photo the track placed by hand, and it is the author’s from then on', async () => {
     mount(trackPlaced());
     await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Place it on the lake' }));
+    // It has a spot, so it's moved from it.
+    const item = await screen.findByRole('menuitem', { name: 'Move it on the map' });
+    expect(screen.queryByRole('menuitem', { name: 'Place it on the lake' })).toBeNull();
+    await userEvent.click(item);
     const mode = lastMode;
     if (mode?.kind !== 'place') throw new Error('expected the place mode');
     act(() => mode.onPlace({ lat: 43.61, lng: -72.16 }));
@@ -1961,6 +1988,36 @@ describe('PhotoTileMenu', () => {
       placeOnMap: true,
       placement: 'hand',
     });
+  });
+
+  it.each([
+    ['placed', () => twoLakesWithPhoto(), 'Place it on the lake'],
+    ['moved', () => trackPlaced(), 'Move it on the map'],
+  ])(
+    'beside an open question, a photo is %s and the map goes back to the question (D749)',
+    async (_, post, name) => {
+      mount(post(), undefined, true, true);
+      expect(lastMode).toBe(ASKED);
+      await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name }));
+      const mode = lastMode as ConsoleMode | null;
+      if (mode?.kind !== 'place') throw new Error('expected the place mode');
+      act(() => mode.onPlace({ lat: 43.61, lng: -72.16 }));
+      expect(lastMode).toBe(ASKED);
+      let sheet: PostSheet | null = null;
+      render(<SheetProbe onSheet={(p) => (sheet = p)} />);
+      expect((sheet as PostSheet | null)?.reports[0]?.photos[0]).toMatchObject({
+        coord: { lat: 43.61, lng: -72.16 },
+        placeOnMap: true,
+      });
+    },
+  );
+
+  it('beside an open question, taking a photo off leaves the map with the question', async () => {
+    mount(trackPlaced(), undefined, true, true);
+    await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Take it off the map' }));
+    expect(lastMode).toBe(ASKED);
   });
 
   it('takes a placed photo off the map, keeping it on the report', async () => {
@@ -1979,6 +2036,100 @@ describe('PhotoTileMenu', () => {
     await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
     await screen.findByRole('menuitem', { name: 'Leave it out' });
     expect(screen.queryByRole('menuitem', { name: 'Take it off the map' })).toBeNull();
+  });
+
+  /** The menu's photo, saying it was taken at `coord`, off the map or on it. */
+  function takenAt(
+    coord: { lat: number; lng: number },
+    placeOnMap = false,
+    more: Partial<DraftPhoto> = {},
+  ): PostSheet {
+    const post = twoLakesWithPhoto();
+    return {
+      ...post,
+      reports: post.reports.map((r) => ({
+        ...r,
+        photos: r.photos.map((p) => ({ ...p, coord, placeOnMap, ...more })),
+      })),
+    };
+  }
+  const lakeId = () => lakeSheet().reports[0]?.sheet.waterBodyId as string;
+  /** What the menu offers of a photo's place, and whether it can be pressed. */
+  const offered = () =>
+    screen
+      .getAllByRole('menuitem')
+      .filter((i) => /\bmap$|on the lake$|from the lake$/.test(i.textContent ?? ''))
+      .map((i) => [i.textContent, i.getAttribute('aria-disabled') !== 'true']);
+  const square: Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [-72.18, 43.63],
+        [-72.13, 43.63],
+        [-72.13, 43.67],
+        [-72.18, 43.67],
+        [-72.18, 43.63],
+      ],
+    ],
+  };
+
+  it('puts a photo that says where it was taken back there, with no map to pick on', async () => {
+    for (const coord of [
+      { lat: 43.65, lng: -72.15 },
+      { lat: 43.6298, lng: -72.15 }, // ~22 m up the bank
+    ]) {
+      recordBodyOutline(lakeId(), square);
+      const modes: (string | null)[] = [];
+      const { unmount } = mount(takenAt(coord), (k) => modes.push(k));
+      await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+      await screen.findByText('This photo is from');
+      expect(offered()).toEqual([['Put it on the map', true]]);
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Put it on the map' }));
+      expect(getSheet()?.reports[0]?.photos[0]).toMatchObject({ coord, placeOnMap: true });
+      expect(modes.every((m) => m === null)).toBe(true);
+      unmount();
+    }
+  });
+
+  it('offers only the way off for one that’s on the map where it was taken', async () => {
+    recordBodyOutline(lakeId(), square);
+    mount(takenAt({ lat: 43.65, lng: -72.15 }, true));
+    await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+    await screen.findByText('This photo is from');
+    expect(offered()).toEqual([['Take it off the map', true]]);
+  });
+
+  it('takes one the track placed off the map, and puts it back where the track was, with no map (D746)', async () => {
+    recordBodyOutline(lakeId(), square);
+    const along = { lat: 43.65, lng: -72.15 };
+    const fileCoord = { lat: 43.5, lng: -72.15 }; // too far to go on the map by its own word
+    const modes: (string | null)[] = [];
+    const press = async (post: PostSheet, name: string): Promise<PostSheet> => {
+      const { unmount } = mount(post, (k) => modes.push(k));
+      await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+      await screen.findByText('This photo is from');
+      expect(offered()).toEqual([[name, true]]);
+      await userEvent.click(screen.getByRole('menuitem', { name }));
+      unmount();
+      return getSheet() as PostSheet;
+    };
+    const on = takenAt(along, true, { fileCoord, placement: 'track' });
+    const off = await press(on, 'Take it off the map');
+    expect(off.reports[0]?.photos[0]).toMatchObject({ placeOnMap: false, placement: 'off' });
+    const back = await press(off, 'Put it on the map');
+    expect(back.reports[0]?.photos[0]).toEqual(on.reports[0]?.photos[0]);
+    expect(modes.every((m) => m === null)).toBe(true);
+  });
+
+  it('says so of one taken too far from the lake, and offers nothing until the lake is here', async () => {
+    mount(takenAt({ lat: 43.5, lng: -72.15 }));
+    await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+    await screen.findByText('This photo is from');
+    expect(offered()).toEqual([['Put it on the map', false]]);
+    // Its tab may never have been opened, so the menu asks for the lake itself.
+    expect(h.bodyAsked).toHaveBeenLastCalledWith(lakeId());
+    act(() => recordBodyOutline(lakeId(), square));
+    expect(offered()).toEqual([['Taken too far from the lake', false]]);
   });
 
   it('leaves it out', async () => {

@@ -31,6 +31,7 @@
 
 import {
   type AccessAlertTarget,
+  type AccessNoteAbout,
   type AccessReportReason,
   accessConditionTarget,
   isAccessReportChoice,
@@ -48,9 +49,11 @@ import {
 } from './report';
 import { buildReportInput, formCreateRefusal, type ReportFormState } from './reportForm';
 import {
+  filedLineAbout,
   type ReportSheetState,
   reviveSheetState,
   selectedValues,
+  settleLine,
   toReportInput,
 } from './reportSheet';
 import {
@@ -80,8 +83,17 @@ export interface DraftPhoto {
   id: string;
   fullUri: string;
   thumbUri: string;
-  /** EXIF GPS if the original carried it — only ever *sent* on the `placeOnMap` opt-in (D42). */
+  /**
+   * Its spot on the map, or the one it would go back to: where its file says, the track's point, or the
+   * spot the author picked. Only ever *sent* on the `placeOnMap` opt-in (D42).
+   */
   coord?: LatLng;
+  /**
+   * Where the photo's own file says it was taken, `null` when it doesn't say (`asTaken`, D746). Written as
+   * the photo is read and nobody's to change, so a spot the track gave is never taken for it. Absent in a
+   * draft saved before this: `ownLocation` tells then from how it was placed. Never sent.
+   */
+  fileCoord?: LatLng | null;
   placeOnMap: boolean;
   /**
    * Its `coord` was looked up, and no lake we list is there: a car park, or water we don't have. So it
@@ -125,6 +137,19 @@ export interface DraftPhoto {
    * the photo's own location, or nothing yet.
    */
   placement?: 'track' | 'hand' | 'off';
+  /**
+   * The author picked this photo's spot on the lake's map (D746), so a hidden launch never takes it from
+   * other readers. It stays while the photo is off the map: `coord` is still their spot, not the file's.
+   * Absent on a `hand` one from a draft saved before this existed, which may be where its file says: it
+   * counts as the app's.
+   */
+  spotPicked?: true;
+  /**
+   * The lake whose map the author put this photo on at its own spot, one too near the shore for the app to
+   * do it (D746). The press holds for that lake, so the photo is on its map again when it's back from
+   * another, and no track moves it. Gone once they take it off. Never sent.
+   */
+  pressedOn?: string;
   /**
    * The app, not the author, left this photo off the map (D478): its rule found no place for it on
    * the lake it landed on, a lake change took its pin away, or the hidden put-in's rule took back a
@@ -549,7 +574,8 @@ export function reportDraftEndTime(r: ReportDraft): number {
  * chosen; everything else goes to the put-in; with only one target chosen, everything goes there.
  * With neither, nothing files: a condition needs a thing to be a condition of.
  *
- * The line goes with every chip. Written with no chip picked it files alone, as `other_condition` (D620).
+ * The line goes with every chip. Written with no chip picked it files alone, as `other_condition` (D620). One
+ * about a spot they placed by hand isn't this one while the launch is hidden (`settleLine`).
  */
 export interface AccessConditionFiling {
   targetType: AccessAlertTarget;
@@ -557,13 +583,17 @@ export interface AccessConditionFiling {
   parkingAreaId?: string;
   reason: AccessReportReason;
   note?: string;
+  /** What the note is about, for the server to keep one about a spot with that spot (D746). */
+  noteAbout?: AccessNoteAbout;
   /** When the skater saw it — the Report's end time, so a flush days later does not read as fresh. */
   observedAt?: number;
 }
 
-export function accessConditionFilings(sheet: ReportSheetState): AccessConditionFiling[] {
+export function accessConditionFilings(written: ReportSheetState): AccessConditionFiling[] {
+  const sheet = settleLine(written);
   const { putInId, parkingAreaId } = sheet.scalars;
   const note = sheet.scalars.accessNote?.trim() || undefined;
+  const noteAbout = filedLineAbout(sheet);
   // As the report is dated (`toReportInput`): one about an accident may have no time but that one.
   const seenAt = selectedValues(sheet, 'endTime')[0]?.ms ?? sheet.scalars.accident?.at;
   const picked = selectedValues(sheet, 'accessConditions').filter(isAccessReportChoice);
@@ -580,6 +610,7 @@ export function accessConditionFilings(sheet: ReportSheetState): AccessCondition
         ...target,
         reason,
         ...(note !== undefined ? { note } : {}),
+        ...(noteAbout !== undefined ? { noteAbout } : {}),
         ...(seenAt !== undefined ? { observedAt: seenAt } : {}),
       },
     ];
@@ -904,6 +935,8 @@ export interface PostFlushEffects {
     thumbStorageId: string;
     placeOnMap: boolean;
     coord?: LatLng;
+    /** The author picked the spot on the map (D746); absent, nobody did. */
+    placedByHand?: true;
   }): Promise<string>;
   /**
    * Resolve a local track-draft id to its server `gpsActivities` id (Phase 08), flushing the track
@@ -1323,6 +1356,7 @@ export async function flushPost(
               thumbStorageId,
               placeOnMap: rowPlacement.placeOnMap,
               coord: rowPlacement.coord,
+              ...(rowPlacement.placedByHand ? { placedByHand: true as const } : {}),
             });
             p = { ...p, photoId, rowPlacement };
             r = { ...r, photos: replacePhoto(r.photos, p) };

@@ -183,3 +183,34 @@ describe('the answers about thin ice', () => {
     expect(sent('reports:update')).not.toHaveProperty('thinIceContext');
   });
 });
+
+describe('a photo’s spot and who put it there (D746)', () => {
+  it('goes from the phone’s queue: the person’s own pin says so, the app’s doesn’t', async () => {
+    const coord = { lat: 44, lng: -72 };
+    const photo = (id: string) => ({ id, fullUri: `${id}:full`, thumbUri: `${id}:thumb` });
+    const post = await thinSheet();
+    phone.offline = true;
+    await postSheet(
+      updateReport(post, post.reports[0]?.id ?? '', (r) => ({
+        ...r,
+        photos: [
+          {
+            ...photo('mine'),
+            coord,
+            placeOnMap: true,
+            placement: 'hand' as const,
+            spotPicked: true as const,
+          },
+          { ...photo('app'), coord, placeOnMap: true },
+        ],
+      })),
+      NOW,
+    );
+    phone.offline = false;
+    await flushDrafts();
+    const [mine, app] = phone.calls.filter((c) => c.name === 'photos:create').map((c) => c.args);
+    expect(mine).toMatchObject({ coord, placeOnMap: true, placedByHand: true });
+    expect(app).toMatchObject({ coord, placeOnMap: true });
+    expect(app).not.toHaveProperty('placedByHand');
+  });
+});
