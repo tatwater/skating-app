@@ -1,8 +1,8 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
-  ACCESS_KEPT_BACK,
   ACCESS_KEPT_BACK_STAFF,
+  ACCESS_KEPT_BACK_WITH_LINE,
   ACCIDENT_COMMENT_NOTE,
   CONFLICTING_LABEL,
   CONFLICTING_WHY,
@@ -469,7 +469,7 @@ export function ReportDetail({
           <Paragraph color="foreground">{report.gettingOnNote}</Paragraph>
           {report.showPutIn === false ? (
             <Text color="foregroundMuted" fontSize={12}>
-              {isOwn ? ACCESS_KEPT_BACK : ACCESS_KEPT_BACK_STAFF}
+              {isOwn ? ACCESS_KEPT_BACK_WITH_LINE : ACCESS_KEPT_BACK_STAFF}
             </Text>
           ) : null}
         </Section>

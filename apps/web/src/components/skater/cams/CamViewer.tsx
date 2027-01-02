@@ -22,6 +22,7 @@ import {
   pictureWhen,
   whereWords,
 } from './camWords';
+import { SuggestCamButton } from './suggest/SuggestCamButton';
 import type { LakeCamView } from './useLakeCams';
 import { useLiveStart } from './useLiveStart';
 
@@ -32,6 +33,8 @@ import { useLiveStart } from './useLiveStart';
 
 /** *Something's wrong?*, and the owner's own ask, which it leads to. */
 export type CamAskKind = 'wrong' | 'mine';
+/** What may be open over the cameras: a question about one, or the way to send in another. */
+export type CamsAsk = CamAskKind | 'suggest';
 
 /** The `data-panel-trigger` of the button that asked: where the forms put the focus back. */
 export const camAskKey = (cameraId: string) => `cam:${cameraId}`;
@@ -125,6 +128,8 @@ export interface CamViewerProps {
   /** Full screen: held by the page, since a phone turned on its side draws all of this afresh. */
   large?: boolean;
   onLarge: (large: boolean) => void;
+  /** Opens the form for a camera we don't have. Absent for somebody who can't send one. */
+  onSuggest?: (() => void) | undefined;
   onClose: () => void;
 }
 
@@ -137,6 +142,7 @@ export function CamViewer({
   onAsk,
   large = false,
   onLarge,
+  onSuggest,
   onClose,
 }: CamViewerProps) {
   const { shows } = cam;
@@ -250,7 +256,7 @@ export function CamViewer({
           )}
         </div>
 
-        <div className="flex min-h-13.5 shrink-0 flex-wrap items-center gap-x-(--space-5) gap-y-(--space-2) border-0 border-t border-solid border-line px-(--space-4) py-(--space-2_5) max-md:px-(--space-5)">
+        <div className="flex min-h-13.5 shrink-0 flex-wrap items-center justify-between gap-x-(--space-5) gap-y-(--space-2) border-0 border-t border-solid border-line px-(--space-4) py-(--space-2_5) max-md:px-(--space-5)">
           <Button
             variant="bare"
             size="sm"
@@ -262,6 +268,7 @@ export function CamViewer({
             <FontAwesomeIcon icon={faFlag} aria-hidden="true" />
             Something’s wrong
           </Button>
+          {onSuggest !== undefined && <SuggestCamButton another onOpen={onSuggest} />}
         </div>
       </CamsBody>
 

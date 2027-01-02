@@ -56,6 +56,7 @@ import {
   isMinor,
   noonOf,
   noteIsOfSpot,
+  ONE_LOT,
   type PartOfDay,
   partOfDay,
   RETRACT_REFUSALS,
@@ -81,6 +82,7 @@ import {
   requireCapability,
   requireContributor,
 } from './lib/auth';
+import { resolveSurvivor } from './lib/bodies';
 import { recordVerdict, standingVerdictsOn } from './lib/contentVerdicts';
 import {
   ACCESS_ALERT_KINDS,
@@ -93,7 +95,7 @@ import { lakeClock } from './lib/lakeTimeZone';
 import { lotServesBody } from './lib/lots';
 import { enqueueModeratorDecision } from './lib/notificationQueue';
 import { ownContentRefusal } from './lib/ownContent';
-import { type LaunchLandmarks, launchNameOf } from './lib/putInNames';
+import { type LaunchNamesRead, launchNameOf, launchNamesRead, namesOfLake } from './lib/putInNames';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
 import {
   accessNoteOf,
@@ -1075,8 +1077,14 @@ export async function loadLiveAlertsForBody(
   const live = [...byId.values()]
     .flatMap(lessLineTakenBack)
     .filter((r) => accessAlertIsLive(r, now))
+    // What one report found was all seen at one moment, so those go by when each was filed. Left as they
+    // were read, they went by their expiry, which an answer moves: the one pressed jumped to the top (D757).
     .sort((a, b) =>
-      a.status === b.status ? b.createdAt - a.createdAt : a.status === 'official' ? -1 : 1,
+      a.status !== b.status
+        ? a.status === 'official'
+          ? -1
+          : 1
+        : b.createdAt - a.createdAt || a._creationTime - b._creationTime,
     );
   return viewsOf(ctx, live, waterBodyId);
 }
@@ -1100,7 +1108,8 @@ export interface ReportAccessView {
   /** The launch they got on at, by name. */
   gotOnAt?: { name: string | null };
   /** The lot they parked at, where `places` doesn't name it. Only that they parked there: they said
-   *  nothing of what it was like. `null` for one with no name, which is told by where it is. */
+   *  nothing of what it was like. By the name its lake's page has for it; `null` for one with no name that the
+   *  lake no longer lists. */
   parkedAt?: { id: Id<'parkingAreas'>; name: string | null };
   /** They keep all of this to themselves, so whoever is reading it is them or staff. */
   hidden?: true;
@@ -1131,16 +1140,24 @@ export const forReport = query({
         : await ctx.db.get(report.parkingAreaId);
     const parked = lot?.status === 'visible';
     const launch = report.putInId === undefined ? null : await ctx.db.get(report.putInId);
-    const gotOn = launch?.status === 'visible';
+    const names = launchNamesRead();
+    const gotOn =
+      launch?.status === 'visible' &&
+      !(await (await namesOfLake(ctx, launch.waterBodyId, names)).hides(launch.coord));
     // What they wrote of a spot they placed by hand, which no alert holds (D742).
     const line = report.gettingOnNote?.trim();
     if (alerts.length === 0 && !parked && !gotOn && !line) return null;
-    const landmarks: LaunchLandmarks = new Map();
+    // A lot by the name its lake's page has for it. One the lake no longer lists goes by its own.
+    const lake = (await resolveSurvivor(ctx, report.waterBodyId))?._id;
+    const lots =
+      lake !== undefined && (parked || alerts.some((alert) => alert.parkingAreaId !== undefined))
+        ? await (await namesOfLake(ctx, lake, names)).lotNames()
+        : new Map<string, string>();
     const places = new Map<string, { name: string; reasons: string[] }>();
     for (const alert of alerts) {
       const id = alert.parkingAreaId ?? alert.putInId ?? '';
       const place = places.get(id) ?? {
-        name: await alertPlaceName(ctx, alert, landmarks),
+        name: await alertPlaceName(ctx, alert, names, lots),
         reasons: [],
       };
       if (!place.reasons.includes(alert.reason)) place.reasons.push(alert.reason);
@@ -1151,8 +1168,10 @@ export const forReport = query({
       notes: [
         ...new Set([...alerts.flatMap((alert) => alert.note ?? []), ...(line ? [line] : [])]),
       ],
-      ...(gotOn ? { gotOnAt: { name: (await launchName(ctx, launch, landmarks)) ?? null } } : {}),
-      ...(parked ? { parkedAt: { id: lot._id, name: lot.name?.trim() || null } } : {}),
+      ...(gotOn ? { gotOnAt: { name: (await launchName(ctx, launch, names)) ?? null } } : {}),
+      ...(parked
+        ? { parkedAt: { id: lot._id, name: lots.get(lot._id) ?? (lot.name?.trim() || null) } }
+        : {}),
       ...(report.showPutIn === false ? { hidden: true as const } : {}),
     };
   },
@@ -1232,25 +1251,27 @@ export const mayTakeBack = query({
 async function alertPlaceName(
   ctx: QueryCtx,
   alert: Doc<'accessAlerts'>,
-  landmarks: LaunchLandmarks,
+  names: LaunchNamesRead,
+  lots: ReadonlyMap<string, string>,
 ): Promise<string> {
   if (alert.parkingAreaId !== undefined) {
     const lot = await ctx.db.get(alert.parkingAreaId);
-    return (lot?.status === 'visible' && lot.name?.trim()) || 'The parking lot';
+    const called = lot?.status === 'visible' ? (lots.get(lot._id) ?? lot.name?.trim()) : undefined;
+    return !called || called === ONE_LOT ? 'The parking lot' : called;
   }
   const putIn = alert.putInId === undefined ? null : await ctx.db.get(alert.putInId);
   if (putIn?.status !== 'visible') return 'The launch';
-  return (await launchName(ctx, putIn, landmarks)) ?? 'The launch';
+  return (await launchName(ctx, putIn, names)) ?? 'The launch';
 }
 
 /** What a launch is called: its own name, or where on its lake it is. */
 async function launchName(
   ctx: QueryCtx,
   putIn: Doc<'putIns'>,
-  landmarks: LaunchLandmarks,
+  names: LaunchNamesRead,
 ): Promise<string | undefined> {
   const body = await ctx.db.get(putIn.waterBodyId);
-  return launchNameOf(ctx, putIn, body?.interiorPoint, landmarks);
+  return launchNameOf(ctx, putIn, body?.interiorPoint, names);
 }
 
 /**

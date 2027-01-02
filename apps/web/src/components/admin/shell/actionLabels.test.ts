@@ -30,7 +30,7 @@ describe('actionLabel', () => {
     expect(actionLabel('overturn_verdict', 'report')).toBe('Overturned the verdict on a report');
     // Quoting the skater's button: a bare "open" would read as the alert reopened.
     expect(actionLabel('author_resolve_access_alert', 'accessAlert')).toBe(
-      'The reporter said “It’s open” on a pinned access alert',
+      'The reporter said a pinned access alert has cleared',
     );
   });
 

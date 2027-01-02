@@ -216,6 +216,10 @@ export const GETTING_ON_NOTE_KEPT_BACK =
 export const ACCESS_KEPT_BACK =
   'Other skaters aren’t shown where you got on or parked. You kept it off this report.';
 
+/** The same once they've written a line about it, which is kept off with the rest. */
+export const ACCESS_KEPT_BACK_WITH_LINE =
+  'Other skaters aren’t shown where you got on or parked, or what you wrote about it. You kept it all off this report.';
+
 /** And staff, who still see it. */
 export const ACCESS_KEPT_BACK_STAFF = 'The skater keeps this off their report. Only staff see it.';
 
@@ -335,14 +339,47 @@ export function accessFindingClass(reason: string): AccessFindingClass {
     : 'blocked';
 }
 
+/** The two answers a finding offers the next skater, as its buttons read. */
+export interface AccessAnswers {
+  holds: string;
+  over: string;
+}
+
+const STILL_BLOCKED: AccessAnswers = { holds: 'Still blocked', over: 'It’s open' };
+const STILL_TRUE: AccessAnswers = { holds: 'Still true', over: 'Not any more' };
+
 /**
- * The two answers a finding offers the next skater, for web and phone alike: that it holds, and that
- * it doesn't any more. The verdicts underneath are the same two whatever the finding.
+ * Every finding's two answers (D609, amended by D757). Apart from its class, because three that are
+ * warnings don't *shut* anything: mud, an unplowed lot and a full one read oddly as "Still blocked" and
+ * "It's open". Only the words are apart; what each does to a launch, and what a press does, is as it was. A
+ * `Record`, so a new reason doesn't compile until it's given its words as well as its class.
  */
-export function accessAlertAnswers(reason: string): { holds: string; over: string } {
-  return accessFindingClass(reason) === 'blocked'
-    ? { holds: 'Still blocked', over: 'It’s open' }
-    : { holds: 'Still true', over: 'Not any more' };
+const ACCESS_ANSWERS: Record<AccessReason, AccessAnswers> = {
+  road_closed: STILL_BLOCKED,
+  gate_locked: STILL_BLOCKED,
+  private_no_access: STILL_BLOCKED,
+  other: STILL_BLOCKED,
+  snowed_in: STILL_BLOCKED,
+  not_plowed: STILL_TRUE,
+  lot_full: STILL_TRUE,
+  mud_at_launch: STILL_TRUE,
+  icy_lot: STILL_TRUE,
+  plank_needed: STILL_TRUE,
+  walk_in: STILL_TRUE,
+  plowed_trail: STILL_TRUE,
+  lot_plowed: STILL_TRUE,
+  other_condition: STILL_TRUE,
+};
+
+/**
+ * The two answers a finding offers, for web and phone alike: that it holds, and that it doesn't any
+ * more. The verdicts underneath are the same two whatever the finding. One this version doesn't know is a
+ * problem until it says otherwise, as its class is.
+ */
+export function accessAlertAnswers(reason: string): AccessAnswers {
+  return Object.hasOwn(ACCESS_ANSWERS, reason)
+    ? ACCESS_ANSWERS[reason as AccessReason]
+    : STILL_BLOCKED;
 }
 
 /**

@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 import type { LakeOutline } from './CamDrawing';
 import { CAM_ROW, CamRow } from './CamRow';
 import { CamsBody, CamsHead } from './CamViewer';
+import { SuggestCamButton } from './suggest/SuggestCamButton';
 import type { LakeCamView } from './useLakeCams';
 
 export interface CamListProps {
@@ -16,6 +17,8 @@ export interface CamListProps {
   linkTo: (cam: LakeCamView) => React.ComponentProps<'a'>;
   /** Given for one spot's: how many the lake has, and the way to them. */
   all?: { total: number; onAll: () => void };
+  /** Opens the form for a camera we don't have. Absent for somebody who can't send one. */
+  onSuggest?: (() => void) | undefined;
   onClose: () => void;
 }
 
@@ -28,6 +31,7 @@ export function CamList({
   phone = false,
   linkTo,
   all,
+  onSuggest,
   onClose,
 }: CamListProps) {
   return (
@@ -55,11 +59,14 @@ export function CamList({
           ))}
         </ul>
       </CamsBody>
-      {all && (
-        <div className="shrink-0 border-0 border-t border-solid border-line px-(--space-4) py-(--space-2_5) max-md:px-(--space-5)">
-          <Button size="sm" data-attr="cams-all" onClick={all.onAll}>
-            See all {all.total}
-          </Button>
+      {(all !== undefined || onSuggest !== undefined) && (
+        <div className="flex shrink-0 flex-wrap gap-(--space-2_5) border-0 border-t border-solid border-line px-(--space-4) py-(--space-2_5) max-md:px-(--space-5)">
+          {all && (
+            <Button size="sm" data-attr="cams-all" onClick={all.onAll}>
+              See all {all.total}
+            </Button>
+          )}
+          {onSuggest !== undefined && <SuggestCamButton another onOpen={onSuggest} />}
         </div>
       )}
     </>

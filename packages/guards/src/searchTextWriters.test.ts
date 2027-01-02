@@ -49,6 +49,9 @@ const BODY_WRITERS: Record<string, string> = {
 const OTHER_NAME_WRITERS: Record<string, string> = {
   'corpusRequests.ts:create': 'a skater’s request (`waterBodyRequests`)',
   'corpusRequests.ts:seedBayRequests': 'a bay request (`waterBodyRequests`)',
+  'lakeCamsAsks.ts:suggest': 'a camera a skater sent in (`waterBodyRequests`)',
+  'lib/contentPurge.ts:redactAgedContent':
+    'what a departed skater called a camera, cleared (`waterBodyRequests`)',
   'lib/landmarkProposals.ts:fileLandmarkProposals': 'a landmark proposal (`waterBodyRequests`)',
   'subAreas.ts:insertSubArea': 'a bay (its own `searchText`)',
   'subAreas.ts:renameSubAreaImpl': 'a bay (its own `searchText`)',

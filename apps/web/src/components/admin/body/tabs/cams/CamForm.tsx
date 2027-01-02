@@ -55,6 +55,8 @@ export function CamForm({
   also,
   onSave,
   onBack,
+  back = adding ? 'Back to lake cams' : 'Back to the camera',
+  className = OVER_TAB,
 }: {
   adding: boolean;
   opensOn: CamDraft;
@@ -65,6 +67,9 @@ export function CamForm({
   also?: string | undefined;
   onSave: (draft: CamDraft) => void;
   onBack: () => void;
+  back?: string;
+  /** Where the card sits. */
+  className?: string;
 }) {
   const [draft, setDraft] = useState(opensOn);
   const set = (change: Partial<CamDraft>) => setDraft((d) => ({ ...d, ...change }));
@@ -94,7 +99,7 @@ export function CamForm({
   return (
     <InsetCard
       data-slot="cam-form"
-      back={adding ? 'Back to lake cams' : 'Back to the camera'}
+      back={back}
       onBack={onBack}
       onKeyDown={(e) => {
         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
@@ -111,7 +116,7 @@ export function CamForm({
           e.target.blur();
         }
       }}
-      className={OVER_TAB}
+      className={className}
       foot={
         <InsetCardFoot>
           <Button variant="primary" disabled={blocker !== null} loading={busy} onClick={save}>

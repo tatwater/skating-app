@@ -179,9 +179,10 @@ export async function openSiblings(
         ),
       limit + 2,
     );
-  } else if (request.kind === 'name_bay') {
+  } else if (request.kind === 'name_bay' || request.kind === 'suggest_camera') {
     // A bay's siblings are the asks for the *same bay* — every name the answer carries when there
-    // is one, else the ask's own — each an exact range on the stored key.
+    // is one, else the ask's own — each an exact range on the stored key. A camera's are the asks
+    // with its link.
     const waterBodyId = request.waterBodyId;
     const kind = request.kind;
     if (waterBodyId === undefined) return none;
@@ -445,6 +446,7 @@ export function closesWith(
     );
   }
   if (request.waterBodyId === undefined || other.waterBodyId !== request.waterBodyId) return false;
+  if (request.kind === 'suggest_camera') return other.nameKey === request.nameKey;
   if (request.kind === 'name_bay') {
     const keys = new Set([requestKeyOf(request)]);
     for (const n of answer.subArea ? bayNames(answer.subArea) : []) {
@@ -483,6 +485,10 @@ function reachOf(request: Doc<'waterBodyRequests'>, answer: DecisionAnswer): Rea
     for (const k of names) keys.add(`bay:${body}:${k}`);
     return { keys, landmarkPrefix: null };
   }
+  if (request.kind === 'suggest_camera') {
+    keys.add(`cam:${body}:${requestKeyOf(request)}`);
+    return { keys, landmarkPrefix: null };
+  }
   keys.add(`${request.kind}:${body}`);
   return { keys, landmarkPrefix: null };
 }
@@ -506,7 +512,7 @@ export type OwnAsks =
  * instead (`by_requester_status_origin`), one at a time: each started only while a whole ask still
  * fits the budget and charged what it weighs (an admit ask carries its catalog polygon, up to the
  * document limit), stopping `unchecked` the moment one doesn't fit. Never past the budget, never a
- * throw; the writers cap a person at 30 open asks, so past {@link OWN_ASKS_READ} it is `unchecked`.
+ * throw; the writers cap a person at 40 open asks, so past {@link OWN_ASKS_READ} it is `unchecked`.
  */
 export async function ownAsks(
   ctx: QueryCtx,

@@ -102,6 +102,7 @@ const CATEGORIES = [
   'comments',
   'flags',
   'accessAlerts',
+  'requests',
   'photos',
   'recordings',
   'bounties',
@@ -149,6 +150,7 @@ export interface RedactionResult {
     comments: number;
     flags: number;
     accessAlerts: number;
+    requests: number;
     photos: number;
   };
   /**
@@ -159,7 +161,16 @@ export interface RedactionResult {
 }
 
 const EMPTY: Omit<RedactionResult, 'more' | 'cursor'> = {
-  redacted: { posts: 0, reports: 0, hazards: 0, comments: 0, flags: 0, accessAlerts: 0, photos: 0 },
+  redacted: {
+    posts: 0,
+    reports: 0,
+    hazards: 0,
+    comments: 0,
+    flags: 0,
+    accessAlerts: 0,
+    requests: 0,
+    photos: 0,
+  },
   erased: { bounties: 0, recordings: 0, photos: 0, revisions: 0 },
 };
 
@@ -243,6 +254,8 @@ export async function redactAgedContent(
         return redactFlagNotes();
       case 'accessAlerts':
         return redactAccessAlertNotes();
+      case 'requests':
+        return redactRequestNotes();
       case 'photos':
         return sweepPhotos();
       case 'recordings':
@@ -409,6 +422,28 @@ export async function redactAgedContent(
       if (flag.note === undefined) continue; // already clean, or a flag filed without one
       await ctx.db.patch(flag._id, { note: undefined });
       result.redacted.flags++;
+    }
+    return nextCursor(page);
+  }
+
+  // ── Requests: what was asked for stays, the sentence goes ───────────────────────────────────────
+  //
+  // A lake, a bay's name or a camera's link is the ask itself, and staff may still be answering it. What
+  // somebody wrote to go with it is theirs, as is what they called a camera. Aged on `createdAt`.
+  async function redactRequestNotes(): Promise<string | null> {
+    const page = await ctx.db
+      .query('waterBodyRequests')
+      .withIndex('by_requester_created', (q) => q.eq('requesterId', userId))
+      .paginate({ cursor, numItems: pageSize });
+    for (const request of page.page) {
+      if (!isDue(request.createdAt)) continue;
+      const { note, camera } = request;
+      if (note === undefined && camera?.name === undefined) continue;
+      await ctx.db.patch(request._id, {
+        note: undefined,
+        ...(camera !== undefined ? { camera: { ...camera, name: undefined } } : {}),
+      });
+      result.redacted.requests++;
     }
     return nextCursor(page);
   }

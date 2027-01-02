@@ -634,6 +634,34 @@ describe('InstrumentOverlay', () => {
       expect(Number(lockup.getAttribute('x'))).toBeLessThan(580);
     });
 
+    it('keeps a long name on the map, on the side with more room and in lines that fit', () => {
+      const LONG = 'By Nineteenmile Bay public parking, by Union Wharf';
+      for (const lng of [-73, -72.9, -72.7, -72.5, -72.4]) {
+        const { container, unmount } = render(
+          <InstrumentOverlay
+            map={overlayMap()}
+            mode={null}
+            silhouette={null}
+            marks={{
+              ...MARKS,
+              pins: [{ id: 'e', coord: { lat: 43.8, lng }, name: LONG, kind: 'parking' as const }],
+            }}
+            highlightPinId="e"
+          />,
+        );
+        const lockup = container.querySelector('[data-slot="instrument-lockup"]') as Element;
+        expect(lockup.textContent).toBe(`PARKING${LONG}`);
+        const x = Number(lockup.getAttribute('x'));
+        const [, ...lines] = [...lockup.querySelectorAll('tspan')];
+        for (const line of lines) {
+          const wide = (line.textContent?.trim().length ?? 0) * 6.8;
+          if (lockup.hasAttribute('data-flip')) expect(x - wide).toBeGreaterThanOrEqual(0);
+          else expect(x + wide).toBeLessThanOrEqual(600);
+        }
+        unmount();
+      }
+    });
+
     it('a chip naming nothing on this map — or a hazard’s id — dims nothing', () => {
       const { container, rerender } = render(
         <InstrumentOverlay

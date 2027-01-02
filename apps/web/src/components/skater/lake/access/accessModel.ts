@@ -13,6 +13,9 @@ import {
   directionsUrl,
   isHikeIn,
   type LatLng,
+  launchesToList,
+  lotSaidAs,
+  ONE_LOT,
   orderAccessPutIns,
   type PostedAccess,
   type Units,
@@ -120,8 +123,8 @@ export function lotLine(lot: AccessLot): string {
   return parts.length > 0 ? parts.join(' · ') : LOT;
 }
 
-/** What a lot is, where there's nothing else to call it or to say of it. */
-export const LOT = 'Parking lot';
+/** What a lot is, where there's nothing else to say of it. */
+const LOT = ONE_LOT;
 
 /** The line under a lot's own name, or `null` where a lot nobody named has nothing else to say. */
 export function lotRowLine(lot: AccessLot): string | null {
@@ -202,7 +205,11 @@ export function putInCards(
 ): PutInCardModel[] {
   const blocked = new Set<string>(access.blockedIds);
   const lotIds = new Set(access.parking.map((lot) => lot.id));
-  const ordered = orderAccessPutIns(access.putIns, blocked, lotIds) as AccessPutInRow[];
+  const ordered = orderAccessPutIns(
+    launchesToList(access.putIns),
+    blocked,
+    lotIds,
+  ) as AccessPutInRow[];
   // The recommended way in **is** the top of this list: `chooseAccessTarget` takes the same order's
   // first row, so asking it again would be the same sort run twice for the same answer.
   const bestId = ordered[0]?.id;
@@ -213,17 +220,19 @@ export function putInCards(
     // `?? []` as the shipped access section had it: a caller may hand over a partial answer.
     const alerts = (access.alerts ?? []).filter(
       (a) =>
-        a.putInId === p.id ||
+        (a.shownAt ?? a.putInId) === p.id ||
         (p.parkingAreaId !== undefined && a.parkingAreaId === p.parkingAreaId),
     );
     const name = p.name ?? 'Put-in';
+    // One nobody named is told from the next lot along as the report's form tells it.
+    const lotName = lotSaidAs(lot?.called);
     return {
       id: p.id,
       name,
-      sub: lot ? `Put-in with a lot${lot.name ? ` · ${lot.name}` : ''}` : 'Shore put-in',
+      sub: lot ? `Put-in with a lot${lotName ? ` · ${lotName}` : ''}` : 'Shore put-in',
       recommended: bestId === p.id,
       lede: lot
-        ? `Park at ${lot.name ?? 'the lot'}, then put in at ${p.name ?? 'the shore'}.`
+        ? `Park at ${lotName ?? 'the lot'}, then put in at ${p.name ?? 'the shore'}.`
         : null,
       hikeIn: isHikeIn(target.approachKind),
       approach: describeApproach(target, units),
@@ -241,7 +250,11 @@ export function putInCards(
 
 /** The lots no put-in card names — parking that serves the lake on its own. */
 export function otherParking(access: AccessData): AccessLot[] {
-  const named = new Set(access.putIns.map((p) => p.parkingAreaId).filter(Boolean));
+  const named = new Set(
+    launchesToList(access.putIns)
+      .map((p) => p.parkingAreaId)
+      .filter(Boolean),
+  );
   return access.parking.filter((lot) => !named.has(lot.id));
 }
 
@@ -283,6 +296,8 @@ type PutInMarkerRow = FunctionReturnType<typeof api.putIns.listForBody>[number];
 export interface DerivedPutInModel {
   key: string;
   coord: LatLng;
+  /** As the map calls it. */
+  name: string;
   sub: string;
   directions: PutInCardModel['directions'];
 }
@@ -309,6 +324,7 @@ export function derivedPutIns(
       return {
         key: `${m.coord.lat},${m.coord.lng}`,
         coord: m.coord,
+        name: m.called ?? 'Put-in',
         sub: parts.join(' · '),
         directions: {
           href: directionsUrl(m.coord, platform),

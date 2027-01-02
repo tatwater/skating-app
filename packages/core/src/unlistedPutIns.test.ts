@@ -24,21 +24,36 @@ const offered = (over: Partial<Parameters<typeof unlistedPutIns>[0]> = {}) =>
     putIns: [],
     parking: [],
     outline: LAKE,
-    interiorPoint: CENTER,
     ...over,
   });
 
 describe('unlistedPutIns (D745)', () => {
   it('offers what the map marks from skaters’ reports, named as the map names it', () => {
-    const markers = [{ cluster: true as const, coord: SOUTH_SHORE }, { coord: off(0, 400) }];
+    const called = 'Cummings Beach launch';
+    const markers = [
+      { cluster: true as const, coord: SOUTH_SHORE, called },
+      { coord: off(0, 400), called: 'Town Docks' },
+    ];
     const [spot, ...rest] = offered({ markers });
     expect(rest).toEqual([]);
-    expect(spot).toMatchObject({ coord: SOUTH_SHORE, name: 'South side launch' });
+    expect(spot).toMatchObject({ coord: SOUTH_SHORE, name: called });
     expect(spot && isUnlistedPutIn(spot.id)).toBe(true);
     expect(isUnlistedPutIn('k57abc')).toBe(false);
-    const landmarks = [{ name: 'Cummings Beach', kind: 'beach' as const, point: off(20) }];
-    expect(offered({ markers, landmarks })[0]?.name).toBe('Cummings Beach launch');
-    expect(offered({ markers, interiorPoint: undefined })[0]?.name).toBe('Put-in');
+    expect(offered({ markers: [{ cluster: true, coord: SOUTH_SHORE }] })[0]?.name).toBe('Put-in');
+  });
+
+  it('never offers an author the spot they placed back as a launch with a name', () => {
+    const spot = { cluster: true as const, coord: SOUTH_SHORE, called: 'South side launch' };
+    const own = off(1);
+    expect(offered({ markers: [{ ...spot, reportCount: 1 }], own })).toEqual([]);
+    // Two reports are at it, so it's more than theirs, and another's alone isn't theirs at all.
+    expect(offered({ markers: [{ ...spot, reportCount: 2 }], own })).toHaveLength(1);
+    expect(offered({ markers: [{ ...spot, reportCount: 1 }], own: off(0, 50) })).toHaveLength(1);
+    // One they placed by a lot's chip still has the lot's name.
+    const lot = { id: 'lot-1', coord: off(40), name: 'Fishing Access' };
+    expect(
+      offered({ markers: [{ ...spot, reportCount: 1 }], parking: [lot], own }).map((p) => p.name),
+    ).toEqual(['By Fishing Access']);
   });
 
   it('offers a lot right at the shore, as the shore beside it', () => {
@@ -48,6 +63,20 @@ describe('unlistedPutIns (D745)', () => {
     const out = offered({ parking: [near, unnamed, far] });
     expect(out.map((p) => p.name)).toEqual(['By Fishing Access', 'By the parking lot']);
     expect(out[0]?.coord.lat).toBeCloseTo(SOUTH_SHORE.lat, 4);
+  });
+
+  it('calls a lot what everything else does', () => {
+    const lot = (name: string | undefined, called: string) =>
+      offered({ parking: [{ id: 'lot', coord: off(40), name, called }] })[0]?.name;
+    expect(lot('Public Parking', 'Public Parking, by Doe Point')).toBe(
+      'Public Parking, by Doe Point',
+    );
+    expect(lot(undefined, 'Parking lot')).toBe('By the parking lot');
+    expect(lot(undefined, 'Northeast side parking, south')).toBe(
+      'By the northeast side parking, south',
+    );
+    expect(lot(undefined, 'East side parking')).toBe('By the east side parking');
+    expect(lot(undefined, 'Alton Bay parking')).toBe('By the Alton Bay parking');
   });
 
   it('leaves out a lot whose launch is on the list already, linked or close by', () => {

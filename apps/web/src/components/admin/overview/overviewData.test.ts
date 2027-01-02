@@ -646,7 +646,7 @@ describe('the audit feed', () => {
     expect(blank?.target).not.toHaveProperty('bodyId');
   });
 
-  it('names a skater saying “It’s open” on their own alert in full, and the erasure as the machine', () => {
+  it('names a skater saying their own alert has cleared in full, and the erasure as the machine', () => {
     const [resolved, erased] = feedFromActions([
       row({
         id: 'd',
@@ -657,7 +657,7 @@ describe('the audit feed', () => {
       row({ id: 'e', actor: null, action: 'erase', targetType: 'comment' }),
     ]);
     expect(resolved?.actor).toBe('Rob Tremblay');
-    expect(resolved?.action).toBe('Said “It’s open” on their pinned alert');
+    expect(resolved?.action).toBe('Said their pinned alert has cleared');
     expect(erased?.actor).toBeNull();
     expect(erased?.action).toBe('Erased');
   });

@@ -8,6 +8,7 @@ import {
   type DirectionsPlatform,
   directionsUrl,
   isHikeIn,
+  launchesToList,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { Linking, Platform } from 'react-native';
@@ -78,7 +79,7 @@ export function DirectionsButton({ waterBodyId }: { waterBodyId: Id<'waterBodies
   const markers = useQuery(api.putIns.listForBody, { waterBodyId });
 
   const target = access
-    ? chooseAccessTarget(access.putIns, access.parking, new Set(access.blockedIds))
+    ? chooseAccessTarget(launchesToList(access.putIns), access.parking, new Set(access.blockedIds))
     : null;
   const fallback = !target ? markers?.[0] : undefined;
   const coord = target?.coord ?? fallback?.coord;

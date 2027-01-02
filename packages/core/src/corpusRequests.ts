@@ -6,7 +6,7 @@
  * fallback never existed as anything but a sledgehammer. This is the scalpel: a skater points at
  * water — or at a lake we know but shelved — and asks. A moderator answers.
  *
- * Seven kinds of request — one per non-active standing, and two more things a person can ask for
+ * Eight kinds of request — one per non-active standing, and three more things a person can ask for
  * (`standing.ts`):
  *
  * - **`activate`** — the body is in the corpus and dormant. *"Put it back on the active map."* The
@@ -28,6 +28,9 @@
  *   name and the point they tapped, and the report that used it. A moderator adds it as a landmark
  *   from the lake editor, which answers every ask for the same name at once. Not a drawer action: a
  *   landmark is a point, and the sheet is where a skater already has the lake under a finger.
+ * - **`suggest_camera`** — a webcam on the lake that we don't have (B10 §7). Filed from the lake's
+ *   cameras (`lakeCamsAsks.suggest`) and approved by adding the camera, so the corpus's own
+ *   `create` and `approve` refuse it. Two people with one link are one question.
  *
  * ## Why a request is a proposal and a moderator admits (D107)
  *
@@ -71,6 +74,7 @@ export const REQUEST_KINDS = [
   'takedown',
   'name_bay',
   'name_landmark',
+  'suggest_camera',
 ] as const;
 export type RequestKind = (typeof REQUEST_KINDS)[number];
 
@@ -99,6 +103,9 @@ export const MAX_REQUEST_NAME_LENGTH = 80;
  * and bay asks. Past it, a named spot still posts with its report; it just files no ask.
  */
 export const MAX_OPEN_LANDMARK_REQUESTS_PER_USER = 10;
+
+/** How many suggested cameras one person may have open: a budget of their own too. */
+export const MAX_OPEN_CAMERA_SUGGESTIONS_PER_USER = 10;
 
 /**
  * The key two `name_bay` asks share when they are the same question: the name folded to letters
@@ -181,6 +188,8 @@ export function requestKindLabel(kind: RequestKind): string {
       return 'Name a bay on this lake';
     case 'name_landmark':
       return 'Name a place on this lake';
+    case 'suggest_camera':
+      return 'Know a camera here?';
   }
 }
 
@@ -248,6 +257,12 @@ export function requestPrompt(kind: RequestKind): RequestPrompt {
         placeholder: 'The big rock the gulls sit on, off the north shore.',
         name: { label: 'What skaters call it', placeholder: 'Bird Poop Rock' },
       };
+    case 'suggest_camera':
+      return {
+        title: 'Know a camera here?',
+        description: 'Send us a link to it, and we’ll take a look.',
+        placeholder: 'It’s on the library roof',
+      };
   }
 }
 
@@ -269,7 +284,9 @@ export function describeRequestOutcome(request: {
             ? 'A moderator drew this bay as a place of its own.'
             : request.kind === 'name_landmark'
               ? 'A moderator added this place to the map.'
-              : 'A moderator put this lake back on the active map.'
+              : request.kind === 'suggest_camera'
+                ? 'A moderator added this camera.'
+                : 'A moderator put this lake back on the active map.'
       : 'A moderator reviewed your request and left things as they are.';
   return request.decisionNote ? `${head} ${request.decisionNote}` : head;
 }

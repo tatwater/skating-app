@@ -12,7 +12,6 @@ import {
   isUnlistedPutIn,
   type LatLng,
   PUT_IN_OFF_SHORE_WORDS,
-  pinNames,
   putInOnShore,
   putInsByDistance,
   roomLeft,
@@ -32,9 +31,12 @@ import { LakeMap, type LakeMapPin } from './LakeMap';
 import { SheetChip } from './SheetChip';
 import { QuestionBlock, SheetHint, SheetSection, SubLabel } from './SheetSection';
 import type { SectionProps } from './sectionProps';
+import type { SheetAccessPoint } from './useSheetBody';
 
 /** How many known launches the chip row names before the rest are "on the map" only. */
 const NAMED_PUT_INS = 4;
+
+const NO_LOTS: SheetAccessPoint[] = [];
 
 /**
  * *Access* (A10 §7 / D197, D198): the put-in and the lot, then what the skater found there.
@@ -72,16 +74,8 @@ export function AccessSection({
   const [error, setError] = useState<string | null>(null);
 
   const from = point ?? body?.frame?.origin;
-  // Two of one name say which is which, or a locked gate is filed at the wrong one of them.
-  const putIns = useMemo(() => {
-    const all = [...(body?.putIns ?? []), ...(body?.spots ?? [])];
-    const names = pinNames(all, body);
-    return all.map((p) => ({ ...p, name: names.get(p.id) ?? p.name }));
-  }, [body]);
-  const parking = useMemo(() => {
-    const names = pinNames(body?.parking ?? [], body);
-    return (body?.parking ?? []).map((p) => ({ ...p, name: names.get(p.id) ?? p.name }));
-  }, [body]);
+  const putIns = useMemo(() => [...(body?.putIns ?? []), ...(body?.spots ?? [])], [body]);
+  const parking = body?.parking ?? NO_LOTS;
   const nearest = useMemo(() => (from ? putInsByDistance(putIns, from) : putIns), [putIns, from]);
   /** The named spot they're at, when where they got on is one the lake has no launch at. */
   const spot = putInId === undefined ? unlistedAt(body?.spots ?? [], point) : undefined;
@@ -208,7 +202,8 @@ export function AccessSection({
                     ? 'Tap the shore…'
                     : 'Somewhere else'
               }
-              tier={elsewhereSet || placing ? 'solid' : undefined}
+              // Solid is the answer in force, and while it waits for a tap that's still another one's.
+              tier={elsewhereSet ? 'solid' : undefined}
               onPress={() => {
                 if (elsewhereSet) {
                   dispatch({ type: 'setScalar', key: 'point', value: undefined });

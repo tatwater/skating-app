@@ -25,6 +25,7 @@ export const REQUEST_WORDS: Record<RequestKind, string> = {
   takedown: 'Takedown',
   name_bay: 'Bay name',
   name_landmark: 'Landmark name',
+  suggest_camera: 'Lake cam',
 };
 
 /** What a request asks for, when it names nothing ("Make it active"). */
@@ -36,6 +37,7 @@ export const REQUEST_ASKS: Record<RequestKind, string> = {
   takedown: 'Take it down',
   name_bay: 'Name a bay',
   name_landmark: 'Name a landmark',
+  suggest_camera: 'Add a camera',
 };
 
 /** A flag's reason, in words. */

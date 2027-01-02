@@ -25,6 +25,8 @@ import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { WindExposure } from '../../WindExposure';
+import { NoCamsYet } from '../cams/suggest/SuggestCamButton';
+import { useLakeCams } from '../cams/useLakeCams';
 import { CharactersLeft } from '../feedback/CharactersLeft';
 import { shapeRows } from './lakeModel';
 import { AccessRulingCard, ModeratorTools } from './ModeratorCard';
@@ -277,18 +279,25 @@ export function AboutTab({
   body,
   bay,
   leaving,
+  onSuggestCam,
 }: {
   body: Doc<'waterBodies'>;
   /** The bay view: its own fetch for the wind section, the lake's rose. */
   bay?: { fetchProfileM?: number[] } | null;
-  /** A pending account deletion closes the skater's own report control (D62). */
+  /** A pending account deletion closes what the skater can send from here (D62). */
   leaving: boolean;
+  /**
+   * Opens the form for a camera, offered here on a lake with none: with some, they have it. `null` for
+   * somebody, or a lake, it can't be sent for.
+   */
+  onSuggestCam: (() => void) | null;
 }) {
   const waterBodyId = body._id as Id<'waterBodies'>;
   const pending = useQuery(api.waterBodies.pendingAccessReportCount, { waterBodyId });
   const mine = useQuery(api.contentFlags.myAccessFlags, {});
   const clusters = useQuery(api.recurrence.listForBody, { waterBodyId });
   const flag = useMutation(api.contentFlags.flag);
+  const cams = useLakeCams(waterBodyId);
 
   const units = useUnits();
   const depth = describeLakeDepth(body, units);
@@ -323,6 +332,7 @@ export function AboutTab({
           />
         }
       />
+      {onSuggestCam !== null && cams?.cams.length === 0 && <NoCamsYet onOpen={onSuggestCam} />}
       {hasRose && (
         <Section title="Wind exposure" level={2}>
           {/* The shipped rose (Review 2: reuse it, don't redraw it); its own heading stands down

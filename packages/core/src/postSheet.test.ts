@@ -530,6 +530,15 @@ describe('postSheetForEdit', () => {
     expect(noPost.mode).not.toHaveProperty('postId');
   });
 
+  it('keeps where its author had placed their own spot, and not a launch’s', () => {
+    const point = { lat: 43.7, lng: -72.15 };
+    const seed = { reportId: 'rep-1', waterBodyId: 'wb1', skateEndTime: NOW, photoIds: [], point };
+    const opened = postSheetForEdit(seed, null, NOW, mint);
+    expect(opened.reports[0]?.placedAt).toEqual(point);
+    const atLaunch = postSheetForEdit({ ...seed, putInId: 'launch' }, null, NOW, mint);
+    expect(atLaunch.reports[0]).not.toHaveProperty('placedAt');
+  });
+
   it('lets a Report already past a cap be saved as it is, but not grown (B07)', () => {
     const long = 'x'.repeat(REPORT_CHIP_NOTE_MAX_CHARS + 40);
     const seed = {

@@ -25,7 +25,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { mutation, type QueryCtx, query } from './_generated/server';
 import { getCurrentProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
-import { allCams, camsOfBody, factsOf, rightsOf } from './lib/lakeCams/rows';
+import { allCams, camsOfBody, factsOf, rightsOf, showsCams } from './lib/lakeCams/rows';
 import { tryTakeLimit } from './lib/limits';
 import { mapRowFor } from './lib/mapRows';
 
@@ -66,13 +66,6 @@ export interface LakeCamMark {
   pin: LatLng;
   facing: CameraFacing | null;
   mark: Exclude<CameraMark, 'hidden'>;
-}
-
-/** Whether skaters see a lake's cameras: on the map, and not one that was taken off it. */
-async function showsCams(ctx: QueryCtx, waterBodyId: Id<'waterBodies'>): Promise<boolean> {
-  // The map's short row, never the body: a body carries its whole outline.
-  const row = await mapRowFor(ctx, waterBodyId);
-  return row !== null && row.standing !== 'removed';
 }
 
 /** What a skater may know of one camera, or `null`. */

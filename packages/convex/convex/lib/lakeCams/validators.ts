@@ -102,6 +102,13 @@ export const cameraFields = {
   notes: v.optional(v.string()),
 };
 
+/** Where a staff member says a camera stands as they add it. */
+export const staffPlacement = v.object({
+  point: latLng,
+  bearingDeg: v.optional(v.number()),
+  widthDeg: v.optional(v.number()),
+});
+
 export const ownerNo = v.object({
   how: literals(OWNER_NO_SOURCES),
   at: v.number(),
@@ -158,6 +165,29 @@ export const cameraAnswer = v.object({
   server: v.optional(v.string()),
   bytes: v.optional(v.number()),
   hint: v.optional(v.string()),
+});
+
+/** What YouTube told us of a suggested link, and when: erased at 28 days, like the rest of its data. */
+export const suggestedStream = v.object({
+  /** Live when we asked. Nothing else here is known of a video that wasn't. */
+  live: v.boolean(),
+  /** Its owner lets other sites play it. */
+  embeddable: v.optional(v.boolean()),
+  channelId: v.optional(v.string()),
+  channelTitle: v.optional(v.string()),
+  title: v.optional(v.string()),
+  fetchedAt: v.number(),
+});
+
+/** A camera somebody suggests. A stranger typed it: staff open the address, and our server never does. */
+export const suggestedCamera = v.object({
+  address: v.string(),
+  name: v.optional(v.string()),
+  /** Only what they set themselves. */
+  point: v.optional(latLng),
+  bearingDeg: v.optional(v.number()),
+  widthDeg: v.optional(v.number()),
+  youTube: v.optional(suggestedStream),
 });
 
 /** One look at a camera, as its row of recent checks keeps it. */
