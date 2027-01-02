@@ -18,7 +18,7 @@ import type { HandlerKey, InboxHandler } from '../inspector/handlerRegistry';
 import { resetInboxScroll } from '../list/InboxList';
 import type { InboxItemView } from '../list/inboxTypes';
 import { SuggestedCamView } from './SuggestedCamView';
-import { LIVE, PAGE, SUGGESTED_ITEM, SUGGESTED_TWICE } from './suggestionFixtures';
+import { LIVE, PAGE, SUGGEST_NOW, SUGGESTED_ITEM, SUGGESTED_TWICE } from './suggestionFixtures';
 import { placementAsked, type Suggestion, suggestedDraft } from './suggestionModel';
 
 /** A suggested camera (board 4.4) in the Inbox's own page, at 1440 × 900 and at a phone's 390 px. */
@@ -26,7 +26,9 @@ const onWrite = fn(async () => true);
 
 const handlerOf =
   (suggestion: Suggestion): InboxHandler =>
-  ({ item, now, locked }) => {
+  ({ item, locked }) => {
+    // The fixtures' own noon: the board's is the runner's, and what YouTube said has an age.
+    const now = SUGGEST_NOW;
     const { pane } = useInspectorContext();
     const [shown, setShown] = useState(placementAsked(suggestion));
     if (item.kind !== 'request') return null;

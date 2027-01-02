@@ -301,7 +301,7 @@ describe('one we have', () => {
     const w = await world();
     const cameraId = await camera(w.t, { ...STREAM, waterBodyId: w.mirror });
     youTube([live()]);
-    expect(await w.check(WATCH)).toMatchObject({ did: 'have_it', cameraId, off: true });
+    expect(await w.check(WATCH)).toMatchObject({ did: 'have_it', cameraId, off: false });
     youTube([live({ title: 'The reading room' })]);
     expect(await w.check(WATCH)).toEqual({ did: 'new', looks: 'plays' });
   });
@@ -319,18 +319,24 @@ describe('one we have', () => {
       cameraId,
       waterBodyId: w.other,
       otherLake: 'Lake Placid',
-      off: true,
+      // Not looked at yet: nobody is told that it's off.
+      off: false,
     });
-    // Just added, its first picture waiting for an age: nobody is told that it's off.
-    await w.t.run(async (ctx) => {
+    // Nor while its first picture waits for an age.
+    const state = await w.t.run(async (ctx) => {
       const pictureFileId = await ctx.storage.store(new Blob(['a picture']));
-      await ctx.db.insert('lakeCamStates', {
+      return await ctx.db.insert('lakeCamStates', {
         cameraId,
         pictureFileId,
         firstPictureAt: NOW - 3_600_000,
       });
     });
     expect(await both(w, url)).toMatchObject({ did: 'have_it', cameraId, off: false });
+    // Seen working once, and not now.
+    await w.t.run((ctx) =>
+      ctx.db.patch(state, { firstPictureAt: undefined, changedAt: NOW - 5 * 86_400_000 }),
+    );
+    expect(await both(w, url)).toMatchObject({ did: 'have_it', cameraId, off: true });
   });
 
   test('by its page or channel on this lake only, since either can hold several cameras', async () => {

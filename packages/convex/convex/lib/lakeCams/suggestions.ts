@@ -27,7 +27,7 @@ export type HaveIt = {
   waterBodyId: Id<'waterBodies'>;
   /** The lake it's on, where that isn't the one they're on. */
   otherLake: string | null;
-  /** Nothing to see right now. One just added isn't off, as far as we know. */
+  /** It was working, and isn't now. One we've never seen working may be new to us, and isn't called off. */
   off: boolean;
 };
 export type Recognized = HaveIt | { did: 'known' };
@@ -92,7 +92,7 @@ export async function recognize(
       cameraId: camera._id,
       waterBodyId,
       otherLake: waterBodyId === here ? null : ((await ctx.db.get(waterBodyId))?.name ?? null),
-      off: shows.as === 'off' && shows.newUntil === undefined,
+      off: shows.as === 'off' && shows.lastSeenAt !== null,
     };
   }
   return { did: 'known' };
