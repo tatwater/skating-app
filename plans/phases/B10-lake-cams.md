@@ -1151,3 +1151,183 @@ Point Bay Marina and Hero's Welcome. The answer is kept with the camera.
 - Anything from a list of unsecured cameras.
 - Copying video through our servers. YouTube forbids it, and elsewhere it's the expensive part.
 - Automatic import from any directory.
+
+## §15 — A day back (proposed 2027-01-01, not built)
+
+> **Status:** a study, a plan and a mock, for the founder to rule on. Nothing above changes until they do. The
+> decision gets its number when the build starts. **The mock:** `skating-mockups/lake-cams/day-back/`, twelve boards.
+
+The founder asked, after the cameras went dark that evening: could people scrub back and see what it was like before
+sunset, for video and for pictures? **For pictures, yes, for a whole day and close to nothing. For YouTube, only as
+far as YouTube's own player goes:** about 12 hours, on 17 of our 21 streams, and only while the stream runs.
+
+### §15.1 — What YouTube allows
+
+Tried 2027-01-01 from 7:39 to 8:00 PM, in a real browser, with each of the 21 streams in the `youtube-nocookie.com` player.
+
+- **17 of 21 can be rewound, all to the same limit: 12 hours of video.** The owner has it switched off on four:
+  East Grand Lake, First Connecticut, Birches 1 and Blair Hill. Nothing in YouTube's API says so in advance.
+- **The way back is already there.** It's the player's own red bar, and the player in our card shows it today. Dragged back, its dot
+  turns gray and it says how far: *Live / -3:30:00*.
+- **Twelve hours covers the evening and not the morning.** Sunset is about 4:25 PM now, so by 4:30 AM the last daylight
+  is out of reach. Somebody planning at 6 AM can't see yesterday afternoon in a live video. In a picture they can.
+- **We can start one at a chosen time, and can't say what time that is.** `seekTo` is documented, and `start` in the
+  player's address worked on the two we tried, though its page never mentions live video. Both count seconds of video, and a stream that dropped out has fewer seconds
+  than the clock. Three and a half hours back at Squam was 7.8 hours ago. Two and a half at Mooselookmeguntic was 4.2. `getDuration`
+  was also exactly an hour over on 14 of the 21.
+- **Hardly anything is kept once one of ours ends.** YouTube archives a stream under 12 hours by itself, and says a longer
+  one "may not be captured at all" ([help](https://support.google.com/youtube/answer/6247592)). Ours had run from 32 hours to 300 days. Misty Morning's
+  and East Grand Lake's were restarted that week, and the one before isn't on either channel. One old recording from Misty Morning, 11:55 long
+  and from 2020, does play in the embed, and its start and end times are public.
+- **None of ours ends at night.** The youngest stream was 32 hours old, so all 21 had run through the night before. What goes dark is the view.
+- **We may not fill the gap ourselves.** The [developer policies](https://developers.google.com/youtube/terms/developer-policies), III.E.1, rule out storing
+  YouTube's video, and that includes saving a frame.
+
+**Picks:**
+
+1. **No controls of ours for video.** Our line beside the player says the bar goes back. No *before sunset* button: on a stream with gaps
+   it would land hours off.
+2. **Our words stop saying *Live* beside an open player.** They say *It starts live*. We can't tell when somebody has gone back:
+   that needs YouTube's script in our page, which was turned down with the autoplay work. **This one is owed whatever is ruled on the rest,**
+   since the card can already be dragged back to daylight with our *Live* still beside it (D3). The list keeps *Live*, where nothing is playing.
+3. **A stream that ended is off, as now,** with a link to look on YouTube. We don't play old recordings: none of today's streams leaves one.
+
+### §15.2 — Pictures: a day of them
+
+**Keep one every half hour for 24 hours, and one an hour where a picture is over 400 KB.** It's the picture we already stored
+and would have deleted, so the owner's server isn't asked any more often and nothing more is fetched or written.
+
+Sizes are after our cleaner, which only takes the hidden details off. Daylight is between 10 AM and 4 PM and dark after 5 PM, the same day.
+
+| Camera | Daylight | Dark | New picture | Kept a day | Comes to |
+| --- | --- | --- | --- | --- | --- |
+| US-2 Milton | 109 KB | 44 KB | 30 min, our pace | 48 | 3.4 MB |
+| US-2 Alburgh | 109 KB | 63 KB | 30 min | 48 | 3.9 MB |
+| VT-78 east | 134 KB | 70 KB | 30 min | 48 | 4.6 MB |
+| VT-78 west | 126 KB | 49 KB | 30 min | 48 | 3.9 MB |
+| Hardwick, VT-14 | 86 KB | 52 KB | 30 min | 48 | 3.2 MB |
+| Port Henry | 81 KB | 54 KB | hourly | 24 | 1.6 MB |
+| Rouses Point | 37 KB | 20 KB | 15 min | 48 | 1.3 MB |
+| Westport 1, 2 and 3 | 57 to 67 KB | 100 to 124 KB | every look | 48 each | 13.2 MB |
+| Old Forge, lakefront | 52 KB | 43 KB | 1 to 8 min | 48 | 2.2 MB |
+| Old Forge, the one that turns | 69 KB | 90 KB | 1 to 8 min | 48 | 3.9 MB |
+| Stillwater | 50 KB | stops at dusk | 1 to 8 min | about 20 | 1.0 MB |
+| Lake Morey | 157 KB | stops at dusk | 5 min | about 20 | 3.1 MB |
+| West Pond | 1.0 MB | 650 KB | within a minute | 24, hourly | 19 MB |
+| Lake View Landing | 1.9 MB | 770 KB | within a minute | 24, hourly | 30 MB |
+| **All 16** | | | | **about 640** | **about 95 MB** |
+
+Convex's [prices](https://docs.convex.dev/production/state/limits), read the same day: 100 GB stored is included, then $0.03 a GB a month; 50 GB
+a month out is included, then $0.12 a GB.
+
+| | Every 15 min | **Half an hour, heavy ones hourly (pick)** | Half an hour, all | Hourly |
+| --- | --- | --- | --- | --- |
+| Pictures held | 1,064 | **about 640** | 688 | 356 |
+| Stored | 208 MB | **95 MB** | 145 MB | 73 MB |
+| A month of storage, past the included 100 GB | $0.006 | **$0.003** | $0.004 | $0.002 |
+| Someone who looks at every picture of an average camera | 13 MB | **6 MB** | 9 MB | 4.6 MB |
+| A thousand of those a month, past the included 50 GB | $1.56 | **$0.72** | $1.08 | $0.55 |
+
+- **The money doesn't decide it; somebody's phone does.** Every half hour at Lake View Landing would be 61 MB to go through. So
+  a picture loads only where the slider stops, never the ones passed over.
+- **No smaller copies.** Half the width would be about a quarter of the bytes. But our server never opens a picture (D449), and making one
+  smaller means a decoder there for files from strangers' servers. Two cameras don't earn that.
+- **USGS is kept the same way as the rest.** It lists its own past pictures, each with its time, at least back to the day before. Using that
+  would show USGS a skater's address, or make a second way to do one thing. The takedown and the 24 hours would also be theirs and not ours.
+
+### §15.3 — What a skater sees
+
+- **It always opens on the newest picture.** Under its age is a line for the day, with a tick for each picture we hold and the daylight hours
+  marked. A gap is a gap. Drag it, press the arrows, or use the keyboard.
+- **After dark there's one button: *See it before sunset*.** It goes to the last picture before sunset at the lake (core's `sunTimes`).
+  It shows by the clock, never by reading the picture, and only when we hold one.
+- **Looking back never looks like now.** The age bar turns inside out and says *Earlier today, 4:00 PM* and *3 hours ago*, and a
+  line says the lake may be different now. *Back to newest* is always there. The time belongs to the picture on the screen: while another loads,
+  the old one keeps its own.
+- **The time is when the picture changed,** as now (§2.3), since most of these cameras don't tell us when one was taken. USGS does.
+- **The map's mark, the list and the lake's page** go by the newest picture alone.
+- **It goes back to the newest** when somebody steps to another camera, closes the card, or a picture they're on is erased.
+
+**With the rules there are:**
+
+| | What happens |
+| --- | --- |
+| Amber at six hours, red at a day, off at three | They go by the newest picture alone, and say the camera may be off. An earlier picture from a working camera isn't amber, because nothing is wrong: it has its own look |
+| A camera that stops at dusk | Its newest stays 4:36 PM and goes amber around 10:30, as now. The afternoon is still there to go back through |
+| A camera that stops for good | Each earlier picture goes when it's 24 hours old. After a day only the last one is left, then the three-day rule |
+| A dark night picture | It stays up, and the button is beside it. This is the answer for Westport's black pictures too: nothing has to judge them |
+| A camera that's off, or only a link | Nothing to go back to |
+| One just added | The day starts with the first picture whose time we know |
+
+### §15.4 — What the plan promises today, and what each becomes
+
+| Where | Today | Becomes |
+| --- | --- | --- |
+| §2.2, D738 | Keeps only the newest | Keeps the newest, and a day before it, one each half hour or hour |
+| §2.2, D738 | Deleting the file is the takedown | Deleting **all of them, in one step,** is the takedown. So is hiding a camera, a "no", and a change of address. If any can't be deleted, none is served, and it's tried again |
+| §5 | "We keep one picture, never an archive", because people appear in them | A day at most, then erased. Nobody can download a day or see it laid out: a page gets the times, then one picture at a time, signed in, with a limit per person. Somebody could still save pictures one by one, as they can today |
+| §13 | One file a camera | At most 49, none past 24 hours but the newest |
+| §14.3, the letter | "only the newest picture, never a collection" | "We'd keep the last day of pictures, so people can see what it looked like before dark, and erase each one after that" |
+| §14.4 | No archive or time-lapse | Still none. A day is the most, it never plays by itself, and no one picks a date |
+
+- **Nothing is served past 24 hours, even if the cleanup is late.** The cleanup runs hourly on both deployments, since dev keeps pictures too. A refreshed dev starts with none.
+- **What a takedown can't reach grows.** A browser may keep a picture it loaded for up to 30 days (§2.2), and now it may have loaded several.
+- **An owner who said yes to less keeps what they agreed to.** Anyone who agreed to the letter as written agreed to the newest picture only. Their
+  camera gets a *newest only* mark until they say yes to a day. Everybody else showed us no terms against it, or terms that allow it,
+  so nobody else is asked. Staff can set the mark on any camera, for instance one where people are often in view.
+- **The privacy notice and the terms don't change.** The support page's *Camera owners* section says so in a line.
+- **For the lawyer's batch (L21),** whose question says we delete the picture before: does holding a day change the copyright risk, does it change
+  anything about people in view, and is a day short enough?
+
+### §15.5 — Loading straight from the owner's site: no
+
+The founder asked whether a skater's device could do the fetching for the three cameras whose servers often turn Convex away.
+
+- **It works in a browser.** Lake Morey and trcwebcams.org both gave real Chrome, on a page at another address, the whole picture. Neither
+  sends a CORS header, so the page can show it and can't read its time, its bytes or its size.
+- **We couldn't say how old it is, and the site's own time is wrong.** At 7:49 PM Lake Morey's server dated its file 7:45 PM. The
+  picture was from 4:36:58 PM, byte for byte the one we got at 5:34. Shown that way it would pass for new all night.
+- **All three print a readable clock on the picture.** A person can read it. We can't, so D733's amber, red and three days
+  would be gone, and so would the day back, the cleaner and the takedown of our copy.
+- **The security header** would need each owner's host in `img-src`. It's report-only today, so nothing would break, and nothing would be protected either.
+- **The owner's site would learn** the skater's IP address, their browser, and that they came from Gli. The last can be held back. The notice
+  would need a line, which means the founder's approval again.
+- **A device that fetches for other people is out.** It gets round a block with somebody's phone, and the picture could be faked.
+
+**It isn't needed if these are passing failures.** The retry is already built on `b10/checker-2`:
+
+| | Failed | With the retry, both miss | An hour with no new picture |
+| --- | --- | --- | --- |
+| Lake Morey | 2 of 4 | 1 in 4 | under 1 in 1,000 |
+| West Pond | 3 of 4 | over half | 1 in 30 |
+| Lake View Landing | 1 of 2 | 1 in 4 | 1 in 16, asked every half hour |
+
+Six failures in ten looks is very little to go on, and the sums treat each try as separate. If a host refuses some of Convex's addresses, a
+retry from the same one fails the same way. `answer` on the failed looks will say. A curl that called itself Chrome was also cut off at Lake Morey, when
+real Chrome and our own name both got through, which fits a host's filter. **If it is a filter, ruling 19 on `b10/checker-2` has the answer:** it comes to the founder with the evidence,
+and the camera is a link until then.
+
+### §15.6 — The build
+
+**One pull request after suggestions, about 30 files and 2,300 lines, more than half of them tests.** It touches the viewer and full screen, as
+`b10/autoplay` does, and the camera's staff page, as `b10/suggest` does, so it starts from main once both are in. It doesn't wait for the map's switch, or hold it up. The words in §15.1's second pick
+are a few lines and can go sooner.
+
+| Where | What | Lines |
+| --- | --- | --- |
+| Core: `lakeCams/day.ts`, settings | Which pictures stay, when each goes, the last one before sunset. `fast-check` over clocks | 350 |
+| Convex: a `lakeCamDay` table, `keepPicture`, `dropPicture`, the hourly cleanup, two reads | One row a picture, apart from `lakeCamStates`, so an open lake page doesn't re-run for it | 850 |
+| Web: the day line, the card, full screen, the words | On the kit's `Slider`, which takes the keyboard already | 800 |
+| Staff's *newest only*, and how many a camera holds | | 150 |
+| Plans, the data model, guards | | 150 |
+
+**Tests owed,** besides §13's: nothing older than 24 hours is ever served; a takedown, a "no", hiding, deleting and a new address each leave no file, also when a
+run is cut off halfway; a picture is never on screen under another's time; an earlier one never reads as now; a signed-out caller gets no earlier picture; and `deleteLeftBehind`, which spares only the newest file today, spares the day's too.
+
+### §15.7 — For the founder
+
+1. **Is a day right?** *24 hours (pick)*, which always covers the last afternoon. *Or 12*, like YouTube, which loses it by early morning. *Or 48*, which begins to be a collection.
+2. **All picture cameras, or some?** *All, and staff can set any one to newest only (pick).* *Or only the seven government ones first,* until the lawyer has answered.
+3. **Have the two letters gone out?** If either has, that owner was promised only the newest picture. *Keep that promise and ask again only if you want the day there (pick),* or leave it at the newest for good. If not, send the new wording.
+4. **The words beside a live video:** "From [owner], on YouTube. It starts live. Drag YouTube's bar back to see earlier, up to 12 hours on most cameras." *Use it now (pick),* or wait for the rest.
+5. **Loading from the owner's site:** *don't (pick).* *Or* show it with "We can't tell how old this is; read the clock on the picture", which breaks your rule that a picture always has its age.
