@@ -517,11 +517,11 @@ describe('the family grouping', () => {
     );
   });
 
-  it('all 62 crons in twelve families; every family but Health’s own upkeep and Lake cams links a page', () => {
+  it('all 63 crons in twelve families; every family but Health’s own upkeep and Lake cams links a page', () => {
     const families = familiesOf(inputs(), laptopRunsOf(inputs()));
     expect(families).toHaveLength(13);
-    // 62 crons, the two laptop runs, and the three by-hand passes the campaign owes.
-    expect(families.reduce((n, f) => n + f.rows.length, 0)).toBe(62 + 2 + 3);
+    // 63 crons, the two laptop runs, and the three by-hand passes the campaign owes.
+    expect(families.reduce((n, f) => n + f.rows.length, 0)).toBe(63 + 2 + 3);
     expect(families.filter((f) => f.to !== null).map((f) => [f.family, f.to])).toEqual([
       ['weather', '/admin/machinery/weather'],
       ['imagery', '/admin/machinery/imagery'],
@@ -1070,9 +1070,9 @@ describe('the table’s words', () => {
     expect(lastRunWords(at(9, 0, 0, 65), HEALTH_NOW, ZONE)).toBe('10 Aug');
   });
 
-  it('the head: 62 crons; by hand, the two runs and the three passes owed', () => {
+  it('the head: 63 crons; by hand, the two runs and the three passes owed', () => {
     const page = healthPageOf(inputs());
-    expect(page.cronCount).toBe(62);
+    expect(page.cronCount).toBe(63);
     expect(page.byHand).toBe(5);
     expect(healthPageOf(inputs({ summary: { ...BUSY_SUMMARY, owed: null } })).byHand).toBe(2);
   });

@@ -15,8 +15,8 @@ import {
 // the Convex package's `healthFamilies.test.ts`, which can import the registry.
 
 describe('the cron families (D357)', () => {
-  it('names 62 crons, each in one family, and every family has at least one', () => {
-    expect(Object.keys(HEALTH_FAMILY_OF)).toHaveLength(62);
+  it('names 63 crons, each in one family, and every family has at least one', () => {
+    expect(Object.keys(HEALTH_FAMILY_OF)).toHaveLength(63);
     for (const family of HEALTH_FAMILIES)
       expect(healthFamilyJobs(family).length).toBeGreaterThan(0);
     const sizes = Object.fromEntries(HEALTH_FAMILIES.map((f) => [f, healthFamilyJobs(f).length]));
@@ -31,7 +31,7 @@ describe('the cron families (D357)', () => {
       lists: 5,
       people: 5,
       geometry: 4,
-      lakeCams: 2,
+      lakeCams: 3,
       machinery: 2,
     });
   });

@@ -127,10 +127,10 @@ describe('the marks', () => {
     for (const entry of CRON_JOBS) expect(CRON_RUNS_ON, entry.name).toContain(entry.runsOn);
   });
 
-  test('17 production-only, 45 on both, job by job', () => {
+  test('17 production-only, 46 on both, job by job', () => {
     const production = CRON_JOBS.filter((j) => j.runsOn === 'production').map((j) => j.name);
     expect(production).toEqual(PRODUCTION);
-    expect(CRON_JOBS.filter((j) => j.runsOn === 'both')).toHaveLength(45);
+    expect(CRON_JOBS.filter((j) => j.runsOn === 'both')).toHaveLength(46);
   });
 
   test('the continuations’ list is the registry’s production marks', () => {
