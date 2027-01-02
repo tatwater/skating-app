@@ -8,10 +8,12 @@
  * published today, the new one takes the next free date instead: a version names one text, and is
  * never reused. `terms.test.ts` fails and prints one line, `'<version>': '<sha256>'` — add it to
  * `TERMS_HASHES` (never edit an old line; each is a version that skaters accepted, and the records
- * name it — the one exception, made before launch, is recorded at the ledger). Then regenerate
- * `TERMS.md`'s body: the guard's failure shows the text to paste between the markers. **Every new
- * version asks every skater to read and accept the terms again at their next sign-in** (section 9
- * says so), so a typo fix is a new version too: the hash is what a record proves was accepted.
+ * name it — the one exception, made before launch, is recorded at the ledger). Another then asks for
+ * the version's line in `TERMS_CHANGES`, which tells somebody who accepted an earlier version what
+ * changed. Then regenerate `TERMS.md`'s body: the guard's failure shows the text to paste between the
+ * markers. **Every new version asks every skater to read and accept the terms again at their next
+ * sign-in** (section 9 says so), so a typo fix is a new version too: the hash is what a record proves
+ * was accepted.
  *
  * Inline markup is `**bold**` and nothing else — the email renderer's convention
  * (`packages/convex/convex/lib/emailBlocks.ts`), so the same text renders in an app, an email and a
@@ -221,6 +223,36 @@ export const TERMS_HASHES: Readonly<Record<string, string>> = {
  * text between its markers hashes to this.
  */
 export const TERMS_SHA256: string = ledgerHash(TERMS_HASHES, TERMS.version);
+
+/**
+ * What each version changed, in one short sentence for somebody who accepted an earlier one: the Terms
+ * step says it above the terms, newest first (`termsChangesSince`). Every version has one but the
+ * first, which nobody can have accepted anything before. `terms.test.ts` fails when a new version has
+ * none. To write one: say what matters most to a skater in the change, in plain words that are true of
+ * the terms' own text, starting small (it follows "What's new:") and ending in a period. Nothing here
+ * is part of the terms, so a line can be corrected without a new version.
+ */
+export const TERMS_CHANGES: Readonly<Record<string, string>> = {
+  '2026-12-13':
+    'as far as the law allows, nobody who runs Gli or posts on it is liable for any injury or loss, even from their own negligence, and a launch on the map isn’t permission to use it.',
+  '2026-12-21':
+    'as far as the law allows, the companies whose services Gli uses, like maps and weather, aren’t liable for any injury or loss, and they give no warranty.',
+  '2027-01-01': 'lake camera video comes from YouTube, so YouTube’s terms apply too.',
+};
+
+/**
+ * What changed since the version somebody accepted, newest first — empty when that's the current one,
+ * and when it's one this build doesn't know (none at all, or a later build's): what changed since is
+ * then a guess. Versions are dates, so their text order is their order.
+ */
+export function termsChangesSince(accepted: string | undefined): string[] {
+  if (accepted === undefined || !Object.hasOwn(TERMS_HASHES, accepted)) return [];
+  return Object.keys(TERMS_CHANGES)
+    .filter((version) => version > accepted && version <= TERMS.version)
+    .sort()
+    .reverse()
+    .map((version) => TERMS_CHANGES[version] as string);
+}
 
 /**
  * Whether a client's `{ version, hash }` names the terms this build serves — never while this

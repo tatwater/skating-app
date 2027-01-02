@@ -13,6 +13,7 @@ import {
   TERMS,
   TERMS_SHA256,
   termsAcceptanceContext,
+  termsChangeNote,
   termsOpenRetryDue,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
@@ -127,7 +128,8 @@ export function TermsFlow({
     stopped.current = true;
     setOutdated(true);
   };
-  // What the profile was before this acceptance, for the record's context in the event.
+  // What the profile was before this acceptance, for the record's context in the event and for what
+  // changed since the version they had: their acceptance lands on it before the receipt is drawn.
   const before = useRef(profile);
   if (!held) before.current = profile;
 
@@ -365,6 +367,7 @@ export function TermsFlow({
   return (
     <TermsStep
       step={step}
+      changed={termsChangeNote(before.current)}
       read={read}
       waiting={waiting && reaching}
       armed={!read && !reaching && !held && !disarmed}

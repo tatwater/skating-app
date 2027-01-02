@@ -18462,3 +18462,23 @@ pass being looked at. Moderators and admins alike.
 - **Hidden, not secret.** The number is in the archive's public file for the pass, as it always was.
 
 **Related:** D3, D147, D750, [`phase-A06e`](./phases/A06e-satellite-imagery.md).
+
+---
+
+## D753 — New terms say what changed, to somebody who agreed to earlier ones (B03; extends D295)
+
+**Decided 2027-01-01 (founder).** A new version of the terms asks every skater to read them again, and nothing said why: it looked
+like a newcomer's first visit. Somebody who agreed to an earlier version now reads, above the terms, that they've changed and what's new.
+
+- **Only when we know they agreed before.** A newcomer, an emptied account that came back, an account with no version on it or one the
+  app doesn't know, and a profile still loading see the page as it was.
+- **A line for each version since theirs, newest first** (`TERMS_CHANGES`, beside `TERMS_HASHES`). One is a sentence; more are a list. A
+  test fails for a version with no line, and says what to add. The first version has none: nobody can have agreed to anything before it.
+- **A line isn't part of the terms.** Their text, version and hash don't change for it, nor what's recorded as accepted, nor that all of
+  it is read first. So a line can be corrected without asking everybody again.
+
+**The builder's calls, which the founder can change:** the words of the two older lines; and that the line for 2026-12-21 doesn't name
+Garmin, which that version added to the services a skater can connect. Connecting it is by invitation for now, so most skaters have
+no such choice to look for.
+
+**Related:** D295, D298, [`phase-B03`](./phases/B03-skater-web.md) §8.64.

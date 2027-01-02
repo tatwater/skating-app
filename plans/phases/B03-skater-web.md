@@ -3672,6 +3672,28 @@ chips it had (`offers`), and one that doesn't say only changes the ones there we
 **Not done.** *R85*'s other half, the pole test. ***Getting there* still doesn't list the spots from reports** where a lake has a launch:
 they'd need cards with no photos, problems or answers. **Not tried:** a real phone.
 
+### 8.64 What changed in the terms (2027-01-01)
+
+Since the terms became version 2027-01-01, everybody with an account is stopped at *Read the terms* with nothing saying why. Web and
+phone; the server and what's stored don't change. Decision: D753. 8.63 is another thread's.
+
+| Who | Before | Now |
+| --- | --- | --- |
+| **Agreed to the version before** | the page a newcomer sees | "The terms have changed since you agreed to them. What's new: lake camera video comes from YouTube, so YouTube's terms apply too." |
+| **Skipped versions** | the same | the first sentence, and a list: a line for each version since theirs, newest first |
+| **A newcomer, an emptied account that came back, no version on the profile, or one the app doesn't know** | the same | the same |
+
+It's under the heading and above the line about the checkbox, so a screen reader says it before the terms. On a phone it scrolls off with
+the page.
+
+**What the build found.**
+- **There's no flash, because the way in waits.** Both apps hold the page until the profile has loaded, so the first frame has the line
+  or never will.
+- **An acceptance reaches the profile before its own answer does.** The line is read from the profile as it was before *Record
+  acceptance*, so it doesn't vanish from above the terms in the moment before the receipt.
+
+**Not tried:** a signed-in app, or a real phone. The phone app has no tests that draw a screen; the rule it shares with the web is core's.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

@@ -8,9 +8,11 @@ import {
   splitBold,
   stripBold,
   TERMS,
+  TERMS_CHANGES,
   TERMS_HASHES,
   TERMS_SHA256,
   type TermsDocument,
+  termsChangesSince,
   termsEmailSections,
   termsSectionHeading,
   termsVersionLabel,
@@ -42,6 +44,44 @@ describe('the committed hash', () => {
     expect(isCurrentTerms({ version: TERMS.version, hash: TERMS_SHA256 })).toBe(true);
     expect(isCurrentTerms({ version: '2026-01-01', hash: TERMS_SHA256 })).toBe(false);
     expect(isCurrentTerms({ version: TERMS.version, hash: 'x'.repeat(64) })).toBe(false);
+  });
+});
+
+describe('what each version changed', () => {
+  const versions = Object.keys(TERMS_HASHES).sort();
+  const [first, ...later] = versions as [string, ...string[]];
+
+  it('has a line for every version but the first — or the test says what to add', () => {
+    for (const version of later) {
+      expect(
+        TERMS_CHANGES[version],
+        `Terms version ${version} has no line saying what it changed. Add one to TERMS_CHANGES in packages/core/src/legal/terms.ts: '${version}': '<one short, plain sentence, starting small and ending in a period>', — it's what somebody who accepted an earlier version reads above the terms, after "What’s new:".`,
+      ).toBeTruthy();
+    }
+    // Nobody can have accepted anything before the first, and a line for no version is a typo.
+    expect(Object.keys(TERMS_CHANGES).sort()).toEqual(later);
+  });
+
+  it('is one short sentence each, starting small, and never about safe ice (D3)', () => {
+    for (const line of Object.values(TERMS_CHANGES)) {
+      expect(line).toMatch(/^[^A-Z].*[^.]\.$/);
+      expect(line).not.toMatch(/[.!?] |'|\*|\n|\bD\d+\b|§/);
+      expect(line).not.toMatch(/\bsafe\b|good to go|skateable/i);
+      expect(line.length).toBeLessThanOrEqual(200);
+    }
+  });
+
+  it('gives one for each version since the one accepted, newest first', () => {
+    expect(termsChangesSince(first)).toEqual([...later].reverse().map((v) => TERMS_CHANGES[v]));
+    expect(termsChangesSince('2026-12-21').at(-1)).toBe(
+      'lake camera video comes from YouTube, so YouTube’s terms apply too.',
+    );
+  });
+
+  it('gives none for the current version, none at all, or one this build doesn’t know', () => {
+    for (const accepted of [TERMS.version, undefined, '', '2020-01-01', '2999-01-01', 'toString']) {
+      expect(termsChangesSince(accepted)).toEqual([]);
+    }
   });
 });
 

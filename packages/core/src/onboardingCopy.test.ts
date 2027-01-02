@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TERMS, TERMS_CHANGES, TERMS_HASHES } from './legal/terms';
 import {
   ACCOUNT_REFUSAL_CODES,
   ADDRESS_FIELD_COPY,
@@ -21,8 +22,10 @@ import {
   questionsLastAnswered,
   receiptLine,
   seasonCardLede,
+  termsChangeNote,
   termsUnchangedSince,
 } from './onboardingCopy';
+import { DELETED_DISPLAY_NAME } from './profile';
 
 /** Every string in a nested copy object. */
 function strings(value: unknown): string[] {
@@ -42,6 +45,7 @@ const ALL = [
   ...Object.values(ONE_FIELD_NAME_REFUSAL_MESSAGES),
   ...Object.values(DATE_OF_BIRTH_MESSAGES),
   CONSENT_REFUSAL_FALLBACK,
+  ...Object.values(TERMS_CHANGES),
 ];
 
 describe('the copy', () => {
@@ -106,6 +110,43 @@ describe('the season card', () => {
     const at = Date.UTC(2026, 10, 17, 3);
     expect(questionsLastAnswered(at, 'America/New_York')).toBe('Last answered Nov 16, 2026');
     expect(formatCardDay(at, 'UTC')).toBe('Nov 17, 2026');
+  });
+});
+
+describe('termsChangeNote', () => {
+  const versions = Object.keys(TERMS_HASHES).sort();
+  const before = versions.at(-2);
+
+  it('says the one thing that changed in a sentence', () => {
+    expect(termsChangeNote({ displayName: 'Kate Donovan', termsVersion: before })).toEqual({
+      changed: 'The terms have changed since you agreed to them.',
+      whatsNew: `What’s new: ${TERMS_CHANGES[TERMS.version]}`,
+      items: [],
+    });
+  });
+
+  it('lists what changed for somebody who skipped versions, newest first', () => {
+    const note = termsChangeNote({ displayName: 'Kate Donovan', termsVersion: versions[0] });
+    expect(note?.whatsNew).toBe('What’s new:');
+    expect(note?.items).toHaveLength(versions.length - 1);
+    expect(note?.items[0]).toBe(
+      'Lake camera video comes from YouTube, so YouTube’s terms apply too.',
+    );
+    for (const item of note?.items ?? []) expect(item).toMatch(/^[A-Z]/);
+  });
+
+  it('says nothing to anybody not known to have accepted an earlier version', () => {
+    for (const profile of [
+      undefined, // still loading
+      null, // a newcomer
+      { displayName: 'Kate Donovan' }, // came in before the terms were accepted this way
+      { displayName: 'Kate Donovan', termsVersion: '2020-01-01' }, // not one of ours
+      { displayName: 'Kate Donovan', termsVersion: '2999-01-01' }, // a later build's
+      { displayName: 'Kate Donovan', termsVersion: TERMS.version },
+      { displayName: DELETED_DISPLAY_NAME, termsVersion: before }, // a canceled deletion's
+    ]) {
+      expect(termsChangeNote(profile)).toBeNull();
+    }
   });
 });
 

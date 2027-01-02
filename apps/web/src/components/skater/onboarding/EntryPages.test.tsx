@@ -2,6 +2,7 @@ import {
   ANALYTICS_CONSENT_COPY,
   ANALYTICS_CONSENT_VERSION,
   CONSENT_REFUSAL_MESSAGES,
+  DELETED_DISPLAY_NAME,
   KNOW_BEFORE_YOU_GO,
   KNOW_BEFORE_YOU_GO_SHA256,
   LOCATE_GIVE_UP_MS,
@@ -9,6 +10,7 @@ import {
   PRIVACY_NOTICE_SHA256,
   PRIVACY_NOTICE_VERSION,
   TERMS,
+  TERMS_HASHES,
   TERMS_OPEN_RETRY_GAP_MS,
   TERMS_SHA256,
   TERMS_WAITING_LINE_MS,
@@ -369,6 +371,64 @@ describe('/terms', () => {
       expect(m.capture).toHaveBeenCalledWith('terms_accepted', { context: 'returning' }),
     );
     expect(m.capture).not.toHaveBeenCalledWith('onboarding_completed');
+  });
+
+  const CHANGED = /The terms have changed since you agreed to them\./;
+  const EARLIER = Object.keys(TERMS_HASHES).sort().at(-2) as string;
+
+  it('says what changed to somebody who accepted an earlier version, above the terms', () => {
+    fakes.queries.set('profiles:current', { ...LIVE, termsVersion: EARLIER });
+    render(<TermsPage />);
+    const note = screen.getByText(CHANGED);
+    expect(note).toHaveTextContent(
+      'The terms have changed since you agreed to them. What’s new: lake camera video comes from YouTube, so YouTube’s terms apply too.',
+    );
+    const reader = document.querySelector('[data-slot="terms-reader"]') as HTMLElement;
+    expect(note.compareDocumentPosition(reader)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    // The step itself is as it was: the whole text, from its top, before the box unlocks.
+    expect(
+      screen.getByText('The checkbox below unlocks once you’ve read the full terms.'),
+    ).toBeVisible();
+    expect(screen.getByRole('checkbox')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('keeps saying it while their acceptance is on its way', async () => {
+    // The profile takes the new version before the call answers: the words above don't jump.
+    const user = userEvent.setup();
+    fakes.queries.set('profiles:current', { ...LIVE, termsVersion: EARLIER });
+    let answer: (value: unknown) => void = () => {};
+    mutation('consent:acceptTerms').mockReturnValue(new Promise((done) => (answer = done)));
+    const { rerender } = render(<TermsPage />);
+    await readAndRecord(user);
+    await waitFor(() => expect(useEntryStore.getState().hold).toBe('receipt'));
+    fakes.queries.set('profiles:current', LIVE);
+    rerender(<TermsPage />);
+    expect(screen.getByText(CHANGED)).toBeInTheDocument();
+    answer({ recordId: 'cr1', repeat: false });
+    await screen.findByRole('heading', { name: 'Acceptance recorded' });
+    expect(screen.queryByText(CHANGED)).toBeNull();
+    expect(m.capture).toHaveBeenCalledWith('terms_accepted', { context: 'version_change' });
+  });
+
+  it.each([
+    ['no version on their profile', { ...LIVE, termsVersion: undefined }],
+    ['a version this build doesn’t know', { ...LIVE, termsVersion: '2020-01-01' }],
+    ['a profile still loading', undefined],
+    ['an emptied account', { ...LIVE, displayName: DELETED_DISPLAY_NAME, termsVersion: EARLIER }],
+  ])('says nothing of a change to somebody with %s', (_, profile) => {
+    fakes.queries.set('profiles:current', profile);
+    render(<TermsPage />);
+    expect(screen.getByRole('heading', { name: 'Read the terms' })).toBeInTheDocument();
+    expect(screen.queryByText(CHANGED)).toBeNull();
+    expect(screen.queryByText(/What’s new/)).toBeNull();
+  });
+
+  it('says nothing of a change to a newcomer', () => {
+    fakes.queries.set('profiles:current', null);
+    carryAccount(FIELDS, ACCOUNT);
+    render(<OnboardingPage step="terms" onStep={vi.fn()} />);
+    expect(screen.getByRole('heading', { name: 'Read the terms' })).toBeInTheDocument();
+    expect(screen.queryByText(CHANGED)).toBeNull();
   });
 
   it('draws the receipt for a repeat acceptance, but doesn’t count it again', async () => {
