@@ -3,9 +3,21 @@
  * where the report's other typed words go, and leaves with them.
  */
 
-import { ACCESS_LINE_MAX_CHARS } from '@skating/core';
+import {
+  ACCESS_LINE_MAX_CHARS,
+  ACCESS_NOTE_NEEDED,
+  ACCESS_REPORT_REASONS,
+  editedAccess,
+  gettingOnNoteLeft,
+  type PostSheet,
+  postSheetForEdit,
+  type ReportSheetState,
+  sheetReducer,
+  toReportInput,
+} from '@skating/core';
 import type { FunctionArgs } from 'convex/server';
 import { convexTest } from 'convex-test';
+import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
@@ -23,6 +35,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 async function world() {
@@ -117,7 +130,25 @@ async function world() {
         createdAt: NOW,
       }),
     );
-  return { t, waterBodyId, author, reader, mod, post, edit, row, launch };
+  const lot = () =>
+    t.run(async (ctx) => {
+      const id = await ctx.db.insert('parkingAreas', {
+        coord: { lat: 43.99, lng: -72 },
+        source: 'osm' as const,
+        status: 'visible' as const,
+        amenities: [],
+        createdAt: NOW,
+      });
+      await ctx.db.insert('parkingAreaBodies', {
+        parkingAreaId: id,
+        waterBodyId,
+        inferred: false,
+        createdAt: NOW,
+      });
+      return id;
+    });
+  const alerts = () => t.run((ctx) => ctx.db.query('accessAlerts').collect());
+  return { t, waterBodyId, author, reader, mod, post, edit, row, launch, lot, alerts };
 }
 
 describe('posting one', () => {
@@ -214,30 +245,15 @@ describe('editing it', () => {
     test.each([{}, { gettingOnNote: null }, { gettingOnNote: LINE }])(
       'sent with %o',
       async (said) => {
-        const { t, waterBodyId, reader, post, edit, row } = await world();
-        const parkingAreaId = await t.run(async (ctx) => {
-          const id = await ctx.db.insert('parkingAreas', {
-            coord: { lat: 43.99, lng: -72 },
-            source: 'osm' as const,
-            status: 'visible' as const,
-            amenities: [],
-            createdAt: NOW,
-          });
-          await ctx.db.insert('parkingAreaBodies', {
-            parkingAreaId: id,
-            waterBodyId,
-            inferred: false,
-            createdAt: NOW,
-          });
-          return id;
-        });
-        for (const lot of [{}, { parkingAreaId }]) {
+        const { reader, lot, post, edit, row } = await world();
+        const parkingAreaId = await lot();
+        for (const parked of [{}, { parkingAreaId }]) {
           const reportId = await post();
-          await edit(reportId, { point: null, ...lot, ...said });
+          await edit(reportId, { point: null, ...parked, ...said });
           const saved = await row(reportId);
           expect(saved).not.toHaveProperty('gettingOnNote');
           expect(saved).not.toHaveProperty('pointPlaced');
-          expect(saved?.parkingAreaId).toBe(lot.parkingAreaId);
+          expect(saved?.parkingAreaId).toBe(parked.parkingAreaId);
           const found = await reader.as.query(api.accessAlerts.forReport, { reportId });
           expect(found?.notes ?? []).toEqual([]);
         }
@@ -261,6 +277,340 @@ describe('editing it', () => {
         pointPlaced: true,
         point: SPOT,
       });
+    });
+  });
+});
+
+/**
+ * From the sheets themselves to what everybody is sent: each app opens the report, its author does anything
+ * with the spot, the launch, the lot, the switch and the line, and saves it with the launch hidden (D746).
+ */
+describe('a report that hides its launch keeps the line to itself, whatever is edited', () => {
+  type World = Awaited<ReturnType<typeof world>>;
+  type Step = (sheet: ReportSheetState) => ReportSheetState;
+  const APPS = ['web', 'web, findings unread', 'phone', 'an older app'] as const;
+  const FOUND = { conditions: ['icy_lot' as const, 'other_condition' as const], note: LINE };
+
+  const set =
+    (key: keyof ReportSheetState['scalars'], value: unknown): Step =>
+    (sheet) =>
+      sheetReducer(sheet, { type: 'setScalar', key, value } as Parameters<typeof sheetReducer>[1]);
+  const launchChosen = (putInId: string): Step => {
+    const at = set('point', { lat: 43.99, lng: -72 });
+    return (sheet) => at(set('putInId', putInId)(sheet));
+  };
+  const spotPlaced: Step = (sheet) => set('point', SPOT)(set('putInId', undefined)(sheet));
+  const spotOff: Step = (sheet) => set('point', undefined)(set('putInId', undefined)(sheet));
+
+  /** The report as an app's edit opens on it. Only the website reads what was filed, and it may fail to. */
+  async function open({ author }: World, app: (typeof APPS)[number], reportId: Id<'reports'>) {
+    const report = await author.as.query(api.reports.get, { reportId });
+    if (!report) throw new Error('no report');
+    const access =
+      app === 'web' ? await author.as.query(api.accessAlerts.forReportEdit, { reportId }) : null;
+    return postSheetForEdit(
+      {
+        reportId,
+        waterBodyId: report.waterBodyId,
+        skateEndTime: report.skateEndTime,
+        iceTypes: report.iceTypes,
+        surfaceTags: report.surfaceTags,
+        suitability: report.suitability,
+        photoIds: [],
+        ...(report.pointPlaced || report.putInId ? { point: report.point } : {}),
+        ...(report.putInId ? { putInId: report.putInId } : {}),
+        ...(report.parkingAreaId ? { parkingAreaId: report.parkingAreaId } : {}),
+        ...(report.gettingOnNote ? { gettingOnNote: report.gettingOnNote } : {}),
+        ...(report.showPutIn !== undefined ? { showPutIn: report.showPutIn } : {}),
+        ...(access ? { access } : {}),
+      },
+      null,
+      NOW,
+      () => 'key',
+    );
+  }
+
+  const sheetOf = (post: PostSheet) => {
+    const [report] = post.reports;
+    if (!report) throw new Error('no sheet');
+    return report.sheet;
+  };
+  const edited = (post: PostSheet, steps: readonly Step[]): PostSheet => ({
+    ...post,
+    reports: post.reports.map((report) => ({
+      ...report,
+      sheet: steps.reduce((sheet, step) => step(sheet), report.sheet),
+    })),
+  });
+
+  /** *Save changes*, as `lib/sheetActions` has it in both apps. */
+  async function save({ author }: World, post: PostSheet, reportId: Id<'reports'>) {
+    const { waterBodyId: _lake, ...content } = toReportInput(sheetOf(post));
+    const access = editedAccess(post);
+    await author.as.mutation(api.reports.update, {
+      ...content,
+      reportId,
+      ...(access ? { access: { ...access, offers: [...ACCESS_REPORT_REASONS] } } : {}),
+    } as FunctionArgs<typeof api.reports.update>);
+  }
+
+  /** An app with one line for everything: it sends what's in the box wherever there's a place for it. */
+  async function saveAsBefore(
+    { author }: World,
+    { scalars }: ReportSheetState,
+    line: string | undefined,
+    reportId: Id<'reports'>,
+    says: { point: 'null' | 'nothing'; line: 'null' | 'nothing' | 'it' },
+  ) {
+    const { point, putInId, parkingAreaId } = scalars;
+    await author.as.mutation(api.reports.update, {
+      reportId,
+      skateEndTime: NOW - 3_600_000,
+      suitability: 'experienced_only',
+      surfaceTags: ['glass'],
+      iceTypes: ['black_ice'],
+      showPutIn: false,
+      ...(point ? { point } : says.point === 'null' ? { point: null } : {}),
+      ...(putInId ? { putInId } : {}),
+      parkingAreaId: parkingAreaId ?? null,
+      ...(says.line === 'null'
+        ? { gettingOnNote: null }
+        : says.line === 'it' && line
+          ? { gettingOnNote: line }
+          : {}),
+      ...((putInId || parkingAreaId) && line ? { access: { ...FOUND, note: line } } : {}),
+    } as FunctionArgs<typeof api.reports.update>);
+  }
+
+  /** Its lake has a group, so the post can be emailed to one. */
+  async function withGroup(w: World) {
+    vi.stubEnv('GROUP_MEMBER_EMAIL', 'member@example.test');
+    vi.stubEnv('CONVEX_CLOUD_URL', 'https://prod-example.convex.cloud');
+    await w.t.run(async (ctx) => {
+      await ctx.db.patch(w.waterBodyId, { states: ['NH'] });
+      await ctx.db.insert('skatingGroups', {
+        name: 'A group',
+        address: 'group@example.test',
+        states: ['NH'],
+        test: false,
+        active: true,
+        updatedAt: NOW,
+      });
+    });
+  }
+
+  /** What anybody but its author and staff is sent, and every alert as it's stored. */
+  async function everywhere({ t, waterBodyId, reader, alerts }: World, reportId: Id<'reports'>) {
+    const shareId = await t.run(async (ctx) => {
+      const post = await ctx.db.query('posts').first();
+      if (!post) throw new Error('no post');
+      return ctx.db.insert('groupShares', {
+        postId: post._id,
+        authorId: post.authorId,
+        status: 'waiting' as const,
+        day: 20_260_115,
+        createdAt: NOW,
+        sendAfter: NOW,
+      });
+    });
+    const email = await t.mutation(internal.groupShares.claim, { shareId });
+    expect(email?.email.sections).toHaveLength(1);
+    const posts = await t.run((ctx) => ctx.db.query('posts').collect());
+    return JSON.stringify([
+      await alerts(),
+      posts.map((p) => p.searchText),
+      await reader.as.query(api.accessPoints.accessForBody, { waterBodyId }),
+      await reader.as.query(api.accessAlerts.forReport, { reportId }),
+      await reader.as.query(api.reports.get, { reportId }),
+      await reader.as.query(api.reports.listCardsByWaterBody, {
+        waterBodyId,
+        paginationOpts: { numItems: 20, cursor: null },
+      }),
+      email,
+    ]);
+  }
+
+  test('property: no alert, page, card, search or email has it, from any app, and none drops it unsaid', async () => {
+    const edits = fc.array(
+      fc.record({
+        app: fc.constantFrom(...APPS),
+        steps: fc.array(fc.nat(9), { maxLength: 6 }),
+        point: fc.constantFrom('null' as const, 'nothing' as const),
+        line: fc.constantFrom('null' as const, 'nothing' as const, 'it' as const),
+      }),
+      { minLength: 1, maxLength: 3 },
+    );
+    let filed = 0;
+    let gone = 0;
+    await fc.assert(
+      fc.asyncProperty(edits, async (sequence) => {
+        const w = await world();
+        await withGroup(w);
+        const [putInId, parkingAreaId] = [await w.launch(), await w.lot()];
+        const reportId = await w.post({ showPutIn: false });
+        const STEPS: readonly Step[] = [
+          spotPlaced,
+          spotOff,
+          launchChosen(putInId),
+          set('parkingAreaId', parkingAreaId),
+          set('parkingAreaId', undefined),
+          set('showPutIn', false),
+          set('showPutIn', true),
+          (sheet) => set('accessNote', `${sheet.scalars.accessNote ?? ''} `)(sheet),
+          // Their own words for the lot or launch, typed in an empty box.
+          (sheet) =>
+            sheet.scalars.accessNote?.trim() ? sheet : set('accessNote', 'Two cars fit.')(sheet),
+          (sheet) =>
+            sheetReducer(sheet, {
+              type: 'select',
+              field: 'accessConditions',
+              key: 'icy_lot',
+              value: 'icy_lot',
+            } as Parameters<typeof sheetReducer>[1]),
+        ];
+        for (const { app, steps, ...says } of sequence) {
+          const opened = await open(w, app, reportId);
+          const chosen = steps.map((step) => STEPS[step] as Step);
+          const had = (await w.row(reportId))?.gettingOnNote;
+          if (app === 'an older app') {
+            // It knows nothing of which place a line is about: whatever it opened with is in the box still.
+            await saveAsBefore(w, sheetOf(edited(opened, chosen)), had, reportId, says);
+          } else {
+            const sheet = edited(opened, [...chosen, set('showPutIn', false)]);
+            await save(w, sheet, reportId);
+            if (had !== undefined && (await w.row(reportId))?.gettingOnNote === undefined) {
+              gone += 1;
+              const said = gettingOnNoteLeft(sheetOf(sheet), had, {
+                files: app === 'web',
+                editing: true,
+              });
+              expect(said).toMatch(/leaves your line (about it )?off this report/);
+            }
+          }
+          expect(await everywhere(w, reportId)).not.toContain('pull-off');
+        }
+        filed += (await w.alerts()).length;
+      }),
+      { numRuns: 120 },
+    );
+    // What's theirs to say of a lot still goes up, and a line can still go: neither is vacuous.
+    expect(filed).toBeGreaterThan(0);
+    expect(gone).toBeGreaterThan(0);
+  }, 60_000);
+
+  describe('from the website', () => {
+    const start = async (over: Parameters<World['post']>[0] = { showPutIn: false }) => {
+      const w = await world();
+      const reportId = await w.post(over);
+      return { w, reportId, opened: await open(w, 'web', reportId) };
+    };
+
+    test('the spot taken off and a lot picked: the line goes, said first', async () => {
+      const { w, reportId, opened } = await start();
+      const sheet = edited(opened, [spotOff, set('parkingAreaId', await w.lot())]);
+      expect(sheetOf(sheet).scalars.accessNote).toBeUndefined();
+      expect(gettingOnNoteLeft(sheetOf(sheet), LINE, { files: true })).toBe(
+        'You took off the spot you placed, so saving leaves your line about it off this report. Mark the spot again to keep it.',
+      );
+      await save(w, sheet, reportId);
+      expect(await w.row(reportId)).not.toHaveProperty('gettingOnNote');
+      expect(await w.alerts()).toEqual([]);
+    });
+
+    test('the spot kept and a lot added: the report keeps it', async () => {
+      const { w, reportId, opened } = await start();
+      const sheet = edited(opened, [set('parkingAreaId', await w.lot())]);
+      expect(gettingOnNoteLeft(sheetOf(sheet), LINE, { files: true })).toBe(
+        'Your line about the spot you placed stays on the report, and only you and our moderators see it.',
+      );
+      await save(w, sheet, reportId);
+      expect((await w.row(reportId))?.gettingOnNote).toBe(LINE);
+      expect(await w.alerts()).toEqual([]);
+    });
+
+    test('the spot swapped for a launch: the line goes', async () => {
+      const { w, reportId, opened } = await start();
+      await save(w, edited(opened, [launchChosen(await w.launch())]), reportId);
+      expect(await w.row(reportId)).not.toHaveProperty('gettingOnNote');
+      expect(await w.alerts()).toEqual([]);
+    });
+
+    test('the launch hidden in the same edit counts as hidden, before or after the lot', async () => {
+      for (const hiddenFirst of [true, false]) {
+        const { w, reportId, opened } = await start({});
+        const steps = [set('showPutIn', false), set('parkingAreaId', await w.lot())];
+        await save(w, edited(opened, hiddenFirst ? steps : steps.reverse()), reportId);
+        expect((await w.row(reportId))?.gettingOnNote).toBe(LINE);
+        expect(await w.alerts()).toEqual([]);
+      }
+    });
+
+    test('words typed for the lot are the lot’s, and the line stays', async () => {
+      const { w, reportId, opened } = await start();
+      const parkingAreaId = await w.lot();
+      const sheet = edited(opened, [
+        set('parkingAreaId', parkingAreaId),
+        set('accessNote', 'Two cars fit.'),
+      ]);
+      await save(w, sheet, reportId);
+      expect((await w.row(reportId))?.gettingOnNote).toBe(LINE);
+      expect(await w.alerts()).toMatchObject([
+        { parkingAreaId, reason: 'other_condition', note: 'Two cars fit.' },
+      ]);
+    });
+
+    test('with the launch shown, the line goes up to the lot, unless the spot was taken off', async () => {
+      const kept = await start({});
+      await save(
+        kept.w,
+        edited(kept.opened, [set('parkingAreaId', await kept.w.lot())]),
+        kept.reportId,
+      );
+      expect(await kept.w.row(kept.reportId)).not.toHaveProperty('gettingOnNote');
+      expect(await kept.w.alerts()).toMatchObject([{ note: LINE }]);
+
+      const off = await start({});
+      await save(
+        off.w,
+        edited(off.opened, [spotOff, set('parkingAreaId', await off.w.lot())]),
+        off.reportId,
+      );
+      expect(await off.w.row(off.reportId)).not.toHaveProperty('gettingOnNote');
+      expect(await off.w.alerts()).toEqual([]);
+    });
+  });
+
+  describe('sent still by an app from before', () => {
+    test('it isn’t filed, what else they found is, and the edit goes through', async () => {
+      const w = await world();
+      const parkingAreaId = await w.lot();
+      const reportId = await w.post({ showPutIn: false });
+      // Spaced another way is the same line.
+      const note = ` ${LINE.replace(' ', '  ')} `;
+      await w.edit(reportId, { showPutIn: false, parkingAreaId, access: { ...FOUND, note } });
+      const [alert, ...rest] = await w.alerts();
+      expect(rest).toEqual([]);
+      expect(alert).toMatchObject({ reason: 'icy_lot', parkingAreaId });
+      expect(alert).not.toHaveProperty('note');
+      expect((await w.row(reportId))?.gettingOnNote).toBe(LINE);
+    });
+
+    test('one filed by itself, after its report, is refused when it’s all there is', async () => {
+      const w = await world();
+      const parkingAreaId = await w.lot();
+      const reportId = await w.post({ showPutIn: false, parkingAreaId });
+      const file = (reason: 'icy_lot' | 'other_condition', note: string) =>
+        w.author.as.mutation(api.accessAlerts.create, {
+          targetType: 'parking_area',
+          reportId,
+          parkingAreaId,
+          reason,
+          note,
+        });
+      await expect(file('other_condition', LINE)).rejects.toThrow(ACCESS_NOTE_NEEDED);
+      await file('icy_lot', LINE);
+      await file('other_condition', 'Two cars fit.');
+      expect((await w.alerts()).map(({ note }) => note)).toEqual([undefined, 'Two cars fit.']);
     });
   });
 });

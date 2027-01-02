@@ -337,6 +337,15 @@ export interface ReportSheetState {
   didntCheck?: true;
   /** By the reading's key: only the ones whose boxes hold what the reading doesn't (`TypedThickness`). */
   typedThickness?: Record<string, TypedThickness>;
+  /** What `accessNote` is about: a spot they placed by hand, or the launch or lot they chose (`settleLine`). */
+  lineFor?: 'spot' | 'place';
+  /**
+   * Their line about a spot they placed, while it can't be in the box: that's the launch's or lot's. `off`: the
+   * spot was taken off since. `stays`: the report had it beside a launch when it was opened, and keeps it.
+   */
+  spotLine?: { words: string; off?: true; stays?: true };
+  /** Their line about a launch or lot, while the box has the one about the spot. */
+  placeLine?: string;
 }
 
 function emptyField<V>(multi: boolean): ChipField<V> {
@@ -595,7 +604,11 @@ export function startForEnd(
 }
 
 export function sheetReducer(state: ReportSheetState, action: SheetAction): ReportSheetState {
-  const next = withDidntCheck(wholeLakeAlone(state, reduce(state, action), action), action);
+  const next = withLineSettled(
+    state,
+    withDidntCheck(wholeLakeAlone(state, reduce(state, action), action), action),
+    action,
+  );
   // An end time chosen, or taken back, has the last word on its day too. The sheet's own guess at one has not.
   const guess = action.type === 'select' && action.defaulted === true;
   return (action.type === 'select' || action.type === 'deselect') &&
@@ -1305,8 +1318,11 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     .filter(isAccessReportChoice)
     .map((reason) => solid(reason, reason));
 
-  // One line, wherever it's kept: with what they found at a launch or lot, else on the report.
-  const accessNote = seed.access?.note ?? seed.gettingOnNote ?? undefined;
+  // The box has the line of what they've said: the spot's own when that's all it is, else the launch's or lot's.
+  const placeNote = seed.access?.note;
+  const spotNote = seed.gettingOnNote ?? undefined;
+  const byHandOnly = Boolean(seed.point) && seed.putInId === undefined && !seed.parkingAreaId;
+  const accessNote = byHandOnly ? (spotNote ?? placeNote) : (placeNote ?? spotNote);
   const scalars: ReportSheetState['scalars'] = {
     ...state.scalars,
     notes: seed.notes ?? '',
@@ -1332,7 +1348,21 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     if (key === 'passedVerdicts' || key === 'sameAs' || key === 'showPutIn') continue;
     touchedScalars[key] = true;
   }
-  return { ...state, scalars, touchedScalars };
+  const both = placeNote !== undefined && spotNote !== undefined;
+  const sheet = settleLine({
+    ...state,
+    scalars,
+    touchedScalars,
+    ...(accessNote !== undefined
+      ? { lineFor: accessNote === placeNote ? ('place' as const) : ('spot' as const) }
+      : {}),
+    ...(both && byHandOnly ? { placeLine: placeNote } : {}),
+    ...(both && !byHandOnly ? { spotLine: { words: spotNote } } : {}),
+  });
+  // Beside a launch already when it was opened, it's the report's until they say otherwise.
+  return sheet.spotLine !== undefined && !spotByHand(sheet)
+    ? { ...sheet, spotLine: { words: sheet.spotLine.words, stays: true } }
+    : sheet;
 }
 
 // ── Selectors ───────────────────────────────────────────────────────────────────────────────────
@@ -1642,38 +1672,173 @@ export const gotOnByHand = (state: ReportSheetState): boolean =>
   state.scalars.putInId === undefined &&
   state.scalars.parkingAreaId === undefined;
 
-/**
- * The line about a spot placed by hand, as the report keeps it. `null` takes off one that was there: it was
- * emptied, or the spot it was about was taken back, a lot chosen or not. With a launch or a lot chosen the
- * line is theirs where it can be filed there, and this says nothing more of it.
- */
-function gettingOnNoteOf(state: ReportSheetState): string | null | undefined {
-  const line = state.scalars.accessNote?.trim();
-  if (!line) return state.touchedScalars.accessNote ? null : undefined;
-  if (gotOnByHand(state)) return line;
-  return tookSpotBack(state) ? null : undefined;
-}
+/** They marked where they got on themselves, whether or not they've said where they parked. */
+const spotByHand = ({ scalars }: ReportSheetState): boolean =>
+  scalars.point !== undefined && scalars.putInId === undefined;
 
 /** They took off where they got on, and nothing stands in its place. */
 const tookSpotBack = (state: ReportSheetState): boolean =>
   state.scalars.point === undefined && state.touchedScalars.point === true;
 
+const boxLine = (state: ReportSheetState): string => state.scalars.accessNote?.trim() ?? '';
+
+/** What the line in the box is about. A draft from before that was kept counts a doubtful one as the spot's. */
+function lineAbout(state: ReportSheetState): 'spot' | 'place' | undefined {
+  if (boxLine(state) === '') return undefined;
+  return state.lineFor ?? (spotByHand(state) || tookSpotBack(state) ? 'spot' : 'place');
+}
+
+/** The box holding `words`, about `lineFor`, and the two lines kept out of it as given. */
+function withLines(
+  state: ReportSheetState,
+  lines: Pick<ReportSheetState, 'lineFor' | 'spotLine' | 'placeLine'> & { box: string | undefined },
+): ReportSheetState {
+  const { lineFor: _for, spotLine: _spot, placeLine: _place, ...rest } = state;
+  const { accessNote: _box, ...scalars } = state.scalars;
+  const { box, lineFor, spotLine, placeLine } = lines;
+  return {
+    ...rest,
+    scalars: { ...scalars, ...(box !== undefined ? { accessNote: box } : {}) },
+    ...(lineFor !== undefined && box?.trim() ? { lineFor } : {}),
+    ...(spotLine !== undefined ? { spotLine } : {}),
+    ...(placeLine !== undefined ? { placeLine } : {}),
+  };
+}
+
 /**
- * What saving does with their line in an edit that can't file it at the launch or lot they've chosen, or
- * that they've left nowhere. `kept` is the one the report had. `null` while there's nothing to say: no line,
- * or one going up with the spot they placed.
+ * **A line about a spot they placed by hand never rides up to a launch or a lot while the launch is hidden,
+ * nor once the spot is taken off** (D746): it would say on the lake's page where they got on. It's taken out of
+ * the box, which is then the launch's or lot's own, and is back in it once the spot is all they've given. The
+ * same sheet back when nothing needed doing.
+ */
+export function settleLine(state: ReportSheetState): ReportSheetState {
+  const { spotLine, placeLine } = state;
+  const box = state.scalars.accessNote;
+  if (gotOnByHand(state)) {
+    if (spotLine === undefined) return state;
+    const theirs = boxLine(state) === '' ? placeLine : box;
+    return withLines(state, {
+      box: spotLine.words,
+      lineFor: 'spot',
+      ...(theirs !== undefined ? { placeLine: theirs } : {}),
+    });
+  }
+  const { point, showPutIn } = state.scalars;
+  const off = (was: boolean | undefined) =>
+    point === undefined || (was === true && !spotByHand(state)) ? { off: true as const } : {};
+  if (lineAbout(state) === 'spot' && box !== undefined) {
+    if (showPutIn !== false && point !== undefined && placeLine === undefined) return state;
+    return withLines(state, {
+      box: placeLine,
+      lineFor: 'place',
+      spotLine: { words: box, ...off(false) },
+    });
+  }
+  if (spotLine === undefined || spotLine.stays) return state;
+  const next = off(spotLine.off);
+  return next.off === spotLine.off
+    ? state
+    : { ...state, spotLine: { words: spotLine.words, ...next } };
+}
+
+const LINE_FOLLOWS: ReadonlySet<string> = new Set([
+  'point',
+  'putInId',
+  'parkingAreaId',
+  'showPutIn',
+]);
+
+/**
+ * Which place the line in the box is about, kept as they type and as they say where they got on. Words typed
+ * over the spot's own line may still be that line, so they count as it until the box has been emptied.
+ */
+function withLineSettled(
+  before: ReportSheetState,
+  after: ReportSheetState,
+  action: SheetAction,
+): ReportSheetState {
+  if (action.type !== 'setScalar') return after;
+  const { spotLine, placeLine } = after;
+  const kept = {
+    ...(placeLine !== undefined ? { placeLine } : {}),
+    ...(spotLine !== undefined ? { spotLine } : {}),
+  };
+  if (action.key === 'accessNote') {
+    const about = gotOnByHand(after) ? 'spot' : (lineAbout(before) ?? 'place');
+    return settleLine(withLines(after, { ...kept, box: after.scalars.accessNote, lineFor: about }));
+  }
+  if (!LINE_FOLLOWS.has(action.key)) return after;
+  const about = lineAbout(before);
+  const gone = action.key === 'point' && action.value === undefined && spotLine !== undefined;
+  const settled = settleLine(
+    withLines(after, {
+      ...kept,
+      ...(gone ? { spotLine: { words: spotLine.words } } : {}),
+      box: after.scalars.accessNote,
+      ...(about !== undefined ? { lineFor: about } : {}),
+    }),
+  );
+  // Shown again, with the spot never taken off and nothing else written: it goes up as it would have (D742).
+  const back = settled.spotLine;
+  return back !== undefined &&
+    !back.off &&
+    !back.stays &&
+    !gotOnByHand(settled) &&
+    settled.scalars.showPutIn !== false &&
+    boxLine(settled) === ''
+    ? withLines(settled, { box: back.words, lineFor: 'spot' })
+    : settled;
+}
+
+/** Does the report keep the line held out of the box? Only while the spot it's about is still on it. */
+const keepsSpotLine = (state: ReportSheetState): boolean =>
+  state.spotLine !== undefined && (state.spotLine.stays === true || spotByHand(state));
+
+/**
+ * The line about a spot placed by hand, as the report keeps it. `null` takes off one that was there: it was
+ * emptied, or the spot it was about was taken off or swapped for a launch. `undefined` says nothing of it, as
+ * when it goes up with what they found at a launch or lot.
+ */
+function gettingOnNoteOf(sheet: ReportSheetState): string | null | undefined {
+  const state = settleLine(sheet);
+  if (state.spotLine !== undefined)
+    return keepsSpotLine(state) ? state.spotLine.words.trim() : null;
+  const line = boxLine(state);
+  if (line === '') return state.touchedScalars.accessNote ? null : undefined;
+  if (gotOnByHand(state)) return line;
+  return tookSpotBack(state) ? null : undefined;
+}
+
+/**
+ * What becomes of their line about a spot they placed, when it isn't going up with it: said before it's saved
+ * or posted, always. `kept` is the one the report had. `files` is a sheet that can file what's in the box at the
+ * launch or lot they've chosen; one that can't says what becomes of that too. `null` while there's nothing to say.
  */
 export function gettingOnNoteLeft(
-  state: ReportSheetState,
+  sheet: ReportSheetState,
   kept: string | undefined,
+  { files = false, editing = true }: { files?: boolean; editing?: boolean } = {},
 ): string | null {
-  const line = state.scalars.accessNote?.trim();
-  if (!line || gotOnByHand(state)) return null;
+  const state = settleLine(sheet);
   const { putInId, parkingAreaId } = state.scalars;
-  if (tookSpotBack(state) && putInId === undefined && parkingAreaId === undefined)
-    return 'Nothing says where you got on, so saving leaves your line off this report. Mark the spot to keep it.';
-  if (tookSpotBack(state) && kept !== undefined)
-    return 'You took off the spot you placed, so saving leaves your line about it off this report. Mark the spot again to keep it.';
+  const nowhere = putInId === undefined && parkingAreaId === undefined;
+  const doing = editing ? 'saving' : 'posting';
+  const unsaid = `Nothing says where you got on, so ${doing} leaves your line off this report. Mark the spot to keep it.`;
+  if (state.spotLine !== undefined) {
+    if (keepsSpotLine(state)) {
+      const where = editing ? 'stays on the report' : 'goes on your report';
+      // Hidden with the put-in, as the box says of it (`GETTING_ON_NOTE_KEPT_BACK`).
+      const seen =
+        state.scalars.showPutIn === false ? ', and only you and our moderators see it' : '';
+      return `Your line about the spot you placed ${where}${seen}.`;
+    }
+    return nowhere
+      ? unsaid
+      : `You took off the spot you placed, so ${doing} leaves your line about it off this report. Mark the spot again to keep it.`;
+  }
+  const line = boxLine(state);
+  if (files || line === '' || gotOnByHand(state)) return null;
+  if (tookSpotBack(state) && nowhere) return unsaid;
   if (line === kept) return 'Your line about the spot you placed stays on the report.';
   return kept === undefined
     ? 'Your line goes up only with a spot you place yourself, so saving leaves it off.'
@@ -1936,7 +2101,7 @@ export function sectionSummary(
           : selectedValues(state, 'accessConditions').map((c) => ACCESS_REASON_LABELS[c])),
         // With nowhere chosen the line isn't sent (D620), so it isn't said as written.
         (s.putInId !== undefined || s.parkingAreaId !== undefined || s.point !== undefined) &&
-          s.accessNote?.trim() &&
+          (s.accessNote?.trim() || keepsSpotLine(state)) &&
           'Note written',
       ]
         .filter(Boolean)

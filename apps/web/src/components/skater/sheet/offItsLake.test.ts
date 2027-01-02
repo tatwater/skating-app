@@ -62,6 +62,18 @@ describe('a Report off its lake (`withoutLake`)', () => {
     expect(withoutLake(r, 'new').sheet).toEqual(said);
   });
 
+  it('leaves behind the line about a spot there, in its box or held out of it, and counts it', () => {
+    const r = report(
+      { type: 'setScalar', key: 'showPutIn', value: false },
+      { type: 'setScalar', key: 'point', value: { lat: 43.6, lng: -72.1 } },
+      { type: 'setScalar', key: 'accessNote', value: 'By the bend.' },
+      { type: 'setScalar', key: 'parkingAreaId', value: 'lot' },
+    );
+    expect(r.sheet.spotLine?.words).toBe('By the bend.');
+    expect(lakeChangeWords(post(r), r)).toContain('what you said about getting on');
+    expect(JSON.stringify(withoutLake(r, 'new').sheet)).not.toMatch(/bend|lineFor|placeLine/);
+  });
+
   it('leaves behind what the whole of the last lake took the place of', () => {
     const open = (key: string, sector: 'N' | 'S'): SheetAction => ({
       type: 'select',

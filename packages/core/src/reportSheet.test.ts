@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { AccessReportChoice } from './accessAlert';
+import { accessConditionFilings } from './draftQueue';
 import type { ThicknessReadingInput } from './report';
 import { withoutEmptyPlaces } from './reportFields';
 import {
@@ -1486,7 +1487,9 @@ describe('the line about a spot placed by hand (D742)', () => {
       expect(gettingOnNoteLeft(lotOnly, kept)).toBe(
         'You took off the spot you placed, so saving leaves your line about it off this report. Mark the spot again to keep it.',
       );
-    expect(gettingOnNoteLeft(lotOnly, undefined)).toMatch(/saving leaves it off\.$/);
+    expect(gettingOnNoteLeft(lotOnly, undefined)).toMatch(
+      /leaves your line about it off this report/,
+    );
   });
 
   it('property: in an edit, the line it had never goes without the sheet saying so first', () => {
@@ -1499,6 +1502,8 @@ describe('the line about a spot placed by hand (D742)', () => {
       { type: 'setScalar', key: 'parkingAreaId', value: 'lot-1' },
       { type: 'setScalar', key: 'parkingAreaId', value: undefined },
       line('Park by the sign.'),
+      { type: 'setScalar', key: 'showPutIn', value: false },
+      { type: 'setScalar', key: 'showPutIn', value: true },
     );
     fc.assert(
       fc.property(fc.array(step, { maxLength: 8 }), (steps) => {
@@ -1510,9 +1515,14 @@ describe('the line about a spot placed by hand (D742)', () => {
         const input = toReportInput(edited);
         // What the server does with it: gone when it's told so, or when the spot is.
         const goes = input.gettingOnNote === null || input.point === null;
-        if (goes)
-          expect(gettingOnNoteLeft(edited, kept)).toMatch(/off this report\. Mark the spot/);
-        else expect(gettingOnNoteLeft(edited, kept) ?? '').not.toMatch(/off this report/);
+        for (const files of [true, false]) {
+          const said = gettingOnNoteLeft(edited, kept, { files }) ?? '';
+          if (goes) expect(said).toMatch(/off this report\. Mark the spot/);
+          else expect(said).not.toMatch(/off this report/);
+        }
+        // And while the launch is hidden nothing typed about the spot is on its way to the lake's page.
+        if (edited.scalars.showPutIn === false)
+          for (const { note } of accessConditionFilings(edited)) expect(note).not.toBe(kept);
       }),
     );
   });
@@ -1529,11 +1539,140 @@ describe('the line about a spot placed by hand (D742)', () => {
     expect(opened.scalars.accessNote).toBe('Park at the bend.');
     expect(sent(opened)).toBe('Park at the bend.');
     expect(sent(run([line('  ')], opened))).toBeNull();
-    // What's filed at a launch is the line, when both are known.
-    expect(
-      sheetFromReport({ ...seed, access: { conditions: [], note: 'Icy.' } }, OPENED).scalars
-        .accessNote,
-    ).toBe('Icy.');
+    // With a launch chosen, what's filed there is the line in the box. With the spot alone, the spot's is.
+    const access = { conditions: [], note: 'Icy.' };
+    expect(sheetFromReport({ ...seed, access }, OPENED).scalars.accessNote).toBe(
+      'Park at the bend.',
+    );
+    const atLaunch = sheetFromReport({ ...seed, access, putInId: 'pi-1' }, OPENED);
+    expect(atLaunch.scalars.accessNote).toBe('Icy.');
+    // And nobody has to do anything for the report to keep the other.
+    expect(sent(atLaunch)).toBe('Park at the bend.');
+  });
+
+  describe('a line kept to the spot it’s about (D746)', () => {
+    const LINE = 'Park at the bend.';
+    const lot = { type: 'setScalar' as const, key: 'parkingAreaId' as const, value: 'lot-1' };
+    const hide = { type: 'setScalar' as const, key: 'showPutIn' as const, value: false };
+    const show = { ...hide, value: true };
+    const off = { ...at, value: undefined };
+    const notes = (s: ReportSheetState) => accessConditionFilings(s).map(({ note }) => note);
+    const left = (s: ReportSheetState) => gettingOnNoteLeft(s, LINE, { files: true });
+    const box = (s: ReportSheetState) => s.scalars.accessNote ?? '';
+
+    it('is out of the lot’s box while the launch is hidden, and the report keeps it', () => {
+      for (const steps of [
+        [hide, at, line(LINE), lot],
+        [at, line(LINE), lot, hide],
+      ]) {
+        const s = run(steps);
+        expect(box(s)).toBe('');
+        expect(accessConditionFilings(s)).toEqual([]);
+        expect(sent(s)).toBe(LINE);
+        expect(left(s)).toBe(
+          'Your line about the spot you placed stays on the report, and only you and our moderators see it.',
+        );
+        expect(gettingOnNoteLeft(s, undefined, { files: true, editing: false })).toBe(
+          'Your line about the spot you placed goes on your report, and only you and our moderators see it.',
+        );
+        expect(sectionSummary(s, 'access', TZ)).toContain('Note written');
+        // Let go of the lot and it's back in its box. Show the launch and it goes up with the lot (D742).
+        const alone = run([{ ...lot, value: undefined }], s);
+        expect(box(alone)).toBe(LINE);
+        expect(sent(alone)).toBe(LINE);
+        const shown = run([show], s);
+        expect(notes(shown)).toEqual([LINE]);
+        expect(sent(shown)).toBeUndefined();
+        expect(left(shown)).toBeNull();
+      }
+    });
+
+    it('goes when the spot is swapped for a launch while it’s hidden, and the sheet says so', () => {
+      const s = run([hide, at, line(LINE), launch, { ...at, value: { lat: 44.1, lng: -72 } }]);
+      expect(notes(s)).toEqual([]);
+      expect(sent(s)).toBeNull();
+      expect(left(s)).toMatch(/^You took off the spot you placed, so saving leaves your line/);
+      expect(gettingOnNoteLeft(s, undefined, { files: true, editing: false })).toMatch(
+        /so posting leaves your line about it off this report/,
+      );
+    });
+
+    it('leaves the box with the spot, launch shown or not, until the spot is marked again', () => {
+      for (const first of [[], [hide]]) {
+        const s = run([...first, at, line(LINE), off]);
+        expect(box(s)).toBe('');
+        expect(sent(s)).toBeNull();
+        expect(left(s)).toMatch(/^Nothing says where you got on, so saving leaves your line off/);
+        for (const place of [[lot], [launch, at]]) {
+          const swapped = run(place, s);
+          expect(notes(swapped)).toEqual([]);
+          expect(sent(swapped)).toBeNull();
+          expect(left(swapped)).toMatch(/^You took off the spot you placed/);
+          // Turning the switch on puts nothing back: the spot is still off.
+          expect(notes(run([hide, show], swapped))).toEqual([]);
+        }
+        const again = run([lot, at], s);
+        expect(sent(again) ?? notes(again)[0]).toBe(LINE);
+        expect(sent(run([at], s))).toBe(LINE);
+      }
+    });
+
+    it('files new words about the lot, with the spot’s own kept beside them', () => {
+      const s = run([hide, at, line(LINE), lot, line('Two cars fit.')]);
+      expect(notes(s)).toEqual(['Two cars fit.']);
+      expect(sent(s)).toBe(LINE);
+      // Each is in the box when it's the one being asked for.
+      const alone = run([{ ...lot, value: undefined }], s);
+      expect(box(alone)).toBe(LINE);
+      const back = run([lot], alone);
+      expect([box(back), sent(back)]).toEqual(['Two cars fit.', LINE]);
+      // Shown, both still stand: one can't take the other's place.
+      const shown = run([show], s);
+      expect([notes(shown), sent(shown)]).toEqual([['Two cars fit.'], LINE]);
+      expect(left(shown)).toBe('Your line about the spot you placed stays on the report.');
+    });
+
+    it('takes words typed over it for the same line, until the box has been emptied', () => {
+      const up = run([at, line(LINE), lot]);
+      expect(notes(run([line('Park at the bend, by the sign.'), hide], up))).toEqual([]);
+      expect(notes(run([line(''), line('Two cars fit.'), hide], up))).toEqual(['Two cars fit.']);
+    });
+
+    it('holds back a doubtful line in a draft from before this was kept', () => {
+      const old = (steps: SheetAction[]) => {
+        const { lineFor: _for, spotLine: _spot, ...sheet } = run(steps);
+        return sheet as ReportSheetState;
+      };
+      const both = { ...old([hide, at, lot]), lineFor: undefined };
+      const draft = {
+        ...both,
+        scalars: { ...both.scalars, accessNote: LINE },
+      } as unknown as ReportSheetState;
+      expect(notes(draft)).toEqual([]);
+      expect(sent(draft)).toBe(LINE);
+      // With a lot alone it was never about a spot.
+      const { point: _point, ...scalars } = draft.scalars;
+      expect(notes({ ...draft, scalars, touchedScalars: {} })).toEqual([LINE]);
+    });
+
+    it('opens an edit with each line where it belongs, and an untouched one changes neither', () => {
+      const seed = {
+        skateEndTime: OPENED,
+        point: { lat: 44, lng: -72 },
+        gettingOnNote: LINE,
+        showPutIn: false,
+        photoIds: [],
+      };
+      const opened = sheetFromReport({ ...seed, parkingAreaId: 'lot-1' }, OPENED);
+      expect([box(opened), notes(opened), sent(opened)]).toEqual(['', [], LINE]);
+      // Beside a listed launch already: the report's until its author takes that off.
+      const atLaunch = sheetFromReport({ ...seed, putInId: 'pi-1' }, OPENED);
+      expect([box(atLaunch), notes(atLaunch), sent(atLaunch)]).toEqual(['', [], LINE]);
+      expect(left(atLaunch)).toMatch(/stays on the report/);
+      const unpicked = run([{ ...launch, value: undefined }, off], atLaunch);
+      expect(sent(unpicked)).toBeNull();
+      expect(left(unpicked)).toMatch(/leaves your line off this report/);
+    });
   });
 
   it('picking plowed lets go of not plowed, and of nothing else (D743)', () => {

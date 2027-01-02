@@ -148,6 +148,29 @@ export const ACCESS_NOTE_NEEDED = 'Say what it is in the note.';
 export const ACCESS_LINE_NEEDS_PLACE =
   'Pick your put-in or lot, or the line you wrote about it won’t go up.';
 
+/**
+ * What an edit found at a launch or lot, less a line that's one of `lines`: what its author wrote of a spot
+ * they placed by hand, which can't be said there while the launch is hidden, or once the spot is off (D746).
+ * A condition that's nothing without its line goes with it.
+ */
+export function withoutSpotLine(
+  access: ReportAccess,
+  lines: readonly (string | undefined)[],
+): ReportAccess {
+  const words = (line: string | undefined) => line?.replace(/\s+/g, ' ').trim() || undefined;
+  const given = words(access.note);
+  if (given === undefined || !lines.some((line) => words(line) === given)) return access;
+  const { note: _spots, ...rest } = access;
+  return { ...rest, conditions: access.conditions.filter((c) => !accessReasonNeedsNote(c)) };
+}
+
+/** What an edit says its author found at the launch and lot, as it's sent (`reports.update`). */
+export interface ReportAccess {
+  conditions: AccessReportReason[];
+  note?: string;
+  offers?: AccessReportReason[];
+}
+
 /** The reasons that are the lot's own: they file against it even when a put-in is chosen too (D197). */
 const LOT_SHAPED_REASONS: ReadonlySet<string> = new Set([
   'icy_lot',

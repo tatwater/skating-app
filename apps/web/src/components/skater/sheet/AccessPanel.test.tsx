@@ -572,6 +572,53 @@ describe('a spot they placed by hand (D742)', () => {
     expect(toReportInput(get().sheet)).toMatchObject({ point: null, gettingOnNote: null });
   });
 
+  it.each([
+    [true, 'saving'],
+    [false, 'posting'],
+  ])('takes the line out of the box with the spot, and says so (editing: %s)', (editing, doing) => {
+    const kept = 'I parked at the bend.';
+    const { get } = renderPanel({ editing, point: SHORE });
+    fireEvent.change(line(), { target: { value: kept } });
+    fireEvent.click(screen.getByRole('button', { name: 'Somewhere else' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Somewhere else · set' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+    expect(screen.getByLabelText('A line about what you found at the launch')).toHaveValue('');
+    expect(
+      screen.getByText(
+        `You took off the spot you placed, so ${doing} leaves your line about it off this report. Mark the spot again to keep it.`,
+      ),
+    ).toBeInTheDocument();
+    expect(accessConditionFilings(get().sheet)).toEqual([]);
+  });
+
+  it.each([
+    [true, 'stays on the report'],
+    [false, 'goes on your report'],
+  ])(
+    'beside a lot with the put-in hidden, keeps the box for the lot (editing: %s)',
+    (editing, where) => {
+      const kept = 'I parked at the bend.';
+      const { get } = renderPanel({ editing, point: SHORE });
+      fireEvent.change(line(), { target: { value: kept } });
+      fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+      // Shown, it's what they say of the lot.
+      expect(screen.getByLabelText('A line about what you found at the launch')).toHaveValue(kept);
+      fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));
+      const box = screen.getByLabelText('A line about what you found at the launch');
+      expect(box).toHaveValue('');
+      expect(
+        screen.getByText(
+          `Your line about the spot you placed ${where}, and only you and our moderators see it.`,
+        ),
+      ).toBeInTheDocument();
+      fireEvent.change(box, { target: { value: 'Two cars fit.' } });
+      expect(accessConditionFilings(get().sheet).map(({ note }) => note)).toEqual([
+        'Two cars fit.',
+      ]);
+      expect(toReportInput(get().sheet).gettingOnNote).toBe(kept);
+    },
+  );
+
   it('says it’s kept back with the put-in', () => {
     renderPanel({ point: SHORE });
     fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));

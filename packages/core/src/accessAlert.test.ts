@@ -16,6 +16,7 @@ import {
   ACCESS_REPORT_PROBLEMS,
   type AccessAlertRecord,
   type AccessAlertVote,
+  type AccessReportReason,
   accessAlertAnswers,
   accessAlertExpiryFor,
   accessAlertIsLive,
@@ -30,6 +31,7 @@ import {
   isAccessCondition,
   isAccessReportChoice,
   isAccessReportReason,
+  withoutSpotLine,
 } from './accessAlert';
 import { seasonEndMs, seasonOf } from './season';
 
@@ -47,6 +49,25 @@ function vote(
 ): AccessAlertVote {
   return { userId, verdict, observedAt };
 }
+
+describe('withoutSpotLine', () => {
+  test('takes off a line that is one of the spot’s, and the condition that’s nothing without it', () => {
+    const lines = [undefined, 'I parked at the bend.'];
+    const offers: AccessReportReason[] = ['icy_lot'];
+    expect(
+      withoutSpotLine(
+        { conditions: ['icy_lot', 'other_condition'], note: ' I parked  at the bend. ', offers },
+        lines,
+      ),
+    ).toEqual({ conditions: ['icy_lot'], offers });
+    for (const access of [
+      { conditions: offers, note: 'Two cars fit.' },
+      { conditions: offers },
+      { conditions: offers, note: ' ' },
+    ])
+      expect(withoutSpotLine(access, [...lines, ' '])).toBe(access);
+  });
+});
 
 describe('accessAlertExpiryFor', () => {
   test('a mid-winter alert lapses on the plain TTL', () => {

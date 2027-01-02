@@ -59,6 +59,7 @@ import {
   seasonEndMs,
   seasonOf,
   tooLongMessage,
+  withoutSpotLine,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
@@ -247,7 +248,14 @@ export const create = mutation({
       throw new ConvexError('That report is about another water body');
     }
 
-    const note = args.note?.trim().slice(0, ACCESS_ALERT_NOTE_MAX_CHARS) || undefined;
+    const given = args.note?.trim().slice(0, ACCESS_ALERT_NOTE_MAX_CHARS) || undefined;
+    // What a report that hides its launch says of the spot isn't said on the lake's page (D746).
+    const { note } =
+      report && keepsPutInBack(report)
+        ? withoutSpotLine({ conditions: [], ...(given ? { note: given } : {}) }, [
+            report.gettingOnNote,
+          ])
+        : { note: given };
     if (note === undefined && accessReasonNeedsNote(args.reason))
       throw new ConvexError(ACCESS_NOTE_NEEDED);
     // Clamped rather than trusted: a future timestamp is device skew, or a client trying to freeze an

@@ -51,6 +51,7 @@ import {
   type ReportSheetState,
   reviveSheetState,
   selectedValues,
+  settleLine,
   toReportInput,
 } from './reportSheet';
 import {
@@ -571,7 +572,8 @@ export function reportDraftEndTime(r: ReportDraft): number {
  * chosen; everything else goes to the put-in; with only one target chosen, everything goes there.
  * With neither, nothing files: a condition needs a thing to be a condition of.
  *
- * The line goes with every chip. Written with no chip picked it files alone, as `other_condition` (D620).
+ * The line goes with every chip. Written with no chip picked it files alone, as `other_condition` (D620). One
+ * about a spot they placed by hand isn't this one while the launch is hidden (`settleLine`).
  */
 export interface AccessConditionFiling {
   targetType: AccessAlertTarget;
@@ -583,7 +585,8 @@ export interface AccessConditionFiling {
   observedAt?: number;
 }
 
-export function accessConditionFilings(sheet: ReportSheetState): AccessConditionFiling[] {
+export function accessConditionFilings(written: ReportSheetState): AccessConditionFiling[] {
+  const sheet = settleLine(written);
   const { putInId, parkingAreaId } = sheet.scalars;
   const note = sheet.scalars.accessNote?.trim() || undefined;
   // As the report is dated (`toReportInput`): one about an accident may have no time but that one.

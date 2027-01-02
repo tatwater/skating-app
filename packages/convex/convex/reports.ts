@@ -47,6 +47,7 @@ import {
   validateAccident,
   validateReportInput,
   weatherHourOf,
+  withoutSpotLine,
 } from '@skating/core';
 import { type PaginationResult, paginationOptsValidator } from 'convex/server';
 import { ConvexError, type ObjectType, v } from 'convex/values';
@@ -786,14 +787,23 @@ export const update = mutation({
     // Their line goes up with what they found as soon as there's a launch or lot to file it against, so it
     // isn't kept here as well. An edit that says nothing of the one or the other loses nobody's words. But
     // it's about the spot, so it goes when that does: a lot chosen or not, whatever the app says of the line.
+    // While the launch is hidden it never goes up, whatever app sends it, so it's kept (D746).
+    const hides = args.showPutIn === false;
     const filedNow =
-      args.access !== undefined && (putInId !== undefined || parkingAreaId !== undefined);
+      !hides &&
+      args.access !== undefined &&
+      (putInId !== undefined || parkingAreaId !== undefined) &&
+      (args.gettingOnNote === undefined || args.access.note?.trim() === n.gettingOnNote);
     const gettingOnNote =
       filedNow || cleared
         ? undefined
         : args.gettingOnNote === undefined
           ? existing.gettingOnNote
           : n.gettingOnNote;
+    const access =
+      args.access !== undefined && (hides || cleared)
+        ? withoutSpotLine(args.access, [existing.gettingOnNote, n.gettingOnNote])
+        : args.access;
     const point = placed ?? (cleared && body !== null ? body.centroid : existing.point);
     const pointPlaced = placed !== undefined || (existing.pointPlaced === true && !cleared);
     const place = await resolvePlaceForCoord(ctx, point);
@@ -979,7 +989,7 @@ export const update = mutation({
       // So do its answers about hazards that aren't its own.
       await followAnswers(ctx, edited, existing, now);
       // And what it found at the launch, by the same day, on the launch and lot it names now.
-      await followReportAccess(ctx, profile, edited, existing, args.access, now);
+      await followReportAccess(ctx, profile, edited, existing, access, now);
     }
     // A section the edit adds is told like one posted with the Report. Nothing else an edit does tells
     // anyone.
