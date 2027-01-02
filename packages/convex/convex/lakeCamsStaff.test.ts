@@ -1097,6 +1097,16 @@ describe('off and on, for a link', () => {
     expect(await shows(t, body)).toEqual(['off']);
   });
 
+  test('on again is refused where there’s no page to link to: it would vanish', async () => {
+    const { t, body, as } = await start();
+    const id = await put(t, camera(body, { source: LINK, pageUrl: undefined, saidOff: { at: 5 } }));
+    expect(await shows(t, body)).toEqual(['off']);
+    await expect(as.mutation(api.lakeCamsStaff.sayOn, { cameraId: id })).rejects.toThrow(
+      'no page of it we can link to',
+    );
+    expect(await shows(t, body)).toEqual(['off']);
+  });
+
   test('also for a picture its site won’t let a machine fetch, which shows as a link', async () => {
     const { t, body, as } = await start();
     const source = { ...STILL, robotsDisallowed: true } as Row['source'];

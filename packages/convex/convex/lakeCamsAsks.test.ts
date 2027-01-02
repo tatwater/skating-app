@@ -222,17 +222,37 @@ describe('a flag on a camera', () => {
           (c) => c._id === cameraId,
         );
       expect(await staffs()).toMatchObject({ openFlags: 0, saysBack: true, needsALook: false });
-      // With a complaint beside it, the complaint is what counts.
-      await ana.as.mutation(api.lakeCamsAsks.flag, { cameraId, reason: 'wrong_place' });
+      // With a complaint beside it, the complaint is what counts, and is an item of its own.
+      const wrong = await ana.as.mutation(api.lakeCamsAsks.flag, {
+        cameraId,
+        reason: 'wrong_place',
+      });
+      expect(await admin.as.query(api.lakeCamsAsks.openFlag, { cameraId })).toBe(wrong);
       expect(await staffs()).toMatchObject({ openFlags: 1, saysBack: true, needsALook: true });
       // Staff turn it on, and close it like any other.
       await admin.as.mutation(api.lakeCamsStaff.sayOn, { cameraId });
       expect(await seen()).toBe('link');
+      expect(await staffs()).toMatchObject({ saysBack: false });
       const { item } = await admin.as.query(api.inbox.item, { ref: `flag:${flagId}` });
       const { itemId } = item as { itemId: Id<'inboxItems'> };
       await admin.as.mutation(api.inboxWrites.fixedFlags, { itemId });
       expect(await row(flagId)).toMatchObject({ status: 'actioned' });
-      expect(await staffs()).toMatchObject({ openFlags: 0, saysBack: false, needsALook: false });
+      expect(await row(wrong)).toMatchObject({ status: 'open' });
+    });
+
+    test('dismissed, they hear it’s still off, and never that it was “left up”', async () => {
+      const { t, ana, admin, waterBodyId } = await world();
+      const cameraId = await addCamera(t, waterBodyId, { ...LINK, ...OFF });
+      const flagId = await ana.as.mutation(api.lakeCamsAsks.flag, { cameraId, reason: 'its_back' });
+      const { item } = await admin.as.query(api.inbox.item, { ref: `flag:${flagId}` });
+      const { itemId } = item as { itemId: Id<'inboxItems'> };
+      await admin.as.mutation(api.inboxWrites.dismissFlags, { itemId });
+      vi.setSystemTime(NOW + SETTLE_MS + 1);
+      await t.mutation(internal.notifications.flushNotificationQueue, {});
+      const sent = await t.run((ctx) => ctx.db.query('notifications').collect());
+      expect(sent).toMatchObject([
+        { userId: ana.id, payload: { resolution: 'dismissed', stillOff: true } },
+      ]);
     });
   });
 

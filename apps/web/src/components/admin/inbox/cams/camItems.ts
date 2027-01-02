@@ -157,6 +157,8 @@ export const MOREY_OFF: StaffCam = {
   ...MOREY_CAM,
   kind: 'link',
   canCheck: false,
+  storedPicture: null,
+  lastSeenAt: null,
   shows: { as: 'off', lastSeenAt: null },
   camera: { ...MOREY_CAM.camera, source: { kind: 'link' }, saidOff: { at: BOARD_NOW } },
 };

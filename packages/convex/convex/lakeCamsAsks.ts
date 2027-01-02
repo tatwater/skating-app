@@ -93,7 +93,11 @@ export const openFlag = query({
   handler: async (ctx, { cameraId }): Promise<Id<'contentFlags'> | null> => {
     await requireCapability(ctx, 'inbox.read');
     const flags = await openFlagsOn(ctx, 'lakeCam', cameraId);
-    return (flags.find((f) => flagLane(f) === 'safety') ?? flags[0])?._id ?? null;
+    const first =
+      flags.find((f) => flagLane(f) === 'safety') ??
+      flags.find((f) => f.reason !== 'its_back') ??
+      flags[0];
+    return first?._id ?? null;
   },
 });
 

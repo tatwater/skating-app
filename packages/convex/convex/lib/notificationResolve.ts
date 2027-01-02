@@ -61,7 +61,7 @@ type ParsedPayload =
   | { kind: 'corroboration'; reportId: string; count: number }
   | { kind: 'comment'; reply: boolean; reportId: string; actorIds: string[]; count: number }
   | { kind: 'hazard_lifecycle'; hazardId: string; phase: HazardLifecyclePhase }
-  | { kind: 'flag_resolved'; resolution: 'actioned' | 'dismissed' }
+  | { kind: 'flag_resolved'; resolution: 'actioned' | 'dismissed'; stillOff?: true }
   | { kind: 'bounty_request'; bountyId: string; waterBodyId: string; near?: BountyNear }
   | { kind: 'bounty_answered'; bountyId: string; waterBodyId: string; count: number }
   | {
@@ -202,7 +202,11 @@ export function parsePayload(
       };
     case 'content_flag_resolved':
       if (p.resolution !== 'actioned' && p.resolution !== 'dismissed') return null;
-      return { kind: 'flag_resolved', resolution: p.resolution };
+      return {
+        kind: 'flag_resolved',
+        resolution: p.resolution,
+        ...(p.stillOff === true && { stillOff: true }),
+      };
     case 'bounty_request':
       if (!isString(p.bountyId) || !isString(p.waterBodyId)) return null;
       return {
@@ -495,7 +499,12 @@ async function resolveOne(
       };
     }
     case 'flag_resolved':
-      return { ...base, type: 'content_flag_resolved', resolution: payload.resolution };
+      return {
+        ...base,
+        type: 'content_flag_resolved',
+        resolution: payload.resolution,
+        ...(payload.stillOff && { stillOff: true }),
+      };
     case 'bounty_request': {
       const bounty = await load.get('bounties', payload.bountyId);
       return {

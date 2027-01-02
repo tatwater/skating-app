@@ -169,11 +169,11 @@ export function CamDetail({
         </StatGrid>
         {(cam.openFlags > 0 || cam.saysBack) && (
           <Note data-slot="cam-flagged" {...(cam.openFlags > 0 && { tone: 'warn' })}>
-            {cam.openFlags > 0 &&
-              (cam.openFlags === 1
+            {cam.openFlags === 0
+              ? 'A skater says it’s back. '
+              : cam.openFlags === 1
                 ? 'There’s an open flag on it. '
-                : `There are ${cam.openFlags} open flags on it. `)}
-            {cam.saysBack && 'A skater says it’s back. '}
+                : `There are ${cam.openFlags} open flags on it. `}
             {flagsLink !== null && (
               <Button
                 variant="link"

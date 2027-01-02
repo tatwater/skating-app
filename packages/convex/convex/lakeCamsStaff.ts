@@ -40,6 +40,7 @@ import {
   earlierOf,
   factsFrom,
   mayVisit,
+  offTillWeHear,
   rightsOf,
   stateOf,
   visitTogether,
@@ -227,7 +228,7 @@ export interface StaffCamRow {
   openTroubles: number;
   /** Of what skaters say is wrong with it. One that says it's back is `saysBack`. */
   openFlags: number;
-  /** A skater says it's on again, and staff haven't answered: news, and no trouble. */
+  /** It's off, and a skater says it's back. News, and no trouble. */
   saysBack: boolean;
   /** A guess at its place is still to check. */
   notCheckedYet: boolean;
@@ -358,7 +359,7 @@ async function staffRows(
         opensThisWeek: opens(_id),
         openTroubles: troubles.length,
         openFlags,
-        saysBack,
+        saysBack: saysBack && offTillWeHear(camera),
         notCheckedYet: hasUncheckedPlacement(camera),
         needsALook: needsALook({ openFlags, pace, unchecked, troubles }, now),
         stands:

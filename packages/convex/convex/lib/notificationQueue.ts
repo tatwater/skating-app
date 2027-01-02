@@ -242,8 +242,8 @@ export function settleReadCost(trigger: NotificationTrigger): number {
   // (`dropInvitationBellRows`).
   const bell = trigger.kind === 'activity' && trigger.reminder === true ? INVITE_BELL_READ : 0;
   // Each flag, the stamp of the decision that closed it, and whether that was undone: the undo, whether that
-  // was undone in turn, and whether what it's about is down.
-  const flags = trigger.kind === 'flag_resolved' ? 5 + 6 * (trigger.others?.length ?? 0) : 0;
+  // was undone in turn, and whether what it's about is down. Then the one the notice is for, once more.
+  const flags = trigger.kind === 'flag_resolved' ? 6 + 6 * (trigger.others?.length ?? 0) : 0;
   // Each report or comment also reads back through its own decisions, for what its author was told.
   const told = trigger.kind === 'content_moderated' ? triggerCount(trigger) * TOLD_ROWS_READ : 0;
   return 1 + triggerCount(trigger) + flags + bell + told;
@@ -484,7 +484,13 @@ export type ActorPayload =
       count: number;
     }
   | { kind: 'hazard_lifecycle'; hazardId: Id<'hazards'>; phase: HazardLifecyclePhase }
-  | { kind: 'flag_resolved'; flagId: Id<'contentFlags'>; resolution: 'actioned' | 'dismissed' }
+  | {
+      kind: 'flag_resolved';
+      flagId: Id<'contentFlags'>;
+      resolution: 'actioned' | 'dismissed';
+      /** What was dismissed said a lake cam is back: nothing was "left up". */
+      stillOff?: true;
+    }
   | {
       kind: 'bounty_request';
       bountyId: Id<'bounties'>;
@@ -668,7 +674,9 @@ export async function settleTrigger(
       }
       if (standing.length === 0) return null;
       const { flagId, resolution } = flagsResolved(standing);
-      return { kind: 'flag_resolved', flagId, resolution };
+      const stillOff =
+        resolution === 'dismissed' && (await ctx.db.get(flagId))?.reason === 'its_back';
+      return { kind: 'flag_resolved', flagId, resolution, ...(stillOff && { stillOff }) };
     }
     case 'bounty_request': {
       const bounty = await ctx.db.get(trigger.bountyId);

@@ -50,9 +50,10 @@ export const NOTHING_TO_FLAG = 'That isn’t here any more, so there’s nothing
 export const ONLY_A_PHOTO = 'Only a photo can be flagged as not theirs.';
 
 /** What's said when a reason doesn't go with what's flagged: a page out of date, never a person's pick. */
-export const CAMERA_NOT_OFF = 'Thanks, but we already have that one on, or we check it ourselves.';
 export const NOT_A_REASON_FOR_IT =
   'That reason doesn’t go with this. Reload the page and try again.';
+/** “It's back” of a camera that's on, or that comes back by itself. */
+export const CAMERA_NOT_OFF = 'Thanks, but we already have that one on, or we check it ourselves.';
 
 const isCameraReason = (reason: Doc<'contentFlags'>['reason']): boolean =>
   (CAMERA_REASONS as readonly string[]).includes(reason);

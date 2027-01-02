@@ -298,6 +298,25 @@ export function flagReviewedEmail(input: {
   };
 }
 
+/** To somebody who said a lake cam was back, when staff looked and it isn't. */
+export function camStillOffEmail(input: {
+  stamp: string;
+  label: string;
+  links: NotificationLinks;
+}): Content {
+  const title = 'We looked at the camera you said was back, and it’s still off';
+  const text = 'Thanks for telling us. If you see it working again, let us know.';
+  return {
+    subject: title,
+    preview: text,
+    channel: 'FLAGS / REVIEWED',
+    meta: [input.stamp],
+    title,
+    blocks: [lede(text)],
+    footer: notificationFooter(input.label, input.links),
+  };
+}
+
 // ── A moderator's decision ─────────────────────────────────────────────────────────────────────
 
 export function moderatorDecisionEmail(input: {

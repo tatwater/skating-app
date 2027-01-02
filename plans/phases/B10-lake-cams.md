@@ -735,7 +735,8 @@ cameras** (D731).
    a wrong place, a wrong direction, the wrong lake, somebody's home, or *It's my camera*, which opens a short
    form of its own. It's in that menu and not an option of its own (the founder, 2027-01-01). On a camera that's off and
    that we don't check, *It's back* comes first (the founder, 2027-01-02). It goes to the Inbox like the rest, and staff turn
-   the camera on from its lake and press *Fixed*, or dismiss it. It changes nothing for skaters by itself.
+   the camera on from its lake and press *Fixed*, or dismiss it, and then the skater hears that it's still off. It's an Inbox
+   item of its own, so its answer never closes a complaint about the same camera. It changes nothing for skaters by itself.
 2. **Both land in the Inbox's Support lane,** where email to support already goes. A request from the app
    arrives with its camera attached; staff pick the camera for one that came by email.
 3. **Staff press *Take it down*, then check who asked.** A wrong takedown costs skaters one picture for a

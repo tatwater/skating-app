@@ -287,7 +287,7 @@ export const SaysItsBack: Story = {
   play: async ({ canvasElement }) => {
     const view = await slot(canvasElement, 'flag-camera');
     await expect(view).toHaveTextContent('A skater says it’s back');
-    await expect(within(view).getByText('Open it to turn it on')).toBeVisible();
+    await expect(within(view).getByText('Open it')).toBeVisible();
   },
 };
 export const SaysItsBackAtPhone: Story = {

@@ -701,6 +701,12 @@ export async function sayCameraOn(
 ): Promise<void> {
   const camera = await cameraOr(ctx, cameraId);
   if (camera.saidOff === undefined) refuse('That one isn’t marked off.');
+  const { saidOff: _, ...rights } = rightsOf(camera);
+  if (camera.hidden === undefined && cameraStanding(rights) === 'hidden') {
+    refuse(
+      'There’s no page of it we can link to, so skaters would lose sight of it. Add one first.',
+    );
+  }
   await change(
     ctx,
     actor,

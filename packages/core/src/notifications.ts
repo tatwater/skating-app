@@ -338,6 +338,8 @@ export type NotificationView = { id: string; createdAt: number; readAt?: number 
   | {
       type: 'content_flag_resolved';
       resolution: 'actioned' | 'dismissed';
+      /** They said a lake cam was back (B10), and it isn't. Only beside `dismissed`. */
+      stillOff?: true;
     }
   | {
       type: 'bounty_request';
@@ -631,6 +633,12 @@ export function describeNotification(
       return { title, target: contentTarget('hazard', view.target) };
     }
     case 'content_flag_resolved':
+      if (view.stillOff === true) {
+        return {
+          title: 'We looked at the camera you said was back, and it’s still off',
+          target: null,
+        };
+      }
       // Deliberately verdict-only (A08 §2.3): not what was done, not to whom, not by which moderator.
       return view.resolution === 'actioned'
         ? { title: 'A moderator reviewed something you flagged and took action', target: null }
