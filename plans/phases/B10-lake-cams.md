@@ -1232,23 +1232,24 @@ Sizes are after our cleaner, which only takes the hidden details off. Daylight i
 | Old Forge, lakefront | 52 KB | 43 KB | 1 to 8 min | 48 | 2.2 MB |
 | Old Forge, the one that turns | 69 KB | 90 KB | 1 to 8 min | 48 | 3.9 MB |
 | Stillwater | 50 KB | stops at dusk | 1 to 8 min | about 20 | 1.0 MB |
-| Lake Morey | 157 KB | stops at dusk | 5 min | about 20 | 3.1 MB |
-| West Pond | 1.0 MB | 650 KB | within a minute | 24, hourly | 19 MB |
-| Lake View Landing | 1.9 MB | 770 KB | within a minute | 24, hourly | 30 MB |
-| **All 16** | | | | **about 640** | **about 95 MB** |
+| **All 13** | | | | **about 570** | **about 42 MB** |
+
+**Lake Morey, West Pond and Lake View Landing aren't in it.** They were when this was studied, and they launch as links: their hosts turn our
+servers away (§15.5). They come back only if we find an honest way in. West Pond (1.0 MB by day) and Lake View Landing (1.9 MB) would
+then be the two kept hourly. None of the 13 is that heavy.
 
 Convex's [prices](https://docs.convex.dev/production/state/limits), read the same day: 100 GB stored is included, then $0.03 a GB a month; 50 GB
 a month out is included, then $0.12 a GB.
 
 | | Every 15 min | **Half an hour, heavy ones hourly (pick)** | Half an hour, all | Hourly |
 | --- | --- | --- | --- | --- |
-| Pictures held | 1,064 | **about 640** | 688 | 356 |
-| Stored | 208 MB | **95 MB** | 145 MB | 73 MB |
-| A month of storage, past the included 100 GB | $0.006 | **$0.003** | $0.004 | $0.002 |
-| Someone who looks at every picture of an average camera | 13 MB | **6 MB** | 9 MB | 4.6 MB |
-| A thousand of those a month, past the included 50 GB | $1.56 | **$0.72** | $1.08 | $0.55 |
+| Pictures held | about 880 | **about 570** | the same | about 300 |
+| Stored | 64 MB | **42 MB** | the same | 22 MB |
+| A month of storage, past the included 100 GB | $0.002 | **$0.001** | the same | $0.001 |
+| Someone who looks at every picture of an average camera | 4.9 MB | **3.2 MB** | the same | 1.7 MB |
+| A thousand of those a month, past the included 50 GB | $0.59 | **$0.39** | the same | $0.20 |
 
-- **The money doesn't decide it; somebody's phone does.** Every half hour at Lake View Landing would be 61 MB to go through. So
+- **The money doesn't decide it; somebody's phone does.** Every half hour of a 1.9 MB picture, as at Lake View Landing, would be 61 MB to go through. So
   a picture loads only where the slider stops, never the ones passed over.
 - **No smaller copies.** Half the width would be about a quarter of the bytes. But our server never opens a picture (D449), and making one
   smaller means a decoder there for files from strangers' servers. Two cameras don't earn that.
@@ -1314,18 +1315,11 @@ The founder asked whether a skater's device could do the fetching for the three 
   would need a line, which means the founder's approval again.
 - **A device that fetches for other people is out.** It gets round a block with somebody's phone, and the picture could be faked.
 
-**It isn't needed if these are passing failures.** The retry is already built on `b10/checker-2`:
+**And these aren't passing failures (dev, the evening of 2027-01-01).** All three are turned away by their hosts' automatic checks for bots. Lake Morey
+answers 202 with a tiny page every time, and the other two with "One moment, please...". The checks react to the shared addresses Convex calls
+from, and not to our name. So asking twice doesn't help, and the app rightly doesn't: a look that's told no has no second try.
 
-| | Failed | With the retry, both miss | An hour with no new picture |
-| --- | --- | --- | --- |
-| Lake Morey | 2 of 4 | 1 in 4 | under 1 in 1,000 |
-| West Pond | 3 of 4 | over half | 1 in 30 |
-| Lake View Landing | 1 of 2 | 1 in 4 | 1 in 16, asked every half hour |
-
-Six failures in ten looks is very little to go on, and the sums treat each try as separate. If a host refuses some of Convex's addresses, a
-retry from the same one fails the same way. `answer` on the failed looks will say. A curl that called itself Chrome was also cut off at Lake Morey, when
-real Chrome and our own name both got through, which fits a host's filter. **If it is a filter, ruling 19 on `b10/checker-2` has the answer:** it comes to the founder with the evidence,
-and the camera is a link until then.
+- **They launch as links,** to their owners' own pages, until we find an honest way in.
 
 ### §15.6 — The build
 
