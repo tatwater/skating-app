@@ -142,7 +142,7 @@ const viewportOf = (shot) =>
 
 /**
  * Every question waiting for the founder. An issue's `held` is one, in words, or a list of them:
- * `{ n, title, asks, pictures }`, where `n` is the number it is answered by.
+ * `{ n, title, asks, pictures }`, where `n` is the number it is answered by and a picture is `{ shot, shows }`.
  */
 function heldQuestions() {
   const all = issues.flatMap((issue) =>

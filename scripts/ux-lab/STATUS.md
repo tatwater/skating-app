@@ -58,9 +58,9 @@ them.
 - `slate`: a slate's `key`, `"next"`, or a list of them when two slates touch one issue. The id must also be on a line
   in that slate's `items`. A line with no ids is a change no tester asked for.
 - `held`: not being built because the founder has to decide first. Either a few words, or a list of questions, each
-  `{ "n": 16, "title": "…", "asks": "…", "pictures": ["RUN/shots/012.jpg"] }`. In `asks`, say what happens now, then
-  "Either …", "Or …" and "Suggested: …": the page letters the options, and an answer can be "16 B". `n` is the
-  question's for good.
+  `{ "n": 16, "title": "…", "asks": "…", "pictures": [{ "shot": "RUN/shots/012.jpg", "shows": "…" }] }`, a picture
+  being the same as in an issue's `evidence`. In `asks`, say what happens now, then "Either …", "Or …" and
+  "Suggested: …": the page letters the options, and an answer can be "16 B". `n` is the question's for good.
 - `decision`: for something settled without a fix. `closes: false` when only part of the issue is settled; the badge
   then says so and the issue stays open.
 - An issue that isn't in the file is open.
