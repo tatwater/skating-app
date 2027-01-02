@@ -1175,6 +1175,34 @@ describe('a form closed while its Post is on its way', () => {
       expect(router.state.location.state).toEqual(page);
     },
   );
+
+  it.each(['memory', 'browser'] as const)(
+    'landed on by its address and opened again from the page, is in the history once (%s)',
+    async (kind) => {
+      h.openWebDoor.mockImplementation(async () => freshSheet('b1'));
+      let land = (_: unknown) => {};
+      h.slowPost.mockImplementation(() => new Promise((done) => (land = done)));
+      if (kind === 'browser') await pause();
+      const router = renderAt('/latest?report=r1&post=new&postBody=b1', kind);
+      await screen.findByTestId('sheet');
+      const first = router.state.location.state.__TSR_index;
+      act(() => updateSheet((p) => ({ ...p, title: 'Typed', dirty: true })));
+      press('Post, slowly');
+      press('Close');
+      await waitFor(() => expect(router.state.location.href).toBe('/latest?report=r1'));
+      const page = router.state.location.state;
+      press('New report');
+      await screen.findByTestId('sheet');
+      await act(async () => land({ kind: 'posted', postId: 'p1', reportId: 'rep-9' }));
+      await waitFor(() => expect(router.state.location.href).toBe('/report/rep-9'));
+      await pause();
+      // One step on from the page, and not two.
+      expect(router.state.location.state.__TSR_index).toBe(first + 1);
+      await act(async () => router.history.back());
+      await waitFor(() => expect(router.state.location.href).toBe('/latest?report=r1'));
+      expect(router.state.location.state).toEqual(page);
+    },
+  );
 });
 
 describe('a sheet landed on by its own address', () => {

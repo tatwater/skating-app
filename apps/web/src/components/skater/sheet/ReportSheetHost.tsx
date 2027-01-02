@@ -253,7 +253,9 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       if (editing && overPage) return steppedBack ? proceed?.() : stepBack(true);
       // The sheet's entry doesn't stay behind the report: Back from it would open an empty New report.
       if (steppedBack) return toReport(false);
-      if (overPage) return toReport(true);
+      // By the sheet that's up now: the one that sent it may have been closed, and this one opened since.
+      const over = router.history.canGoBack() && isOverPage(router.latestLocation.state);
+      if (over) return toReport(true);
       // Landed on, so the page under the sheet has no entry but the sheet's: that one becomes the page.
       const page = router.buildLocation({
         to: '.',
