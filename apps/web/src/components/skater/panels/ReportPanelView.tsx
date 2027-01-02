@@ -23,8 +23,8 @@ import { DeviceCredit } from '../credit/DeviceCredit';
 import { ThinIceBanner } from '../thinIce/ThinIceBanner';
 import { type CardPhoto, CardPhotos, type OpenCardPhoto } from './CardPhotos';
 import type { FlagPhoto } from './FlagDialog';
+import { HazardLink } from './HazardLink';
 import { CardHead, CardRule, CardSection } from './InsetCard';
-import { panelTriggerProps } from './panelNavigation';
 import {
   ReportLakeAccident,
   type ReportLakeData,
@@ -406,15 +406,13 @@ function HazardList({
     <ul data-slot="report-hazards" className="m-0 flex list-none flex-col gap-(--space-2) p-0">
       {hazards.map((hazard) => (
         <li key={hazard.id} className="flex flex-col gap-(--space-0_5)">
-          <Link
-            to="/hazard/$id"
-            params={{ id: hazard.id }}
-            data-attr="report-hazard-link"
-            {...panelTriggerProps('hazard', hazard.id)}
+          <HazardLink
+            hazardId={hazard.id}
+            attr="report-hazard-link"
             className="self-start text-row text-fg1 underline decoration-line2 underline-offset-[3px] hover:decoration-fg2"
           >
             {hazard.label}
-          </Link>
+          </HazardLink>
           {hazard.said !== undefined && (
             <span className="text-assist text-fg1 [text-wrap:pretty]">{hazard.said}</span>
           )}
