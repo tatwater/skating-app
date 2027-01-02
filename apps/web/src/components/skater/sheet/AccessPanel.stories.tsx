@@ -2,6 +2,7 @@ import {
   emptySheet,
   GETTING_ON_NOTE_HINT,
   SHOW_PUT_IN_LABEL,
+  SHOW_PUT_IN_OFF_LINE,
   SHOW_PUT_IN_OFF_NOTE,
   type SheetAction,
   type SheetReport,
@@ -205,6 +206,28 @@ export const TheSwitchOnANarrowPhone: StoryObj = {
     // Short of the 568, for the sheet's own top and foot.
     await expect(note.bottom - row.getBoundingClientRect().top).toBeLessThan(400);
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+  },
+};
+
+/** The same beside a map, where the words are a tip: off, one line of it is printed and the switch stays put. */
+export const TheSwitchBesideAMap: StoryObj = {
+  render: () => <Sheet phone={false} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const box = c.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL });
+    must(box.closest<HTMLElement>('[data-slot="show-put-in"]')).scrollIntoView({ block: 'start' });
+    await drawn();
+    const was = box.getBoundingClientRect().top;
+    await expect(c.queryByText(SHOW_PUT_IN_OFF_LINE)).toBeNull();
+    box.click();
+    await drawn();
+    await expect(Math.abs(box.getBoundingClientRect().top - was)).toBeLessThan(1);
+    const line = c.getByText(SHOW_PUT_IN_OFF_LINE);
+    await expect(line).toBeVisible();
+    // Next under the switch, before what off doesn't do.
+    await expect(line.getBoundingClientRect().top).toBeLessThan(
+      c.getByText(SHOW_PUT_IN_OFF_NOTE).getBoundingClientRect().top,
+    );
   },
 };
 

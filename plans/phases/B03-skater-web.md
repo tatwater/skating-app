@@ -3603,7 +3603,7 @@ nothing to run. Decision: D746.
 | **Any photo the app placed, with no launch, lot or track to measure from** | on the map | in the report, with no spot on the map |
 | **One whose spot the author picked on the lake's map** | on the map | on the map |
 | **The map in an email to a group** | as the report's | as the report's: no pin for that photo, its thumbnail still there |
-| **The words by *Show where I got on the ice*, and the privacy notice** | the exact spot and the track | and a photo taken near either |
+| **The words by *Show where I got on the ice*, and the privacy notice** | the exact spot and the track | and a photo taken near either. On a desk, where they're a tip, one line of it is printed while it's off |
 | **Moving a photo that carries its own location** | anywhere on the lake, on the website; on the phone, only one taken off the water | nowhere: it's on the map at the one spot it has, or off it |
 | **The same photo once a watch's track has gone with its author's account** | on the map | with no spot, for anybody: it came off as the track was erased. The report's other photos keep theirs |
 

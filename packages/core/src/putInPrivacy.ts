@@ -24,9 +24,13 @@ export const SHOW_PUT_IN_HEADING = 'Put-ins on your reports';
 /** The switch's label — on the report form and on settings. "On" means shown, matching the field. */
 export const SHOW_PUT_IN_LABEL = 'Show where I got on the ice';
 
-/** What the switch does and doesn't do, on the report form. */
+/**
+ * What the switch does and doesn't do, on the report form. More can be hidden than it says (with no launch, lot
+ * or path, every spot the app placed; a spot picked before the app kept who picked it), never less. The
+ * privacy notice has all of it.
+ */
 export const SHOW_PUT_IN_EXPLAINER =
-  "Turn this off for private property, or a launch you'd rather not advertise. Your report still names the lake, and both ends of your path are trimmed. Photos taken near the launch or lot you picked, or near either end of your path, won't show their spot to other people. With no launch, lot or path, that goes for every photo. If you pick a photo's spot on the map from now on, it still shows.";
+  "Turn this off for private property, or a launch you'd rather not advertise. Your report still names the lake, but other people won't see where you got on or parked, the ends of your path, or where photos near those were taken. A spot you pick yourself for a photo still shows.";
 
 /** Posting a new report remembers the switch. Changing one that's up is about that report alone. */
 export const SHOW_PUT_IN_REMEMBERED = 'Remembered for your next report.';
@@ -34,6 +38,10 @@ export const SHOW_PUT_IN_REMEMBERED = 'Remembered for your next report.';
 /** The words by the switch on a new report, or on one being changed. */
 export const showPutInExplainer = (editing: boolean): string =>
   editing ? SHOW_PUT_IN_EXPLAINER : `${SHOW_PUT_IN_EXPLAINER} ${SHOW_PUT_IN_REMEMBERED}`;
+
+/** Under the switch while it's off, where the words above are only a tip: a tip is easy to miss. */
+export const SHOW_PUT_IN_OFF_LINE =
+  "Other people won't see where you got on, or where photos near there were taken.";
 
 /**
  * Under the switch while it's off: what they found at the launch is still filed under that launch, for the

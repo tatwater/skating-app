@@ -7,6 +7,7 @@ import {
   GETTING_ON_NOTE_HINT,
   GETTING_ON_NOTE_KEPT_BACK,
   SHOW_PUT_IN_LABEL,
+  SHOW_PUT_IN_OFF_LINE,
   SHOW_PUT_IN_OFF_NOTE,
   type SheetAction,
   type SheetReport,
@@ -653,6 +654,22 @@ describe('the put-in opt-out (Phase 04 #7)', () => {
     renderPanel();
     act(() => screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }).focus());
     expect(await screen.findByText(showPutInExplainer(false))).toBeInTheDocument();
+  });
+
+  it('prints one line of it while it’s off, where the rest is only a tip', () => {
+    renderPanel();
+    expect(screen.queryByText(SHOW_PUT_IN_OFF_LINE)).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));
+    expect(screen.getByText(SHOW_PUT_IN_OFF_LINE)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));
+    expect(screen.queryByText(SHOW_PUT_IN_OFF_LINE)).toBeNull();
+  });
+
+  it('says it once on a phone, where all of it is printed', () => {
+    renderPanel({ instrument: false });
+    fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));
+    expect(screen.getByText(showPutInExplainer(false))).toBeInTheDocument();
+    expect(screen.queryByText(SHOW_PUT_IN_OFF_LINE)).toBeNull();
   });
 });
 

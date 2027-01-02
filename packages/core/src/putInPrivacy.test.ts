@@ -3,6 +3,7 @@ import {
   resolveShowPutInDefault,
   SHOW_PUT_IN_EXPLAINER,
   SHOW_PUT_IN_LABEL,
+  SHOW_PUT_IN_OFF_LINE,
   SHOW_PUT_IN_REMEMBERED,
   SHOW_PUT_IN_SETTING_EXPLAINER,
   showPutInExplainer,
@@ -24,16 +25,15 @@ describe('the copy', () => {
     expect(SHOW_PUT_IN_EXPLAINER).toMatch(/still names the lake/);
   });
 
-  it('says what becomes of a photo near it, or of every one, and that a spot they pick stays', () => {
-    // Each place it's measured from is named: with a lot and no launch, the launch itself isn't one.
+  it('says what other people won’t see, a photo near it included, and that a spot they pick stays', () => {
+    // Each place a photo is measured from is named: with a lot and no launch, the launch itself isn't one.
     expect(SHOW_PUT_IN_EXPLAINER).toMatch(
-      /near the launch or lot you picked, or near either end of your path/,
+      /won't see where you got on or parked, the ends of your path, or where photos near those were taken/,
     );
-    // Not of one posted already, or sent by an older app: neither says who picked its spot.
-    expect(SHOW_PUT_IN_EXPLAINER).toMatch(
-      /If you pick a photo's spot on the map from now on, it still shows/,
-    );
-    expect(SHOW_PUT_IN_EXPLAINER).toMatch(/With no launch, lot or path, that goes for every photo/);
+    expect(SHOW_PUT_IN_EXPLAINER).toMatch(/A spot you pick yourself for a photo still shows\./);
+    // "From now on" was read as hiding a spot they'd picked already.
+    expect(SHOW_PUT_IN_EXPLAINER).not.toMatch(/from now on/);
+    expect(SHOW_PUT_IN_OFF_LINE).toMatch(/won't see where you got on, or where photos near there/);
   });
 
   it('says it is remembered only where it is: posting a new report, not changing one', () => {
