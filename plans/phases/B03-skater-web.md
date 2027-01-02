@@ -3663,6 +3663,9 @@ transaction may read. Both passes are tested over 130 of them, from the request 
 no `pointPlaced`. So the lake's markers, the group email's map, the bay, the town, the sheet reopened and the photos all stop going by it. An
 older app leaves the point out, which means "leave it alone"; there it's taken off only when the listed launch went with it.
 
+**A card in Latest marks a launch only when the report gives one.** It drew one at the lake's default point for a report that never said where,
+and would have for a launch taken off.
+
 **The server goes out first.** An older one refuses a photo that says who placed it, and the report with it. Both websites wait for
 their server's deploy, so neither can get ahead. The same goes for `point: null`. A phone build has to follow the deploy of the server it talks to. A pull
 request's preview talks to dev, so until this is merged a photo placed by hand can't be sent from there.

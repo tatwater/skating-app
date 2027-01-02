@@ -393,8 +393,9 @@ describe('reports.listCardsByWaterBody (B03 §11)', () => {
     const author = await seedUser(t, 'author');
     const body = await seedBody(t);
     await seedReport(t, author.id, body, { showPutIn: false, point: { lat: 0.9, lng: 0.9 } });
-    await seedReport(t, author.id, body, { skateEndTime: T0 - 1 });
+    await seedReport(t, author.id, body, { skateEndTime: T0 - 1, pointPlaced: true });
     await seedReport(t, author.id, body, { skateEndTime: T0 - 2, moderationStatus: 'hidden' });
+    await seedReport(t, author.id, body, { skateEndTime: T0 - 3 });
     const docs = await t.withIdentity(READER).query(api.reports.listByWaterBody, {
       waterBodyId: body,
       paginationOpts: { numItems: 20, cursor: null },
@@ -404,6 +405,13 @@ describe('reports.listCardsByWaterBody (B03 §11)', () => {
     // The redacted card draws no put-in on its silhouette.
     expect(cards[0]?.silhouette?.putIn).toBeUndefined();
     expect(cards[1]?.silhouette?.putIn).toEqual({ lat: 0.5, lng: 0.5 });
+    // Nor does one that never said where: its point is the lake's own middle. Its author is shown none either.
+    const own = await cardsFor(t.withIdentity({ subject: 'author' }), body);
+    for (const list of [cards, own]) {
+      expect(list).toHaveLength(3);
+      expect(list[2]?.silhouette).toBeDefined();
+      expect(list[2]?.silhouette?.putIn).toBeUndefined();
+    }
   });
 
   test('says its post’s title, on each lake it covers, and never of one hidden or withdrawn', async () => {
