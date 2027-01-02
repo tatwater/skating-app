@@ -53,9 +53,9 @@ describe('the cron families (D357)', () => {
       expect(HEALTH_FAMILY_TITLE[family]).toBeTruthy();
     }
     expect(HEALTH_FAMILIES).not.toContain('other');
-    // Every family's page is built but Lake cams', which is drawn (B10 §6).
+    // Every family's page is built.
     expect(HEALTH_FAMILIES.filter((f) => HEALTH_FAMILY_PAGE[f] === 'future')).toEqual([]);
-    expect(HEALTH_FAMILIES.filter((f) => HEALTH_FAMILY_PAGE[f] === 'mocked')).toEqual(['lakeCams']);
+    expect(HEALTH_FAMILIES.filter((f) => HEALTH_FAMILY_PAGE[f] === 'mocked')).toEqual([]);
     expect(HEALTH_FAMILIES.filter((f) => HEALTH_FAMILY_PAGE[f] === 'built')).toEqual([
       'weather',
       'imagery',
@@ -67,6 +67,7 @@ describe('the cron families (D357)', () => {
       'lists',
       'people',
       'geometry',
+      'lakeCams',
     ]);
   });
 

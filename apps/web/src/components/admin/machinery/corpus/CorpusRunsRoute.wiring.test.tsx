@@ -427,7 +427,7 @@ describe('the sidebar and the gate', () => {
     mount();
     const nav = screen.getByRole('navigation', { name: 'Machinery' });
     const lanes = within(nav).getAllByRole('link');
-    expect(lanes).toHaveLength(15);
+    expect(lanes).toHaveLength(16);
     expect(lanes[0]).toHaveAttribute('href', '/admin/machinery/health');
     expect(lanes[0]).toHaveTextContent('Health');
     expect(lanes[1]).toHaveAttribute('href', '/admin/machinery/ledger');
@@ -437,18 +437,20 @@ describe('the sidebar and the gate', () => {
     expect(lanes[5]).toHaveAttribute('href', '/admin/machinery/aerial');
     expect(lanes[5]).toHaveTextContent('Summer aerial');
     expect(lanes[6]).toHaveAttribute('href', '/admin/machinery/weather');
+    expect(lanes[7]).toHaveAttribute('href', '/admin/machinery/lake-cams');
+    expect(lanes[7]).toHaveTextContent('Lake cams');
     // The cron families' pages after the pipelines, in Health's order: Notifications, Rollovers,
     // Analytics, Retention.
-    expect(lanes[7]).toHaveAttribute('href', '/admin/machinery/notifications');
-    expect(lanes[7]).toHaveTextContent('Notifications');
-    expect(lanes[8]).toHaveAttribute('href', '/admin/machinery/rollovers');
-    expect(lanes[8]).toHaveTextContent('Rollovers');
-    expect(lanes[9]).toHaveAttribute('href', '/admin/machinery/analytics');
-    expect(lanes[9]).toHaveTextContent('Analytics');
-    expect(lanes[10]).toHaveAttribute('href', '/admin/machinery/retention');
-    expect(lanes[10]).toHaveTextContent('Retention');
+    expect(lanes[8]).toHaveAttribute('href', '/admin/machinery/notifications');
+    expect(lanes[8]).toHaveTextContent('Notifications');
+    expect(lanes[9]).toHaveAttribute('href', '/admin/machinery/rollovers');
+    expect(lanes[9]).toHaveTextContent('Rollovers');
+    expect(lanes[10]).toHaveAttribute('href', '/admin/machinery/analytics');
+    expect(lanes[10]).toHaveTextContent('Analytics');
+    expect(lanes[11]).toHaveAttribute('href', '/admin/machinery/retention');
+    expect(lanes[11]).toHaveTextContent('Retention');
     // The four last families' pages after it (B01-8i).
-    expect(lanes.slice(11).map((l) => l.getAttribute('href'))).toEqual([
+    expect(lanes.slice(12).map((l) => l.getAttribute('href'))).toEqual([
       '/admin/machinery/privacy',
       '/admin/machinery/lists',
       '/admin/machinery/people',

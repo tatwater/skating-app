@@ -9,10 +9,13 @@
 
 import { cameraStanding, MAX_CAMERA_ASK_CHARS, tooLongMessage } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
-import type { Doc } from './_generated/dataModel';
-import { mutation } from './_generated/server';
+import type { Doc, Id } from './_generated/dataModel';
+import { mutation, query } from './_generated/server';
 import { fileFlag } from './contentFlags';
-import { CAMERA_REASONS } from './lib/enums';
+import { requireCapability } from './lib/auth';
+import { CAMERA_OWNER_WANTS, CAMERA_REASONS } from './lib/enums';
+import { openFlagsOn } from './lib/inboxFlags';
+import { flagLane } from './lib/inboxItems';
 import { rightsOf } from './lib/lakeCams/rows';
 import { mapRowFor } from './lib/mapRows';
 import { fileTicket } from './lib/supportFiling';
@@ -34,6 +37,19 @@ export const flag = mutation({
     }),
 });
 
+/**
+ * The open flag on a camera to read first, for staff coming to it from Machinery: somebody's home, else the
+ * oldest. Found by the camera and not its lake, since one flagged *not this lake* is moved to another.
+ */
+export const openFlag = query({
+  args: { cameraId: v.id('lakeCams') },
+  handler: async (ctx, { cameraId }): Promise<Id<'contentFlags'> | null> => {
+    await requireCapability(ctx, 'inbox.read');
+    const flags = await openFlagsOn(ctx, 'lakeCam', cameraId);
+    return (flags.find((f) => flagLane(f) === 'safety') ?? flags[0])?._id ?? null;
+  },
+});
+
 /** Said to an owner whose camera staff deleted or hid while they were writing. */
 export const CAMERA_ALREADY_GONE = 'We’ve already taken that camera off Gli, the link too.';
 
@@ -47,7 +63,7 @@ export const itsMyCamera = mutation({
     /** Anything else they'd like us to know. May be empty. */
     message: v.string(),
     /** `link_only`: the picture goes and the link to their page stays. `nothing`: both go. */
-    wants: literals(['link_only', 'nothing'] as const),
+    wants: literals(CAMERA_OWNER_WANTS),
     /** Where to answer them. Absent or blank: their account's own address. */
     replyTo: v.optional(v.string()),
   },
@@ -64,7 +80,7 @@ export const itsMyCamera = mutation({
     return await fileTicket(ctx, identity.subject, {
       category: 'other',
       body: askBody(camera, lake?.name ?? null, wants, message),
-      lakeCamId: cameraId,
+      lakeCam: { id: cameraId, wants },
       ...(replyTo !== undefined ? { replyTo } : {}),
     });
   },

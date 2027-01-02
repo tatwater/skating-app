@@ -162,6 +162,9 @@ export type SupportCancelResult = {
   undoable: false;
 };
 
+/** Said to staff who'd change the camera an owner asked about from the camera itself. */
+export const OWNER_NAMED_CAMERA = 'They asked about this one themselves.';
+
 type Actor = Doc<'profiles'>;
 
 /** The ticket and its Inbox item, the item filed first if the backfill hasn't reached it. */
@@ -243,6 +246,37 @@ export const addNote = mutation({
     });
     await ctx.db.patch(messageId, { actionId });
     return answer(ctx, actor, { itemId: item._id, ticketId, actionId }, { messageId });
+  },
+});
+
+/**
+ * **Say which lake cam a conversation is about** (B10), for an owner who wrote by email, or `null` for
+ * none. Whoever may add a note may do this. An owner who asked from the camera itself named it, so
+ * theirs is never changed. Said again, it writes nothing.
+ */
+export const setCamera = mutation({
+  args: { ticketId: v.id('supportTickets'), cameraId: v.union(v.id('lakeCams'), v.null()) },
+  handler: async (ctx, { ticketId, cameraId }): Promise<null> => {
+    const actor = await requireCapability(ctx, 'inbox.support');
+    const now = Date.now();
+    const { ticket, item } = await ticketAndItem(ctx, ticketId, now);
+    await assertInboxVerb(ctx, actor, item, 'note');
+    if (ticket.lakeCamWants !== undefined) throw new ConvexError(OWNER_NAMED_CAMERA);
+    if (cameraId !== null && (await ctx.db.get(cameraId)) === null) {
+      throw new ConvexError('That camera has been deleted.');
+    }
+    if ((ticket.lakeCamId ?? null) === cameraId) return null;
+    await ctx.db.patch(ticketId, { lakeCamId: cameraId ?? undefined });
+    await writeAudit(ctx, {
+      actorId: actor._id,
+      action: 'set_ticket_camera',
+      targetType: 'supportTicket',
+      targetId: ticketId,
+      reason: SUPPORT_REASONS.set_ticket_camera,
+      metadata: { cameraId, reasonDefaulted: true },
+      createdAt: now,
+    });
+    return null;
   },
 });
 

@@ -4,7 +4,7 @@ import type { BodyMapScene } from '../map/mapDescriptors';
 import { BODY_TABS, type BodyTabKey } from './bodySearch';
 
 /**
- * **The tab contract** — the one thing the nine tabs and the frame agree on.
+ * **The tab contract** — the one thing the ten tabs and the frame agree on.
  *
  * Each tab lives in `components/admin/body/tabs/<key>/` and exports two things the frame plugs into
  * its slot here:
@@ -21,7 +21,7 @@ import { BODY_TABS, type BodyTabKey } from './bodySearch';
  *   key (Imagery's passes and band). It takes the same props as `Wiring`, and is the one place a
  *   tab draws on the map pane; it never touches the map itself.
  *
- * A slot with no `Wiring` draws the tab's *Not built yet* state, so the grid always holds nine and
+ * A slot with no `Wiring` draws the tab's *Not built yet* state, so the grid always holds ten and
  * the URL can name any of them. Tabs are registered at integration, by adding them to
  * {@link registerBodyTabs}'s argument in the route wiring — never by a tab importing the frame.
  */
@@ -69,6 +69,7 @@ export const BODY_TAB_LABELS: Record<BodyTabKey, string> = {
   hazards: 'Hazards',
   standing: 'Standing',
   links: 'Links',
+  cams: 'Lake cams',
 };
 
 /** One tab's registration: its wiring and, if it draws, its map. */
@@ -82,7 +83,7 @@ export interface BodyTabRegistration<D = unknown> {
 export type BodyTabRegistry = Readonly<Record<BodyTabKey, BodyTabSlot>>;
 
 /**
- * The nine slots, in the grid's order, with whatever tabs are built so far filled in. A key not
+ * The ten slots, in the grid's order, with whatever tabs are built so far filled in. A key not
  * given stays a *Not built yet* slot.
  */
 export function registerBodyTabs(

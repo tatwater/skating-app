@@ -482,7 +482,8 @@ const undoFlagDecision: UndoHandler = {
   // The flag, and the reopen rule's exact facts about its target — at most `REOPEN_FACT_ROWS`
   // rows (PR #170: never the target's newest flags, which can leave out the deciding row).
   refusalCost: () => ({
-    bytes: (1 + REOPEN_FACT_ROWS) * ROW_MAX.contentFlag + ACTOR_CHECK_COST.bytes,
+    // One of those rows is the camera it's on.
+    bytes: REOPEN_FACT_ROWS * ROW_MAX.contentFlag + ROW_MAX.lakeCam + ACTOR_CHECK_COST.bytes,
     reads: 1 + REOPEN_FACT_READS + ACTOR_CHECK_COST.reads,
     docs: 1 + REOPEN_FACT_ROWS + ACTOR_CHECK_COST.docs,
   }),
@@ -490,7 +491,7 @@ const undoFlagDecision: UndoHandler = {
     const id = ctx.db.normalizeId('contentFlags', row.targetId);
     const flag = id ? await read.row('contentFlag', id) : null;
     const facts = flag
-      ? await reopenFactsOf(ctx, flag, (rows, r) => read.take('contentFlag', rows, r))
+      ? await reopenFactsOf(ctx, flag, (rows, r, kind = 'contentFlag') => read.take(kind, rows, r))
       : null;
     return (
       flagReopenRefusalOf(flag, facts) ??

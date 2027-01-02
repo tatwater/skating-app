@@ -107,6 +107,8 @@ const weekly = (dayOfWeek: number, hourUTC: number, minuteUTC: number): CronSche
 
 /** Every cron's schedule, and the three recorded sparsely. */
 export const FIXTURE_SCHEDULE: Readonly<Record<string, CronSchedule>> = {
+  'check lake cams': every(5 * MIN),
+  'erase old youtube data': daily(10, 35),
   'refresh hazard weather': every(HOUR),
   'reconcile weather cell registry': weekly(0, 5, 0),
   'append daily weather archive': daily(7, 0),

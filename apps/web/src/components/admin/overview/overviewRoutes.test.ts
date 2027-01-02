@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { routerTarget } from '@/lib/routerTarget';
 import { taskLaneById } from '../corpus/taskLanes';
 import { analyticsSearchValidator } from '../machinery/analytics/analyticsSearch';
+import { CAMS_PATH, validateCamsSearch } from '../machinery/camsSearch';
 import { familySearchValidator } from '../machinery/family/familySearch';
 import { validateHealthSearch } from '../machinery/healthSearch';
 import { validateImagerySearch } from '../machinery/imagerySearch';
@@ -442,7 +443,7 @@ describe('a Machinery card row’s cron, where it is looked after (Ma96)', () =>
     const family = HEALTH_FAMILY_OF[job] as keyof typeof HEALTH_FAMILY_PAGE;
     const search = target.search ?? {};
     if (HEALTH_FAMILY_PAGE[family] === 'built') {
-      expect(target.to).toBe(`/admin/machinery/${family}`);
+      expect(target.to).toBe(family === 'lakeCams' ? CAMS_PATH : `/admin/machinery/${family}`);
       // The page's own search keeps what the link asked: the cron selected, or its runs open.
       if (family === 'weather') expect(validateWeatherSearch(search)).toEqual({ job });
       else if (family === 'notifications') {
@@ -454,6 +455,9 @@ describe('a Machinery card row’s cron, where it is looked after (Ma96)', () =>
       } else if (family === 'analytics') {
         // Its page keeps the cron selected.
         expect(analyticsSearchValidator(search)).toEqual({ job });
+      } else if (family === 'lakeCams') {
+        // Its page opens the runs on this cron.
+        expect(validateCamsSearch(search)).toEqual({ job });
       } else if (family === 'retention') {
         // A family on the scaffold: its page keeps the cron selected.
         expect(familySearchValidator(RETENTION_JOBS)(search)).toEqual({ job });

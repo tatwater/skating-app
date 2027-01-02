@@ -29,8 +29,12 @@ export function TabKeysProvider({
   return <TabKeysScope.Provider value={inspector}>{children}</TabKeysScope.Provider>;
 }
 
+/** What a tab's keys listen on, for a shared piece that binds its own. */
+export function useTabPane(own: RefObject<HTMLElement | null>): RefObject<HTMLElement | null> {
+  return useContext(TabKeysScope) ?? own;
+}
+
 /** A tab's keys: on the inspector inside the console, on `own` outside it. */
 export function useTabKeys(own: RefObject<HTMLElement | null>, bindings: readonly PaneBinding[]) {
-  const inspector = useContext(TabKeysScope);
-  usePaneKeys(inspector ?? own, bindings);
+  usePaneKeys(useTabPane(own), bindings);
 }

@@ -106,6 +106,8 @@ export type MergeDrawnResult = InboxWriteResult & { survivorId: Id<'waterBodies'
 
 /** What a dismissal's row says when the moderator gave no reason (a dismissal takes nothing away). */
 export const DISMISS_DEFAULT_REASON = 'Dismissed';
+/** What *Fixed* leaves on the record. */
+export const FIXED_DEFAULT_REASON = 'Fixed the camera';
 
 // ── The item, its flags, its facts ─────────────────────────────────────────────────────────────
 
@@ -226,6 +228,28 @@ export const dismissFlags = mutation({
       decision: 'dismissed',
       reason: checkedReason(reason),
       defaulted,
+      now: Date.now(),
+    });
+    return resultOf(ctx, actor, itemId, lead as Id<'moderationActions'>, it.open.length);
+  },
+});
+
+/**
+ * *Fixed* (B10): a flag on a camera was right, and staff have put the camera right. Closes this item's
+ * open flags `actioned`, so each flagger hears that something was done. The fix is a write of its own.
+ */
+export const fixedFlags = mutation({
+  args: { itemId: v.id('inboxItems') },
+  handler: async (ctx, { itemId }): Promise<InboxWriteResult> => {
+    const actor = await requireCapability(ctx, 'inbox.flag');
+    const it = await flagItemOf(ctx, itemId);
+    await assertInboxVerb(ctx, actor, it.item, 'fixed', it.facts);
+    if (it.open.length === 0) throw new ConvexError('This has already been decided.');
+    const lead = await closeFlagsUnder(ctx, actor, it.open, {
+      resolution: 'actioned',
+      decision: 'actioned',
+      reason: checkedReason(FIXED_DEFAULT_REASON),
+      defaulted: true,
       now: Date.now(),
     });
     return resultOf(ctx, actor, itemId, lead as Id<'moderationActions'>, it.open.length);

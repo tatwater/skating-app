@@ -96,6 +96,7 @@ export const SUPPORT_REASONS = {
   erase_support_conversation: 'Erased a support conversation',
   hold_support_conversation: 'Kept a support conversation for a legal reason',
   lift_support_hold: 'Lifted a legal hold on a support conversation',
+  set_ticket_camera: 'Said which camera it’s about',
 } as const;
 
 /** A sent reply's undo: it went, and nothing calls an email back (D284). */
@@ -1227,6 +1228,8 @@ export type ExportedTicket = {
   replyToEmail: string | null;
   /** The camera they wrote about (B10); `body` says which in words. */
   lakeCamId: Id<'lakeCams'> | null;
+  /** And what they asked us to do with it. */
+  lakeCamWants: Doc<'supportTickets'>['lakeCamWants'] | null;
   /**
    * The replies that reached them by email — their words to keep; never a note, never an unsent reply.
    * `delivery: 'unknown'` for one whose send stopped before saying how it went: it may have reached
@@ -1328,6 +1331,7 @@ export async function exportTicketsOf(
       context: t.context ?? null,
       replyToEmail: t.replyToEmail ?? null,
       lakeCamId: t.lakeCamId ?? null,
+      lakeCamWants: t.lakeCamWants ?? null,
       replies: kept.flatMap((m): ExportedTicket['replies'] =>
         m.kind !== 'reply'
           ? []

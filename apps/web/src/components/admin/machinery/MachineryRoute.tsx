@@ -1,5 +1,5 @@
 import { api } from '@skating/convex/api';
-import { MACHINERY_READ_CLOCK_MS } from '@skating/core';
+import { HEALTH_FAMILY_PATH, MACHINERY_READ_CLOCK_MS } from '@skating/core';
 import { Link, Outlet } from '@tanstack/react-router';
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 
@@ -82,7 +82,9 @@ export function useMachinerySidebar(
 }
 
 /** The sidebar's lane links: each built page, opened fresh. */
-const laneLink = (id: MachineryLaneId) => <Link to={`/admin/machinery/${id}`} />;
+const laneLink = (id: MachineryLaneId) => (
+  <Link to={id === 'lakeCams' ? HEALTH_FAMILY_PATH.lakeCams : `/admin/machinery/${id}`} />
+);
 
 export function MachinerySidebarProvider({ children }: { children: ReactNode }) {
   const { can } = useRole();
@@ -139,6 +141,7 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
     const lists = familyLaneTailOf(summary?.crons, 'lists', tick);
     const people = familyLaneTailOf(summary?.crons, 'people', tick);
     const geometry = familyLaneTailOf(summary?.crons, 'geometry', tick);
+    const lakeCams = familyLaneTailOf(summary?.crons, 'lakeCams', tick);
     return (
       <>
         <MachineryLanes
@@ -162,6 +165,7 @@ export function MachinerySidebarProvider({ children }: { children: ReactNode }) 
             ...(lists !== undefined && { lists }),
             ...(people !== undefined && { people }),
             ...(geometry !== undefined && { geometry }),
+            ...(lakeCams !== undefined && { lakeCams }),
           }}
           selected={selected}
           now={tick}

@@ -217,6 +217,9 @@ export const HAZARD_HEALING_STATES = ['none', 'healing_unsafe', 'disputed'] as c
  */
 export const BODY_FEATURE_TYPES = CORE_BODY_FEATURE_TYPES;
 
+/** What a camera's owner can ask for: its picture down with the link left up, or nothing left at all (B10). */
+export const CAMERA_OWNER_WANTS = ['link_only', 'nothing'] as const;
+
 /**
  * Abuse/safety flag targets, reasons, and lifecycle (D32/D37). `hazard` added Phase 09a (D51);
  * `accessAlert` added A06d (D73).
@@ -488,6 +491,8 @@ export const MODERATION_ACTIONS = [
   // rows carry who and when for good, with a fixed reason: never the hold's note.
   'hold_support_conversation',
   'lift_support_hold',
+  // B10: staff said which lake cam an emailed conversation is about, or that it's about none.
+  'set_ticket_camera',
   // An accident report's staff levers (D503): the words about who helped cleared, for someone named
   // there who asked to be left out; the report taken out of the strip above Latest without hiding it;
   // and how everyone is let onto the report where that helps the community, or taken off it again. The

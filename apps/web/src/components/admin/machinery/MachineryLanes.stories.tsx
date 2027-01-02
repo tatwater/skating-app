@@ -42,11 +42,11 @@ export const Stalled: Story = {
   play: async ({ canvasElement }) => {
     const nav = within(canvasElement).getByRole('navigation', { name: 'Machinery' });
     await expect(within(nav).getByRole('list', { name: 'Pipelines' })).toBeVisible();
-    // Health and the Cost ledger under Machinery, then the five pipelines, Notifications, Rollovers,
+    // Health and the Cost ledger under Machinery, then the six pipelines, Notifications, Rollovers,
     // Analytics, Retention.
     await expect(within(nav).getByRole('list', { name: 'Machinery' })).toBeVisible();
-    // Health, the Cost ledger, five pipelines, and eight cron families (four since B01-8i).
-    await expect(within(nav).getAllByRole('button')).toHaveLength(15);
+    // Health, the Cost ledger, six pipelines, and eight cron families (four since B01-8i).
+    await expect(within(nav).getAllByRole('button')).toHaveLength(16);
     await expect(within(nav).getByRole('button', { name: /^Notifications/ })).toHaveTextContent(
       'Convex',
     );

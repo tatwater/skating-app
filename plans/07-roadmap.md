@@ -1182,8 +1182,9 @@ picture carries its age, turns amber at six hours and red at a day, and comes of
 never reads a picture for ice. Staff add cameras by hand, and one is marked on the map only once its place
 is checked. A checker watches each one, and a camera that goes dark stays listed, marked off. Skaters can
 suggest one. At launch 37 show in full, 6 are links and 13 are marked off. The phase closes when the
-website has it. Built so far: the foundation, the checker, staff's functions, and what skaters see and
-ask, which shows nothing until cameras are loaded.
+website has it. Built so far: the foundation, the checker, what skaters see and ask, and the console's
+screens: a lake's cameras, *Place cameras*, the Inbox and Machinery's *Lake cams*. Nothing shows until
+cameras are loaded.
 
 #### Deferred
 - ⚪ **Lake cams on the phone** — waits on the mobile build, which comes much later (founder, 2027-01-01); the boards and notes are kept → [plan §9](./phases/B10-lake-cams.md)

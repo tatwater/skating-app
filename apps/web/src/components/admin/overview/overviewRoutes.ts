@@ -90,7 +90,7 @@ export function consolePathFor(to: OverviewTarget): string | null {
 
 /**
  * The Body console tab that holds a thing hung on a body, and its lit address there where the tab
- * lights one: a bay on Shape (`?lit=bay:`), a landmark on Places, a put-in, a lot or an access alert
+ * lights one: a bay on Shape (`?lit=bay:`), a landmark on Places, a camera on Lake cams, a put-in, a lot or an access alert
  * on Access.
  */
 function onBodyPath(type: string, id: string, bodyId: string): string {
@@ -102,7 +102,7 @@ function onBodyPath(type: string, id: string, bodyId: string): string {
     case 'bodyLandmark':
       return `${body}?tab=places&${lit('landmark')}`;
     case 'lakeCam':
-      return body;
+      return `${body}?tab=cams&${lit('camera')}`;
     default:
       return `${body}?tab=access`;
   }

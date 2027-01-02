@@ -294,6 +294,9 @@ function Toaster({
                 placement === 'rail' && [
                   'bottom-[calc(var(--size-status)+var(--gap-heading))] left-[calc(var(--size-rail)+var(--gap-bar-x))]',
                   'w-[min(var(--size-sheet-sm),calc(100vw-var(--size-rail)-2*var(--gap-bar-x)))]',
+                  // On a phone it's as wide as a pane's action bar: over the bar it would take the
+                  // taps meant for the next item's buttons.
+                  'max-md:[:root:has([data-slot=toolbar][data-floating])_&]:bottom-[calc(var(--size-status)+var(--space-2)+3rem+var(--gap-heading))]',
                 ],
               !contained &&
                 placement === 'edge' && [

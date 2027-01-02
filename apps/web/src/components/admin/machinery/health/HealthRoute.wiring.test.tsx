@@ -444,6 +444,7 @@ describe('where rows go', () => {
       'Lists→',
       'People→',
       'Geometry→',
+      'Lake cams→',
     ]);
   });
 });

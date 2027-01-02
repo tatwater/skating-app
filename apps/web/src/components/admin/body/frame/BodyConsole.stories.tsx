@@ -65,10 +65,21 @@ export const Shape: Story = {
     const label = back.querySelector('[data-slot="label"]');
     await expect(label?.firstElementChild).toBe(arrow);
     await expect(label).toHaveTextContent(/^Corpus$/);
-    // The tab grid: nine tabs, Shape open, the amber square on Water alone.
+    // The tab grid: ten tabs, Shape open, the amber square on Water alone.
     const tabs = page.getAllByRole('tab');
     await expect(tabs.map((t) => t.textContent?.replace('(Missing something)', '').trim())).toEqual(
-      ['Shape', 'Names', 'Places', 'Access', 'Water', 'Imagery', 'Hazards', 'Standing', 'Links'],
+      [
+        'Shape',
+        'Names',
+        'Places',
+        'Access',
+        'Water',
+        'Imagery',
+        'Hazards',
+        'Standing',
+        'Links',
+        'Lake cams',
+      ],
     );
     await expect(page.getByRole('tab', { name: /Shape/ })).toHaveAttribute('aria-selected', 'true');
     const flagged = tabs.filter((t) => t.querySelector('[data-slot="tabs-flag"]') !== null);
@@ -1018,7 +1029,7 @@ export const Phone: Story = {
     await press('body', 'Show the tabs');
     await waitFor(() => expect(drawn()).toEqual(['inspector']));
     await waitFor(() => expect(pane('inspector')).toHaveFocus());
-    await expect(within(pane('inspector')).getAllByRole('tab')).toHaveLength(9);
+    await expect(within(pane('inspector')).getAllByRole('tab')).toHaveLength(10);
     await whole('inspector');
 
     await press('inspector', 'Show the map');

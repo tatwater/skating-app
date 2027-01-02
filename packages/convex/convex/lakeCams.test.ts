@@ -160,6 +160,24 @@ describe('a lake’s cameras, as a skater reads them', () => {
     expect(cams[0]).toMatchObject({ credit: 'The resort', kind: 'still', pin: PIN, place: null });
   });
 
+  test('one that can only ever be a link says so, on or off', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    const who = await staff(t);
+    const ownerNo = { how: 'asked' as const, at: NOW, recordedByUserId: who };
+    await add(t, camera(waterBodyId, { name: 'A' }));
+    await add(t, camera(waterBodyId, { name: 'B', ownerNo }));
+    const saidOff = { at: NOW, byUserId: who };
+    await add(t, camera(waterBodyId, { name: 'C', ownerNo, saidOff }));
+    const { cams } = await list(t, waterBodyId);
+    const facts = cams.map((c) => [c.name, c.onlyALink, c.shows.as]).sort();
+    expect(facts).toEqual([
+      ['A', false, 'off'],
+      ['B', true, 'link'],
+      ['C', true, 'off'],
+    ]);
+  });
+
   test('carry no staff field, no “no” and no raw address', async () => {
     const t = harness();
     const waterBodyId = await lake(t);
@@ -198,7 +216,18 @@ describe('a lake’s cameras, as a skater reads them', () => {
     }
     expect(Object.keys(listed.cams[0] ?? {}).sort()).toEqual(
       [
-        ...['_id', 'credit', 'facing', 'kind', 'name', 'ownerName', 'pageUrl', 'pin', 'place'],
+        ...[
+          '_id',
+          'credit',
+          'facing',
+          'kind',
+          'name',
+          'onlyALink',
+          'ownerName',
+          'pageUrl',
+          'pin',
+          'place',
+        ],
         ...['shows', 'waterBodyId'],
       ].sort(),
     );

@@ -274,6 +274,7 @@ export const TICKET_ROW: InboxRowView = {
   repliedAt: null,
   bouncedAt: null,
   legalHold: false,
+  lakeCam: null,
 } as InboxRowView;
 
 /** A Feedback ticket's row: the Support lane's Feedback tab, from the skater app's dialog. */
@@ -289,6 +290,7 @@ export const FEEDBACK_ROW: InboxRowView = {
   repliedAt: null,
   bouncedAt: null,
   legalHold: false,
+  lakeCam: null,
 } as InboxRowView;
 
 /** A sender's address whose local part is 64 characters, the most an address allows. */
@@ -314,6 +316,7 @@ export const EMAILED_ROW: InboxRowView = {
   repliedAt: null,
   bouncedAt: null,
   legalHold: false,
+  lakeCam: null,
 } as InboxRowView;
 
 /**
@@ -335,6 +338,7 @@ export const ANSWERED_ROW: InboxRowView = {
   repliedAt: null,
   bouncedAt: null,
   legalHold: false,
+  lakeCam: null,
 } as InboxRowView;
 export const REPLIED_ROW: InboxRowView = {
   ...base('ticket6', 'support', 'bug', 1.5 * D),
@@ -348,6 +352,7 @@ export const REPLIED_ROW: InboxRowView = {
   repliedAt: NOW - 2 * H,
   bouncedAt: null,
   legalHold: false,
+  lakeCam: null,
 } as InboxRowView;
 
 /**
@@ -360,6 +365,7 @@ export const BOUNCED_ROW: InboxRowView = {
   repliedAt: NOW - 26 * H,
   bouncedAt: NOW - 2 * H,
   legalHold: false,
+  lakeCam: null,
 } as InboxRowView;
 
 /** A conversation kept for a legal reason: its row carries the *Legal hold* chip. */

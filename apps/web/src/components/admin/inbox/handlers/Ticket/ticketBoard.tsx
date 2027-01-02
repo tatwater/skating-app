@@ -10,10 +10,10 @@ import {
 import type { HandlerKey, InboxHandler } from '../../inspector/handlerRegistry';
 import type { InboxRowView } from '../../list/inboxTypes';
 import type { EraseChoice, EraseScope } from './TicketErase';
-import { TicketView } from './TicketView';
+import { TicketView, type TicketViewProps } from './TicketView';
 import { useTicketDraft } from './ticketDrafts';
 import { TICKET_NOW, TICKET_TZ } from './ticketFixtures';
-import { askerShown, signedReply, signoffOf, type TicketItem } from './ticketModel';
+import { askerShown, lakeCamOf, signedReply, signoffOf, type TicketItem } from './ticketModel';
 import { TICKET_WORDS as W } from './ticketWords';
 import {
   type EraseAnswer,
@@ -71,6 +71,12 @@ const storyEraseScope = (item: TicketItem): EraseScope => ({
   othersNotOffered: false,
 });
 
+/** What a story draws for a ticket's lake cam; `reply` starts the dock's answer. */
+export type StoryCamera = (
+  item: TicketItem,
+  reply: (text: string) => void,
+) => TicketViewProps['camera'];
+
 // biome-ignore lint/a11y/useAnchorContent: the view renders its label into it
 const storyLink = (path: string) => <a href={`#${path}`} onClick={(e) => e.preventDefault()} />;
 
@@ -85,6 +91,7 @@ function Bound({
   deleteImage,
   erase,
   hold,
+  camera,
 }: {
   item: TicketItem;
   now: number;
@@ -96,6 +103,7 @@ function Bound({
   deleteImage?: StoryDeleteImage;
   erase?: StoryErase;
   hold?: StoryHold;
+  camera?: StoryCamera;
 }) {
   const [holding, setHolding] = useState(false);
   const holdWrite = async (
@@ -171,6 +179,7 @@ function Bound({
   return (
     <TicketView
       item={item}
+      camera={camera?.(item, (text) => setText(text))}
       locked={locked}
       now={now}
       clock={clock}
@@ -283,6 +292,7 @@ export function StoryTicketInspector({
 /** The handler for a story registry: the page's own inspector context gives the pane. */
 export function storyTicketRegistry(
   onWrite: (write: StoryWrite) => Promise<boolean>,
+  camera?: StoryCamera,
 ): [HandlerKey, InboxHandler][] {
   const Handler: InboxHandler = ({ item, now, locked }) => {
     const { pane, narrow } = useInspectorContext();
@@ -295,6 +305,7 @@ export function storyTicketRegistry(
         pane={pane}
         onWrite={onWrite}
         narrow={narrow === true}
+        {...(camera !== undefined && { camera })}
       />
     );
   };
@@ -316,6 +327,7 @@ export function ticketRowOf(item: TicketItem, snippet: string): InboxRowView {
     decided: item.decided,
     kind: 'ticket',
     category: item.ticket.category,
+    lakeCam: lakeCamOf(item.ticket),
     person: item.person?.person ?? null,
     snippet,
     // An emailed ticket's row, as the server's `rowLabel` serves it: the subject, then who sent it.
