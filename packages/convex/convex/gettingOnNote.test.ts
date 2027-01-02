@@ -260,6 +260,22 @@ describe('editing it', () => {
       },
     );
 
+    test('with the launch shown, an edit that takes the spot off, picks a lot and still sends the line files none of it', async () => {
+      const { lot, post, edit, row, alerts } = await world();
+      const parkingAreaId = await lot();
+      const reportId = await post();
+      await edit(reportId, {
+        point: null,
+        parkingAreaId,
+        access: { conditions: ['icy_lot', 'other_condition'], note: LINE },
+      });
+      expect(await row(reportId)).not.toHaveProperty('gettingOnNote');
+      const [filed, ...rest] = await alerts();
+      expect(rest).toEqual([]);
+      expect(filed).toMatchObject({ reason: 'icy_lot', parkingAreaId });
+      expect(filed).not.toHaveProperty('note');
+    });
+
     test('and when an older app takes off the launch picked since, which says it by leaving both out', async () => {
       const { post, edit, row, launch } = await world();
       const reportId = await post();
