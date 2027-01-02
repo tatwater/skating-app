@@ -5,7 +5,13 @@ import { SUGGEST as W } from './suggestWords';
 /** Opens the form. `another` where the lake has a camera already. */
 export function SuggestCamButton({ another, onOpen }: { another: boolean; onOpen: () => void }) {
   return (
-    <Button size="sm" data-attr="cam-suggest" data-panel-trigger="cam:suggest" onClick={onOpen}>
+    <Button
+      size="sm"
+      data-attr="cam-suggest"
+      data-panel-trigger="cam:suggest"
+      onClick={onOpen}
+      className="max-md:min-h-11"
+    >
       {another ? W.another : W.first}
     </Button>
   );
