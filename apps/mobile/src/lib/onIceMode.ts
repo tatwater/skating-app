@@ -25,6 +25,7 @@ import {
   hazardTypeLabel,
   NO_ALERT_IS_NOT_ALL_CLEAR,
   type ProximityHazard,
+  unbroken,
 } from '@skating/core';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
@@ -225,7 +226,7 @@ async function fireHazardNotification(alert: SessionAlert): Promise<void> {
     await Notifications.scheduleNotificationAsync({
       content: {
         title,
-        body: `${lead}${ask} ${NO_ALERT_IS_NOT_ALL_CLEAR}`,
+        body: `${lead}${ask} ${unbroken(NO_ALERT_IS_NOT_ALL_CLEAR)}`,
         // A pin this phone hasn't sent yet has no page to open.
         data: isLocalPin(alert.hazardId)
           ? {}

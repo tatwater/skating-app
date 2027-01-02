@@ -19,6 +19,7 @@ import {
   type MarkedBy,
   OBSERVED_FROM_LABELS,
   otherHazardsLine,
+  polygonBBox,
   reportStripState,
   SKATE_QUALITY_LABELS,
   SUITABILITY_LABELS,
@@ -56,7 +57,8 @@ import { RevisionHistory } from '../../RevisionHistory';
 import { accessFound, gotOnLine, hiddenAccessLine, parkedLine } from '../accessFound';
 import { accidentStory } from '../accident/accidentStoryModel';
 import { useLakeSides } from '../lake/useLakeSides';
-import { HIDDEN_MAP_SPEC, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
+import { HIDDEN_MAP_SPEC, type MapFit, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
+import { readingsOf } from '../map/readingSpots';
 import { useMapInstance, useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
 import { lotSpot } from '../sheet/spotWords';
 import { useBayBehind } from './bayBehind';
@@ -67,14 +69,33 @@ import { GroupShare } from './GroupShare';
 import { InsetCard, PanelLoading } from './InsetCard';
 import { OwnActions } from './OwnActions';
 import { PanelDrawer } from './PanelDrawer';
-import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
-import { cardFit, overlaysBox } from './panelPhoneFit';
+import {
+  panelTriggerKey,
+  useClosePanel,
+  useLeaveForList,
+  usePanelDoor,
+  usePanelOver,
+  usePanelViewed,
+} from './panelNavigation';
+import { cardFit, isWithin, overlaysBox, reachOf } from './panelPhoneFit';
 import { clockLabel, dayLabel, sinceLabel } from './panelTime';
+import { footLine, LOADING_MAP, noneLine, partOfLake, withListed } from './pictureModel';
 import { RatingsRow } from './RatingsRow';
 import { ReportGone } from './ReportGone';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
-import { accidentSpotOf, onTheMap, reportPageHazards } from './reportHazards';
-import { photoNumbers, photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
+import { type PictureDrawn, ReportPicture } from './ReportPicture';
+import { accidentSpotOf, onTheMap, type ReportTold, reportPageHazards } from './reportHazards';
+import {
+  photoNumbers,
+  photoPlace,
+  photosOverlay,
+  placedReadings,
+  readingsOverlay,
+  spotOverlay,
+  trackKeyTitle,
+  trackOverlay,
+  trackTitle,
+} from './reportMap';
 import { answerOf, useSpareRead } from './useSpareRead';
 import { WeatherSince } from './WeatherSince';
 
@@ -90,6 +111,17 @@ export interface ReportPanelHost {
   onClose: () => void;
   /** The thickness the host's list is asked for, so a converted figure here is the one its card had. */
   askedCm?: number | undefined;
+}
+
+/**
+ * The full map beside a column, near enough, px: which part of a lake a report is about is a matter of its shape,
+ * and mustn't change as the window does.
+ */
+const MAP_SHAPE = { width: 800, height: 800 };
+
+/** A lake's outline, or `null` for one that has none to draw. */
+function waterOf(shape: GeoJSON.Geometry | undefined) {
+  return shape?.type === 'Polygon' || shape?.type === 'MultiPolygon' ? shape : null;
 }
 
 /**
@@ -113,7 +145,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   );
   // An accident's time (D503) and the day a spot held them (D659) are told on the lake's clock, and only
   // a report with one asks for it.
-  const thickness = report ? shownThickness(report) : undefined;
+  // What it may say of thickness: the list, its letters and both maps are all of this, and never of more (D728).
+  const thickness = useMemo(() => (report ? shownThickness(report) : undefined), [report]);
   const saysHeld = !!thickness?.readings.some((r) => r.supportable !== undefined);
   const lakeZone = useQuery(
     api.waterBodies.timeZone,
@@ -145,10 +178,14 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     lotUnnamed ? { waterBodyId: report.waterBodyId } : 'skip',
   );
   const lots = answerOf(lotsRead);
-  // For the lot alone: each hazard comes with its place already said.
+  // For that lot, and for what an open photo was taken near: each hazard comes with its place already said.
+  // The report is whole without them too.
+  const [photoOpened, setPhotoOpened] = useState(false);
   const landmarksRead = useSpareRead(
     api.landmarks.listForBody,
-    lotUnnamed ? { waterBodyId: report.waterBodyId } : 'skip',
+    report && (lotUnnamed || (photoOpened && photos?.some(({ coord }) => coord !== undefined)))
+      ? { waterBodyId: report.waterBodyId }
+      : 'skip',
   );
   const landmarks = answerOf(landmarksRead);
   // Who the viewer blocked themselves (D719): a blocked author's report dims, never hides (D3).
@@ -174,15 +211,38 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // Convex hands back the same object until the data changes, so these hold still between renders.
   const track$ = useMemo(() => trackOverlay(reportId, track), [reportId, track]);
   const photos$ = useMemo(() => photosOverlay(reportId, photos), [reportId, photos]);
-  // Numbered as their pins are, and only beside a map that has them: not on Latest, or where the map can't draw.
-  const mapUp = useMapInstance().map !== null && host === undefined;
+  const askedCm = host?.askedCm;
+  const readings = useMemo(
+    () => placedReadings(thickness?.readings, units, askedCm),
+    [thickness, units, askedCm],
+  );
+  const readings$ = useMemo(() => readingsOverlay(reportId, readings), [reportId, readings]);
+  // Over Latest there's no map, and the report has a picture of it instead.
+  const water =
+    body === undefined ? undefined : body?.available ? waterOf(body.body.polygon) : null;
+  // Numbered as their pins are, and only beside a map that has them: not where the map can't draw.
+  const mapIsUp = useMapInstance().map !== null;
+  const [pictureAlone, setPictureAlone] = useState(false);
+  const mapUp = host === undefined ? mapIsUp : water != null && !pictureAlone;
+  const hosted = host !== undefined;
+  // The picture leaves out a photo taken far from the lake, and so its number.
+  const reach = useMemo(
+    () => (hosted && water ? reachOf(polygonBBox(water)) : null),
+    [hosted, water],
+  );
   const numbered = useMemo(() => {
     const numbers = photoNumbers(mapUp ? photos : undefined);
     return (photos ?? []).map((photo) => {
-      const pin = numbers.get(photo.photoId);
-      return pin === undefined ? photo : { ...photo, pin };
+      const there = reach === null || (photo.coord !== undefined && isWithin(reach, photo.coord));
+      const pin = there ? numbers.get(photo.photoId) : undefined;
+      const place = photoPlace(photo.coord, landmarks);
+      return {
+        ...photo,
+        ...(pin !== undefined ? { pin } : {}),
+        ...(place !== undefined ? { place } : {}),
+      };
     });
-  }, [mapUp, photos]);
+  }, [mapUp, photos, landmarks, reach]);
   const author = report ? (authors?.[report.authorId] ?? null) : null;
   // The map's key for the line: only once it knows whose track it is, so the author's own never reads
   // as someone else's first.
@@ -195,26 +255,155 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
           ...(author?.deleted ? { deleted: true } : {}),
         });
   const credit = track?.credit;
-  const hosted = host !== undefined;
-  // A phone frames the track and the photo pins, or the lake when there's neither. It waits for all
-  // three reads, or the camera would fly to the lake and then again to the track.
+  const trackClipped = track?.clipped === true;
+  // The lake's, as the map under the card draws them, for what it frames and says with none of them on it. Over
+  // another page, the picture reads them itself.
+  const lakeRead = useSpareRead(
+    api.hazards.listForBody,
+    !hosted && body?.available ? { waterBodyId: body.body._id } : 'skip',
+  );
+  // And what it's known for every season, which both draw: with any, or not knowing, none isn't what's known (D3).
+  const featuresRead = useSpareRead(
+    api.bodyFeatures.listForBody,
+    body?.available ? { waterBodyId: body.body._id } : 'skip',
+  );
+  const features = answerOf(featuresRead);
   const phone = useIsPhone();
   const bodyBbox = body?.available ? body.body.bbox : undefined;
   const spot = useMemo(
     () => (report?.accident === undefined ? null : accidentSpotOf(hazards, now, units)),
     [report?.accident, hazards, now, units],
   );
-  const awaitingSpot = report?.accident !== undefined && hazards === undefined;
-  const phoneFit = useMemo(() => {
-    const drawn = track !== undefined && (photos !== undefined || !hasPhotos) && !awaitingSpot;
-    if (!drawn || body === undefined) return null;
-    const skated = overlaysBox(track$, photos$);
-    // Where someone went through is in the frame too. Alone it isn't one: the lake says where it is.
-    const box =
-      skated === null ? null : overlaysBox(track$, photos$, spotOverlay(reportId, spot?.coord));
-    return cardFit(`report:${reportId}`, box ?? bodyBbox);
-  }, [reportId, track, photos, hasPhotos, body, bodyBbox, track$, photos$, spot, awaitingSpot]);
+  const listed = useMemo(
+    () => new Set<string>([...(hazards ?? []), ...(around?.also ?? [])].map(({ id }) => id)),
+    [hazards, around],
+  );
   const loading = usePanelLoadingSpec();
+  // What the map goes to: what the report drew, and the hazards it lists. On a phone always, over its sheet.
+  // Beside a column, only where that's the part of a big lake its picture goes in to (`undefined` otherwise: the
+  // lake's own frame, and it's where it was, opened from the lake). Until all of that is read the map stays
+  // where it is, or it would go to the lake and then again to the track.
+  const fit = useMemo<MapFit | null | undefined>(() => {
+    const known =
+      body !== undefined &&
+      track !== undefined &&
+      (photos !== undefined || !hasPhotos) &&
+      hazards !== undefined &&
+      aroundRead !== undefined &&
+      (lakeRead !== undefined || !body?.available);
+    if (!known) return loading.fit;
+    const onLake = answerOf(lakeRead) ?? [];
+    const went = spotOverlay(reportId, spot?.coord);
+    if (!phone) {
+      if (!water) return undefined;
+      const drew = { track: track$, photos: photos$, readings: readings$, spot: went };
+      const part = partOfLake({ water, hazards: onLake, listed, ...drew, ...MAP_SHAPE });
+      return cardFit(`report:${reportId}`, part);
+    }
+    // Where someone went through is in the frame too. Alone it isn't one: the lake says where it is.
+    const skated =
+      overlaysBox(bodyBbox, track$, photos$, readings$) &&
+      overlaysBox(bodyBbox, track$, photos$, readings$, went);
+    return cardFit(
+      `report:${reportId}`,
+      skated ? withListed(skated, onLake, listed, bodyBbox) : bodyBbox,
+    );
+  }, [
+    phone,
+    loading.fit,
+    reportId,
+    track,
+    photos,
+    hasPhotos,
+    hazards,
+    aroundRead,
+    lakeRead,
+    listed,
+    body,
+    bodyBbox,
+    water,
+    track$,
+    photos$,
+    readings$,
+    spot,
+  ]);
+  // All at once, so it's drawn once: in the frame it will keep, and with whose track it is under it. What's
+  // around the report only widens that frame, so a refusal is enough: then it says there may be more hazards.
+  const pictureKnown =
+    hosted &&
+    track !== undefined &&
+    (photos !== undefined || !hasPhotos) &&
+    hazards !== undefined &&
+    answers !== undefined &&
+    aroundRead !== undefined &&
+    featuresRead !== undefined &&
+    (track === null || keyTitle !== null);
+  // All that its *Hazards* lists, and what it says of the ice: one answer, for both of its maps.
+  const told = useMemo<ReportTold | null>(
+    () =>
+      report && hazards !== undefined && answers !== undefined && aroundRead !== undefined
+        ? {
+            report,
+            listed: [
+              ...hazards,
+              ...answers,
+              ...(around?.also ?? []),
+              ...(isOwn ? sightingsTakenBack(report) : []),
+            ],
+            thinIceMarked: around?.thinIceMarked === true,
+          }
+        : null,
+    [report, hazards, answers, aroundRead, around, isOwn],
+  );
+  // Until it's read, as if it is.
+  const lakeThere = body?.available !== false;
+  // The same words over its full map as under its picture, which led here.
+  const unsure = aroundRead instanceof Error || featuresRead instanceof Error;
+  const hazardWords = useMemo(() => {
+    if (!lakeThere) return null;
+    if (lakeRead === undefined || featuresRead === undefined || told === null) return LOADING_MAP;
+    const known = {
+      shown: answerOf(lakeRead)?.length ?? 0,
+      outside: 0,
+      unsure: unsure || lakeRead instanceof Error,
+      told,
+      features: { types: (features ?? []).map(({ type }) => type) },
+      readings: { dots: readingsOf(readings$) },
+    };
+    return known.shown > 0 ? null : (footLine(known) ?? noneLine(known));
+  }, [lakeThere, lakeRead, featuresRead, features, told, unsure, readings$]);
+  const pictured = useMemo<PictureDrawn | undefined>(
+    () =>
+      pictureKnown && told !== null
+        ? {
+            track: track$,
+            photos: photos$,
+            readings: readings$,
+            spot: spotOverlay(reportId, spot?.coord),
+            openHazardId: spot?.drawn ? spot.story.hazardId : null,
+            listed,
+            unsure,
+            told,
+            features: features ?? [],
+            trackKey: keyTitle === null ? null : { title: keyTitle },
+            trackClipped,
+          }
+        : undefined,
+    [
+      pictureKnown,
+      told,
+      track$,
+      photos$,
+      readings$,
+      reportId,
+      spot,
+      listed,
+      unsure,
+      features,
+      keyTitle,
+      trackClipped,
+    ],
+  );
   const { behind, source } = usePanelDoor(loading.focus);
   const { subAreaId, name: bayName } = useBayBehind(behind, bodyId);
   const spec = useMemo(
@@ -231,11 +420,17 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
               ...(spot?.drawn ? { hazardId: spot.story.hazardId } : {}),
               track: track$,
               photos: photos$,
-              ...(phone && phoneFit !== undefined ? { fit: phoneFit } : {}),
+              readings: readings$,
+              ...(fit !== undefined ? { fit } : {}),
+              hazardWords,
+              countsHazards: lakeThere,
               trackKey:
                 keyTitle === null
                   ? null
-                  : { title: keyTitle, ...(credit !== undefined ? { credit } : {}) },
+                  : {
+                      title: trackTitle(keyTitle, trackClipped),
+                      ...(credit !== undefined ? { credit } : {}),
+                    },
             }),
     [
       hosted,
@@ -246,10 +441,13 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       spot,
       track$,
       photos$,
+      readings$,
+      lakeThere,
       keyTitle,
       credit,
-      phone,
-      phoneFit,
+      trackClipped,
+      fit,
+      hazardWords,
     ],
   );
   // A photo's pin on the map opens it here, in the report's own viewer.
@@ -267,12 +465,15 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
         : { bodyId, ...(subAreaId !== undefined ? { subAreaId } : {}) },
     [loaded, bodyId, subAreaId],
   );
-  const lakeClose = useClosePanel(lake, behind);
+  // Opened from this report's picture over another page, it goes back to it there.
+  const over = usePanelOver();
+  const lakeClose = useClosePanel(lake, behind, host === undefined ? over : null);
   const close = host?.onClose ?? lakeClose;
   // Deleted here, it reads as gone before the page has been left. That's no news to its author.
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const deleting = deletingId === reportId;
   const navigate = useNavigate();
+  const leaveForList = useLeaveForList();
   /** The report this card is showing, and none once it's closed. */
   const showing = useRef<string | null>(null);
   useEffect(() => {
@@ -287,11 +488,13 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     if (showing.current !== reportId) return;
     if (source === 'profile' && host === undefined && me)
       void navigate({ to: '/u/$username', params: { username: me.username }, replace: true });
+    else if (over !== null && host === undefined) leaveForList();
     else close();
   };
   // Thousands of ponds have no name (it's stored empty): the card says so, never a blank title.
   const lakeName = body?.available ? waterBodyDisplayName(body.body.name) : null;
-  const backTo = host?.backTo ?? (bayName === null ? lakeName : (bayName ?? null));
+  const page = host?.backTo ?? over;
+  const backTo = page ?? (bayName === null ? lakeName : (bayName ?? null));
 
   // Hosted, it's the page's drawer; over its lake, the inset card. Same contract, same mechanics.
   const Card = hosted ? PanelDrawer : InsetCard;
@@ -303,14 +506,14 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
 
   if (report === undefined || (report === null && deleting)) {
     return (
-      <Card {...common} backTo={host?.backTo ?? null}>
+      <Card {...common} backTo={page}>
         <PanelLoading />
       </Card>
     );
   }
   if (report === null) {
     return (
-      <Card {...common} backTo={host?.backTo ?? 'Explore'}>
+      <Card {...common} backTo={page ?? 'Explore'}>
         <ReportGone reportId={reportId} />
       </Card>
     );
@@ -466,11 +669,19 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     iceTypes: report.iceTypes.map((chip) => wordChip(chip, report.bayNames)),
     surfaceTags: report.surfaceTags.map((chip) => wordChip(chip, report.bayNames)),
     thinIce: thin ?? (around?.thinIceMarked && markedBy !== null ? { markedBy } : null),
-    thickness: (saysHeld && held === undefined ? [] : (thickness?.readings ?? []))
-      .map((reading) =>
-        thicknessReadingLine(reading, report.bayNames, units, undefined, held, host?.askedCm),
-      )
-      .filter((line): line is string => !!line),
+    thickness: (saysHeld && held === undefined ? [] : (thickness?.readings ?? [])).flatMap(
+      (reading, i) => {
+        const words = thicknessReadingLine(
+          reading,
+          report.bayNames,
+          units,
+          undefined,
+          held,
+          askedCm,
+        );
+        return words ? [{ words, ...(mapUp ? { mark: readings[i] ?? null } : {}) }] : [];
+      },
+    ),
     thicknessTested: thicknessCountLine(thickness, report.bayNames),
     thinIceContext: thinIceContextLine(
       shownThinIceContext(report.thinIceContext, report.observedFrom),
@@ -509,7 +720,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       bodyName: waterBodyDisplayName(s.bodyName),
     })),
     photos: numbered,
-    trackClipped: track?.clipped === true,
+    trackClipped,
     ...(track?.credit !== undefined ? { credit: track.credit } : {}),
     bountiesAnswered: answered ?? 0,
   };
@@ -580,7 +791,23 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     <Card {...common} backTo={backTo} foot={foot}>
       <ReportPanelView
         data={data}
+        {...(host !== undefined
+          ? {
+              picture: (
+                <ReportPicture
+                  reportId={reportId}
+                  waterBodyId={bodyId ?? report.waterBodyId}
+                  lake={named}
+                  over={host.backTo}
+                  water={water}
+                  drawn={pictured}
+                  onAlone={setPictureAlone}
+                />
+              ),
+            }
+          : {})}
         photoOpener={photoOpener}
+        onPhotoOpened={() => setPhotoOpened(true)}
         weather={weather}
         flagPhoto={me && !isOwn ? flagPhoto : undefined}
         share={canChange && report.postId ? <GroupShare postId={report.postId} /> : undefined}

@@ -428,7 +428,13 @@ export function ReportDetail({
       ) : null}
 
       {conditions.length > 0 ? (
-        <Section label="Conditions">
+        <Section
+          label="Conditions"
+          about={{
+            label: 'Where this weather came from',
+            words: conditionsSourceLine(report.conditions?.source),
+          }}
+        >
           <YStack gap="1">
             {conditions.map((row) => (
               <XStack key={row.label} justifyContent="space-between">
@@ -436,9 +442,6 @@ export function ReportDetail({
                 <Text color="foreground">{row.value}</Text>
               </XStack>
             ))}
-            <Text color="foregroundMuted" fontSize={12}>
-              {conditionsSourceLine(report.conditions?.source)}
-            </Text>
           </YStack>
         </Section>
       ) : null}
@@ -453,6 +456,12 @@ export function ReportDetail({
         ) : null;
       })()}
 
+      {report.notes ? (
+        <Section label="Notes">
+          <Paragraph color="foreground">{report.notes}</Paragraph>
+        </Section>
+      ) : null}
+
       {/* Their line about a spot they placed by hand (D742). The server sends a hidden one to its author
           and staff alone, and each is told so. */}
       {report.gettingOnNote ? (
@@ -463,12 +472,6 @@ export function ReportDetail({
               {isOwn ? ACCESS_KEPT_BACK : ACCESS_KEPT_BACK_STAFF}
             </Text>
           ) : null}
-        </Section>
-      ) : null}
-
-      {report.notes ? (
-        <Section label="Notes">
-          <Paragraph color="foreground">{report.notes}</Paragraph>
         </Section>
       ) : null}
 

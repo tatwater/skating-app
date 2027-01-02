@@ -264,11 +264,9 @@ export function conditionsWords(conditions: ReportConditions, units: Units = 'us
   );
 }
 
-/** Whose weather that is, under the rows: nobody should take a looked-up number for the skater's own. */
+/** Whose weather that is: a service's is credited to it, so nobody takes it for the skater's own. */
 export function conditionsSourceLine(source: ConditionSource | undefined): string {
-  return source === 'openmeteo'
-    ? 'Looked up for that hour. The skater didn’t measure it.'
-    : 'Given by the skater.';
+  return source === 'openmeteo' ? 'Weather from Open-Meteo' : 'Given by the skater.';
 }
 
 /**

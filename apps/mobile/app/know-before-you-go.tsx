@@ -16,6 +16,7 @@ import {
   TERMS,
   TERMS_SHA256,
   termsUnchangedSince,
+  unbroken,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import Constants from 'expo-constants';
@@ -292,7 +293,7 @@ function Question({
               <Text fontWeight="700" color="foreground">
                 {quiz.outcome === 'miss' ? copy.notQuite : copy.correct}
               </Text>{' '}
-              {question.why}
+              {unbroken(question.why)}
               {quiz.outcome === 'miss' ? ` ${copy.pickCorrect}` : ''}
             </Paragraph>
           </>

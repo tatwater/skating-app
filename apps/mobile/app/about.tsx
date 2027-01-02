@@ -1,5 +1,5 @@
 import { api } from '@skating/convex/api';
-import { corpusCountLines, formatCorpusCount } from '@skating/core';
+import { corpusCountLines, formatCorpusCount, unbroken } from '@skating/core';
 import { useQuery } from 'convex/react';
 import Constants from 'expo-constants';
 import { openBrowserAsync } from 'expo-web-browser';
@@ -22,8 +22,8 @@ export default function AboutScreen() {
         <Paragraph color="foregroundMuted">
           Version {Constants.expoConfig?.version ?? '0.0.1'}. A map-first, peer ice-reporting app
           for Nordic (wild) ice skating. Reports are named peers' observations at a specific time
-          and place — never a guarantee that ice is safe. You alone decide whether to step on the
-          ice.
+          and place — {unbroken('never a guarantee that ice is safe')}. You alone decide whether to
+          step on the ice.
         </Paragraph>
 
         {/* Both numbers, always (A07b, founder call): what the map knows and what it shows first. */}

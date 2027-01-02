@@ -54,7 +54,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A great skate on 1.25″: the warning over its author's words, and the readings with what they stand on. */
+/** A great skate on 1.25″: the warning between its title and its author's words, and the readings with what they stand on. */
 export const OpenReport: Story = {
   args: {} as never,
   render: () => (
@@ -74,8 +74,10 @@ export const OpenReport: Story = {
     for (const quad of pairQuads(canvasElement)) {
       const banner = await within(quad).findByRole('note');
       await expect(banner).toHaveTextContent(/^Thin ice reported: 1\.25″\./);
-      // Above the author's words, and never running past the card.
-      const words = within(quad).getByText('First black ice of the year');
+      // Under who and their title, above their words, and never running past the card.
+      const title = within(quad).getByText('First black ice of the year');
+      const words = within(quad).getByText(/^Smooth, clear and singing/);
+      await expect(banner.compareDocumentPosition(title)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
       await expect(banner.compareDocumentPosition(words)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
       await expect(banner.scrollWidth).toBeLessThanOrEqual(banner.clientWidth);
     }
@@ -93,7 +95,7 @@ function ReadIn({ units }: { units: Units }) {
   const data: ReportPanelData = {
     ...REPORT_THIN,
     thinIce: thinIceOf({ readings: TYPED }),
-    thickness: TYPED.map((r) => thicknessReadingLine(r, undefined, units) ?? ''),
+    thickness: TYPED.map((r) => ({ words: thicknessReadingLine(r, undefined, units) ?? '' })),
     thicknessTested: thicknessCountLine({ readings: TYPED }),
     conditions: formatConditions(
       { airTempC: -9, windSpeedKph: 14, windDir: 'NW', source: 'user' },

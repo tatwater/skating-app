@@ -9,6 +9,8 @@ import { CardHead, useCardEscape } from './InsetCard';
 import { PanelDrawer, PanelDrawerHost } from './PanelDrawer';
 import { polyfillAnimate } from './panelTestMocks';
 
+vi.mock('@tanstack/react-router', async () => (await import('./panelTestMocks')).panelRouter);
+
 beforeAll(polyfillAnimate);
 beforeEach(() => useChromeStore.setState({ overlay: null }));
 

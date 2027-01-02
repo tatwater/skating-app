@@ -26,7 +26,12 @@ import { blockingModalOpen } from '../chrome';
 import { useHoldMap } from '../map/useMapSpec';
 import { Carried } from '../phone/Carried';
 import { PhoneLakeSheet, useCarriedSheet } from '../phone/PhoneLakeDrawer';
-import { escBelongsElsewhere, type FocusReturn, restoreFocus } from './panelNavigation';
+import {
+  escBelongsElsewhere,
+  type FocusReturn,
+  restoreFocus,
+  useSteppedOn,
+} from './panelNavigation';
 
 /**
  * The inset card (B03 §1.8; boards 2.1–2.9): what opens from a lake's sidebar — a report, a hazard,
@@ -173,9 +178,19 @@ export function useCardMechanics(
     if (active instanceof HTMLElement && popupRef.current?.contains(active)) active.blur();
     restoreFocus(returnTo.current);
   }, [leaving]);
+  // Left for another page, it has no row to go back to there, even where that page lists the same card.
+  const steppedOn = useSteppedOn();
+  const gone = useRef(false);
+  useLayoutEffect(
+    () => () => {
+      gone.current = steppedOn();
+    },
+    [steppedOn],
+  );
   useEffect(
     () => () => {
-      if (!gaveBack.current) restoreFocus(returnTo.current);
+      if (!gaveBack.current)
+        restoreFocus(gone.current ? { opener: null, key: null } : returnTo.current);
     },
     [],
   );
@@ -429,10 +444,13 @@ export function CardHead({
   kind,
   title,
   where,
+  children,
 }: {
   kind: string;
   title: ReactNode;
   where?: ReactNode;
+  /** What else belongs over the head's rule: a report's own title. */
+  children?: ReactNode;
 }) {
   const inDrawer = useContext(CardInDrawerContext);
   return (
@@ -449,6 +467,7 @@ export function CardHead({
       {where !== undefined && (
         <div className="flex items-center gap-(--space-1_5) text-assist text-fg2">{where}</div>
       )}
+      {children}
     </div>
   );
 }
@@ -463,18 +482,32 @@ export function PlaceGlyph() {
 /** A labeled block in a card's body: a small kicker over its content. */
 export function CardSection({
   label,
+  about,
   children,
   className,
 }: {
   label: string;
+  /** An (i) beside the label, for what's worth knowing of the block and not worth a line in it. */
+  about?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
+  const heading = (
+    <h3 className="m-0 text-[0.625rem] leading-none font-medium tracking-head text-fg3 uppercase">
+      {label}
+    </h3>
+  );
   return (
     <section className={cn('flex flex-col gap-(--space-2)', className)}>
-      <h3 className="m-0 text-[0.625rem] leading-none font-medium tracking-head text-fg3 uppercase">
-        {label}
-      </h3>
+      {about === undefined ? (
+        heading
+      ) : (
+        // As tall as the label alone: the icon takes no room from what's under it.
+        <div className="flex h-[0.625rem] items-center gap-(--space-1_5)">
+          {heading}
+          {about}
+        </div>
+      )}
       {children}
     </section>
   );

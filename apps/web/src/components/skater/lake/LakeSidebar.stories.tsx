@@ -12,7 +12,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { JUNCTION_TOLERANCE_PX, resolvePx } from '../../kit/measure';
 import { Section } from '../../kit/section-slug';
-import { must, phoneScreen, realKeyboard } from '../../kit/storyKit';
+import { expectNotBySafe, must, phoneScreen, realKeyboard } from '../../kit/storyKit';
 import { MASCOMA_RINGS, NEARBY_RINGS, type Ring } from '../map/mapStoryData';
 import { CARD_KATE_BLOCKED, CARD_PAT, CARD_SARAH } from '../panels/panelFixtures';
 import { restoreFocus } from '../panels/panelNavigation';
@@ -386,7 +386,13 @@ export const NoKnownHazards: Story = {
   ),
   play: async ({ canvasElement }) => {
     const q = within(darkQuad(canvasElement));
-    await expect(q.getByText(NO_KNOWN_HAZARDS)).toBeVisible();
+    const words = must(q.getByText(NO_KNOWN_HAZARDS).closest('p'));
+    await expect(words).toBeVisible();
+    // At the phones' widths too, less the page's sides.
+    for (const phone of [320, 360, 390]) {
+      words.style.width = `${phone - 32}px`;
+      await expectNotBySafe(words);
+    }
     await expect(q.queryByRole('button', { name: 'About known hazards' })).toBeNull();
   },
 };

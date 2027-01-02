@@ -41,6 +41,7 @@ import {
   shoreBandRefusalText,
   stepSize,
   switchDraftKind,
+  unbroken,
   undoDraftPlacement,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
@@ -1305,8 +1306,8 @@ export function HazardCapture() {
           )}
           {isPassageMarker(hazardDraftType) ? (
             <Paragraph color="foregroundMuted" fontSize={12}>
-              A crossing marks where you got across — it’s not a promise it’s safe, and ridges
-              change hour to hour.
+              A crossing marks where you got across — it’s {unbroken('not a promise it’s safe')},
+              and ridges change hour to hour.
             </Paragraph>
           ) : null}
         </YStack>

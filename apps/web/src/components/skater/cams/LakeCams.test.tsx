@@ -8,7 +8,10 @@ import { convexReact, fakes, resetFakes } from '../testMocks';
 
 vi.mock('convex/react', () => convexReact);
 vi.mock('@tanstack/react-router', () => ({
-  useRouter: () => ({ history: { push: fakes.push, replace: fakes.replace } }),
+  useRouter: () => ({
+    state: {},
+    history: { push: fakes.push, replace: fakes.replace, location: {} },
+  }),
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) =>
     select({ location: fakes.location }),
   useBlocker: () => {},
