@@ -18830,3 +18830,44 @@ to "Still true / Not any more", as cautions and notes ask. "Gate locked", "Road 
   the map, hazards too.
 
 **Related:** D745, [`phase-B03`](./phases/B03-skater-web.md) §8.65.
+
+---
+
+## D765 — *Everywhere I tested* is said of the readings there when it was pressed (B03; extends D525, D540, D728)
+
+**Decided (2027-01-01, from the lab's *R394*; the founder can change it).** Somebody gave a measurement, pressed *Everywhere I tested*,
+removed the measurement and gave a range. The report said "1 estimate, everywhere they tested", which nobody had said. The answer was
+only out of sight while there was no reading, and the next one had it already chosen.
+
+- **The answer belongs to the readings it was pressed with.** When the last of them is removed it's cleared, and one given afterwards
+  starts without it. *At this spot* works the same way.
+- **It stays while one of them is left**, and another reading given beside that one doesn't take it off. It's about their testing, not about one
+  hole. If only readings given afterwards are left, it goes.
+- **Putting a reading right isn't removing it.** A number cleared and typed again keeps the answer, and so does a range changed for another.
+  A range taken off, and *Didn't check*, are removals.
+- **A draft from before, or a report opened to change, has it of all its readings.** With none, it has nothing.
+- **Nobody is said to have tested everywhere on a figure they were told, or a spot that only held or didn't.** With nothing else there, the
+  server drops the answer and no reader shows it.
+
+**Why:** how widely somebody tested is the one thing that says how far a figure can be trusted. Said of the wrong reading, it makes one
+guess sound like a survey (D3).
+
+**Related:** D3, D525, D540, D728, [`phase-B03`](./phases/B03-skater-web.md) §8.68.
+
+---
+
+## D766 — An unfinished reading says what would finish it, and the sheet goes to what was just answered (B03; extends D721, D748)
+
+**Decided (2027-01-01, the builder's call, with the founder to confirm the words and how *Skip* goes).**
+
+- **A measurement with a place and no number says so in its card**, as a spot does: "This measurement isn't on your report yet. Give it a number,
+  or remove it." Only *Post* had said it, and the folded row.
+- **Where *Didn't hold them* is the only answer, that's what the card asks for**: "If it didn't hold them, say so. Otherwise give it a number, or
+  remove it. This spot isn't on your report yet." "Now say if it held them" asked for an answer that isn't offered.
+- ***Skip* goes on to the next one still to answer, as *Done* does, and closes when there's none.** From the last card it went round to the
+  first, answered or not.
+- **What has just come up is brought into view**, half a second after the press: a new reading's card, and the line that says what a press took
+  the place of. Where it's in view already, nothing moves.
+- **When a question closes after somebody has gone down past its start**, the sheet goes back to what was answered, not to wherever the page ends up.
+
+**Related:** D502, D612, D721, D724, D748, [`phase-B03`](./phases/B03-skater-web.md) §8.68.

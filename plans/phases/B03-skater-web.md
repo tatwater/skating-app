@@ -3957,6 +3957,38 @@ rows, and past that a launch goes by its own name or its side.
 **Map data's own spelling shows**: "Wolfboro Bay launch". **Not tried:** a real phone.
 
 
+### 8.68 What an answer is about (2027-01-01)
+
+What the browser check of §8.63 found, on both screens. Web, core and the phone app; the server drops one thing more, nothing stored changes
+shape, and there's nothing to run. Decisions: D765, D766.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A measurement, *Everywhere I tested*, *Remove*, then a range, *Post*** | "1 estimate, everywhere they tested" | "Estimated" |
+| **The same, then pokes** | "1 poke test, everywhere they tested" | "One poke test" |
+| **A measurement with a place and no number** | nothing in its card; *Post* stopped for it | the card says it isn't on the report yet |
+| **Told of a spot, its place given and the answer taken off** | "Now say if it held them", over *Didn't hold them* alone | "If it didn't hold them, say so. Otherwise give it a number, or remove it." |
+| **A spot that held, kept back once they say they were only told** | *At this spot* by itself under *Thickness* | nothing |
+| **"+ A spot…", on a phone** | the new card with its start above the screen | its start in view |
+| **A part of the lake pressed with the question's start off the screen** | "Moved from…" and *Keep both* above it | in view |
+| ***Done*, far down a long question** | the sheet among the questions after it | the sheet at what was answered |
+| ***Skip* on the last word, the first one answered** | the first one again | closed |
+
+**What the build found.**
+- **The answer that wasn't said is as old as the field.** The web and the phone app sent it alike, the server kept it, and reports have
+  printed it since D715's line. Reports already posted keep what they say: nothing tells one that was meant from one that wasn't.
+- **The sheet has to remember what an answer was of** (`thicknessScopeOf`, the readings' keys). Clearing it when no reading is left wasn't
+  enough: with a second one given before the first is removed, there's always one left. And it would have lost the answer each time a number
+  was cleared to be typed again.
+- **The server took the answer with a figure somebody was told, or a spot with no figure.** The line on the report never said it there, but
+  an edit brought it back. `shownThickness` drops it now, for the server and every reader.
+- **The sheet stayed down the page because it holds still.** What's pressed is kept where it is, and when it has gone, so is what it was in. The
+  head a question's *Done* is in stays at the top of the column, so its card's start was a screen or more above, and was kept there.
+
+**Left for the founder:** the words, whether the answer stays while some of its readings are left, and how *Skip* goes; all in the pull request.
+
+**Not tried:** a signed-in app, or a real phone. The phone app has no tests that draw a screen; the rules it shares with the web are core's.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
