@@ -58,9 +58,9 @@ export const MAX_SEARCH_WAIT_MS = 12 * HOUR;
  * when others there are live, since a search leaves some out, and each half hour when nothing is. Each is
  * a little under the time it means, or a run a second early would wait for the one after.
  */
-export const RELIST_ALIVE_MS = 5 * MINUTE;
+export const RELIST_ALIVE_MS = 9 * MINUTE;
 export const RELIST_QUIET_MS = 25 * MINUTE;
-/** And never sooner than this, whoever asks. */
+/** And never sooner than this for the same cameras, whoever asks. */
 export const RELIST_ASKED_MS = MINUTE;
 /** The most pages of 50 read of one channel's videos, newest first, each page for two units. */
 export const MAX_LIST_PAGES = 10;

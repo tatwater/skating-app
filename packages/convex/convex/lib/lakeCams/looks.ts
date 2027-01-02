@@ -30,7 +30,7 @@ export type StreamSeen =
   | StreamLook
   /** The stream it held isn't live. */
   | { found: 'ended' }
-  /** It holds none, and its channel's turn to be searched hasn't come. */
+  /** It holds none, and its channel hasn't been looked through to the end. */
   | { found: 'waiting' }
   /** YouTube didn't say, so nothing a skater sees changes. */
   | { found: 'no_answer' };
@@ -167,12 +167,12 @@ export async function recordPicture(ctx: MutationCtx, look: PictureLook): Promis
     });
     if (last?.hash !== got.hash && changedAt !== undefined)
       changes = withChange(changes, changedAt);
+    const since = last?.since ?? at;
     if (fileId !== undefined) {
       // `keepPicture` copies the pace from here.
       await ctx.db.patch(checks._id, { usualIntervalMs: usualIntervalMs(changes) ?? undefined });
-      stored = await keepPicture(ctx, cameraId, { fileId, changedAt, at });
+      stored = await keepPicture(ctx, cameraId, { fileId, changedAt, firstAt: since });
     }
-    const since = last?.since ?? at;
     unchangedSince = changedAt ?? since;
     sizeChanged = last !== undefined && (last.width !== got.width || last.height !== got.height);
     const { hash, bytes, width, height } = got;
@@ -180,7 +180,8 @@ export async function recordPicture(ctx: MutationCtx, look: PictureLook): Promis
   }
 
   const failuresInARow = got.ok ? 0 : checks.failuresInARow + 1;
-  const answer = (got.ok ? undefined : got.answer) ?? look.retried?.answer;
+  // Of the look `why` is about, or of the first when the second worked. Never one's words by the other's reason.
+  const answer = got.ok ? look.retried?.answer : got.answer;
   const usual = usualIntervalMs(changes) ?? undefined;
   const sizeSpell = (await openTroubles(ctx, cameraId)).find((t) => t.trouble === 'size_changed');
   const troubles = stillTroubles({
@@ -298,7 +299,7 @@ export async function recordStream(
     {
       dark: look.found !== 'live',
       embedding_off: look.found === 'no_embed',
-      // Only a search says whether two fit.
+      // Only looking through its channel says whether two fit.
       ...(look.found === 'waiting' ? {} : { unclear_match: look.found === 'unclear' }),
     },
     now,

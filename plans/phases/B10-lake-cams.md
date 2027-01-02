@@ -220,7 +220,7 @@ to write. A name or shape that has to change, changes here in the same commit.
 - An open page ages what it was given: `cameraShowsNow(cam.shows, cameraClock(Date.now(), servedAt, receivedAt))`,
   where `receivedAt` is the page's own clock when the answer came.
 - An `off` with `newUntil` is a camera **just added**: we hold its first picture, and can't say how old that is until it
-  changes. It's said to be new and never to be off, for a day from that picture at most. `cameraShowsNow` drops it.
+  changes. It's said to be new and never to be off, on the map's mark too, for a day from that picture at most. `cameraShowsNow` drops it.
 - `pin` and `facing` are `null` while they're a guess (D739). A wedge needs the direction and the width both
   vouched for. A `privateHome` camera never has a mark, whoever placed it.
 
@@ -231,7 +231,7 @@ to write. A name or shape that has to change, changes here in the same commit.
 - **Whether a camera keeps its lake active** (D740): `cameraHoldsLake`, asked through `camsHoldingLake`.
 - **Writing a camera:** `readCamera(fields)` tidies and refuses, and gives the two keys. `readPlacement` does
   the same for its place, and `camRoomRefusal(ctx, lake, moving?)` for the caps: 24 a lake, 500 in all.
-- **A picture:** `keepPicture(ctx, cameraId, { fileId, changedAt, at })` replaces the last and deletes it, or
+- **A picture:** `keepPicture(ctx, cameraId, { fileId, changedAt, firstAt })` replaces the last and deletes it, or
   deletes the new one if the camera came down meanwhile. `dropPicture(ctx, cameraId)` is the takedown.
   `keepPicture` also copies the pace from `lakeCamChecks.usualIntervalMs` onto the state, so write the pace
   first: staff's list reads it there, and doesn't re-run at every look.
@@ -269,9 +269,10 @@ to write. A name or shape that has to change, changes here in the same commit.
   **It also deletes the rows of a camera that's gone,** files first: a refresh of dev replaces its cameras with
   production's, and leaves dev's own states, checks, troubles and opens behind (ids differ the first time).
 - **A stream:** `videos.list` on the ids held, 50 a call. One that stopped being live needs
-  `claimList(ctx, channelId, why, now)` before its channel's `playlistItems.list`, where `why` is `schedule`, `newly_down` or
-  `staff`. It answers `go`, `wait`, or `just_read` (another look is on that channel, for all its cameras). What's still
-  missing needs `claimSearch`, with the same arguments, before its `search.list`, and `claimSearchPage` before each further page. `claimSearch` holds §2.1's budget and steps, counted over any 24 hours rather than from midnight Pacific, so no
+  `claimList(ctx, channelId, why, now, missing)` before its channel's `playlistItems.list`, where `why` is `schedule`, `newly_down` or
+  `staff`. It answers `go`, `wait`, or `just_read` (another look read it within the minute for the same cameras). What's still
+  missing needs `claimSearch`, with the same arguments, before its `search.list`, and `claimSearchPage` before each further page.
+  A reading that breaks off never picks a stream: another that fits may be in the rest. `claimSearch` holds §2.1's budget and steps, counted over any 24 hours rather than from midnight Pacific, so no
   day of YouTube's can go over. Match with `isCamerasStream(source, title)`; two that match are
   `unclear_match`, never a pick. Call `settleSearch` once every camera on the channel is found. A look that found
   nothing is dropped when another look has found the camera's stream since. Only looking through its channel opens or settles
@@ -294,7 +295,7 @@ to write. A name or shape that has to change, changes here in the same commit.
   of a person). `cut_off` is a picture that stops short.
 - **A failed look is tried once more in the same turn,** 35 seconds or more later, through `claimRetry`, which waits for
   that server's next turn. Only for what may be a bad moment (core's `worthARetry`), never after a "no" or a 404, and never
-  for a road feed or USGS. The two make one row in `recent`, with `retried: true` and the second one's time. If that one
+  for a road feed or USGS. The two make one row in `recent`, with `retried: true` and the second one's time and answer. If that one
   worked, `answer` is what the first got.
 - **What a look makes of a camera's troubles** is core's `stillTroubles`. *Dark* is three failures in a row, dated from the
   first, **and** two hours since the last picture.

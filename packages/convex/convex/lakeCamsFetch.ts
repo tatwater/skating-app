@@ -167,17 +167,24 @@ async function writeDown(
  */
 async function lookAgain(ctx: ActionCtx, first: Look, ran: PicturesRan): Promise<string[]> {
   const { cameraId } = first.asked;
-  const sinceFirst = first.at + first.ms + RETRY_LOOK_MS - Date.now();
-  await sleep(sinceFirst);
-  const at = await ctx.runMutation(internal.lakeCamsChecker.claimAgain, {
-    cameraId,
-    now: Date.now(),
-    patience: PATIENCE_MS,
-  });
-  if (at === null) return writeDown(ctx, first, ran);
-  await sleep(at - Date.now());
-  const [second] = await lookAt(ctx, [cameraId]);
-  return second === undefined ? [] : writeDown(ctx, second, ran, first);
+  let second: Look | undefined;
+  try {
+    await sleep(first.at + first.ms + RETRY_LOOK_MS - Date.now());
+    const at = await ctx.runMutation(internal.lakeCamsChecker.claimAgain, {
+      cameraId,
+      now: Date.now(),
+      patience: PATIENCE_MS,
+    });
+    if (at !== null) {
+      await sleep(at - Date.now());
+      [second] = await lookAt(ctx, [cameraId]);
+    }
+  } catch (err) {
+    // Our own trouble, and the run says so. What the first look found is still the camera's.
+    await writeDown(ctx, first, ran);
+    throw err;
+  }
+  return second === undefined ? writeDown(ctx, first, ran) : writeDown(ctx, second, ran, first);
 }
 
 const sleep = (ms: number) =>

@@ -36,6 +36,20 @@ const routes: Record<string, RequestListener> = {
       .end(
         `<html><head><title>One moment, please...</title><style>a{}</style></head><script>go()</script>`,
       ),
+  '/no-cut.jpg': (_, res) => {
+    res.writeHead(403, { 'content-type': 'text/html', 'content-length': '5000' });
+    res.write('<h1>No', () => res.destroy());
+  },
+  '/gone-hangs.html': (_, res) => {
+    res.writeHead(404, { 'content-type': 'text/html' });
+    res.write('<h1>Gone');
+  },
+  '/robot.html': (_, res) =>
+    res.writeHead(200, { 'content-type': 'text/html' }).end('<title>Are you a robot?</title>'),
+  '/emoji.html': (_, res) =>
+    res
+      .writeHead(200, { 'content-type': 'text/html' })
+      .end(`<title>${'z'.repeat(119)}\u{1F600}</title>`),
   '/busy.jpg': (_, res) =>
     res
       .writeHead(503, { 'content-type': 'text/html; charset=utf-8' })
@@ -146,12 +160,26 @@ describe('what an owner’s server may not do', () => {
     ['/proof.jpg', 'turned_away'],
     ['/one-moment.html', 'turned_away'],
     ['/busy.jpg', 'refused'],
+    ['/no-cut.jpg', 'turned_away'],
+    ['/robot.html', 'turned_away'],
   ])('%s is %s', async (path, expected) => {
     expect(await why(path)).toBe(expected);
   });
 
   test.each(['/silent.jpg', '/slow.jpg'])('%s runs out of time', async (path) => {
     expect(await why(path, { timeoutMs: 200 })).toBe('timed_out');
+  });
+
+  test('a no whose page never ends is still a no when our time runs out', async () => {
+    expect(await ask('/gone-hangs.html', { timeoutMs: 300 })).toMatchObject({
+      why: 'refused',
+      answer: { status: 404 },
+    });
+  });
+
+  test('a hint never ends in half an emoji, which Convex won’t store', async () => {
+    const got = await ask('/emoji.html');
+    expect(got.answer?.hint).toBe('z'.repeat(119));
   });
 
   test('what came instead is said in one short plain line, and no longer', async () => {

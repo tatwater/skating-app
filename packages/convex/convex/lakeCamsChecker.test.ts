@@ -1520,6 +1520,64 @@ describe('looking through a channel', () => {
     expect(troubles).toEqual([]);
   });
 
+  test.each(['playlistItems', 'search'] as const)(
+    'one that fits in a %s that broke off isn’t taken: another may be in the rest',
+    async (what) => {
+      const t = harness();
+      const id = await add(t, youtube('echo'));
+      if (what === 'search') listSays = 'nothing';
+      videos.set(ID, { title: 'Echo north' });
+      for (let i = 0; i < 60; i++) {
+        videos.set(`live${String(i).padStart(7, '0')}`, { title: `Lake ${i}` });
+      }
+      videos.set(ID2, { title: 'Echo south' });
+      if (what === 'playlistItems') searchMisses.add(ID).add(ID2);
+      const real = youTube.getMockImplementation() as (url: string) => Promise<Response>;
+      youTube.mockImplementation(async (url: string) =>
+        url.includes(`/${what}?`) && url.includes('pageToken')
+          ? new Response('', { status: 500 })
+          : real(url),
+      );
+      await run(t);
+      expect(await shows(t, id)).toMatchObject({ as: 'off' });
+      const { state, checks, troubles } = await rows(t, id);
+      expect(state?.video).toBeUndefined();
+      expect(checks?.noAnswerAt).toBe(NOW);
+      expect(troubles).toEqual([]);
+    },
+  );
+
+  test('a camera added just after its channel was read gets a reading of its own', async () => {
+    const t = harness();
+    listSays = 'nothing';
+    const first = await add(t, youtube('echo'));
+    const press = (cameraId: Id<'lakeCams'>) =>
+      t.action(internal.lakeCamsChecker.lookAtStream, { cameraId });
+    await press(first);
+    await press(first);
+    expect(calls('playlistItems')).toBe(1);
+    later(30_000);
+    const second = await add(t, youtube('birches'));
+    await press(second);
+    expect(calls('playlistItems')).toBe(2);
+  });
+
+  test('two that fitted and both ended are no longer unclear once the list says so', async () => {
+    const t = harness();
+    const id = await add(t, youtube('echo'));
+    await run(t);
+    videos.set(ID, { title: 'Echo north' });
+    videos.set(ID2, { title: 'Echo south' });
+    await run(t, 30 * MIN);
+    expect((await rows(t, id)).troubles.map((s) => s.trouble)).toContain('unclear_match');
+    videos.clear();
+    await run(t, EVERY);
+    // Its channel's next search isn't due for the rest of the hour.
+    expect(calls('search')).toBe(1);
+    const open = (await rows(t, id)).troubles.filter((s) => s.endedAt === undefined);
+    expect(open.map((s) => s.trouble)).toEqual(['dark']);
+  });
+
   test('two that fit in the list are never picked between', async () => {
     const t = harness();
     const id = await add(t, youtube('echo'));
@@ -1649,6 +1707,28 @@ describe('a look that failed', () => {
     expect(checks?.recent[0]?.retried).toBeUndefined();
   });
 
+  test('a second try with no answer isn’t given the first one’s', async () => {
+    const t = harness();
+    const id = await add(t, still('resort'));
+    askFor.mockResolvedValueOnce(html).mockResolvedValueOnce({ ok: false, why: 'timed_out' });
+    await run(t);
+    const last = (await rows(t, id)).checks?.recent.at(-1);
+    expect(last).toMatchObject({ why: 'timed_out', retried: true });
+    expect(last?.answer).toBeUndefined();
+  });
+
+  test('a retry that our own trouble stops still leaves the first one’s failure', async () => {
+    const t = harness();
+    const id = await add(t, still('resort'));
+    askFor.mockResolvedValueOnce(html).mockRejectedValueOnce(new Error('ours'));
+    const report = await run(t);
+    expect(report.outcome).toBe('failed');
+    expect((await rows(t, id)).checks).toMatchObject({
+      failuresInARow: 1,
+      recent: [{ why: 'not_a_picture', answer: { hint: 'Sorry' } }],
+    });
+  });
+
   test('a picture that stops short says so', async () => {
     const t = harness();
     const id = await add(t, still('resort'));
@@ -1717,6 +1797,17 @@ describe('a camera just added', () => {
     await run(t, EVERY);
     expect(await shows(t, id)).toMatchObject({ as: 'picture', changedAt: NOW + DAY });
     expect((await rows(t, id)).state?.firstPictureAt).toBeUndefined();
+  });
+
+  test('that was hidden and shown again is no newer for it', async () => {
+    const t = harness();
+    const id = await add(t, still('resort'));
+    askFor.mockResolvedValue(sends(png(1)));
+    await run(t);
+    await t.run((ctx) => dropPicture(ctx, id));
+    await run(t, 2 * DAY);
+    expect((await rows(t, id)).state?.pictureFileId).toBeDefined();
+    expect(await shows(t, id)).toEqual({ as: 'off', lastSeenAt: null });
   });
 
   test('that had worked before we lost its picture isn’t new', async () => {

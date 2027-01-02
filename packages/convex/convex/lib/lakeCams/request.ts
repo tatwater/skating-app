@@ -105,14 +105,16 @@ const TOLD_NO = [401, 403, 451];
 const PROOF_HEADERS = ['sg-captcha', 'cf-mitigated'];
 /** What such pages say. Only for naming what we got: whatever a page says, it's not a picture. */
 const PROOF_WORDS =
-  /captcha|(robot|human|bot) (check|challenge|verification|protection)|not a robot|(are|you're|you are) (a )?human|checking your browser|one moment, please|being verified|access denied/i;
+  /captcha|(robot|human|bot) (check|challenge|verification|protection)|not a robot|(are you|are|you['’]re|you are) (a )?(human|robot)|checking your browser|one moment, please|being verified|access denied/i;
 
 /** Text as it may be shown in one short line. */
 const oneLine = (text: string, most = MAX_ANSWER_HINT_CHARS) =>
   text
     .replace(/[^\p{L}\p{N}\p{P}\p{S}]+/gu, ' ')
     .trim()
-    .slice(0, most);
+    .slice(0, most)
+    // Half of an emoji the cut split: Convex takes no such string.
+    .replace(/[\uD800-\uDBFF]$/, '');
 
 /** A page's title, or its first words. */
 function pageWords(page: string): string {
@@ -191,6 +193,8 @@ function askOnce(address: string, ask: Ask, signal: AbortSignal): Promise<Once> 
   const target =
     standIn === null ? url : new URL(`${standIn}/${url.host}${url.pathname}${url.search}`);
   return new Promise((resolve, reject) => {
+    /** Once it's known to be no picture, how it ends changes nothing: a "no" that breaks off is a "no". */
+    let sayAnyway: (() => void) | undefined;
     const request = (target.protocol === 'https:' ? https : http).get(
       target,
       {
@@ -215,7 +219,10 @@ function askOnce(address: string, ask: Ask, signal: AbortSignal): Promise<Once> 
           ...(hint !== '' ? { hint } : {}),
         });
         // First: a body cut short, by them or by us, ends in `error` and never in `end`.
-        answer.on('error', (error) => reject(new BrokeOff(error, { ...said(), bytes: size })));
+        answer.on('error', (error) => {
+          if (sayAnyway !== undefined) sayAnyway();
+          else reject(new BrokeOff(error, { ...said(), bytes: size }));
+        });
         const fail = (why: LookFailure, hint?: string) => {
           reject(new Refused(why, said(hint)));
           request.destroy();
@@ -240,6 +247,7 @@ function askOnce(address: string, ask: Ask, signal: AbortSignal): Promise<Once> 
             const wantsProof = proof !== undefined || PROOF_WORDS.test(words);
             fail(wantsProof || TOLD_NO.includes(status) ? 'turned_away' : why, hint);
           };
+          sayAnyway = say;
           const enough = setTimeout(say, HINT_WAITS_MS);
           if (!readable) return say();
           answer.on('data', (chunk: Buffer) => {
@@ -288,7 +296,7 @@ function askOnce(address: string, ask: Ask, signal: AbortSignal): Promise<Once> 
         });
       },
     );
-    request.on('error', reject);
+    request.on('error', (error) => (sayAnyway !== undefined ? sayAnyway() : reject(error)));
   });
 }
 

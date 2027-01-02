@@ -369,14 +369,15 @@ export async function claimSearchPage(
 
 /**
  * **Leave to read a channel's list of videos, taken before it's read.** It costs units, never a search, so
- * it goes first. A stream that just ended, or a staff press, doesn't wait the channel's turn, but one
- * reading serves every camera there, so a run of presses makes one (`just_read`).
+ * it goes first. A stream that just ended, or a staff press, doesn't wait the channel's turn. One reading
+ * serves every camera `missing` when it began, so a run of presses makes one (`just_read`).
  */
 export async function claimList(
   ctx: MutationCtx,
   channelId: string,
   why: 'schedule' | 'newly_down' | 'staff',
   now: number,
+  missing: Id<'lakeCams'>[],
 ): Promise<'go' | 'wait' | 'just_read'> {
   const row = await ctx.db
     .query('lakeCamChannels')
@@ -386,7 +387,8 @@ export async function claimList(
     const { listedAt, lastList } = row;
     const alive = lastList !== undefined && lastList.at >= listedAt && lastList.live > 0;
     const usual = alive ? RELIST_ALIVE_MS : RELIST_QUIET_MS;
-    if (now - listedAt < RELIST_ASKED_MS) return 'just_read';
+    const forThese = missing.every((id) => row.listedFor?.includes(id));
+    if (forThese && now - listedAt < RELIST_ASKED_MS) return 'just_read';
     if (why === 'schedule' && now - listedAt < usual) return 'wait';
   }
   const today = await ctx.db
@@ -396,11 +398,9 @@ export async function claimList(
     )
     .first();
   if ((today?.calls ?? 0) >= YOUTUBE_LIST_UNITS_A_DAY) return 'wait';
-  const listedAt = now;
-  if (row !== null) await ctx.db.patch(row._id, { listedAt });
-  else {
-    await ctx.db.insert('lakeCamChannels', { channelId, searches: [], unsettled: 0, listedAt });
-  }
+  const next = { listedAt: now, listedFor: missing };
+  if (row !== null) await ctx.db.patch(row._id, next);
+  else await ctx.db.insert('lakeCamChannels', { channelId, searches: [], unsettled: 0, ...next });
   return 'go';
 }
 
@@ -448,8 +448,8 @@ export async function deleteFiles(
 export async function keepPicture(
   ctx: MutationCtx,
   cameraId: Id<'lakeCams'>,
-  /** `at`: the look that found it. */
-  picture: { fileId: Id<'_storage'>; changedAt?: number; at?: number },
+  /** `firstAt`: when we first got any picture from this address. */
+  picture: { fileId: Id<'_storage'>; changedAt?: number; firstAt?: number },
 ): Promise<boolean> {
   const camera = await ctx.db.get(cameraId);
   if (camera?.source.kind !== 'still' || cameraStanding(rightsOf(camera)) !== 'play') {
@@ -467,8 +467,7 @@ export async function keepPicture(
   const next = {
     pictureFileId: picture.fileId,
     changedAt: picture.changedAt,
-    firstPictureAt:
-      picture.changedAt === undefined ? (state?.firstPictureAt ?? picture.at) : undefined,
+    firstPictureAt: picture.changedAt === undefined ? picture.firstAt : undefined,
     usualIntervalMs: (await checksOf(ctx, cameraId))?.usualIntervalMs,
     filesOwed: owed.length > 0 ? owed : undefined,
   };

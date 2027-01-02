@@ -4838,6 +4838,8 @@ export default defineSchema({
     nextSearchAt: v.optional(v.number()),
     /** When its list of videos was last read for a missing camera (`claimList`). */
     listedAt: v.optional(v.number()),
+    /** The cameras that reading was for. */
+    listedFor: v.optional(v.array(v.id('lakeCams'))),
     /** What its list, and its last search, came back with: YouTube's data too, so erased with the title. */
     lastList: v.optional(channelRead),
     lastSearch: v.optional(channelRead),
