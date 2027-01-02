@@ -3663,6 +3663,11 @@ transaction may read. Both passes are tested over 130 of them, from the request 
 no `pointPlaced`. So the lake's markers, the group email's map, the bay, the town, the sheet reopened and the photos all stop going by it. An
 older app leaves the point out, which means "leave it alone"; there it's taken off only when the listed launch went with it.
 
+**Their line about a spot goes when the spot does** (D742), with a lot picked or without. The server decides it from the spot, so an older
+app that leaves the line out, or still sends it, gets the same. An edit that takes nothing off leaves it, whatever app it's from. With a
+lot picked, the form had said "Your line about the spot you placed stays on the report." It now says "You took off the spot you
+placed, so saving leaves your line about it off this report. Mark the spot again to keep it."
+
 **A card in Latest marks a launch only when the report gives one.** It drew one at the lake's default point for a report that never said where,
 and would have for a launch taken off.
 

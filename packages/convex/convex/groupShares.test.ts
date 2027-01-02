@@ -1128,6 +1128,7 @@ describe('the claim’s map and facts', () => {
         putInId,
         point: { lat: 43.62, lng: -72.18 },
         pointPlaced: true,
+        gettingOnNote: 'I parked at the pull-off north of the bridge.',
         place: { town: 'Enfield', state: 'NH' } as Doc<'reports'>['place'],
         showPutIn,
       });
@@ -1196,6 +1197,8 @@ describe('the claim’s map and facts', () => {
       // Both photos are in the email either way.
       expect(section.photos).toBe(2);
       expect(section.thumbs).toHaveLength(2);
+      // What they wrote of the spot says where as plainly as a pin, and no email has it (D742).
+      expect(JSON.stringify(section)).not.toContain('pull-off');
       return section.map?.input.photos;
     };
     const pin = [{ at: [atLaunch.lng, atLaunch.lat], n: 1 }];

@@ -1454,8 +1454,13 @@ describe('the line about a spot placed by hand (D742)', () => {
     ).toBeUndefined();
     expect(sent(run([line('Park at the bend.')]))).toBeUndefined();
     expect(sent(run([at]))).toBeUndefined();
-    // Its spot taken back with nothing in its place takes the line with it, as the sheet says it will.
-    expect(sent(run([at, line('Park at the bend.'), { ...at, value: undefined }]))).toBeNull();
+    // Its spot taken back takes the line with it, a lot chosen or not, as the sheet says it will.
+    const back = { ...at, value: undefined };
+    const lot = { type: 'setScalar' as const, key: 'parkingAreaId' as const, value: 'lot-1' };
+    expect(sent(run([at, line('Park at the bend.'), back]))).toBeNull();
+    expect(sent(run([at, line('Park at the bend.'), back, lot]))).toBeNull();
+    // Marked again, it's kept.
+    expect(sent(run([at, line('Park at the bend.'), back, at]))).toBe('Park at the bend.');
   });
 
   it('says what becomes of it in an edit that can’t file it at a launch', () => {
@@ -1468,6 +1473,47 @@ describe('the line about a spot placed by hand (D742)', () => {
     expect(gettingOnNoteLeft(moved, undefined)).toMatch(/saving leaves it off\.$/);
     expect(gettingOnNoteLeft(run([{ ...at, value: undefined }], typed), undefined)).toMatch(
       /^Nothing says where you got on/,
+    );
+    // With a lot in its place the line has no spot to be about, whether it's the one it had or a new one.
+    const lotOnly = run(
+      [
+        { ...at, value: undefined },
+        { type: 'setScalar', key: 'parkingAreaId', value: 'lot-1' },
+      ],
+      typed,
+    );
+    for (const kept of ['Park at the bend.', 'Park by the sign.'])
+      expect(gettingOnNoteLeft(lotOnly, kept)).toBe(
+        'You took off the spot you placed, so saving leaves your line about it off this report. Mark the spot again to keep it.',
+      );
+    expect(gettingOnNoteLeft(lotOnly, undefined)).toMatch(/saving leaves it off\.$/);
+  });
+
+  it('property: in an edit, the line it had never goes without the sheet saying so first', () => {
+    const kept = 'Park at the bend.';
+    const step = fc.constantFrom<SheetAction>(
+      at,
+      { ...at, value: undefined },
+      launch,
+      { ...launch, value: undefined },
+      { type: 'setScalar', key: 'parkingAreaId', value: 'lot-1' },
+      { type: 'setScalar', key: 'parkingAreaId', value: undefined },
+      line('Park by the sign.'),
+    );
+    fc.assert(
+      fc.property(fc.array(step, { maxLength: 8 }), (steps) => {
+        const opened = sheetFromReport(
+          { skateEndTime: OPENED, point: at.value, gettingOnNote: kept, photoIds: [] },
+          OPENED,
+        );
+        const edited = run(steps, opened);
+        const input = toReportInput(edited);
+        // What the server does with it: gone when it's told so, or when the spot is.
+        const goes = input.gettingOnNote === null || input.point === null;
+        if (goes)
+          expect(gettingOnNoteLeft(edited, kept)).toMatch(/off this report\. Mark the spot/);
+        else expect(gettingOnNoteLeft(edited, kept) ?? '').not.toMatch(/off this report/);
+      }),
     );
   });
 

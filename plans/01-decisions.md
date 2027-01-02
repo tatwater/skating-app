@@ -18358,7 +18358,7 @@ somebody found at a pull-off nobody has mapped went unsaid.
   for a launch or lot.
 - **It's hidden with the put-in.** "The pull-off north of the bridge" says where as plainly as a pin.
 - **Once a launch or lot is chosen in an edit, the line goes up with what they found there**, and isn't kept on the report as well.
-- **Clearing the spot in an edit, with nothing in its place, takes the line off**, and the form says so first.
+- **Clearing the spot in an edit takes the line off**, a lot picked in its place or not, and the form says so first (D746).
 - **What was filed at a launch stays there when an edit moves the spot and can't change it** (the phone's edits, and the web's after
   one): it's shown beside the line, and nothing says it's coming off.
 - **It goes wherever the report's other typed words go**, and leaves when they do. Not the group email, which has no access words.
@@ -18465,6 +18465,8 @@ track. A photo the app had put on the map from the photo's own location still sh
   The photos stay, and every other photo keeps its spot. Without this, closing an account would have shown a spot that was hidden
   while it was open. Nothing worked out from the track is kept, only that the photos were looked at; where they weren't, a reader
   gets the spots picked by hand and no others. From then on staff don't see the spots that came off either.
+- **A launch taken off in an edit takes the line about it along** (D742): the line was hidden and shown with that spot, and is about it. The
+  form says so before saving, and that marking the spot again keeps it. It goes the same whether an app says so or is from before this.
 - **With no launch, lot or track known, every spot the app placed is held back.** The report's point is then the lake's own default,
   where nobody got on, so no photo can be said to be far enough away, and somebody who left the launch out to keep it private
   would have had no cover. D478 fails closed the same way. It goes too for a launch, a lot or a track the report names that has

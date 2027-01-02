@@ -208,6 +208,61 @@ describe('editing it', () => {
     await edit(reportId, { putInId: await launch() });
     expect((await row(reportId))?.gettingOnNote).toBe(LINE);
   });
+
+  describe('with the spot taken off, the line goes with it (D746)', () => {
+    // The apps now say the line goes too; one from before says nothing of it, or sends it still.
+    test.each([{}, { gettingOnNote: null }, { gettingOnNote: LINE }])(
+      'sent with %o',
+      async (said) => {
+        const { t, waterBodyId, reader, post, edit, row } = await world();
+        const parkingAreaId = await t.run(async (ctx) => {
+          const id = await ctx.db.insert('parkingAreas', {
+            coord: { lat: 43.99, lng: -72 },
+            source: 'osm' as const,
+            status: 'visible' as const,
+            amenities: [],
+            createdAt: NOW,
+          });
+          await ctx.db.insert('parkingAreaBodies', {
+            parkingAreaId: id,
+            waterBodyId,
+            inferred: false,
+            createdAt: NOW,
+          });
+          return id;
+        });
+        for (const lot of [{}, { parkingAreaId }]) {
+          const reportId = await post();
+          await edit(reportId, { point: null, ...lot, ...said });
+          const saved = await row(reportId);
+          expect(saved).not.toHaveProperty('gettingOnNote');
+          expect(saved).not.toHaveProperty('pointPlaced');
+          expect(saved?.parkingAreaId).toBe(lot.parkingAreaId);
+          const found = await reader.as.query(api.accessAlerts.forReport, { reportId });
+          expect(found?.notes ?? []).toEqual([]);
+        }
+      },
+    );
+
+    test('and when an older app takes off the launch picked since, which says it by leaving both out', async () => {
+      const { post, edit, row, launch } = await world();
+      const reportId = await post();
+      await edit(reportId, { putInId: await launch() });
+      await edit(reportId, { point: undefined });
+      expect(await row(reportId)).not.toHaveProperty('gettingOnNote');
+    });
+
+    test('an older app that leaves the spot out of an edit took nothing off, and the line stays', async () => {
+      const { post, edit, row } = await world();
+      const reportId = await post();
+      await edit(reportId, { point: undefined });
+      expect(await row(reportId)).toMatchObject({
+        gettingOnNote: LINE,
+        pointPlaced: true,
+        point: SPOT,
+      });
+    });
+  });
 });
 
 describe('judging it', () => {

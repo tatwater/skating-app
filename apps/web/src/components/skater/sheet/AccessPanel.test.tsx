@@ -80,6 +80,7 @@ function renderPanel(
     instrument?: boolean;
     body?: SheetBody;
     point?: typeof LAUNCH;
+    keptLine?: string;
   } = {},
 ) {
   const dispatched: SheetAction[] = [];
@@ -113,6 +114,7 @@ function renderPanel(
         gaps={new Set()}
         editing={opts.editing ?? false}
         accessKept={opts.accessKept ?? false}
+        keptLine={opts.keptLine}
         timeZone="America/New_York"
       />
     );
@@ -550,6 +552,23 @@ describe('a spot they placed by hand (D742)', () => {
     expect(screen.queryByRole('button', { name: 'Icy lot' })).toBeNull();
     expect(screen.getByText(/so saving leaves it off\.$/)).toBeInTheDocument();
     expect(toReportInput(get().sheet).gettingOnNote).toBeUndefined();
+  });
+
+  it('says before saving that the line goes with the spot, a lot picked or not, and how to keep it', () => {
+    const kept = 'I parked at the bend.';
+    const { get } = renderPanel({ editing: true, accessKept: true, point: SHORE, keptLine: kept });
+    fireEvent.change(line(), { target: { value: kept } });
+    expect(screen.queryByText(/off this report/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Somewhere else' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Somewhere else · set' }));
+    expect(screen.getByText(/^Nothing says where you got on/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+    expect(
+      screen.getByText(
+        'You took off the spot you placed, so saving leaves your line about it off this report. Mark the spot again to keep it.',
+      ),
+    ).toBeInTheDocument();
+    expect(toReportInput(get().sheet)).toMatchObject({ point: null, gettingOnNote: null });
   });
 
   it('says it’s kept back with the put-in', () => {

@@ -399,6 +399,56 @@ describe('a report that hides where its author got on', () => {
   });
 });
 
+/** The line is read on its own way out, so it's checked where the photo is: one can't give the other away. */
+describe('a hidden launch with a line about it, and a photo held back near it', () => {
+  test('a reader gets neither from the report, its photos, its findings, Latest or a search', async () => {
+    const w = await world();
+    const line = 'I parked at the pull-off north of the bridge.';
+    // On the shore, as a launch is, with the photo taken 100 m out from it.
+    const shore = { lat: 44.4, lng: -72.5123 };
+    const taken = { lat: 44.4009, lng: -72.5123 };
+    const author = w.t.withIdentity({ subject: 'author' });
+    const photoId = await addPhoto(w, { coord: taken });
+    const reportId = await author.mutation(api.reports.create, {
+      waterBodyId: w.waterBodyId,
+      skateEndTime: T0 - 3_600_000,
+      suitability: 'experienced_only',
+      surfaceTags: ['glass'],
+      iceTypes: ['black_ice'],
+      point: shore,
+      showPutIn: false,
+      gettingOnNote: line,
+      notes: 'Glass to the island.',
+      photoIds: [photoId],
+    });
+    const paginationOpts = { numItems: 20, cursor: null };
+    const reads = (subject: string) => {
+      const who = w.t.withIdentity({ subject });
+      return Promise.all([
+        who.query(api.reports.get, { reportId }),
+        who.query(api.accessAlerts.forReport, { reportId }),
+        who.query(api.photos.getUrls, { reportId }),
+        who.query(api.reports.listByWaterBody, { waterBodyId: w.waterBodyId, paginationOpts }),
+        who.query(api.reports.listCardsByWaterBody, { waterBodyId: w.waterBodyId, paginationOpts }),
+      ]);
+    };
+    for (const subject of OTHERS) {
+      const got = await reads(subject);
+      expect(got[2]).toMatchObject([{ photoId, placeOnMap: false }]);
+      expect(JSON.stringify(got)).not.toMatch(/pull-off|bridge/);
+      expect(JSON.stringify(got)).not.toContain('72.5123');
+    }
+    const [report, found, photos] = await reads('mod');
+    expect(report?.gettingOnNote).toBe(line);
+    expect(found?.notes).toEqual([line]);
+    expect(photos).toMatchObject([{ coord: taken }]);
+    // The words of Latest's search: its notes are there to find, and its line isn't.
+    const [post] = await w.t.run((ctx) => ctx.db.query('posts').collect());
+    expect(post?.searchText).toContain('island');
+    expect(post?.searchText).not.toContain('pull-off');
+  });
+});
+
 describe('who placed it, from the phone or the browser to the row', () => {
   const upload = async (w: World, sent: Spot & { placeOnMap: boolean }) => {
     const as = w.t.withIdentity({ subject: 'author' });

@@ -771,15 +771,6 @@ export const update = mutation({
         : n.parkingAreaId === undefined
           ? undefined
           : await lotOfBody(ctx, n.parkingAreaId, existing.waterBodyId);
-    // Their line goes up with what they found as soon as there's a launch or lot to file it against, so it
-    // isn't kept here as well. An edit that says nothing of the one or the other loses nobody's words.
-    const filedNow =
-      args.access !== undefined && (putInId !== undefined || parkingAreaId !== undefined);
-    const gettingOnNote = filedNow
-      ? undefined
-      : args.gettingOnNote === undefined
-        ? existing.gettingOnNote
-        : n.gettingOnNote;
     // A sheet sends back the point it was given, the lake's default included (an older phone's still is), so
     // a point is newly placed only when it moved; a placed one stays placed.
     const moved =
@@ -792,6 +783,17 @@ export const update = mutation({
     const cleared =
       args.point === null ||
       (args.point === undefined && existing.putInId !== undefined && putInId === undefined);
+    // Their line goes up with what they found as soon as there's a launch or lot to file it against, so it
+    // isn't kept here as well. An edit that says nothing of the one or the other loses nobody's words. But
+    // it's about the spot, so it goes when that does: a lot chosen or not, whatever the app says of the line.
+    const filedNow =
+      args.access !== undefined && (putInId !== undefined || parkingAreaId !== undefined);
+    const gettingOnNote =
+      filedNow || cleared
+        ? undefined
+        : args.gettingOnNote === undefined
+          ? existing.gettingOnNote
+          : n.gettingOnNote;
     const point = placed ?? (cleared && body !== null ? body.centroid : existing.point);
     const pointPlaced = placed !== undefined || (existing.pointPlaced === true && !cleared);
     const place = await resolvePlaceForCoord(ctx, point);

@@ -1644,17 +1644,19 @@ export const gotOnByHand = (state: ReportSheetState): boolean =>
 
 /**
  * The line about a spot placed by hand, as the report keeps it. `null` takes off one that was there: it was
- * emptied, or the spot it was about was taken back with nothing in its place. With a launch or a lot chosen
- * the line is theirs, and this says nothing of it.
+ * emptied, or the spot it was about was taken back, a lot chosen or not. With a launch or a lot chosen the
+ * line is theirs where it can be filed there, and this says nothing more of it.
  */
 function gettingOnNoteOf(state: ReportSheetState): string | null | undefined {
-  const { accessNote, point, putInId, parkingAreaId } = state.scalars;
-  const line = accessNote?.trim();
+  const line = state.scalars.accessNote?.trim();
   if (!line) return state.touchedScalars.accessNote ? null : undefined;
   if (gotOnByHand(state)) return line;
-  const nowhere = point === undefined && putInId === undefined && parkingAreaId === undefined;
-  return nowhere && state.touchedScalars.point ? null : undefined;
+  return tookSpotBack(state) ? null : undefined;
 }
+
+/** They took off where they got on, and nothing stands in its place. */
+const tookSpotBack = (state: ReportSheetState): boolean =>
+  state.scalars.point === undefined && state.touchedScalars.point === true;
 
 /**
  * What saving does with their line in an edit that can't file it at the launch or lot they've chosen, or
@@ -1667,8 +1669,11 @@ export function gettingOnNoteLeft(
 ): string | null {
   const line = state.scalars.accessNote?.trim();
   if (!line || gotOnByHand(state)) return null;
-  if (gettingOnNoteOf(state) === null)
+  const { putInId, parkingAreaId } = state.scalars;
+  if (tookSpotBack(state) && putInId === undefined && parkingAreaId === undefined)
     return 'Nothing says where you got on, so saving leaves your line off this report. Mark the spot to keep it.';
+  if (tookSpotBack(state) && kept !== undefined)
+    return 'You took off the spot you placed, so saving leaves your line about it off this report. Mark the spot again to keep it.';
   if (line === kept) return 'Your line about the spot you placed stays on the report.';
   return kept === undefined
     ? 'Your line goes up only with a spot you place yourself, so saving leaves it off.'
