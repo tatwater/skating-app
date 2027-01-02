@@ -3692,6 +3692,9 @@ nothing to run. Decision: D746.
 for the group email. It asks `photoSpotWithheld` in core of each. `resolvePhotoUrls` won't run without being told which places are
 hidden, so a new reader has to answer too. Latest, a profile and a lake's page send pictures and no spots, and search sends neither.
 
+**Both of a report's maps number only the photos that came with a spot** (§8.48), so one held back has no number and no pin on either, isn't in
+the small map's count, and its thumbnail and the viewer say nothing of a map or of what it was near.
+
 **Where it's measured from.** Where the report puts the launch, which for a recorded skate is the track's first point; where the
 lake's list has the launch it was matched to; the lot they parked at; and the track's two ends. With none of them, or with one that has
 been deleted since, no distance can be told and only the picked spots are sent. A report's `point` is the lake's default when

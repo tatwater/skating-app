@@ -1725,6 +1725,27 @@ describe('the photos’ numbers', () => {
     expect(names()).toEqual(['Open photo 1 of 3', 'Open photo 2 of 3', 'Open photo 3 of 3']);
   });
 
+  /** As the server sends one near a hidden launch (D746): no spot, so nothing here can say it has one. */
+  it('skip one held back near a hidden launch, on the map, its thumbnail and in the viewer', async () => {
+    seed({ photoIds: ['held', 'p1'], showPutIn: false });
+    fakes.queries.set('photos:getUrls', [
+      { photoId: 'held', url: null, thumbUrl: 'https://img/0-t.jpg', placeOnMap: false },
+      { photoId: 'p1', url: null, thumbUrl: 'https://img/1-t.jpg', placeOnMap: true, coord },
+    ]);
+    fakes.queries.set('landmarks:listForBody', [
+      { name: 'Shaker Bridge', point: { lat: 43.641, lng: -72.32 } },
+    ]);
+    act(() => publishMapInstance(map, true));
+    renderPanel();
+    await screen.findByRole('button', { name: /^Open photo 1/ });
+    expect(names()).toEqual(['Open photo 1 of 2', 'Open photo 2 of 2, number 1 on the map']);
+    const pins = useSkaterMapStore.getState().specs.view?.overlays.photos;
+    expect(pins?.data.features.map((f) => f.properties)).toEqual([{ photoId: 'p1', n: 1 }]);
+    await userEvent.click(screen.getByRole('button', { name: 'Open photo 1 of 2' }));
+    const viewer = await screen.findByRole('dialog', { name: /Photo 1 of 2/ });
+    expect(viewer).not.toHaveTextContent(/on the map|near/);
+  });
+
   it('come with what each is near, in the viewer, where the lake has a place with a name there', async () => {
     three();
     fakes.queries.set('landmarks:listForBody', [
@@ -2077,6 +2098,23 @@ describe('its map as a picture, over Latest', () => {
     expect(screen.getByRole('button', { name: 'Open photo 4 of 4' })).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Open photo 1 of 4, number 1 on the map' }),
+    ).toBeInTheDocument();
+  });
+
+  it('has no number, and no count, for a photo held back near a hidden launch', async () => {
+    withLake();
+    const { photoId, thumbUrl } = PICTURE_PHOTOS[0] as (typeof PICTURE_PHOTOS)[number];
+    fakes.queries.set('photos:getUrls', [
+      { photoId, thumbUrl, url: null, placeOnMap: false },
+      ...PICTURE_PHOTOS.slice(1),
+    ]);
+    overLatest();
+    const link = await picture();
+    await waitFor(() => expect(link).toHaveAccessibleName(/[:,] 2 photos[,.]/));
+    expect(link.querySelectorAll('[data-slot="photo-pin-mark"]')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Open photo 1 of 3' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Open photo 2 of 3, number 1 on the map' }),
     ).toBeInTheDocument();
   });
 
