@@ -202,11 +202,11 @@ describe('TakeDownCam', () => {
 describe('what each does, in words', () => {
   it('promises a link only where there is one, and a deletion only where there is a picture', () => {
     const values = (facts: { value: string }[]) => facts.map((f) => f.value).join(' | ');
-    expect(values(takeDownFacts('play', true))).toContain('our copy is deleted');
+    expect(values(takeDownFacts('play', true))).toContain('our copies are deleted');
     expect(values(takeDownFacts('play', true))).toContain('a link to their site');
     expect(values(takeDownFacts('hidden', true))).toContain('Skaters still see nothing of it');
     expect(values(takeDownFacts('link', false))).not.toMatch(/deleted|with a link/);
-    expect(values(hideFacts('play', null))).toContain('our copy is deleted');
+    expect(values(hideFacts('play', null))).toContain('our copies are deleted');
     expect(values(hideFacts('link', 'gone_for_good'))).not.toContain('deleted');
     expect(values(hideFacts('link', 'gone_for_good'))).toContain('You can stop hiding it');
   });

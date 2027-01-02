@@ -199,6 +199,7 @@ to write. A name or shape that has to change, changes here in the same commit.
 | `packages/core/src/lakeCams/` | built | Every rule. Each number is in `settings.ts` |
 | `convex/lakeCams.ts` | built | What skaters read, and the open count |
 | `convex/lakeCamsLoad.ts` | built | The launch data's way in |
+| `convex/lib/lakeCams/day.ts` | built | A picture camera's last day (§15): what joins it, what's served, and erasing it |
 | `convex/lib/lakeCams/rows.ts`, `fields.ts`, `validators.ts` | built | Every write of a camera goes through these |
 | `convex/lakeCamsChecker.ts`, `convex/lakeCamsFetch.ts` (Node, the pictures), and in `lib/lakeCams/` `looks.ts`, `files.ts`, `pictures.ts`, `request.ts`, `youtube.ts` | the checker, built | §2 |
 | `convex/lakeCamsStaff.ts` | the console | Staff's writes, and Machinery's reads |
@@ -210,6 +211,7 @@ to write. A name or shape that has to change, changes here in the same commit.
 | --- | --- | --- |
 | `lakeCams` | the camera, its place, why we may show it, any "no" | staff, the loader; the checker only `onSince` |
 | `lakeCamStates` | its video, its picture, when it was last seen | the checker, only when what a skater sees changes, or hourly for a stream still live |
+| `lakeCamDay` | a picture camera's earlier pictures, 24 hours of them, a row a file | `keepPicture`, `dropPicture`, and the hourly cleanup |
 | `lakeCamChecks` | every look, the last picture's hash, the pace. Staff only | the checker, each look |
 | `lakeCamTroubles` | spells of trouble. Staff only | the checker |
 | `lakeCamChannels` | a YouTube channel's name, its searches, and when its list was read and what that gave | the checker |
@@ -226,6 +228,11 @@ to write. A name or shape that has to change, changes here in the same commit.
   ten minutes of the clock by one person (`LIMITS.cameraOpen`), and never says so. The limit is over all cameras together, holds
   no time finer than its ten minutes, and isn't touched by a camera's first open of the day, whose row is dated:
   so nothing we keep says which camera somebody opened.
+- `lakeCams.listEarlier({ cameraId })` → `{ _id, changedAt }[]`, oldest first and without the newest: the times a skater can go
+  back to. Asked for the one camera that's open. `[]` for a signed-out caller, or a camera that has no day to show.
+- `lakeCams.openEarlier({ pictureId })` → `{ url, changedAt } | null`. One picture's address, with the time that belongs to
+  it; `null` once it's gone. A mutation, because it counts against the person: 240 in one ten minutes of the clock, over all
+  cameras (`LIMITS.cameraEarlier`). Past that it refuses in words for a toast. Nothing kept says which camera or which hour.
 - An open page ages what it was given: `cameraShowsNow(cam.shows, cameraClock(Date.now(), servedAt, receivedAt))`,
   where `receivedAt` is the page's own clock when the answer came.
 - `onlyALink` says all it can ever show is its owner's page, whether or not it's off: what an owner is offered depends on it.
@@ -242,8 +249,9 @@ to write. A name or shape that has to change, changes here in the same commit.
 - **Whether a camera keeps its lake active** (D740): `cameraHoldsLake`, asked through `camsHoldingLake`.
 - **Writing a camera:** `readCamera(fields)` tidies and refuses, and gives the two keys. `readPlacement` does
   the same for its place, and `camRoomRefusal(ctx, lake, moving?)` for the caps: 24 a lake, 500 in all.
-- **A picture:** `keepPicture(ctx, cameraId, { fileId, changedAt, firstAt })` replaces the last and deletes it, or
-  deletes the new one if the camera came down meanwhile. `dropPicture(ctx, cameraId)` is the takedown.
+- **A picture:** `keepPicture(ctx, cameraId, { fileId, changedAt, firstAt })` replaces the last, which joins
+  the day (§15) or is deleted, or deletes the new one if the camera came down meanwhile. `dropPicture(ctx, cameraId)` is the
+  takedown, of the day's pictures too.
   `keepPicture` also copies the pace from `lakeCamChecks.usualIntervalMs` onto the state, so write the pace
   first: staff's list reads it there, and doesn't re-run at every look.
 - **Staff's writes:** `lib/lakeCams/staffWrites.ts`. `addCamera(ctx, actor, fields, placement?)` is what `add` and
@@ -284,6 +292,8 @@ to write. A name or shape that has to change, changes here in the same commit.
   cameras at a time.
   **It also deletes the rows of a camera that's gone,** files first: a refresh of dev replaces its cameras with
   production's, and leaves dev's own states, checks, troubles and opens behind (ids differ the first time).
+- **`internal.lakeCamsChecker.eraseOldPictures({})`**, hourly and **on both deployments**, since dev keeps pictures too.
+  It erases each earlier picture once its 24 hours are up, and tries those again that storage wouldn't delete. 200 at a time.
 - **A stream:** `videos.list` on the ids held, 50 a call. One that stopped being live needs
   `claimList(ctx, channelId, why, now, missing)` before its channel's `playlistItems.list`, where `why` is `schedule`, `newly_down` or
   `staff`. It answers `go`, `wait`, or `just_read` (another look read it within the minute for the same cameras). What's still
@@ -340,7 +350,7 @@ the new target type `lakeCam`, and is undone through `undo.run`. A refusal is a 
 | `restore` | `cameraId`, `ownersYes: { note, at }` | `null`. Clears `ownerNo`, and the permission becomes `owner_said_yes` |
 | `hide`, `unhide` | `cameraId`, and for `hide` `reason`, `note?` | `null`. `hide` calls `dropPicture` too, and `owner_wants_no_link` also sets `ownerNo`, so `unhide` gives a link |
 | `sayOff`, `sayOn` | `cameraId`, and for `sayOff` `lastSeenAt?` | `null`. A link whose camera staff found dark |
-| `remove` | `cameraId` | `null`. `deleteCamera`, for a row that should never have been there. Refused for one with a "no" or hidden, and it has no undo |
+| `remove` | `cameraId` | `null`. `deleteCamera`, for a row that should never have been there. Refused for one with a "no" or hidden, and it has no undo. A file storage won't delete doesn't stop it: none is served, and the cleanup tries again |
 | `list` | `filter: 'needs_a_look' \| 'not_checked_yet' \| 'all' \| 'staff_only'` | `{ cams: StaffCamRow[], counts: { showing, live, fresh, off, notCheckedYet }, youTubeSearchesToday, servedAt }` |
 | `listForBody` | `waterBodyId` | `{ cams: StaffCamRow[], servedAt }`. One lake's, hidden ones too |
 | `get` | `cameraId` | `StaffCam \| null` |
@@ -365,6 +375,8 @@ the new target type `lakeCam`, and is undone through `undo.run`. A refusal is a 
   `movedTo` and `certificateEndsAt` (what *address moved* and *certificate* are about), `canCheck`, the `nextAt` it may be checked (`null` is now,
   where `canCheck`), `servedAt`, and `uptime: number | null` from `cameraUptime`, which is always `null` for YouTube.
   For YouTube staff see only when it was last seen live.
+- `StaffCam.earlierPictures`: how many skaters can go back to now. `cameraFields.newestOnly` is staff's *Show only its newest
+  picture*; saving it erases the day at once.
 - `StaffCam.storedPicture`: `{ url, ageKnown } | null`, the picture we hold, to place the camera by. `ageKnown: false`
   is one whose age isn't proven (a first look): the screen says "Age not known yet", and skaters are shown nothing. It's
   `null` for a camera we may not show, whose picture was deleted.
@@ -492,9 +504,11 @@ The plan first had a Cloudflare Worker writing to R2. The governor changed that 
 1. **A Convex action fetches the picture,** from the address on the camera's row and no other.
 2. **It cleans it with core's `cleanImage`** (D449), the same one that cleans emailed images. A picture
    the cleaner refuses is not kept, and the refusal's code goes on the check.
-3. **It keeps only the newest,** in Convex file storage. The new file replaces the old one on the row, and
-   the old file is deleted.
-4. **Deleting the file is the takedown.** Nothing else of ours holds a copy, so there is no cache to clear.
+3. **It keeps the newest, and a day before it,** in Convex file storage. The new file replaces the old one on the row, and
+   the old one joins the day: one from each half hour, or each hour where it's over 400 KB, gone 24 hours after it
+   changed (§15, D754). Any other is deleted.
+4. **Deleting all of them, in one step, is the takedown.** So is hiding a camera, a "no", deleting it, or a new address. If one can't
+   be deleted, none is served, and it's tried again. Nothing else of ours holds a copy, so there is no cache to clear.
 
 **Why:** no new service, no new credential, no cache to purge, and the cleaner is shared infrastructure
 already. Skaters' phones still never hit a marina's server or a state's.
@@ -512,7 +526,7 @@ last good picture stays, with its true age, and goes on aging.
   again by everyone looking.
 - **A browser that already loaded a picture may keep it for up to 30 days.** That's Convex's own header,
   not ours to set (`photos.ts` says the same of reports' photos). Nobody new can load it once the file is
-  deleted, and our page stops asking for it.
+  deleted, and our page stops asking for it. It may have loaded several, now that there's a day of them.
 
 USGS pictures could load straight from USGS. Keeping them like the rest is simpler, and means USGS never
 sees a skater's address. The builder picks, and the privacy notice follows.
@@ -663,7 +677,7 @@ camera that had lost its stream found it there without a search, for about 20 un
   requirements ask for it. Send the site's address only, never the lake's page.
 - **We send YouTube no name and no account.** Nothing about the viewer goes in the player's address or its
   settings. The privacy notice promises this.
-- **Full screen is a view of ours,** whatever the camera shows: a bar over it with its name, how old or live it is,
+- **Full screen is a view of ours,** whatever the camera shows: a bar over it with its name, whether it's live,
   *previous*, *N of M*, *next* and close, and its words under it. *N of M* opens the lake's cameras beside the
   player, or under it on an upright screen, and never over it. The arrow keys step, Esc closes that list and then
   the view, and closing lands on the card of the camera last seen. It stays open through a phone turned on its
@@ -722,7 +736,7 @@ cameras** (D731).
    arrives with its camera attached; staff pick the camera for one that came by email.
 3. **Staff press *Take it down*, then check who asked.** A wrong takedown costs skaters one picture for a
    day, and staff can undo it. So nobody has to prove anything first.
-4. **The picture stops at once.** Our copy is deleted, the keeper refuses that address, and the YouTube
+4. **The picture stops at once.** Every copy of ours is deleted, the day's too, the keeper refuses that address, and the YouTube
    player goes. The one thing we can't reach is a copy a browser already has (§2.2).
 5. **The camera stays as a link** to the owner's site, in a new tab. The "no" stays on its row, so neither
    a new suggestion nor a staff edit can turn the picture back on without the owner's yes. It lives on the
@@ -732,7 +746,9 @@ cameras** (D731).
    staff hide it from skaters and keep the row.
 
 **People appear in these pictures.** One Ebeemee picture had somebody at the shore beside their vehicle.
-We keep one picture, never an archive, and don't show cameras aimed at a house or a beach.
+We keep a day at most, then erase it, and don't show cameras aimed at a house or a beach. Nobody can download a day or see it
+laid out: a page gets the times, then one picture at a time, signed in, with a limit for each person. Somebody could still save
+pictures one by one. Staff can set a camera to its newest only, for instance one where people are often in view (§15).
 
 **A picture belongs to its owner even when nothing forbids copying it.** We copy it and serve it again.
 Offering a takedown lowers that risk but doesn't remove it, since we choose the pictures, not our users.
@@ -1059,6 +1075,7 @@ been looked at.
 | **B10-3. The screens (web)** | Cameras on a lake's page, the open lake's marks, and taking one down | §3, the screens of §4, §5 and §6, and the terms and privacy wording |
 | **B10-4. Suggest a camera (web)** | The form, the Inbox item, the answer back | §7 |
 | **B10-5. The map's switch (web)** | Every camera on the whole map, from the layers menu | §8.1 |
+| **B10-6. A day back** | Looking back through a picture camera's last 24 hours | §15 |
 
 The launch list is loaded only once B10-3 is out. The phone (§9) is not among them.
 
@@ -1071,14 +1088,15 @@ The launch list is loaded only once B10-3 is out. The phone (§9) is not among t
   freezes; a source that's down. One camera's failure never stops the others. A dark camera stays
   listed, shows no picture, and comes back by itself.
 - The keeper fetches only the addresses it's given, stores nothing when the picture hasn't changed, and
-  keeps one file for each camera: the old one is deleted, also when a run is cut off halfway.
+  keeps at most 50 files for each camera, the newest and 49 before it, none past 24 hours but the newest: also when a run is
+  cut off halfway.
 - Machinery: late is judged by a camera's own pace, and opens are counted without a user.
 - A hazard mark over a camera mark takes the tap.
 - A guessed place reaches no skater: no mark, no wedge, and nothing in what the server sends. The camera
   still shows on its lake's page, and confirming it brings the mark.
 - A suggestion: a duplicate is caught, only YouTube addresses are looked up, and approving one whose
   owner forbids it gives a link and never a picture.
-- A takedown: the stored file is deleted, the keeper refuses its address, the camera still shows as a link,
+- A takedown: every stored file is deleted, the keeper refuses its address, the camera still shows as a link,
   and no suggestion, edit or checker run brings the picture back without the owner's yes.
 - Merging, splitting and removing a lake.
 - YouTube gets nothing until a live camera has been the one open for a beat and is in view, and no name,
@@ -1123,7 +1141,8 @@ The launch list is loaded only once B10-3 is out. The phone (§9) is not among t
 ### §14.3 — The letter
 
 A draft for the founder to change and send to the two owners whose cameras we can't show without a yes:
-Point Bay Marina and Hero's Welcome. The answer is kept with the camera.
+Point Bay Marina and Hero's Welcome. Neither has gone out, and the founder is holding both (2027-01-01). The answer is kept
+with the camera.
 
 > **Subject:** Your lake camera, and people who skate
 >
@@ -1133,8 +1152,9 @@ Point Bay Marina and Hero's Welcome. The answer is kept with the camera.
 > keeping it running.
 >
 > I make a free app called Gli, where skaters share what they find on the ice. I'd like to show your
-> camera on the page for [lake], with your name on it and a link to your site. We'd keep only the newest
-> picture, never a collection, and your server would hear from us about every [ten] minutes, however many
+> camera on the page for [lake], with your name on it and a link to your site. We'd keep the last
+> day of pictures, so people can see what it looked like before dark, and erase each one after
+> that. Your server would hear from us about every [ten] minutes, however many
 > people are looking.
 >
 > If you'd rather we only link to you, or leave it out, that's fine. If you ever change your mind, tell
@@ -1146,16 +1166,16 @@ Point Bay Marina and Hero's Welcome. The answer is kept with the camera.
 
 ### §14.4 — Not building
 
-- An archive or our own time-lapse of anyone's camera.
+- An archive or our own time-lapse of anyone's camera. A day is the most we hold (§15). It never plays by itself, and nobody picks a date.
 - Reading ice from pictures with a model.
 - Anything from a list of unsecured cameras.
 - Copying video through our servers. YouTube forbids it, and elsewhere it's the expensive part.
 - Automatic import from any directory.
 
-## §15 — A day back (proposed 2027-01-01, not built)
+## §15 — A day back (D754)
 
-> **Status:** a study, a plan and a mock, for the founder to rule on. Nothing above changes until they do. The
-> decision gets its number when the build starts. **The mock:** `skating-mockups/lake-cams/day-back/`, twelve boards.
+> **Status:** built for pictures, 2027-01-01, as the founder ruled (§15.7). For video nothing of ours was built. §15.1 to §15.6 are
+> the study as it was written; §15.8 is what the build changed. **The mock:** `skating-mockups/lake-cams/day-back/`, twelve boards.
 
 The founder asked, after the cameras went dark that evening: could people scrub back and see what it was like before
 sunset, for video and for pictures? **For pictures, yes, for a whole day and close to nothing. For YouTube, only as
@@ -1324,10 +1344,33 @@ are a few lines and can go sooner.
 **Tests owed,** besides §13's: nothing older than 24 hours is ever served; a takedown, a "no", hiding, deleting and a new address each leave no file, also when a
 run is cut off halfway; a picture is never on screen under another's time; an earlier one never reads as now; a signed-out caller gets no earlier picture; and `deleteLeftBehind`, which spares only the newest file today, spares the day's too.
 
-### §15.7 — For the founder
+### §15.7 — What the founder ruled (2027-01-01)
 
-1. **Is a day right?** *24 hours (pick)*, which always covers the last afternoon. *Or 12*, like YouTube, which loses it by early morning. *Or 48*, which begins to be a collection.
-2. **All picture cameras, or some?** *All, and staff can set any one to newest only (pick).* *Or only the seven government ones first,* until the lawyer has answered.
-3. **Have the two letters gone out?** If either has, that owner was promised only the newest picture. *Keep that promise and ask again only if you want the day there (pick),* or leave it at the newest for good. If not, send the new wording.
-4. **The words beside a live video:** "From [owner], on YouTube. It starts live. Drag YouTube's bar back to see earlier, up to 12 hours on most cameras." *Use it now (pick),* or wait for the rest.
-5. **Loading from the owner's site:** *don't (pick).* *Or* show it with "We can't tell how old this is; read the clock on the picture", which breaks your rule that a picture always has its age.
+1. **A day, 24 hours.** Not 12, and not 48.
+2. **Every picture camera.** Staff can set any one to its newest only.
+3. **Neither letter has gone out,** and both are held, so nobody was promised less. No camera starts as newest only, and §14.3's
+   letter has the new wording.
+4. **The sentence about dragging YouTube's bar back is held.** The founder said not now. The words beside a live video stay as
+   they shipped: "It starts live. From [owner], on YouTube."
+5. **Nothing loads straight from an owner's site,** and nobody's phone fetches for anyone else.
+
+### §15.8 — What the build found
+
+- **One picture from each half hour of the clock,** or each hour for a heavy one, and not one each half hour after the last.
+  It's the first we get of each, so what's kept never changes for a later one, and two can sit a little under or over a half hour
+  apart. Any 24 hours touch 49 half hours, so the most is 49 and the newest.
+- **It's dark there from half an hour after sunset** until half an hour before sunrise. At sunset itself it isn't, and the button's line
+  would have been untrue.
+- **A camera can be deleted while storage won't delete its pictures.** It used to refuse. Now nobody is served one from that moment, its
+  rows stay behind to find the files by, and the cleanup keeps trying.
+- **The day is its own query and not part of the lake's list,** so a picture that joins it re-runs nothing for anyone who hasn't that
+  camera open.
+- **The slider steps from picture to picture,** not through time, so the keyboard and a screen reader stop only where there's one. The
+  line draws each where it falls in the day. It's a plain range input in the kit's own look: the kit's slider needs its stops evenly apart.
+- **Under the slider it says where it's going** while a finger is on it or a picture is on its way. The bar under the
+  picture keeps the time of what's on screen.
+- **Presses close together load one picture,** where they stop, 0.3 seconds after the last.
+- **In full screen the age moved** from beside the name to the same bar the card has, under the picture.
+- **The page holds what somebody went back to,** so a phone turned on its side stays there. It's in no address and no event.
+- **The privacy notice and the terms were read again, whole, and nothing in them became untrue.** Neither says how many pictures we
+  keep, and the count of earlier pictures somebody looks at is a limit like the others, by the clock's ten minutes.

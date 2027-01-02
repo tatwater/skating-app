@@ -41,7 +41,7 @@ export function takeDownFacts(standing: CameraStanding, hasLink: boolean): TakeD
       label: 'Now',
       value:
         standing === 'play'
-          ? 'Picture stops, our copy is deleted'
+          ? 'Picture stops, our copies are deleted'
           : 'We don’t show its picture, and now we never will',
     },
     {
@@ -66,7 +66,7 @@ export function hideFacts(
       label: 'Now',
       value:
         standing === 'play'
-          ? 'The mark and the link go, our copy is deleted'
+          ? 'The mark and the link go, our copies are deleted'
           : 'The mark and the link go',
     },
     { label: 'Stays', value: 'Staff still see it here, so we know it if somebody suggests it' },

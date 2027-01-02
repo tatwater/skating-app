@@ -18967,6 +18967,29 @@ to "Still true / Not any more", as cautions and notes ask. "Gate locked", "Road 
 
 ---
 
+## D759 — A picture camera can be looked back through for a day, and then it's erased (B10; amends D738)
+
+**Decided (2027-01-01, founder; the governor and the build picked how).** After dark a lake camera shows nothing useful, and the
+afternoon is what people want to see. So each picture a newer one replaces is kept for 24 hours.
+
+- **Every picture camera,** one from each half hour or, where a picture is over 400 KB, each hour. Staff can set any one to its
+  newest only, which erases what's held. It's the picture we already had, so the owner's server isn't asked any more often.
+- **24 hours,** because it always holds the last afternoon. 12 loses it by early morning, and 48 begins to be a collection.
+  Nothing past it is listed or given out, even with the cleanup late. An address given just before works until the file is deleted,
+  within the hour. The newest keeps its own three days (D733).
+- **The takedown is all of them, in one step.** So is hiding a camera, a "no", deleting it, or a new address. If one can't be deleted, none
+  is served, and it's tried again.
+- **It always opens on the newest,** and an earlier picture never looks like now: its own time in a bar turned inside out, and a line that
+  the lake may be different now (D3). The map's mark, the list and the lake's page go by the newest alone.
+- **Signed in only, one picture at a time, with a limit for each person.** No download of a day, no playing it, no picking a date.
+- **Not for video.** YouTube's own bar goes back about 12 hours, and storing its pictures isn't allowed. A line of ours about that bar is
+  held by the founder.
+- **Nothing loads straight from an owner's site:** we couldn't say how old it is, and a takedown couldn't reach it.
+
+**Related:** D3, D449, D731, D733, D738, [`phase-B10`](./phases/B10-lake-cams.md) §15.
+
+---
+
 ## D760 — A hazard is in every bay it's in, and the report form knows what the lake's page does (B03; extends D175, amends D690)
 
 **Decided (2027-01-02, from two faults found while D690's words were looked over; the founder can change it). The founder approved the
