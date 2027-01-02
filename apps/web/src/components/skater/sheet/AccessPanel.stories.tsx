@@ -89,10 +89,12 @@ function Sheet({
   phone,
   body = BODY,
   said = [],
+  editing = false,
 }: {
   phone: boolean;
   body?: SheetBody;
   said?: readonly SheetAction[];
+  editing?: boolean;
 }) {
   const [report, setReport] = useState<SheetReport>(() => {
     const sheet = said.reduce(sheetReducer, emptySheet(NOW, 'big'));
@@ -129,7 +131,7 @@ function Sheet({
                 }
                 setReport={(update) => setReport(update)}
                 gaps={new Set()}
-                editing={false}
+                editing={editing}
                 timeZone="America/New_York"
               />
               <div className="h-svh shrink-0" />
@@ -343,6 +345,51 @@ export const PlacedByHandOnAPhone: StoryObj = {
     await byHand(ctx);
   },
 };
+
+/** What an edit says becomes of their line, by what they've done since with the spot it's about (D746). */
+const OFF: SheetAction = { type: 'setScalar', key: 'point', value: undefined };
+const A_LOT: SheetAction = { type: 'setScalar', key: 'parkingAreaId', value: 'lot' };
+const HIDDEN: SheetAction = { type: 'setScalar', key: 'showPutIn', value: false };
+const A_LAUNCH: SheetAction[] = [
+  { type: 'setScalar', key: 'putInId', value: 'state' },
+  { type: 'setScalar', key: 'point', value: { lat: 43.52, lng: -71.41 } },
+];
+const TOOK_OFF =
+  'You took off the spot you placed, so saving leaves your line about it off this report. Mark the spot again to keep it.';
+
+const lineStory = (phone: boolean, since: readonly SheetAction[], words: string): StoryObj => ({
+  render: () => <Sheet phone={phone} editing body={SMALL} said={[...BY_HAND, ...since]} />,
+  play: async ({ canvasElement }) => {
+    if (phone) await phoneScreen(390, 844);
+    const c = within(canvasElement);
+    const said = c.getByText(words);
+    said.scrollIntoView({ block: 'center' });
+    await drawn();
+    await expect(said).toBeVisible();
+    // All of it, in the column.
+    const [at, frame] = [said.getBoundingClientRect(), column().getBoundingClientRect()];
+    await expect(at.left).toBeGreaterThanOrEqual(frame.left);
+    await expect(at.right).toBeLessThanOrEqual(frame.right);
+    await expect(said.scrollWidth).toBeLessThanOrEqual(said.clientWidth);
+    // Out of the box, where there's still one: that's for what they say of the lot or launch.
+    for (const box of c.queryAllByRole('textbox', { name: /^A line about/ }))
+      await expect(box).toHaveValue('');
+  },
+});
+
+const NOWHERE =
+  'Nothing says where you got on, so saving leaves your line off this report. Mark the spot to keep it.';
+const KEPT =
+  'Your line about the spot you placed stays on the report, and only you and our moderators see it.';
+
+export const LineSpotTakenOff = lineStory(false, [OFF], NOWHERE);
+export const LineSpotTakenOffOnAPhone = lineStory(true, [OFF], NOWHERE);
+export const LineSpotTakenOffWithALot = lineStory(false, [OFF, A_LOT], TOOK_OFF);
+export const LineSpotTakenOffWithALotOnAPhone = lineStory(true, [OFF, A_LOT], TOOK_OFF);
+export const LineSwappedForALaunch = lineStory(false, [HIDDEN, ...A_LAUNCH], TOOK_OFF);
+export const LineSwappedForALaunchOnAPhone = lineStory(true, [HIDDEN, ...A_LAUNCH], TOOK_OFF);
+export const LineLaunchHiddenWithALot = lineStory(false, [HIDDEN, A_LOT], KEPT);
+export const LineLaunchHiddenWithALotOnAPhone = lineStory(true, [HIDDEN, A_LOT], KEPT);
 
 /** What launches nobody named are called, and a lot at the shore beside them. */
 export const WhatLaunchesAreCalled: StoryObj = {
