@@ -66,21 +66,52 @@ export function placementTrack(
   return hidesPutIn ? clipTrackEnds(track) : track;
 }
 
+/** A photo's location as its file gives it, for a new draft photo: there, or known not to be. */
+export function asTaken(coord: LatLng | undefined): Pick<DraftPhoto, 'coord' | 'fileCoord'> {
+  return coord === undefined ? { fileCoord: null } : { coord, fileCoord: coord };
+}
+
 /**
- * Where the photo's own file says it was taken. `undefined` when it had no location, or nobody can say: a
- * spot the track gave, or a `hand` one, which in a draft saved before D746 may have been either.
+ * Where the photo's own file says it was taken. `undefined` when it had no location, or nobody can say. A
+ * draft saved before `fileCoord` is told by how the photo was placed: its spot is the file's unless the
+ * track gave it, or it's a `hand` one, which there may have been either.
  */
 export function ownLocation(p: DraftPhoto): LatLng | undefined {
+  if (p.fileCoord !== undefined) return p.fileCoord ?? undefined;
   return p.placement === 'hand' || p.placement === 'track' || p.spotPicked ? undefined : p.coord;
 }
 
 /**
+ * Is this photo's spot the track's, its own location being off the water (D478)? Nobody can pick a spot for
+ * a photo that has a location, so one that isn't where its file says is where the track was.
+ */
+function hasTracksSpot(p: DraftPhoto): boolean {
+  const own = ownLocation(p);
+  if (own === undefined || p.coord === undefined) return false;
+  return own.lat !== p.coord.lat || own.lng !== p.coord.lng;
+}
+
+/** With its own location for its spot again, if it has one and the track's was in its place. */
+function withOwnSpot(p: DraftPhoto): DraftPhoto {
+  if (!hasTracksSpot(p)) return p;
+  const { placement, ...rest } = p;
+  const own = ownLocation(p) as LatLng;
+  return { ...rest, coord: own, ...(placement === 'off' ? { placement } : {}) };
+}
+
+/** The Report's track is gone for good: a spot it gave goes with it, on the map or off it. */
+export function offTheTrack(p: DraftPhoto): DraftPhoto {
+  return p.placement === 'track' ? withoutTrackPlacement(p) : withOwnSpot(p);
+}
+
+/**
  * **What the author may do with a photo's spot on this lake** (D746, the founder): the one rule both apps
- * offer and place by. A photo that says where it was taken goes there or nowhere, so nobody can make it
+ * offer and place by. Nobody picks a spot for a photo that says where it was taken, so nobody can make it
  * claim a place it wasn't.
  *
- * - `own`: taken on this lake or by its shore (`byTheLake`). On the map there, or off it.
- * - `none`: taken farther out. In the report, and never on this lake's map.
+ * - `own`: it has one spot here, and is on the map there or off it. The track's, where that placed it (D478);
+ *   else its own, taken on this lake or by its shore (`byTheLake`).
+ * - `none`: taken farther out, and the track has no spot for it. In the report, and not on this lake's map.
  * - `pick`: it doesn't say. The author picks a spot on the map, and may pick again.
  * - `wait`: it says, and the lake's outline isn't here to tell which.
  */
@@ -91,7 +122,8 @@ export function spotRule(
   const own = ownLocation(p);
   if (own === undefined) return 'pick';
   if (!polygon) return 'wait';
-  return byTheLake(own, polygon) ? 'own' : 'none';
+  const byTrack = hasTracksSpot(p) && onWater(p.coord, polygon);
+  return byTrack || byTheLake(own, polygon) ? 'own' : 'none';
 }
 
 /** Said where the press would be, of a photo that can't go on its lake's map (`spotRule`'s `none`). */
@@ -101,10 +133,13 @@ export const TAKEN_TOO_FAR = 'Taken too far from the lake';
  * Where a photo landing on a Report sits on that lake (D42 amendment, D478). The author's own call
  * stands: taken off the map (`off`) stays off, and a hand placement (`hand`) holds only on the water
  * of the lake it lands on — a pin from another lake never rides along. Every other photo
- * gets the phone's rule (`placeOnLake`): its own location on the water, or with none the track at its
+ * gets the phone's rule (`placeOnLake`): its own location on the water, else the track at its
  * capture instant on the water, else unplaced. A coordinate the track gave is not the photo's, so
- * it is dropped before the rule runs again. The instant is `placementInstant`'s: an exact time, or
+ * the rule always runs on the file's own. The instant is `placementInstant`'s: an exact time, or
  * a zone-less one read in the lake's own zone — never this device's.
+ *
+ * One with a location that's off the map still learns the spot it would go back to. One by the shore that
+ * the author put on this lake's map (`pressedOn`) is on it again, unless the track places it.
  */
 export function placeOnReportLake(
   photo: DraftPhoto,
@@ -112,14 +147,15 @@ export function placeOnReportLake(
 ): DraftPhoto {
   const { attachTo: _attachTo, unplacedByApp: _unplacedByApp, ...rest } = photo;
   const polygon = candidate?.polygon;
-  if (photo.placement === 'off') return { ...rest, placeOnMap: false };
-  if (photo.placement === 'hand') {
+  const own = ownLocation(photo);
+  const off = photo.placement === 'off';
+  if (own === undefined && off) return { ...rest, placeOnMap: false };
+  if (own === undefined && photo.placement === 'hand') {
     return onWater(photo.coord, polygon)
       ? { ...rest, placeOnMap: true }
       : { ...rest, placeOnMap: false, unplacedByApp: true };
   }
-  const { coord: _coord, placement: _placement, ...bare } = rest;
-  const own = ownLocation(photo);
+  const { coord: _coord, placement: _placement, pressedOn, ...bare } = rest;
   const instant = placementInstant(photo, candidate?.timeZone);
   const placed = placeOnLake(
     {
@@ -129,12 +165,29 @@ export function placeOnReportLake(
     polygon,
     candidate?.track ?? [],
   );
+  const byTrack = placed.by === 'track';
+  const pressed =
+    !placed.placeOnMap &&
+    own !== undefined &&
+    polygon !== undefined &&
+    pressedOn !== undefined &&
+    pressedOn === candidate?.waterBodyId &&
+    byTheLake(own, polygon);
+  const onMap = !off && (placed.placeOnMap || pressed);
   return {
     ...bare,
     ...(placed.coord !== undefined ? { coord: placed.coord } : {}),
-    placeOnMap: placed.placeOnMap,
-    ...(placed.by === 'track' ? { placement: 'track' as const } : {}),
-    ...(placed.placeOnMap ? {} : { unplacedByApp: true as const }),
+    // The track's point stands where the file's did, which a draft from before has nowhere else.
+    ...(byTrack && own !== undefined ? { fileCoord: own } : {}),
+    ...(pressedOn !== undefined && !byTrack ? { pressedOn } : {}),
+    placeOnMap: onMap,
+    ...(off
+      ? { placement: 'off' as const }
+      : byTrack
+        ? { placement: 'track' as const }
+        : onMap
+          ? {}
+          : { unplacedByApp: true as const }),
   };
 }
 
@@ -150,34 +203,48 @@ export function heldOff(p: DraftPhoto): boolean {
 
 /**
  * The app takes a photo off the map on its own (a lake change, D42): unplaced, marked so a return to
- * the lake it was on can place it again. A photo already unplaced is left as it is — an author's
- * take-off stays theirs.
+ * the lake it was on can place it again. A photo already unplaced stays so — an author's take-off is
+ * theirs. One with a location of its own is back to it: the track's spot was on the lake it's leaving.
  */
 export function unplacedByTheApp(p: DraftPhoto): DraftPhoto {
-  return p.placeOnMap ? { ...p, placeOnMap: false, unplacedByApp: true } : p;
+  const own = withOwnSpot(p);
+  return p.placeOnMap ? { ...own, placeOnMap: false, unplacedByApp: true } : own;
 }
 
 /**
  * The author puts a photo on the map, on the lake `polygon` is: **the one door both apps place through**
- * (D746). One that says where it was taken goes there, if `spotRule` lets it, whatever spot is asked for.
- * Any other goes to `picked`, the spot they pressed, and is theirs from now on; with none, back to the spot
- * it last had, if that's on the water. As it was, when it can't go on.
+ * (D746). One that says where it was taken goes to the one spot it has (`spotRule`): the track's, where that
+ * placed it, or its own, whatever spot is asked for. Any other goes to `picked`, the spot they pressed, and
+ * is theirs from now on; with none, back to the spot it last had, if that's on the water. As it was when it
+ * can't go on, and when it's the track's and no other spot was pressed: then it's still the track's.
+ * `waterBodyId` is the lake, for a press by its shore to hold there (`pressedOn`).
  */
 export function putOnTheMap(
   p: DraftPhoto,
   polygon: Polygon | MultiPolygon | null | undefined,
   picked?: LatLng,
+  waterBodyId?: string,
 ): DraftPhoto {
-  const { unplacedByApp: _unplacedByApp, ...rest } = p;
+  const { unplacedByApp: _unplacedByApp, pressedOn: _pressedOn, ...rest } = p;
   const rule = spotRule(p, polygon);
-  if (rule === 'own') {
-    const { placement: _placement, ...own } = rest;
-    return { ...own, placeOnMap: true };
+  const own = ownLocation(p);
+  if (own !== undefined) {
+    if (rule !== 'own' || p.placeOnMap) return p;
+    // Still the track's, so a hidden put-in goes on judging it.
+    if (hasTracksSpot(p) && onWater(p.coord, polygon))
+      return { ...rest, placeOnMap: true, placement: 'track' };
+    const { placement: _placement, ...bare } = rest;
+    return {
+      ...bare,
+      coord: own,
+      placeOnMap: true,
+      ...(waterBodyId !== undefined && !onWater(own, polygon) ? { pressedOn: waterBodyId } : {}),
+    };
   }
-  if (rule !== 'pick' || (picked === undefined && !onWater(p.coord, polygon))) return p;
   // A map closed on the spot it opened with, or a press that opened none, picks nothing.
   const chosen =
     picked !== undefined && (picked.lat !== p.coord?.lat || picked.lng !== p.coord?.lng);
+  if (!chosen && (p.placement === 'track' || !onWater(p.coord, polygon))) return p;
   return {
     ...rest,
     ...(chosen ? { coord: picked, spotPicked: true as const } : {}),
@@ -196,27 +263,34 @@ export function canJudgeByTrack(p: DraftPhoto, candidate: AssignCandidate | unde
 }
 
 /**
- * A track placement taken back: no coordinate (it was the track's, never the photo's), unplaced, and
- * marked as the app's doing — unless the author's call already held it off (`heldOff`), which stays.
+ * A track placement taken back: no coordinate but the photo's own, if it has one (the track's was never the
+ * photo's), unplaced, and marked as the app's doing — unless the author's call already held it off
+ * (`heldOff`), which stays.
  */
 export function withoutTrackPlacement(p: DraftPhoto): DraftPhoto {
   const { coord: _coord, placement: _placement, unplacedByApp: _unplacedByApp, ...rest } = p;
-  return heldOff(p)
-    ? { ...rest, placeOnMap: false }
-    : { ...rest, placeOnMap: false, unplacedByApp: true };
+  const own = ownLocation(p);
+  return {
+    ...rest,
+    ...(own !== undefined ? { coord: own } : {}),
+    placeOnMap: false,
+    ...(heldOff(p) ? {} : { unplacedByApp: true as const }),
+  };
 }
 
 /**
  * The author takes a photo off the map (`off`): kept on its Report, its coordinate no longer sent.
  * A coordinate the track gave goes with it: it was the track's, never the photo's, and placing it again is
- * a tap the author makes on the lake. An own location and a spot the author picked stay, each still known
- * for which it is, so putting the photo back is where it was (`putOnTheMap`).
+ * a tap the author makes on the lake. But one with a location of its own can't be placed by a tap, so the
+ * track's spot stays for it to go back to. An own location and a spot the author picked stay too, each still
+ * known for which it is, so putting the photo back is where it was (`putOnTheMap`).
  */
 export function takenOffTheMap(p: DraftPhoto): DraftPhoto {
-  const { coord, unplacedByApp: _unplacedByApp, ...rest } = p;
+  const { coord, unplacedByApp: _unplacedByApp, pressedOn: _pressedOn, ...rest } = p;
+  const keeps = p.placement !== 'track' || hasTracksSpot(p);
   return {
     ...rest,
-    ...(coord !== undefined && p.placement !== 'track' ? { coord } : {}),
+    ...(coord !== undefined && keeps ? { coord } : {}),
     placeOnMap: false,
     placement: 'off',
   };
@@ -228,15 +302,21 @@ export function takenOffTheMap(p: DraftPhoto): DraftPhoto {
  * unplaced when it can't (no outline, no track, or no zone for its clock) — never left standing on
  * a judgment the device can no longer check. The ordinary pass places it again once the missing
  * piece arrives, if it falls outside the trimmed stretch (the unplacing marks it as the app's,
- * `unplacedByApp`). `undefined` when it stays as it is; a hand placement, an own location and an
- * `off` are never touched.
+ * `unplacedByApp`). One with a location of its own doesn't show at that instead: nothing here puts a photo
+ * on the map at a spot the track didn't give. The spot one off the map would go back to is judged the same
+ * way. `undefined` when it stays as it is; a hand placement and an own location are never touched.
  */
 export function hiddenPutInPlacement(
   p: DraftPhoto,
   hidesPutIn: boolean,
   candidate: AssignCandidate | undefined,
 ): DraftPhoto | undefined {
-  if (!hidesPutIn || p.placement !== 'track') return undefined;
+  if (!hidesPutIn) return undefined;
+  if (p.placement === 'off' && hasTracksSpot(p)) {
+    const spot = canJudgeByTrack(p, candidate) ? placeOnReportLake(p, candidate) : withOwnSpot(p);
+    return spot.coord?.lat === p.coord?.lat && spot.coord?.lng === p.coord?.lng ? undefined : spot;
+  }
+  if (p.placement !== 'track') return undefined;
   // Held off by the author (`heldOff`): never judged into a place, its track point still dropped.
   if (heldOff(p) || !canJudgeByTrack(p, candidate)) {
     return p.placeOnMap || p.coord !== undefined ? withoutTrackPlacement(p) : undefined;

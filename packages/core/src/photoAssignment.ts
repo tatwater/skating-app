@@ -173,11 +173,11 @@ export function trackPositionAt(t: number, track: readonly PassedTrackPoint[]): 
  * A10-8; the web since A10-10, D478) — one rule for both surfaces:
  *
  * 1. its own location, when that is on the water;
- * 2. with no location of its own, a capture instant and the track, where the track was when the shutter fired
+ * 2. else, with a capture instant and the track, where the track was when the shutter fired
  *    (`trackPositionAt`), when that point is on the water too — a time outside the track, or in a
- *    gap the track can't speak for, places nothing;
- * 3. else unplaced. One with a location keeps it: it goes there or nowhere, never where the track says
- *    (the founder, D746), and by the shore that takes the author's press (`putOnTheMap`).
+ *    gap the track can't speak for, places nothing. The track beats a location off the water (D478);
+ * 3. else unplaced. One with a location keeps it, and by the shore the author's press puts it on the map
+ *    there (`putOnTheMap`, D746).
  *
  * The caller passes `takenAtMs` only when it is an instant it trusts (`placementInstant`: an EXIF
  * time with its offset, a zone-less one read in the lake's own zone, a library's capture time for a
@@ -189,14 +189,13 @@ export function placeOnLake(
   polygon: Polygon | MultiPolygon | null | undefined,
   track: readonly PassedTrackPoint[],
 ): { coord?: LatLng; placeOnMap: boolean; by?: 'track' } {
-  if (photo.coord !== undefined) {
-    return { coord: photo.coord, placeOnMap: onWater(photo.coord, polygon) };
-  }
+  const own = photo.coord === undefined ? {} : { coord: photo.coord };
+  if (onWater(photo.coord, polygon)) return { ...own, placeOnMap: true };
   if (photo.takenAtMs !== undefined) {
     const along = trackPositionAt(photo.takenAtMs, track);
     if (along && onWater(along, polygon)) return { coord: along, placeOnMap: true, by: 'track' };
   }
-  return { placeOnMap: false };
+  return { ...own, placeOnMap: false };
 }
 
 /** Whether the photo's place could be a lake no Report is about: until it's looked up, it could. */

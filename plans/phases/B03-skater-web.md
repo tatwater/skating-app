@@ -3604,7 +3604,7 @@ nothing to run. Decision: D746.
 | **One whose spot the author picked on the lake's map** | on the map | on the map |
 | **The map in an email to a group** | as the report's | as the report's: no pin for that photo, its thumbnail still there |
 | **The words by *Show where I got on the ice*, and the privacy notice** | the exact spot and the track | and a photo taken near either |
-| **Moving a photo that carries its own location** | anywhere on the lake, on the website; on the phone, only one taken off the water | nowhere: it goes where it was taken, or stays off the map |
+| **Moving a photo that carries its own location** | anywhere on the lake, on the website; on the phone, only one taken off the water | nowhere: it's on the map at the one spot it has, or off it |
 | **The same photo once a watch's track has gone with its author's account** | on the map | with no spot, for anybody: it came off as the track was erased. The report's other photos keep theirs |
 
 **One way out.** `servedReportPhotos` (`lib/reportVisibility.ts`) is how a report's photos leave the server, for the report's page and
@@ -3630,18 +3630,27 @@ of a report can take a posted photo off but not move one, so an edit marks only 
 
 | The photo | On the website's menu, off the map | On the phone, off the map |
 | --- | --- | --- |
-| Carries a location on the lake or within 50 m of a shore | *Put it on the map*, and no map opens | *Place*, and no map opens |
+| Carries a location, and the track has a spot for it | *Put it on the map*, back where the track was | *Place*, the same |
+| Carries one on the lake or within 50 m of a shore | *Put it on the map*, and no map opens | *Place*, and no map opens |
 | Carries one farther out | *Taken too far from the lake*, which can't be pressed | *Taken too far from the lake*, where *Place* would be |
 | Carries one, and the outline isn't here yet | *Put it on the map*, which can't be pressed; the menu loads the lake | nothing |
-| Carries none, or the track placed it | *Place it on the lake*, as before | *Place*, as before |
+| Carries none | *Place it on the lake*, as before | *Place*, as before |
 
-On the map, each has the way off, and only the last can be moved. "Within 50 m" is the distance the app already keeps from a shore when
+On the map, each has the way off, and only the last can be moved. The track has a spot for a photo taken off the water when it was on the
+water at that minute (D478); the app puts the photo there itself, as it does one taken on the water. "Within 50 m" is the distance the app already keeps from a shore when
 it places a photo itself (`PHOTO_PLACE_SHORE_SETBACK_M`).
 
-**A draft has one `coord` for three things**: the file's location, the track's point, and a picked spot. It's the file's unless the photo
-is marked `track`, `hand` or `spotPicked`, and nothing writes over the file's now. An older draft's `hand` may be either, so it's taken as
-somebody's choice: it stays and can still be moved. Taken off the map, it goes back to that spot and can't be moved again, since an `off`
-with no other mark reads as the file's.
+**A draft keeps what the file said apart from the spot.** `fileCoord` is the file's own location, or `null` when it gave none, written as
+the photo is read and never changed; `coord` is the spot on the map, or the one it would go back to. So a spot that isn't the file's, on a
+photo that has a location, is the track's. With one field for both, a track photo whose map was closed with nothing pressed, and then taken
+off, was taken for one that said where it was, and couldn't be placed by hand again. A draft from before has no `fileCoord`, and is read as
+before: `coord` is the file's unless the photo is marked `track`, `hand` or `spotPicked`. An older draft's `hand` may be either, so it's
+taken as somebody's choice: it stays and can still be moved. Taken off the map, it goes back to that spot and can't be moved again.
+
+**A press by the shore is kept with its lake** (`pressedOn`), so a photo moved to another report and back, or whose lake is changed and
+changed back, is on the map again. It ends when the photo's taken off, or the track places it.
+
+**Both apps read a location by one check** (`photoFix`): a camera with no fix writes 0, 0, which is no location.
 
 **As a watch's track is erased** (`releaseReportTrack`), the spots it held back come off in the same write, so a second run has nothing
 to do. A page looks at 300 photos at most, three full reports.

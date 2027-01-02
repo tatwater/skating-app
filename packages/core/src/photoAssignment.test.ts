@@ -312,14 +312,15 @@ describe('placeOnLake — where a phone photo sits when it is added', () => {
     });
   });
 
-  it('leaves a photo that says it was taken by the shore for a press, whatever the track says (D746)', () => {
+  it('prefers the track to a location off the water, and keeps the location when the track fails', () => {
     for (const at of [shore, home]) {
-      for (const t of [T0 + H / 3, T0 - H]) {
-        expect(placeOnLake({ coord: at, takenAtMs: t }, outline, track)).toEqual({
-          coord: at,
-          placeOnMap: false,
-        });
-      }
+      const got = placeOnLake({ coord: at, takenAtMs: T0 + H / 6 }, outline, track);
+      expect(got).toMatchObject({ placeOnMap: true, by: 'track' });
+      expect(got.coord?.lat).toBeCloseTo(43.64, 6);
+      expect(placeOnLake({ coord: at, takenAtMs: T0 - H }, outline, track)).toEqual({
+        coord: at,
+        placeOnMap: false,
+      });
     }
   });
 
@@ -504,12 +505,8 @@ describe('placeOnLake — which wins (D478, the same rule on both surfaces)', ()
     });
   });
 
-  it('the track never places one with its own location; with none it does, and says so (D746)', () => {
-    expect(placeOnLake({ coord: home, takenAtMs: T0 + 30_000 }, outline, track)).toEqual({
-      coord: home,
-      placeOnMap: false,
-    });
-    const got = placeOnLake({ takenAtMs: T0 + 30_000 }, outline, track);
+  it('the track beats its own location off the water, and says it was the track', () => {
+    const got = placeOnLake({ coord: home, takenAtMs: T0 + 30_000 }, outline, track);
     expect(got).toMatchObject({ placeOnMap: true, by: 'track' });
     expect(got.coord?.lat).toBeCloseTo(43.6452, 9);
   });

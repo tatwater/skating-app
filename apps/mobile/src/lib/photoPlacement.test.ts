@@ -26,12 +26,10 @@ const lake: Polygon = {
 };
 
 describe('the author’s calls on a photo’s place (D478)', () => {
-  it('a hand placement is stamped hand, never left as the track’s', () => {
+  it('a hand placement is stamped hand, and only a tap is one', () => {
     const photos = [photo('g', { coord: track, placement: 'track' }), photo('other')];
-    // The chip, on a coordinate already on the water: it stays where it is, and it is the author's.
-    expect(putOnMap(photos, 'g', lake)[0]).toEqual(
-      photo('g', { coord: track, placeOnMap: true, placement: 'hand' }),
-    );
+    // No spot tapped: it's still the track's, and nobody's picked it.
+    expect(putOnMap(photos, 'g', lake)[0]).toBe(photos[0]);
     // A tap on the lake: the tap is its place.
     expect(putOnMap(photos, 'g', lake, tap)[0]).toEqual(
       photo('g', { coord: tap, placeOnMap: true, placement: 'hand', spotPicked: true }),
@@ -66,7 +64,23 @@ describe('the author’s calls on a photo’s place (D478)', () => {
     }
   });
 
-  it('a photo that says where it was taken goes there or nowhere, wherever the lake is tapped (D746)', () => {
+  it('one the track placed goes back where the track was, never where the lake is tapped (D746)', () => {
+    const along = photo('g', {
+      coord: track,
+      fileCoord: { lat: 43.6, lng: -72.14 },
+      placeOnMap: true,
+      placement: 'track',
+    });
+    for (const at of [undefined, tap])
+      expect(putOnMap(takenOffMap([along], 'g'), 'g', lake, at)[0]).toEqual(along);
+  });
+
+  it('a press by the shore is kept for its lake (D746)', () => {
+    const bank = photo('g', { coord: { lat: 43.6298, lng: -72.14 } });
+    expect(putOnMap([bank], 'g', lake, undefined, 'c')[0]).toMatchObject({ pressedOn: 'c' });
+  });
+
+  it('with no track to place it, one that says where it was taken goes there or nowhere, wherever the lake is tapped (D746)', () => {
     const bank = { lat: 43.6298, lng: -72.14 }; // ~22 m up the bank
     for (const coord of [tap, bank]) {
       expect(putOnMap([photo('g', { coord })], 'g', lake, track)).toEqual([

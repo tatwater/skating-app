@@ -494,7 +494,11 @@ export function PhotosSection({
                     if (photo.placeOnMap) {
                       setReport((r) => ({ ...r, photos: takenOffMap(r.photos, photo.id) }));
                     } else if (putOnTheMap(photo, outline).placeOnMap) {
-                      setReport((r) => ({ ...r, photos: putOnMap(r.photos, photo.id, outline) }));
+                      const lake = report.sheet.waterBodyId;
+                      setReport((r) => ({
+                        ...r,
+                        photos: putOnMap(r.photos, photo.id, outline, undefined, lake),
+                      }));
                     } else setPlacing(placing === photo.id ? null : photo.id);
                   }}
                 />

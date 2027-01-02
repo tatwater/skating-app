@@ -2379,7 +2379,7 @@ describe('the rest of the paths', () => {
       // With no location of its own: one that has one is never asked about (D746).
       const { coord: _coord, ...photo } = await pickPhoto(
         { pool: true },
-        { takenAtMs: Date.now() - 3_600_000 },
+        { takenAtMs: Date.now() - 3_600_000, fileCoord: null },
       );
       const second = {
         ...first,

@@ -1,5 +1,6 @@
 import { api } from '@skating/convex/api';
 import {
+  type DraftPhoto,
   dropPhoto,
   limitRefusal,
   openPostSheet,
@@ -1991,13 +1992,17 @@ describe('PhotoTileMenu', () => {
   });
 
   /** The menu's photo, saying it was taken at `coord`, off the map or on it. */
-  function takenAt(coord: { lat: number; lng: number }, placeOnMap = false): PostSheet {
+  function takenAt(
+    coord: { lat: number; lng: number },
+    placeOnMap = false,
+    more: Partial<DraftPhoto> = {},
+  ): PostSheet {
     const post = twoLakesWithPhoto();
     return {
       ...post,
       reports: post.reports.map((r) => ({
         ...r,
-        photos: r.photos.map((p) => ({ ...p, coord, placeOnMap })),
+        photos: r.photos.map((p) => ({ ...p, coord, placeOnMap, ...more })),
       })),
     };
   }
@@ -2045,6 +2050,28 @@ describe('PhotoTileMenu', () => {
     await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
     await screen.findByText('This photo is from');
     expect(offered()).toEqual([['Take it off the map', true]]);
+  });
+
+  it('takes one the track placed off the map, and puts it back where the track was, with no map (D746)', async () => {
+    recordBodyOutline(lakeId(), square);
+    const along = { lat: 43.65, lng: -72.15 };
+    const fileCoord = { lat: 43.5, lng: -72.15 }; // too far to go on the map by its own word
+    const modes: (string | null)[] = [];
+    const press = async (post: PostSheet, name: string): Promise<PostSheet> => {
+      const { unmount } = mount(post, (k) => modes.push(k));
+      await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+      await screen.findByText('This photo is from');
+      expect(offered()).toEqual([[name, true]]);
+      await userEvent.click(screen.getByRole('menuitem', { name }));
+      unmount();
+      return getSheet() as PostSheet;
+    };
+    const on = takenAt(along, true, { fileCoord, placement: 'track' });
+    const off = await press(on, 'Take it off the map');
+    expect(off.reports[0]?.photos[0]).toMatchObject({ placeOnMap: false, placement: 'off' });
+    const back = await press(off, 'Put it on the map');
+    expect(back.reports[0]?.photos[0]).toEqual(on.reports[0]?.photos[0]);
+    expect(modes.every((m) => m === null)).toBe(true);
   });
 
   it('says so of one taken too far from the lake, and offers nothing until the lake is here', async () => {

@@ -81,10 +81,16 @@ export interface DraftPhoto {
   fullUri: string;
   thumbUri: string;
   /**
-   * EXIF GPS if the original carried it, and then nobody's to change (`ownLocation`, D746); else the
-   * track's point, or the spot the author picked. Only ever *sent* on the `placeOnMap` opt-in (D42).
+   * Its spot on the map, or the one it would go back to: where its file says, the track's point, or the
+   * spot the author picked. Only ever *sent* on the `placeOnMap` opt-in (D42).
    */
   coord?: LatLng;
+  /**
+   * Where the photo's own file says it was taken, `null` when it doesn't say (`asTaken`, D746). Written as
+   * the photo is read and nobody's to change, so a spot the track gave is never taken for it. Absent in a
+   * draft saved before this: `ownLocation` tells then from how it was placed. Never sent.
+   */
+  fileCoord?: LatLng | null;
   placeOnMap: boolean;
   /**
    * Its `coord` was looked up, and no lake we list is there: a car park, or water we don't have. So it
@@ -135,6 +141,12 @@ export interface DraftPhoto {
    * counts as the app's.
    */
   spotPicked?: true;
+  /**
+   * The lake whose map the author put this photo on at its own spot, one too near the shore for the app to
+   * do it (D746). The press holds for that lake, so the photo is on its map again when it's back from
+   * another. Gone once they take it off, or the track places it. Never sent.
+   */
+  pressedOn?: string;
   /**
    * The app, not the author, left this photo off the map (D478): its rule found no place for it on
    * the lake it landed on, a lake change took its pin away, or the hidden put-in's rule took back a

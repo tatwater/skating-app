@@ -17,12 +17,14 @@ import { openPostSheet, placeAlongTracks, reportCandidate, toPostDraft } from '.
 import { emptyReportForm } from './reportForm';
 import { PUT_IN_CLIP_M } from './track';
 import {
+  asTaken,
   candidateFromKnown,
   heldOff,
   hiddenPutInPlacement,
   ownLocation,
   type PlacementKnown,
   placementKnownFor,
+  placeOnReportLake,
   putOnTheMap,
   type RowPlacement,
   rowPlacementOf,
@@ -766,6 +768,76 @@ describe('whose say a photo’s spot is (D746)', () => {
     const row = rowPlacementOf(sendablePlacement(back, true, undefined));
     expect(row).toEqual({ placeOnMap: true, coord: pin });
     expect(photoSpotWithheld(row, [{ lat: pin.lat + 0.0005, lng: pin.lng }])).toBe(true);
+  });
+
+  it('is the track’s where that placed it, and a hidden put-in goes on judging it there', () => {
+    const mid = T + 400_000; // well clear of both trimmed ends
+    const early = T + 20_000;
+    for (const coord of [shore, home]) {
+      for (const ms of [mid, early]) {
+        const p = photo('p', { ...asTaken(coord), takenAtMs: ms, takenAtExact: true });
+        const on = placeOnReportLake(p, candidateFromKnown('r', all, false));
+        expect(on).toMatchObject({ coord: trackAt(ms), placeOnMap: true, placement: 'track' });
+        expect(ownLocation(on)).toEqual(coord);
+        const off = takenOffTheMap(on);
+        for (const q of [on, off]) expect(spotRule(q, crystal)).toBe('own');
+        expect(putOnTheMap(off, crystal, pin)).toEqual(on);
+
+        const hid = candidateFromKnown('r', all, true);
+        const noTrack = candidateFromKnown('r', { polygon: crystal }, true);
+        const stays = ms === mid;
+        // The trim takes its spot: off the map, and not onto it where the file says.
+        for (const [q, c] of [
+          [on, stays ? noTrack : hid],
+          [off, stays ? noTrack : hid],
+        ] as const) {
+          const gone = hiddenPutInPlacement(q, true, c) as DraftPhoto;
+          expect(gone).toMatchObject({ coord, placeOnMap: false });
+          expect(hiddenPutInPlacement(gone, true, c)).toBeUndefined();
+          expect(spotRule(gone, crystal)).toBe(coord === shore ? 'own' : 'none');
+          expect(placeOnReportLake(gone, hid).placeOnMap).toBe(stays && q === on);
+        }
+        if (stays)
+          for (const q of [on, off]) expect(hiddenPutInPlacement(q, true, hid)).toBeUndefined();
+        // At the send too, and nobody is said to have picked it, so near a hidden launch it's held back.
+        const row = rowPlacementOf(sendablePlacement(on, true, all));
+        expect(row).toEqual(
+          stays ? { placeOnMap: true, coord: trackAt(ms) } : { placeOnMap: false },
+        );
+        expect(rowPlacementOf(sendablePlacement(on, true, undefined))).toEqual({
+          placeOnMap: false,
+        });
+        if (coord !== shore) continue;
+        const pressed = putOnTheMap(
+          hiddenPutInPlacement(on, true, noTrack) as DraftPhoto,
+          crystal,
+          undefined,
+          'c',
+        );
+        const sent = rowPlacementOf(sendablePlacement(pressed, true, undefined));
+        expect(sent).toEqual({ placeOnMap: true, coord: shore });
+        expect(photoSpotWithheld(sent, [{ lat: shore.lat + 0.0005, lng: shore.lng }])).toBe(true);
+      }
+    }
+  });
+
+  it('a press by the shore is for the one lake, and ends when the track places the photo', () => {
+    const p = photo('p', { ...asTaken(shore), takenAtMs: T + 20_000, takenAtExact: true });
+    const pressed = putOnTheMap(p, crystal, undefined, 'c');
+    expect(pressed).toMatchObject({ coord: shore, placeOnMap: true, pressedOn: 'c' });
+    const noTrack = { reportId: 'r', waterBodyId: 'c', polygon: crystal };
+    expect(placeOnReportLake(pressed, noTrack)).toEqual(pressed);
+    // By the shore of a lake across the road as well: nobody pressed it there.
+    expect(placeOnReportLake(pressed, { ...noTrack, waterBodyId: 'm' }).placeOnMap).toBe(false);
+    // Once the track has had it, hiding the put-in doesn't put it back at its own spot by itself.
+    const on = placeOnReportLake(pressed, { ...noTrack, track });
+    expect(on).toMatchObject({ coord: trackAt(T + 20_000), placement: 'track' });
+    const trimmed = { ...candidateFromKnown('r', all, true), waterBodyId: 'c' };
+    const gone = hiddenPutInPlacement(on, true, trimmed) as DraftPhoto;
+    expect(placeOnReportLake(gone, trimmed)).toMatchObject({ coord: shore, placeOnMap: false });
+    // Leaving the lake, it goes by its own location: the track's spot was on the one it leaves.
+    expect(unplacedByTheApp(on)).toMatchObject({ coord: shore, placeOnMap: false });
+    expect(unplacedByTheApp(takenOffTheMap(on))).toMatchObject({ coord: shore, placement: 'off' });
   });
 
   it('is the author’s when it doesn’t say, or the track said for it', () => {

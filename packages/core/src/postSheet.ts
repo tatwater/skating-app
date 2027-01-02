@@ -64,8 +64,11 @@ import {
 import type { SentPin } from './sightingHazards';
 import { SKATE_WINDOW_WORDS, skateWindowTrouble } from './skateWindow';
 import {
+  canJudgeByTrack,
   heldOff,
   hiddenPutInPlacement,
+  offTheTrack,
+  ownLocation,
   placementKnownFor,
   placementTrack,
   placeOnReportLake,
@@ -879,6 +882,16 @@ function onReport(
 const sameCoord = (a: LatLng | undefined, b: LatLng | undefined) =>
   a?.lat === b?.lat && a?.lng === b?.lng;
 
+/** `replaced` for a photo with a location of its own. */
+function ownReplaced(p: DraftPhoto, candidate: AssignCandidate): DraftPhoto | undefined {
+  if (heldOff(p) && p.placement !== 'off') return undefined;
+  const byTrack = !sameCoord(p.coord, ownLocation(p));
+  // The track's, and the track or the lake's zone isn't here to judge it again: it stays put.
+  if (byTrack && !canJudgeByTrack(p, candidate)) return undefined;
+  const next = placeOnReportLake(p, candidate);
+  return sameCoord(next.coord, p.coord) && next.placeOnMap === p.placeOnMap ? undefined : next;
+}
+
 /**
  * One photo on a Report, brought in line with what this device now knows of the lake and the track
  * (D478): `undefined` when it stays as it is.
@@ -893,14 +906,17 @@ const sameCoord = (a: LatLng | undefined, b: LatLng | undefined) =>
  *   it is" is its point and whether it is placed, as `hiddenPutInPlacement` reads it: one a lake
  *   change unplaced comes back placed when the lake it was placed on is picked again.
  * - A photo the app left unplaced is placed when the rule says so, and only then: by its own
- *   location on the water, or with none along the track — as when it was added, so one a lake change
+ *   location on the water, or along the track — as when it was added, so one a lake change
  *   unplaced comes back on a return to the lake it was on.
+ * - One with a location of its own has one spot, the rule's (D478, D746), and nobody picks it: a track that
+ *   arrives takes it over from a spot by the shore, on the map, and off it too, for when it's put back.
  * - An unplaced photo is placed again only when it carries the app's mark (`unplacedByApp`). One
  *   without it is the author's call (`heldOff`) — their take-off, or one from a draft saved before
  *   the mark existed, whose take-off left no `off` — and nothing here touches it.
  */
 function replaced(p: DraftPhoto, candidate: AssignCandidate): DraftPhoto | undefined {
   const polygon = candidate.polygon;
+  if (ownLocation(p) !== undefined) return ownReplaced(p, candidate);
   if (p.placement === 'off' || heldOff(p)) return undefined;
   if (p.placement === 'hand') {
     return !p.placeOnMap && onWater(p.coord, polygon) ? putOnTheMap(p, polygon) : undefined;
@@ -1064,7 +1080,10 @@ export function sendPhotoToAccess(
   // coordinate stays on the record, so a change of mind back to a lake can still place it by it.
   return {
     ...stripped,
-    photos: [...(stripped.photos ?? []), { ...found.photo, placeOnMap: false, attachTo: target }],
+    photos: [
+      ...(stripped.photos ?? []),
+      { ...offTheTrack({ ...found.photo, placeOnMap: false }), attachTo: target },
+    ],
     dirty: true,
   };
 }
@@ -1076,8 +1095,8 @@ export function dropPhoto(post: PostSheet, photoId: string): PostSheet {
 }
 
 /**
- * The author put a photo on its lake's map (`putOnTheMap`): where it was taken, when it says and that's by
- * this lake (`outline`), or at `coord`, the spot they pressed, when it doesn't — theirs from now on, so no
+ * The author put a photo on its lake's map (`putOnTheMap`): at the one spot it has there (`outline`), when it
+ * says where it was taken, or at `coord`, the spot they pressed, when it doesn't — theirs from now on, so no
  * track or outline arriving later moves it.
  */
 export function placePhotoOnLake(
@@ -1088,7 +1107,8 @@ export function placePhotoOnLake(
 ): PostSheet {
   const found = findPhoto(post, photoId);
   if (!found || found.reportId === null) return post;
-  const placed = putOnTheMap(found.photo, outline, coord);
+  const lake = post.reports.find((r) => r.id === found.reportId)?.sheet.waterBodyId;
+  const placed = putOnTheMap(found.photo, outline, coord, lake);
   if (placed === found.photo) return post;
   return updateReport(post, found.reportId, (r) => ({
     ...r,

@@ -247,8 +247,8 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   Taking off a photo whose own location is on the water keeps that location, so *Place* puts it
   straight back there with no map, and the phone can never move such a photo
   (`apps/mobile/src/lib/photoPlacement.ts`, core's `takenOffTheMap`). Which is right is a
-  skater-app question. *Answered 2027-01-01 (D746): a photo that carries its own
-  location goes there or nowhere, on both apps.*
+  skater-app question. *Answered 2027-01-01 (D746): nobody picks a spot for a photo
+  that carries its own location, on either app.*
 - **2026-12-20 · found by** the same build — after a report is posted, no surface on the web or
   the phone can move a photo's position or take it off the map: an edit keeps or removes whole
   photos. *Not yet planned.*
@@ -261,12 +261,14 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-20 · found by** the same build — a photo carrying its own GPS location on the water
   near a put-in the report hides is placed and sent as before: the hidden put-in's rule (D478)
   holds back only places the track gave. An older gap than A10-10's. Whether a photo's own location
-  inside the trimmed stretch should be held too is a skater-app question. *Not yet planned.*
+  inside the trimmed stretch should be held too is a skater-app question. *Answered 2027-01-01
+  (D746): yes, it has no spot for other people.*
 - **2026-12-20 · found by** the A10-10 review (Greptile on #298, the web's lake-change round trip)
   — the phone never unplaces a Report's photos when its lake changes (the *set* pick in
   `apps/mobile/src/components/sheet/ReportSheet.tsx`): a photo placed by its own location or by
   hand on one lake stays placed on the next, though a pin is only vouched for by the lake it was
-  made on (D42); the web unplaces them (`setReportBody`). A photo the track placed is judged again
+  made on (D42); the web unplaces them (`setReportBody`). *One with its own location is judged again
+  since 2027-01-01 (D746); one placed by hand still stays.* A photo the track placed is judged again
   on the new lake, and unplaced when its point isn't on that water. Older than A10-10. *Not yet
   planned.*
 - **2026-12-20 · found by** the same build — the phone's tracks (recordings and `imported_tracks`)

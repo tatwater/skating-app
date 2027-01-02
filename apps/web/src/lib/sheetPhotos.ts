@@ -19,7 +19,7 @@
  * draft). A failure here costs the photos on a reload, never the sheet in front of the author.
  */
 
-import type { DraftPhoto } from '@skating/core';
+import { asTaken, type DraftPhoto } from '@skating/core';
 import { type ProcessedPhoto, processPhoto } from '../components/photoPipeline';
 import {
   createSheetPhotoDb,
@@ -69,7 +69,7 @@ export async function addSheetPhoto(file: File): Promise<DraftPhoto> {
     // The sheet addresses a blob by the same id at both ends; there is no path to point at.
     fullUri: `${id}:full`,
     thumbUri: `${id}:thumb`,
-    ...(processed.coord ? { coord: processed.coord } : {}),
+    ...asTaken(processed.coord),
     ...(processed.takenAtMs !== undefined ? { takenAtMs: processed.takenAtMs } : {}),
     ...(processed.takenAtExact ? { takenAtExact: true as const } : {}),
     ...(processed.takenAtWall !== undefined ? { takenAtWall: processed.takenAtWall } : {}),
