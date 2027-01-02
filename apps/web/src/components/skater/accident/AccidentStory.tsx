@@ -4,14 +4,13 @@ import {
   ACCIDENT_STORY_TITLE,
   type AccidentRow,
 } from '@skating/core';
-import { Link } from '@tanstack/react-router';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { Button } from '../../kit/button';
 import { Textarea } from '../../kit/textarea';
+import { HazardLink } from '../panels/HazardLink';
 import { CardSection } from '../panels/InsetCard';
-import { panelTriggerProps } from '../panels/panelNavigation';
 
 /** The spot, as an ordinary hazard of the lake's: the pin to open, and its place in the lake's own words. */
 export interface AccidentStorySpot {
@@ -94,15 +93,13 @@ function Where({ spot }: { spot: AccidentStorySpot }) {
         <dd className="m-0 text-row leading-body text-fg1">{spot.place}</dd>
       )}
       <dd className="m-0">
-        <Link
-          to="/hazard/$id"
-          params={{ id: spot.hazardId }}
-          data-attr="accident-spot-link"
-          {...panelTriggerProps('hazard', spot.hazardId)}
+        <HazardLink
+          hazardId={spot.hazardId}
+          attr="accident-spot-link"
           className="text-row text-fg1 underline decoration-line2 underline-offset-[3px] hover:decoration-fg2"
         >
           {ACCIDENT_WEB_WORDS.seeSpot}
-        </Link>
+        </HazardLink>
       </dd>
     </div>
   );

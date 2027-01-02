@@ -10,6 +10,7 @@ import { useChromeOverlay } from './chrome';
 import { useFeedbackHost } from './feedback/FeedbackHost';
 import { SignOutDialog } from './settings/SignOutGuard';
 import { useGuardedSignOut } from './settings/useGuardedSignOut';
+import { useOpenReportSheet } from './sheet/newReportHere';
 
 /**
  * Everything the account menu does, whichever skin draws it — the desktop avatar menu (board 3.24)
@@ -28,6 +29,7 @@ export function useAccountMenu() {
   const guard = useGuardedSignOut();
   const feedback = useFeedbackHost();
   const { open, onOpenChange } = useChromeOverlay('avatar');
+  const openSheet = useOpenReportSheet();
   return {
     menu: {
       open,
@@ -51,7 +53,7 @@ export function useAccountMenu() {
         guard.dialog.onOpenChange(false);
         const params = new URLSearchParams(location.searchStr);
         params.set('post', draft.post);
-        router.history.push(`${location.pathname}?${params.toString()}`);
+        openSheet(`${location.pathname}?${params.toString()}`);
       },
     },
   };

@@ -39,14 +39,18 @@ get wrong:
   so the loader must record them as guesses, never as a person's placement. A camera that is, or may be,
   at somebody's home is marked `privateHome` and gets neither a pin nor a direction.
 - **`expectedMinutes` is what we measured or its source states,** not a promise. `checkEveryMinutes` is how
-  often we look, and only for a camera that needs its own pace: Lake Morey's 5, which is as often as it
-  changes, and Lake View Landing's 30, because each picture is 1.9 MB.
+  often we look, and only for a camera that needs its own pace. None does now.
+
+A camera that's a link only because a filter sent our server a check page (Lake Morey, West Pond and Lake
+View Landing) keeps `nothingForbids`, since its owner never said no. Its picture's address and pace are in
+`notes`, for showing it again.
 
 ## Running it twice
 
 A run adds what's missing and **never writes to a camera that's already there**. That's how a pin, a
 direction, an owner's "no", a hidden camera or a name staff corrected survives a second run. It never brings
-back one staff deleted, either. A camera is known by its `key`, or by its source if staff added it by hand.
+back one staff deleted, either. A camera is known by its `key`, or by its source if staff added it by hand. A link has no source
+to know it by.
 The server decides both again as it writes.
 
 So a correction to `cameras.json` doesn't reach a camera that's already loaded: make it in the console.

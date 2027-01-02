@@ -105,6 +105,22 @@ export function entryRecorded(state: unknown): boolean {
 }
 
 /**
+ * The navigation-state flag of a sheet opened **over the page one step behind it**: the same page, as it was
+ * (*Edit report*). Closing or saving is that step back, so a report open over Latest is still open over it,
+ * and both are where they were read to. An entry of its own in that page's place would have neither.
+ */
+const SHEET_OVER_PAGE = 'reportSheetOverPage';
+
+/** What such a door passes: the page's own state besides, since the page under the sheet still reads it. */
+export function overPageState<T>(page: T): T {
+  return { ...page, [SHEET_OVER_PAGE]: true };
+}
+
+export function isOverPage(state: unknown): boolean {
+  return (state as Record<string, unknown> | null | undefined)?.[SHEET_OVER_PAGE] === true;
+}
+
+/**
  * Which `report_sheet_opened` entry the host records for an open, or `null` for none.
  *
  * - A door that recorded itself (navigation state) records nothing more — no double count.

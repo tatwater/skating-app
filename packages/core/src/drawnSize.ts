@@ -68,6 +68,10 @@ export interface DrawnShore {
 /** How far off a band's own size an end cut across it, and its sides, can be: they were rounded to be stored. */
 const END_OFF = 0.02;
 const SIDES_OFF = 0.15;
+/** How far from the middle of an end the shore can go out through it, as a share of the end: it's the middle, rounded. */
+const MIDDLE_OFF = 0.02;
+/** The least the shore can turn from an end and still go out through it, as the sine: 6°. Under it, it runs along it. */
+const ACROSS = 0.1;
 /** More corners than anybody draws by hand: from here one square end says it, since the other can be left round. */
 const DERIVED_CORNERS = 10;
 /** A band goes as far up the land as out on the ice, so about half of it is lake: this much, round a bend or in a cove. */
@@ -112,13 +116,33 @@ export function drawnShore(
   ];
   const flat = ring.map(xy);
   const area = twiceRound(flat) / 2;
-  const parts = onLake.type === 'Polygon' ? [onLake.coordinates] : onLake.coordinates;
+  const parts = (onLake.type === 'Polygon' ? [onLake.coordinates] : onLake.coordinates).map(
+    (rings) => rings.map((r) => r.map(xy)),
+  );
   const lake = parts
-    .map((rings) =>
-      rings.reduce((sum, r, i) => sum + (i === 0 ? 1 : -1) * twiceRound(r.map(xy)), 0),
-    )
+    .map((rings) => rings.reduce((sum, r, i) => sum + (i === 0 ? 1 : -1) * twiceRound(r), 0))
     .reduce((sum, twice) => sum + twice / 2, 0);
   if (lake < area * LAKE_LEAST || lake > area * LAKE_MOST) return undefined;
+  const shores = parts.flat();
+  /**
+   * Whether the shore goes out through the middle of a side, as it does where a stretch of it stops. A side along
+   * the shore can be as long as a band is wide, and so can two ends in a line. By the edges of what the lake left
+   * and not its corners: with somebody else's drawing in it too, or a margin, it goes on past the end.
+   */
+  const isEnd = (i: number, wide: number): boolean => {
+    const [[ax, ay], [bx, by]] = [flat[i] as XY, flat[i + 1] as XY];
+    const [mx, my] = [(ax + bx) / 2, (ay + by) / 2];
+    return shores.some((ring) =>
+      ring.some(([px, py], j) => {
+        const [qx, qy] = ring[(j + 1) % ring.length] as XY;
+        const [dx, dy] = [qx - px, qy - py];
+        const long = Math.hypot(dx, dy);
+        if (Math.abs(dx * (by - ay) - dy * (bx - ax)) <= ACROSS * long * wide) return false;
+        const t = Math.min(1, Math.max(0, ((mx - px) * dx + (my - py) * dy) / long ** 2));
+        return Math.hypot(px + t * dx - mx, py + t * dy - my) <= wide * MIDDLE_OFF;
+      }),
+    );
+  };
   let round = 0;
   const sides: number[] = [];
   for (let i = 0; i + 1 < flat.length; i++) {
@@ -131,7 +155,9 @@ export function drawnShore(
   let best: (DrawnShore & { off: number }) | undefined;
   for (const outMeters of HAZARD_BUFFER_STEPS_M) {
     const wide = 2 * outMeters;
-    const ends = sides.filter((side) => Math.abs(side - wide) <= wide * END_OFF).length;
+    const ends = sides.filter(
+      (side, i) => Math.abs(side - wide) <= wide * END_OFF && isEnd(i, wide),
+    ).length;
     if (ends < (sides.length < DERIVED_CORNERS ? 2 : 1)) continue;
     const alongMeters = area / wide;
     const off = Math.abs(round - 2 * (alongMeters + wide)) / round;

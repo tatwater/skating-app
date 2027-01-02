@@ -207,6 +207,8 @@ export interface FeedCardData {
   sightings?: ChipInput<Sighting>[];
   /** The ones whose hazard has been moved since (`describeSightings`). */
   movedSightings?: string[];
+  /** The names of the bays its sightings are in, by id, as far as the server has them in hand. */
+  bayNames?: Readonly<Record<string, string>>;
   /** @deprecated pre-D210 rows mid-backfill. */
   sighting?: Sighting;
   photoThumbUrls: string[];
@@ -716,8 +718,8 @@ export function buildFeedCardView(
       data.observedFrom && data.observedFrom !== 'on_ice'
         ? OBSERVED_FROM_LABELS[data.observedFrom]
         : null,
-    // Two that read the same (two bays the card cannot name) are one line on a card.
-    sightingLabels: describeSightings(data),
+    // Two that read the same (two bays the card wasn't given the names of) are one line on a card.
+    sightingLabels: describeSightings(data, data.bayNames),
     isDontGo: audience === 'dont_go',
     thinIceLabel: thinLabel,
     thicknessLabels: thicknessBeside(data, units),

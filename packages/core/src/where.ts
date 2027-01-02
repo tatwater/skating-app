@@ -336,8 +336,8 @@ export const isWholeLakeOpen = (sighting: { type: string; where?: Where }): bool
 /**
  * Where a sighting was, in words; `undefined` where its author didn't say.
  *
- * A place this surface cannot put in words — a bay whose name it was not given (the feed card
- * carries none) — is still a part of the body, and says so: from the ice a
+ * A place this surface cannot put in words — a bay whose name it was not given (a feed card
+ * may have none) — is still a part of the body, and says so: from the ice a
  * sighting may only be one (D210), and a bare "Frozen over" would claim the whole lake. So does one said
  * only in the author's words. `spots` is how many marked spots the one line is for.
  */

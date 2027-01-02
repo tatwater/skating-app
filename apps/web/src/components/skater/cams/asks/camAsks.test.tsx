@@ -1,8 +1,8 @@
 import { CAMERA_FLAG_REASONS, d3Banned, limitRefusal, MAX_CAMERA_ASK_CHARS } from '@skating/core';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
-import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { useChromeStore } from '@/stores/chromeStore';
 import { panelRouter, polyfillAnimate, stubPhone } from '../../panels/panelTestMocks';
@@ -45,6 +45,19 @@ beforeEach(() => {
   m.user = { primaryEmailAddress: { emailAddress: 'me@example.org' } };
   fakes.queries.set('contentFlags:mine', []);
   fakes.queries.set('waterBodies:get', { available: true, body: { name: 'Lake Morey' } });
+});
+
+/**
+ * A card gives the focus back a frame after it's gone, and a test that ends with one open leaves that frame
+ * to the next: its sidebar had the focus before its own card could give it back. So each test sees its own
+ * out, with the focus somewhere else, where a card going leaves it.
+ */
+afterEach(async () => {
+  cleanup();
+  const elsewhere = document.body.appendChild(document.createElement('button'));
+  elsewhere.focus();
+  await new Promise(requestAnimationFrame);
+  elsewhere.remove();
 });
 
 type Form = typeof CamFlagForm;

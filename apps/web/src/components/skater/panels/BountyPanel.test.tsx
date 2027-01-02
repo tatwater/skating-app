@@ -367,11 +367,15 @@ describe('BountyPanel', () => {
       .mockRejectedValueOnce(new Error('network'))
       .mockResolvedValue('b2');
     panelFakes.actions.set('bounties:create', create);
+    fakes.location = { pathname: '/bounty/b1', searchStr: '' };
+    panelFakes.state = panelLinkState('map');
     renderPanel();
     await userEvent.click(await screen.findByRole('button', { name: /Add a report/ }));
-    const call = panelFakes.navigate.mock.calls[0]?.[0];
-    expect(call).toMatchObject({ to: '/bounty/$id', params: { id: 'b1' } });
-    expect(call.search({})).toEqual({ post: 'new', postBody: 'w1' });
+    // Closed, it's the step back to the card, which still knows what it was opened from.
+    expect(fakes.push).toHaveBeenCalledWith('/bounty/b1?post=new&postBody=w1', {
+      ...panelLinkState('map'),
+      reportSheetOverPage: true,
+    });
 
     await userEvent.click(screen.getByRole('button', { name: /I want this too/ }));
     await waitFor(() =>
