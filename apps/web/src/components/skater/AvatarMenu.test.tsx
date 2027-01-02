@@ -150,7 +150,9 @@ describe('AvatarMenu', () => {
     expect(await screen.findByText('Sign out and discard your draft?')).toBeInTheDocument();
     expect(screen.getByText(/unsent report on Mascoma Lake/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open the draft' }));
-    expect(fakes.push).toHaveBeenCalledWith('/water/w1?tab=weather&post=new');
+    expect(fakes.push).toHaveBeenCalledWith('/water/w1?tab=weather&post=new', {
+      reportSheetOverPage: true,
+    });
     await waitFor(() => expect(screen.queryByText('Sign out and discard your draft?')).toBeNull());
     expect(signOut).not.toHaveBeenCalled();
   });

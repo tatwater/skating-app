@@ -9,7 +9,6 @@ import {
   thinIceLabel,
   waterBodyDisplayName,
 } from '@skating/core';
-import { useNavigate } from '@tanstack/react-router';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
 import { accidentMarkOf } from '@/lib/accidentWords';
@@ -35,8 +34,11 @@ import {
 import { Button } from '../../kit/button';
 import { toast } from '../../kit/toast';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../kit/tooltip';
+import { withNewReport } from '../chrome';
+import { usePageNav } from '../lake/lakeNav';
 import { bodyFit, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
 import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
+import { useOpenReportSheet } from '../sheet/newReportHere';
 import { INK_PRIMARY } from '../styles';
 import { type BountyPanelData, BountyPanelView, type BountyWanter } from './BountyPanelView';
 import { useBayBehind } from './bayBehind';
@@ -91,7 +93,8 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
   const bid = bountyId as Id<'bounties'>;
   const now = useMemo(() => Date.now(), []);
   const analytics = useAnalytics();
-  const navigate = useNavigate();
+  const nav = usePageNav();
+  const openSheet = useOpenReportSheet();
   const detail = useQuery(api.bounties.getDetail, useSignedInArgs({ bountyId: bid }));
   const me = useQuery(api.profiles.current, {});
   const units = useUnits();
@@ -249,13 +252,7 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
   } else if (isOpen && me && !leaving && bodyId !== undefined) {
     foot = (
       <BountyAnswers
-        onAdd={() =>
-          void navigate({
-            to: '/bounty/$id',
-            params: { id: bountyId },
-            search: (prev) => ({ ...prev, post: 'new', postBody: bodyId }),
-          })
-        }
+        onAdd={() => openSheet(withNewReport(nav.pathname, nav.search, bodyId))}
         {...(alreadyWants ? {} : { onWant: () => void ask() })}
         asking={asking}
       />

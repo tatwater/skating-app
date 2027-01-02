@@ -3924,7 +3924,8 @@ full map its own place, and a hazard gone back from wrote over the report's.
 lake. It's written by the line in the report and by a pin pressed over one.
 
 **How an edit knows its page.** *Edit report* marks the entry it makes as being over the page just behind it (`overPageState`), and only
-that mark makes closing a step back. *New report* makes the same mark (`useOpenNewReport`). The question about losing an edit is
+that mark makes closing a step back. *New report* makes the same mark (`useOpenReportSheet`), from the bars, a lake, a wanted
+report's card, and *Open the draft* at sign-out. The question about losing an edit is
 asked as it is for the browser's Back. A save that lands under it lets the held step through, since the browser has made it.
 
 **The small map.** `reportWhereSummary` left sightings out. It sits beside `describeSightings` now. A sighting whose hazard was moved
@@ -3933,6 +3934,7 @@ the report is stamped with (`bayNames`), so nothing more is read.
 
 **Not done.** A card's second sighting, in a bay that is neither shaded nor the report's own, still says "part of the lake", or only
 "north end" for the north of that bay: its name would be a read more. Back from a report just posted still opens an empty *New report*.
+Jumping two entries at once in the history, between two openings of one report, mixes up how far each was read.
 **Not tried:** a real phone.
 
 ## 9. The onboarding and the season check (added 2026-11-24)

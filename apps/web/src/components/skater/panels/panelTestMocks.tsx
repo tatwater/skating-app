@@ -49,7 +49,12 @@ function fill(to: string, params?: Record<string, string>): string {
 const router = {
   state: {},
   history: {
-    location: { state: {} },
+    get location() {
+      return {
+        href: fakes.location.pathname + fakes.location.searchStr,
+        state: panelFakes.state ?? {},
+      };
+    },
     back: () => panelFakes.back(),
     go: (steps: number) => panelFakes.back(steps),
     push: (...args: unknown[]) => fakes.push(...(args as [string])),

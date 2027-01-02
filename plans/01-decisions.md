@@ -18740,7 +18740,7 @@ lost both places.
   the same report over the same list. A sheet opened by its address still closes by taking its words out of it (D242), since an
   address that was pasted or emailed has nothing behind it.
 - **A Latest card's small map shades only what the card's words name.** Where something was seen and not skated ("Frozen over,
-  north end"), that's what is shaded, and where those words name no part, nothing is. A bay that's shaded is named ("north end
-  of Malletts Bay").
+  north end"), that's what is shaded, and where those words name no part, nothing is. A bay shaded for a sighting is named
+  ("north end of Malletts Bay").
 
 **Related:** D242, D615, D641, D656, D690, [`phase-B03`](./phases/B03-skater-web.md) §8.66.

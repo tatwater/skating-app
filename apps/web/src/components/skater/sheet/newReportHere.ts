@@ -87,21 +87,29 @@ export function useNewReportHere(pathname: string, search: string): string {
 const pathOf = (href: string) => href.replace(/[?#].*$/, '');
 
 /**
- * The door itself: New report opens at `href`, over the page it's pressed on, and closing it is the step back
- * to that page as it was (`overPageState`). From a page with no sheet host it opens over Explore, and closes
- * to that. `false` if it was open already: a second press would be an entry more, to close all over again.
+ * The sheet opened at `href`, over the page it's pressed on: closing it is the step back to that page as it
+ * was (`overPageState`). At another page's address it closes to that one. `false` if it was open already: a
+ * second press would be an entry more, to close all over again.
  */
-export function useOpenNewReport(): (href: string) => boolean {
+export function useOpenReportSheet(): (href: string, state?: object) => boolean {
   const router = useRouter();
   return useCallback(
-    (href: string) => {
+    (href: string, state: object = {}) => {
       const from = router.history.location;
       if (from.href === href) return false;
-      const recorded = reportSheetLinkState();
       const over = pathOf(from.href) === pathOf(href);
-      router.history.push(href, over ? overPageState({ ...from.state, ...recorded }) : recorded);
+      router.history.push(href, over ? overPageState({ ...from.state, ...state }) : state);
       return true;
     },
     [router],
   );
+}
+
+/**
+ * New report's door, for what records its own opening. From a page with no sheet host it opens over Explore,
+ * and closes to that.
+ */
+export function useOpenNewReport(): (href: string) => boolean {
+  const open = useOpenReportSheet();
+  return useCallback((href: string) => open(href, reportSheetLinkState()), [open]);
 }
