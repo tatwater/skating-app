@@ -1095,11 +1095,13 @@ export const forReport = query({
         : await ctx.db.get(report.parkingAreaId);
     const parked = lot?.status === 'visible';
     const launch = report.putInId === undefined ? null : await ctx.db.get(report.putInId);
-    const gotOn = launch?.status === 'visible';
+    const names = launchNamesRead();
+    const gotOn =
+      launch?.status === 'visible' &&
+      !(await (await namesOfLake(ctx, launch.waterBodyId, names)).hides(launch.coord));
     // What they wrote of a spot they placed by hand, which no alert holds (D742).
     const line = report.gettingOnNote?.trim();
     if (alerts.length === 0 && !parked && !gotOn && !line) return null;
-    const names = launchNamesRead();
     // A lot by the name its lake's page has for it. One the lake no longer lists goes by its own.
     const lake = (await resolveSurvivor(ctx, report.waterBodyId))?._id;
     const lots =

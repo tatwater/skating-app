@@ -10,7 +10,6 @@
 
 import {
   BAY_NAMES_MAX_SQM,
-  haversineMeters,
   type LatLng,
   type LaunchToName,
   launchNames,
@@ -30,7 +29,7 @@ import type { QueryCtx } from '../_generated/server';
 import { MAX_PUT_IN_ROWS_SCANNED } from './accessLimits';
 import { loadParkingForBody, type ParkingMarker } from './lakeLots';
 import { liveLandmarksForBody } from './liveLandmarks';
-import { HIDE_SUPPRESS_METERS } from './putInSuppression';
+import { isSuppressed } from './putInSuppression';
 
 /**
  * The most rows one query reads to name launches. A page of cards can be of many lakes, and one lake can have
@@ -116,6 +115,7 @@ type LotToName = Pick<ParkingMarker, 'id' | 'coord' | 'name'>;
 export class LakeNames {
   private launchesRead: Promise<LakeLaunches> | undefined;
   private rowsRead: Promise<readonly Doc<'putIns'>[]> | undefined;
+  private hiddenRead: Promise<readonly Doc<'putIns'>[]> | undefined;
   private landmarksRead: Promise<Doc<'bodyLandmarks'>[]> | undefined;
   private townsRead: Promise<{ name: string; id: Id<'adminAreas'> }[]> | undefined;
   private areasRead: Promise<Doc<'adminAreas'>[]> | undefined;
@@ -136,13 +136,7 @@ export class LakeNames {
   }
 
   private async nameLaunches(): Promise<LakeLaunches> {
-    const rows = await this.stored();
-    const hidden = rows.filter((r) => r.status === 'hidden');
-    const shown = rows.filter(
-      (r) =>
-        r.status === 'visible' &&
-        !hidden.some((h) => haversineMeters(r.coord, h.coord) <= HIDE_SUPPRESS_METERS),
-    );
+    const shown = await this.shown();
     const places = launchPlaces(shown.map(launchToName));
     const stand = shown.filter((r) => places.get(r._id) === r._id);
     const own = new Set(stand.map((r) => r.name?.trim().toLowerCase() || undefined));
@@ -181,6 +175,29 @@ export class LakeNames {
         return rows;
       });
     return this.rowsRead;
+  }
+
+  /** Is this where a moderator has hidden what's there? That's a row of its own, and leaves the launch's as it was. */
+  async hides(coord: LatLng): Promise<boolean> {
+    this.hiddenRead ??= this.ctx.db
+      .query('putIns')
+      .withIndex('by_water_body_status', (q) =>
+        q.eq('waterBodyId', this.waterBodyId).eq('status', 'hidden'),
+      )
+      .take(MAX_PUT_IN_ROWS_SCANNED)
+      .then((rows) => {
+        this.read.rows += rows.length;
+        return rows;
+      });
+    return isSuppressed(coord, await this.hiddenRead);
+  }
+
+  /** The launches a reader is shown, which are all that any name here is made from. */
+  private async shown(): Promise<Doc<'putIns'>[]> {
+    const shown: Doc<'putIns'>[] = [];
+    for (const row of await this.stored())
+      if (row.status === 'visible' && !(await this.hides(row.coord))) shown.push(row);
+    return shown;
   }
 
   landmarks(): Promise<Doc<'bodyLandmarks'>[]> {
@@ -273,7 +290,7 @@ export class LakeNames {
    * A lot is in the bay of a launch it serves. `known` are the ones the caller has read.
    */
   async lotNames(known?: readonly LotToName[]): Promise<Map<string, string>> {
-    const launches = (await this.stored()).filter((r) => r.status === 'visible');
+    const launches = await this.shown();
     const first = known ?? (await loadParkingForBody(this.ctx, this.waterBodyId));
     const byId = new Map<string, LotToName>(first.map((lot) => [lot.id, lot]));
     for (const { parkingAreaId } of launches) {
@@ -312,7 +329,10 @@ export async function namesOfLake(
   return lake;
 }
 
-/** What one launch is called. `read` is shared by every call of one query. */
+/**
+ * What one launch is called, or `undefined` where a moderator has hidden it. `read` is shared by every call of
+ * one query.
+ */
 export async function launchNameOf(
   ctx: QueryCtx,
   putIn: Pick<Doc<'putIns'>, '_id' | 'name' | 'coord' | 'waterBodyId'>,
@@ -322,13 +342,13 @@ export async function launchNameOf(
   const turn = read.turn.then(async () => {
     // A lake imported before interior points has a point on it that does for which side is which.
     const middle = interiorPoint ?? (await ctx.db.get(putIn.waterBodyId))?.centroid;
-    let lake = read.lakes.get(putIn.waterBodyId);
-    if (lake === undefined) {
-      if (read.rows >= LAUNCH_NAMES_READ) return resolvePutInName(putIn.name, putIn.coord, middle);
-      lake = new LakeNames(ctx, putIn.waterBodyId, middle, read);
-      read.lakes.set(putIn.waterBodyId, lake);
-    }
-    // One a moderator has hidden is none of the lake's launches any more, and is called by its own place.
+    const held = read.lakes.get(putIn.waterBodyId);
+    const full = held === undefined && read.rows >= LAUNCH_NAMES_READ;
+    const lake = held ?? new LakeNames(ctx, putIn.waterBodyId, middle, read);
+    if (await lake.hides(putIn.coord)) return undefined;
+    if (full) return resolvePutInName(putIn.name, putIn.coord, middle);
+    read.lakes.set(putIn.waterBodyId, lake);
+    // One past the most of a lake's launches that are read is called by its own place.
     return (
       (await lake.launches()).names.get(putIn._id) ??
       resolvePutInName(

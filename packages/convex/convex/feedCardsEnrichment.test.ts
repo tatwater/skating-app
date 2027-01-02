@@ -309,7 +309,12 @@ describe('the B03 card fields (§11)', () => {
     const author = await seedUser(t, 'author');
     const body = await seedBody(t);
     const unnamed = await seedPutIn(t, body);
-    const hidden = await seedPutIn(t, body, { name: 'Hidden', status: 'hidden' });
+    // Across the lake from it: one hidden where it stands would take its name away too.
+    const hidden = await seedPutIn(t, body, {
+      name: 'Hidden',
+      status: 'hidden',
+      coord: { lat: 0.1, lng: 0.5 },
+    });
     await seedReport(t, author.id, body, { putInId: unnamed, skateEndTime: T0 });
     await seedReport(t, author.id, body, { putInId: hidden, skateEndTime: T0 - 1 });
     await seedReport(t, author.id, body, { putInId: unnamed, skateEndTime: T0 - 2 });

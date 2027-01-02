@@ -3,12 +3,13 @@
  * report's page and its card read one rule over one set of rows, so they all have to come out the same.
  */
 
-import { destinationPoint, type LatLng } from '@skating/core';
+import { destinationPoint, type LatLng, launchesToList, launchesToOffer } from '@skating/core';
 import { convexTest } from 'convex-test';
+import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { launchNameOf } from './lib/putInNames';
+import { LAUNCH_NAMES_READ, launchNameOf, launchNamesRead } from './lib/putInNames';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -153,6 +154,31 @@ const access = (t: T, waterBodyId: Id<'waterBodies'>, subAreaId?: Id<'waterBodyS
   t.query(api.accessPoints.accessForBody, { waterBodyId, ...(subAreaId ? { subAreaId } : {}) });
 const marks = (t: T, waterBodyId: Id<'waterBodies'>) =>
   t.query(api.putIns.listForBody, { waterBodyId });
+
+/** A gate somebody found locked at a launch. */
+const seedGate = (
+  t: T,
+  waterBodyId: Id<'waterBodies'>,
+  putInId: Id<'putIns'>,
+  over: Partial<Doc<'accessAlerts'>> = {},
+) =>
+  t.run(async (ctx) =>
+    ctx.db.insert('accessAlerts', {
+      targetType: 'put_in',
+      putInId,
+      waterBodyId,
+      reason: 'gate_locked',
+      kind: 'blocker',
+      season: 2026,
+      confirmCount: 0,
+      denyCount: 0,
+      status: 'active',
+      createdByUserId: await ctx.db.insert('profiles', profile(`finder ${putInId}`)),
+      createdAt: T0,
+      expiresAt: Date.now() + 86_400_000,
+      ...over,
+    }),
+  );
 
 async function seedReport(
   t: T,
@@ -349,22 +375,7 @@ describe('a launch is called one thing everywhere (D756)', () => {
     const south = from(180, 5_500);
     const named = await seedLaunch(t, lake, south, { name: 'Town Docks' });
     const dock = await seedLaunch(t, lake, from(90, 30, south));
-    await t.run(async (ctx) => {
-      await ctx.db.insert('accessAlerts', {
-        targetType: 'put_in',
-        putInId: dock,
-        waterBodyId: lake,
-        reason: 'gate_locked',
-        kind: 'blocker',
-        season: 2026,
-        confirmCount: 0,
-        denyCount: 0,
-        status: 'active',
-        createdByUserId: await ctx.db.insert('profiles', profile('finder')),
-        createdAt: Date.now(),
-        expiresAt: Date.now() + 86_400_000,
-      });
-    });
+    await seedGate(t, lake, dock);
     const answer = await access(t, lake);
     expect(answer.blockedIds.sort()).toEqual([dock, named].sort());
     expect(answer.alerts).toMatchObject([{ putInId: dock, shownAt: named }]);
@@ -462,7 +473,8 @@ describe('a launch is called one thing everywhere (D756)', () => {
         if (row !== null) names.push(await launchNameOf(ctx, row, MIDDLE));
       }
       expect(names).toEqual(['South side launch', 'North side launch']);
-      expect(reads).toBe(1);
+      // Its launches, and where a moderator has hidden any.
+      expect(reads).toBe(2);
     });
   });
 
@@ -510,5 +522,248 @@ describe('a launch is called one thing everywhere (D756)', () => {
     const { putIns } = await access(t, lake);
     expect(putIns.filter((p) => p.sameAs === undefined)).toHaveLength(31);
     expect((await marks(t, lake)).every((m) => m.called !== undefined)).toBe(true);
+  });
+});
+
+/** Along the south shore, in steps of 60 m: two steps are one place, and three are two. */
+const along = (step: number) => from(90, step * 60, from(180, 5_560));
+const REACH = 2;
+
+interface Shore {
+  launches: {
+    step: number;
+    name: string | undefined;
+    source: 'official' | 'osm' | 'derived';
+    lot: number | undefined;
+    inBay: boolean;
+    rule: boolean;
+    gate: boolean;
+  }[];
+  lots: { step: number; name: string | undefined; onLake: boolean }[];
+  /** Where reports say they got on: on the map, kept off it by their author, or hidden with the report. */
+  spots: { step: number; who: 'shown' | 'kept' | 'hidden' }[];
+  /** Where a moderator has hidden whatever launch is there. */
+  hides: number[];
+}
+
+const stepArb = fc.integer({ min: -10, max: 10 });
+const nameArb = (...names: string[]) =>
+  fc.option(fc.constantFrom(...names), { nil: undefined, freq: 1 });
+const shoreArb: fc.Arbitrary<Shore> = fc.record({
+  launches: fc.array(
+    fc.record({
+      step: stepArb,
+      name: nameArb('Town Docks', 'State Ramp'),
+      source: fc.constantFrom('official' as const, 'osm' as const, 'derived' as const),
+      lot: fc.option(fc.nat({ max: 2 }), { nil: undefined }),
+      inBay: fc.boolean(),
+      rule: fc.boolean(),
+      gate: fc.boolean(),
+    }),
+    { minLength: 1, maxLength: 6 },
+  ),
+  lots: fc.array(
+    fc.record({ step: stepArb, name: nameArb('Fishing Access', 'Lot B'), onLake: fc.boolean() }),
+    { minLength: 3, maxLength: 3 },
+  ),
+  spots: fc.array(
+    fc.record({
+      step: stepArb,
+      who: fc.constantFrom('shown' as const, 'kept' as const, 'hidden' as const),
+    }),
+    { maxLength: 4 },
+  ),
+  hides: fc.array(stepArb, { minLength: 1, maxLength: 2 }),
+});
+
+const isHidden = (shore: Shore, step: number) =>
+  shore.hides.some((at) => Math.abs(at - step) <= REACH);
+
+/** Everything one lake tells somebody who is neither staff nor an author, with each row by its number. */
+async function toldOf(shore: Shore, withHidden: boolean) {
+  const t = convexTest(schema, modules);
+  const lake = await seedLake(t);
+  const bay = await seedBay(t, lake, 'Alton Bay', along(0));
+  await seedLandmark(t, lake, 'Doe Point', along(-7));
+  const label = new Map<string, string>([[lake, 'lake']]);
+  const lots: Id<'parkingAreas'>[] = [];
+  for (const [i, { step, name, onLake }] of shore.lots.entries()) {
+    const id = await seedLot(t, lake, along(step), name);
+    lots.push(id);
+    label.set(id, `lot ${i}`);
+    if (onLake) continue;
+    // One the lake knows only through the launch that's walked to from it.
+    await t.run(async (ctx) => {
+      for (const link of await ctx.db.query('parkingAreaBodies').collect())
+        if (link.parkingAreaId === id) await ctx.db.delete(link._id);
+    });
+  }
+  const launches: { id: Id<'putIns'>; hidden: boolean; reportId: Id<'reports'> }[] = [];
+  for (const [i, { step, name, source, lot, inBay, rule, gate }] of shore.launches.entries()) {
+    const hidden = isHidden(shore, step);
+    if (hidden && !withHidden) continue;
+    const id = await seedLaunch(t, lake, along(step), {
+      source,
+      ...(name !== undefined ? { name } : {}),
+      ...(lot !== undefined && lots[lot] !== undefined
+        ? { parkingAreaId: lots[lot], approachMeters: 90 + i }
+        : {}),
+      ...(inBay ? { subAreaId: bay } : {}),
+      ...(rule ? { postedAccess: { note: `Rule ${i}` } } : {}),
+    });
+    label.set(id, `launch ${i}`);
+    const reportId = await seedReport(t, lake, `got on at ${i}`, { putInId: id });
+    label.set(reportId, `report ${i}`);
+    launches.push({ id, hidden, reportId });
+    if (gate) label.set(await seedGate(t, lake, id, { reportId: reportId }), `gate ${i}`);
+  }
+  for (const [i, { step, who }] of shore.spots.entries()) {
+    // A spot where a moderator has hidden what's there is off the map for everybody: `putIns.test.ts`.
+    if (isHidden(shore, step) || (who !== 'shown' && !withHidden)) continue;
+    await seedReport(t, lake, `spot ${i}`, {
+      point: along(step),
+      pointPlaced: true,
+      ...(who === 'kept' ? { showPutIn: false } : {}),
+      ...(who === 'hidden' ? { moderationStatus: 'hidden' } : {}),
+    });
+  }
+  if (withHidden)
+    for (const at of shore.hides)
+      await seedLaunch(t, lake, along(at), { status: 'hidden', source: 'derived' });
+
+  const answers = [await access(t, lake), await access(t, lake, bay)];
+  const as = t.withIdentity(READER);
+  const cards = await as.query(api.reports.listCardsByWaterBody, {
+    waterBodyId: lake,
+    paginationOpts: { numItems: 20, cursor: null },
+  });
+  const hiddenIds = new Set<string>(launches.filter((l) => l.hidden).map((l) => l.id));
+  const ofEach = [];
+  for (const { id, hidden, reportId } of launches)
+    ofEach.push({
+      id,
+      hidden,
+      name: await t.run(async (ctx) => {
+        const row = await ctx.db.get(id);
+        return (row && (await launchNameOf(ctx, row, MIDDLE))) ?? null;
+      }),
+      report: await as.query(api.accessAlerts.forReport, { reportId }),
+      card: cards.page.find((c) => c.reportId === reportId)?.putInName,
+    });
+  const told = {
+    marks: await marks(t, lake),
+    pages: answers.map((answer) => ({
+      putIns: answer.putIns,
+      // Whether a report offers a lot as a place to get on does turn on what's hidden beside it (D745).
+      parking: answer.parking.map(({ shoreOffered: _, ...lot }) => lot),
+      alerts: answer.alerts
+        .filter((a) => !hiddenIds.has(a.putInId ?? ''))
+        .map(({ expiresAt: _, ...alert }) => alert),
+      blockedIds: answer.blockedIds.filter((id) => !hiddenIds.has(id)),
+      listed: launchesToList(answer.putIns).length,
+      offered: launchesToOffer(answer.putIns, undefined).length,
+    })),
+    ofLaunches: ofEach.filter((one) => !one.hidden),
+  };
+  return {
+    told: JSON.parse(
+      JSON.stringify(told, (_, value) =>
+        typeof value === 'string' ? (label.get(value) ?? value) : value,
+      ),
+    ),
+    ofHidden: ofEach.filter((one) => one.hidden),
+    foundAtHidden: answers.flatMap((a) =>
+      a.alerts.filter((alert) => hiddenIds.has(alert.putInId ?? '')),
+    ),
+  };
+}
+
+describe('names and groups are made from what a reader may see', () => {
+  test('whatever is hidden, everybody is told what they would be if it had never been there (property)', async () => {
+    await fc.assert(
+      fc.asyncProperty(shoreArb, async (shore) => {
+        const withHidden = await toldOf(shore, true);
+        expect(withHidden.told).toEqual((await toldOf(shore, false)).told);
+        // Of the hidden ones themselves, no name, and nothing found at one is shown at another.
+        for (const { name, report, card } of withHidden.ofHidden) {
+          expect([name, card]).toEqual([null, undefined]);
+          expect(report?.gotOnAt).toBeUndefined();
+          for (const place of report?.places ?? []) expect(place.name).toBe('The launch');
+        }
+        for (const alert of withHidden.foundAtHidden) expect(alert.shownAt).toBeUndefined();
+      }),
+      { numRuns: 40 },
+    );
+  }, 120_000);
+
+  test('a launch a moderator hid has no name on a report, its card or anywhere a name is asked for', async () => {
+    const t = convexTest(schema, modules);
+    const lake = await seedLake(t);
+    const docks = await seedLaunch(t, lake, along(0), { name: 'Town Docks' });
+    const ramp = await seedLaunch(t, lake, along(10), { name: 'State Ramp' });
+    const reportId = await seedReport(t, lake, 'author', { putInId: docks });
+    await seedGate(t, lake, docks, { reportId: reportId });
+    const as = t.withIdentity(READER);
+    const read = async () => ({
+      report: await as.query(api.accessAlerts.forReport, { reportId }),
+      card: (
+        await as.query(api.reports.listCardsByWaterBody, {
+          waterBodyId: lake,
+          paginationOpts: { numItems: 5, cursor: null },
+        })
+      ).page[0]?.putInName,
+      // Past what one query reads to name launches, too.
+      asked: await t.run(async (ctx) => {
+        const row = await ctx.db.get(docks);
+        const full = { ...launchNamesRead(), rows: LAUNCH_NAMES_READ };
+        return [
+          (row && (await launchNameOf(ctx, row, MIDDLE))) ?? null,
+          (row && (await launchNameOf(ctx, row, MIDDLE, full))) ?? null,
+        ];
+      }),
+    });
+    expect(await read()).toMatchObject({
+      report: { places: [{ name: 'Town Docks' }], gotOnAt: { name: 'Town Docks' } },
+      card: 'Town Docks',
+      asked: ['Town Docks', 'Town Docks'],
+    });
+    await t.run((ctx) => ctx.db.insert('profiles', { ...profile('mod'), role: 'moderator' }));
+    await t
+      .withIdentity({ subject: 'mod' })
+      .mutation(api.putIns.hide, { waterBodyId: lake, coord: along(1), reason: 'Private land' });
+    const after = await read();
+    expect(after.report?.places).toMatchObject([{ name: 'The launch' }]);
+    expect(after.report).not.toHaveProperty('gotOnAt');
+    expect(after.card).toBeUndefined();
+    expect(after.asked).toEqual([null, null]);
+    expect((await access(t, lake)).putIns.map(({ id, name }) => [id, name])).toEqual([
+      [ramp, 'State Ramp'],
+    ]);
+  });
+
+  test('a lot isn’t named for a hidden launch’s bay, or told apart from a lot only it was walked to from', async () => {
+    const t = convexTest(schema, modules);
+    const lake = await seedLake(t);
+    const bay = await seedBay(t, lake, 'Alton Bay', along(0));
+    const first = await seedLot(t, lake, along(8));
+    const second = await seedLot(t, lake, from(0, 5_560));
+    const only = await seedLot(t, lake, along(9), 'Fishing Access');
+    await t.run(async (ctx) => {
+      for (const link of await ctx.db.query('parkingAreaBodies').collect())
+        if (link.parkingAreaId === only) await ctx.db.delete(link._id);
+      await ctx.db.patch(only, { name: 'North side parking' });
+    });
+    await seedLaunch(t, lake, along(0), { parkingAreaId: first, subAreaId: bay });
+    await seedLaunch(t, lake, along(1), { parkingAreaId: only });
+    const lots = async () =>
+      new Map((await access(t, lake)).parking.map(({ id, called }) => [id, called]));
+    expect((await lots()).get(first)).toBe('Alton Bay parking');
+    await seedLaunch(t, lake, along(0), { status: 'hidden', source: 'derived' });
+    expect(await lots()).toEqual(
+      new Map([
+        [first, 'South side parking'],
+        [second, 'North side parking'],
+      ]),
+    );
   });
 });
