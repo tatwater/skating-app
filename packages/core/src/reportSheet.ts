@@ -343,8 +343,9 @@ export interface ReportSheetState {
   /**
    * Their line about a spot they placed, while it can't be in the box: that's the launch's or lot's. `off`: the
    * spot was taken off since. `stays`: the report had it beside a launch when it was opened, and keeps it.
+   * `had`: the report had it, so showing the launch again leaves it there, and files nothing by itself.
    */
-  spotLine?: { words: string; off?: true; stays?: true };
+  spotLine?: { words: string; off?: true; stays?: true; had?: true };
   /** Their line about a launch or lot, while the box has the one about the spot. */
   placeLine?: string;
 }
@@ -1274,7 +1275,7 @@ export interface SheetSeed {
   /** The hazards the report already carries (drawn or bundled) — an edit never re-offers them. */
   hazardIds?: readonly string[];
   /** What the report's author found at its launch and lot (D197), when that is known. */
-  access?: { conditions: readonly string[]; note?: string };
+  access?: { conditions: readonly string[]; note?: string; noteAbout?: AccessNoteAbout };
   /** The line kept on the report about a spot they placed by hand (D742). */
   gettingOnNote?: string | null;
 }
@@ -1342,10 +1343,12 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     .map((reason) => solid(reason, reason));
 
   // The box has the line of what they've said: the spot's own when that's all it is, else the launch's or lot's.
+  // A line about the spot may have been filed with what they found at a lot, and it's still about the spot.
   const placeNote = seed.access?.note;
   const spotNote = seed.gettingOnNote ?? undefined;
   const byHandOnly = Boolean(seed.point) && seed.putInId === undefined && !seed.parkingAreaId;
-  const accessNote = byHandOnly ? (spotNote ?? placeNote) : (placeNote ?? spotNote);
+  const accessNote = byHandOnly ? (spotNote ?? placeNote) : placeNote;
+  const filedOfSpot = spotNote === undefined && seed.access?.noteAbout === 'spot';
   const scalars: ReportSheetState['scalars'] = {
     ...state.scalars,
     notes: seed.notes ?? '',
@@ -1371,16 +1374,19 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     if (key === 'passedVerdicts' || key === 'sameAs' || key === 'showPutIn') continue;
     touchedScalars[key] = true;
   }
-  const both = placeNote !== undefined && spotNote !== undefined;
   const sheet = settleLine({
     ...state,
     scalars,
     touchedScalars,
     ...(accessNote !== undefined
-      ? { lineFor: accessNote === placeNote ? ('place' as const) : ('spot' as const) }
+      ? { lineFor: accessNote === placeNote && !filedOfSpot ? 'place' : 'spot' }
       : {}),
-    ...(both && byHandOnly ? { placeLine: placeNote } : {}),
-    ...(both && !byHandOnly ? { spotLine: { words: spotNote } } : {}),
+    ...(byHandOnly && spotNote !== undefined && placeNote !== undefined
+      ? { placeLine: placeNote }
+      : {}),
+    ...(!byHandOnly && spotNote !== undefined
+      ? { spotLine: { words: spotNote, had: true as const } }
+      : {}),
   });
   // Beside a launch already when it was opened, it's the report's until they say otherwise.
   return sheet.spotLine !== undefined && !spotByHand(sheet)
@@ -1733,6 +1739,8 @@ function withLines(
   };
 }
 
+const hadBefore = (line: ReportSheetState['spotLine']) => (line?.had ? { had: true as const } : {});
+
 /**
  * **A line about a spot they placed by hand never rides up to a launch or a lot while the launch is hidden,
  * nor once the spot is taken off** (D746): it would say on the lake's page where they got on. It's taken out of
@@ -1766,7 +1774,7 @@ export function settleLine(state: ReportSheetState): ReportSheetState {
   const next = off(spotLine.off);
   return next.off === spotLine.off
     ? state
-    : { ...state, spotLine: { words: spotLine.words, ...next } };
+    : { ...state, spotLine: { words: spotLine.words, ...hadBefore(spotLine), ...next } };
 }
 
 const LINE_FOLLOWS: ReadonlySet<string> = new Set([
@@ -1801,7 +1809,7 @@ function withLineSettled(
   const settled = settleLine(
     withLines(after, {
       ...kept,
-      ...(gone ? { spotLine: { words: spotLine.words } } : {}),
+      ...(gone ? { spotLine: { words: spotLine.words, ...hadBefore(spotLine) } } : {}),
       box: after.scalars.accessNote,
       ...(about !== undefined ? { lineFor: about } : {}),
     }),
@@ -1811,6 +1819,7 @@ function withLineSettled(
   return back !== undefined &&
     !back.off &&
     !back.stays &&
+    !back.had &&
     !gotOnByHand(settled) &&
     settled.scalars.showPutIn !== false &&
     boxLine(settled) === ''

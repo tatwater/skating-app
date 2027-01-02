@@ -800,12 +800,12 @@ export const update = mutation({
     const point = placed ?? (cleared && body !== null ? body.centroid : existing.point);
     const pointPlaced = placed !== undefined || (existing.pointPlaced === true && !cleared);
     const sent = args.access;
-    const standing = sent?.note === undefined ? [] : await alertsOfReport(ctx, args.reportId);
-    const lines = [
-      existing.gettingOnNote,
-      n.gettingOnNote,
-      ...standing.flatMap((alert) => (alert.noteOfSpot ? [alert.note] : [])),
-    ];
+    const standing =
+      sent?.note === undefined && !hides ? [] : await alertsOfReport(ctx, args.reportId);
+    const filedOfSpot = standing.flatMap((alert) =>
+      alert.noteOfSpot && alert.note ? [alert.note] : [],
+    );
+    const lines = [existing.gettingOnNote, n.gettingOnNote, ...filedOfSpot];
     // An app from before they said opens its one box on what was filed at the launch or lot, so what it sends is
     // about that. With nothing of theirs there, and a spot placed by hand, it may be about the spot.
     const noteOfSpot = noteIsOfSpot(sent?.note, sent?.noteAbout, {
@@ -829,7 +829,8 @@ export const update = mutation({
           ? n.gettingOnNote
           : hides && line !== undefined && !sameLine(line, existing.gettingOnNote)
             ? line
-            : existing.gettingOnNote;
+            : // Filed while the launch was shown, it comes back here now that it isn't.
+              (existing.gettingOnNote ?? (hides ? filedOfSpot[0] : undefined));
     const access = sent && {
       ...(noteOfSpot && (hides || (cleared && knownAsSpots))
         ? withoutSpotLine(sent, [sent.note])

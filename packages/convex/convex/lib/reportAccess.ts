@@ -76,8 +76,26 @@ export async function alertsOfReport(
     .withIndex('by_report', (q) => q.eq('reportId', reportId).lt('status', 'retracted'))
     .take(MAX_ALERTS_PER_REPORT);
   // In the order they were filed, whatever has become of each.
-  return standing.sort((a, b) => a._creationTime - b._creationTime);
+  return standing.sort((a, b) => a._creationTime - b._creationTime).flatMap(lessLineTakenBack);
 }
+
+/** An alert as it stands without a line that went back to its report: nothing, when the line was all of it. */
+export function lessLineTakenBack(alert: Doc<'accessAlerts'>): Doc<'accessAlerts'>[] {
+  if (alert.lineTakenBack !== true) return [alert];
+  return accessReasonNeedsNote(alert.reason) ? [] : [{ ...alert, note: undefined }];
+}
+
+/**
+ * For a moderator putting an alert back up: its report may have hidden the launch while it was down, where no
+ * edit reaches, and then its line about the spot isn't put back with it.
+ */
+export const lineHiddenSince = (
+  alert: Doc<'accessAlerts'>,
+  report: Doc<'reports'> | null,
+): { lineTakenBack?: true } =>
+  alert.noteOfSpot === true && report !== null && keepsPutInBack(report)
+    ? { lineTakenBack: true }
+    : {};
 
 /**
  * The author's one line, as Edit opens on it. It goes with every condition, but one a moderator pinned
@@ -159,8 +177,42 @@ async function takeOff(
 ): Promise<void> {
   if (alert.status === 'active' && !(await pinnedEver(ctx, alert)))
     await applyRetraction(ctx, alert, alert.createdByUserId, now);
-  // Nothing can ask the report after this, so whether to say the hour goes on the alert.
-  else await ctx.db.patch(alert._id, { reportId: undefined, dayOnly });
+  // Nothing can ask the report after this, so whether to say the hour goes on the alert. Nor can hiding the
+  // launch later reach it, so a line about the spot doesn't stay up on it.
+  else
+    await ctx.db.patch(alert._id, {
+      reportId: undefined,
+      dayOnly,
+      ...(alert.noteOfSpot ? { lineTakenBack: true as const } : {}),
+    });
+}
+
+/**
+ * The launch is hidden now, so what was filed about a spot its author placed comes off the lake's page (the
+ * founder, 2027-01-01), whoever has pinned or answered it. What else they found stays up. The report keeps the
+ * words (`reports.update`), and showing the launch again doesn't file them.
+ */
+async function takeLinesBack(
+  ctx: MutationCtx,
+  standing: readonly Doc<'accessAlerts'>[],
+  now: number,
+): Promise<Doc<'accessAlerts'>[]> {
+  const left: Doc<'accessAlerts'>[] = [];
+  for (const alert of standing) {
+    if (alert.noteOfSpot !== true || alert.note === undefined) left.push(alert);
+    // The line by itself is a claim taken back, as its author could from the lake's page.
+    else if (
+      accessReasonNeedsNote(alert.reason) &&
+      alert.status === 'active' &&
+      !(await pinnedEver(ctx, alert))
+    )
+      await applyRetraction(ctx, alert, alert.createdByUserId, now);
+    else {
+      await ctx.db.patch(alert._id, { lineTakenBack: true });
+      left.push(...lessLineTakenBack({ ...alert, lineTakenBack: true }));
+    }
+  }
+  return left;
 }
 
 const targetOf = (alert: Pick<Doc<'accessAlerts'>, 'putInId' | 'parkingAreaId' | 'reason'>) =>
@@ -200,8 +252,9 @@ export async function followReportAccess(
   const switched = dayOnly !== keepsPutInBack(was);
   if (access === undefined && report.skateEndTime === was.skateEndTime && !switched) return;
   const at = seenOn(report, now);
-  const standing = await alertsOfReport(ctx, report._id);
-  if (switched) for (const alert of standing) await ctx.db.patch(alert._id, { dayOnly });
+  const filed = await alertsOfReport(ctx, report._id);
+  if (switched) for (const alert of filed) await ctx.db.patch(alert._id, { dayOnly });
+  const standing = dayOnly ? await takeLinesBack(ctx, filed, now) : filed;
   if (access === undefined) {
     for (const alert of standing) await followDay(ctx, alert, at, now);
     return;
@@ -213,7 +266,11 @@ export async function followReportAccess(
   if (note === undefined && access.conditions.some(accessReasonNeedsNote))
     throw new ConvexError(ACCESS_NOTE_NEEDED);
 
-  const words = { note, noteOfSpot: access.noteOfSpot ? (true as const) : undefined };
+  const words = {
+    note,
+    noteOfSpot: access.noteOfSpot ? (true as const) : undefined,
+    lineTakenBack: undefined,
+  };
   const offered = new Set([...(access.offers ?? OFFERED_BEFORE), ...access.conditions]);
   const sameNote = note === accessNoteOf(standing);
   const wanted = new Map(

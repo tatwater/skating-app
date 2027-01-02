@@ -100,6 +100,8 @@ import {
   alertsOfReport,
   gotOnByHand,
   keepsPutInBack,
+  lessLineTakenBack,
+  lineHiddenSince,
   pinnedEver,
 } from './lib/reportAccess';
 import { canSeePutIn, getViewableReport } from './lib/reportVisibility';
@@ -680,6 +682,7 @@ export async function unretractAlertImpl(
     retractedAt: undefined,
     // Its report may have been edited to keep the launch back while this was down, where no edit reaches.
     ...(report !== null ? { dayOnly: keepsPutInBack(report) } : {}),
+    ...lineHiddenSince(alert, report),
   };
   await ctx.db.patch(accessAlertId, restored);
   await refreshClockOf(ctx, new ReadBudget(), 'accessAlert', { ...alert, ...restored }, now);
@@ -763,10 +766,12 @@ export async function setOfficialImpl(
   if (!official && alert.status !== 'official') throw new ConvexError(ALERT_NOT_PINNED);
 
   if (official) {
+    const report = alert.reportId === undefined ? null : await ctx.db.get(alert.reportId);
     await ctx.db.patch(accessAlertId, {
       status: 'official',
       pinnedByUserId: actor._id,
       expiresAt: undefined,
+      ...lineHiddenSince(alert, report),
     });
   } else {
     // Released back into the community lifecycle, with the clock restarted from now rather than
@@ -865,7 +870,7 @@ function toView(alert: Doc<'accessAlerts'>): AccessAlertView {
     putInId: alert.putInId,
     parkingAreaId: alert.parkingAreaId,
     reason: alert.reason,
-    note: alert.note,
+    note: alert.lineTakenBack ? undefined : alert.note,
     status: alert.status,
     official: alert.status === 'official',
     createdAt: alert.createdAt,
@@ -1068,6 +1073,7 @@ export async function loadLiveAlertsForBody(
   for (const page of lotPages) for (const alert of page) byId.set(alert._id, alert);
 
   const live = [...byId.values()]
+    .flatMap(lessLineTakenBack)
     .filter((r) => accessAlertIsLive(r, now))
     .sort((a, b) =>
       a.status === b.status ? b.createdAt - a.createdAt : a.status === 'official' ? -1 : 1,
@@ -1161,7 +1167,7 @@ export const forReportEdit = query({
   handler: async (
     ctx,
     { reportId },
-  ): Promise<{ conditions: AccessReportReason[]; note?: string } | null> => {
+  ): Promise<{ conditions: AccessReportReason[]; note?: string; noteAbout?: 'spot' } | null> => {
     if (await signedOut(ctx)) return null;
     const report = await getViewableReport(ctx, reportId);
     const viewer = await getCurrentProfile(ctx);
@@ -1171,6 +1177,9 @@ export const forReportEdit = query({
     return {
       conditions: [...new Set(alerts.map(({ reason }) => reason).filter(isAccessReportReason))],
       ...(note !== undefined ? { note } : {}),
+      ...(alerts.some((alert) => alert.noteOfSpot && alert.note === note)
+        ? { noteAbout: 'spot' as const }
+        : {}),
     };
   },
 });

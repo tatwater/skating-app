@@ -18666,6 +18666,13 @@ track. Its photos go by the same rule.
   picked beside the spot or not. It's there for its author and staff alone while the report keeps the spot; otherwise it goes, and the form
   says which before saving. Turning the switch off in the same edit counts. What they write about the lot itself goes up as ever. The server
   doesn't file a note that is the report's own line, and refuses no edit over it.
+- **Turning the switch off later takes their line about a spot they placed off the lake's page, and it stays on the report**, where only
+  they and our moderators see it (the founder, 2027-01-01). What they said of a lot, or of a launch they picked from the list, stays up.
+  Showing the launch again leaves the line on the report; it goes up again only if they write it again. Other skaters lose a tip about
+  that spot, and he took that cost.
+- **Each app says whether a note it files is about the spot or about the launch or lot**, and the entry keeps that. From an app that
+  doesn't say, a note is taken to be about the spot where the report has one placed by hand. With the launch hidden its words are then
+  kept on the report, and what else was found goes up.
 - **With no launch, lot or track known, every spot the app placed is held back.** The report's point is then the lake's own default,
   where nobody got on, so no photo can be said to be far enough away. Somebody may have left the launch out to keep it private,
   too. D478 fails closed the same way. It goes too for a launch, a lot or a track the report names that has

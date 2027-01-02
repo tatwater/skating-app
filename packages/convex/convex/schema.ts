@@ -6683,6 +6683,11 @@ export default defineSchema({
      * launch (D746). Set as it's filed. Absent, it's about the launch or lot, or came with no note.
      */
     noteOfSpot: v.optional(v.literal(true)),
+    /**
+     * That line went back to its report when the launch was hidden (D746), so nobody is served it here again. The
+     * words stay on the row for staff, with any pin, vote or flag it has.
+     */
+    lineTakenBack: v.optional(v.literal(true)),
     createdByUserId: v.id('profiles'),
     /**
      * The Report this alert was filed from (A10 / D197) — a condition chip on the sheet lands here

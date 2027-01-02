@@ -377,6 +377,7 @@ describe('a report that hides its launch keeps the line to itself, whatever is e
     line: string | undefined,
     reportId: Id<'reports'>,
     says: { point: 'null' | 'nothing'; line: 'null' | 'nothing' | 'it' },
+    hidden = true,
   ) {
     const { point, putInId, parkingAreaId } = scalars;
     await author.as.mutation(api.reports.update, {
@@ -385,7 +386,7 @@ describe('a report that hides its launch keeps the line to itself, whatever is e
       suitability: 'experienced_only',
       surfaceTags: ['glass'],
       iceTypes: ['black_ice'],
-      showPutIn: false,
+      ...(hidden ? { showPutIn: false } : {}),
       ...(point ? { point } : says.point === 'null' ? { point: null } : {}),
       ...(putInId ? { putInId } : {}),
       parkingAreaId: parkingAreaId ?? null,
@@ -415,7 +416,7 @@ describe('a report that hides its launch keeps the line to itself, whatever is e
     });
   }
 
-  /** What anybody but its author and staff is sent, and every alert as it's stored. */
+  /** What anybody but its author and staff is sent, and every alert as it's stored but for words kept for staff. */
   async function everywhere({ t, waterBodyId, reader, alerts }: World, reportId: Id<'reports'>) {
     const shareId = await t.run(async (ctx) => {
       const post = await ctx.db.query('posts').first();
@@ -433,7 +434,10 @@ describe('a report that hides its launch keeps the line to itself, whatever is e
     expect(email?.email.sections).toHaveLength(1);
     const posts = await t.run((ctx) => ctx.db.query('posts').collect());
     return JSON.stringify([
-      await alerts(),
+      (await alerts()).map(({ note, ...alert }) =>
+        alert.lineTakenBack || alert.status === 'retracted' ? alert : { ...alert, note },
+      ),
+      await reader.as.query(api.accessAlerts.listForBody, { waterBodyId }),
       posts.map((p) => p.searchText),
       await reader.as.query(api.accessPoints.accessForBody, { waterBodyId }),
       await reader.as.query(api.accessAlerts.forReport, { reportId }),
@@ -445,6 +449,30 @@ describe('a report that hides its launch keeps the line to itself, whatever is e
       email,
     ]);
   }
+
+  /** What an author may do with the spot, the launch, the lot, the switch and the line. */
+  const stepsAt = (putInId: string, parkingAreaId: string): readonly Step[] => {
+    return [
+      spotPlaced,
+      spotOff,
+      launchChosen(putInId),
+      set('parkingAreaId', parkingAreaId),
+      set('parkingAreaId', undefined),
+      set('showPutIn', false),
+      set('showPutIn', true),
+      (sheet) => set('accessNote', `${sheet.scalars.accessNote ?? ''} `)(sheet),
+      // Their own words for the lot or launch, typed in an empty box.
+      (sheet) =>
+        sheet.scalars.accessNote?.trim() ? sheet : set('accessNote', 'Two cars fit.')(sheet),
+      (sheet) =>
+        sheetReducer(sheet, {
+          type: 'select',
+          field: 'accessConditions',
+          key: 'icy_lot',
+          value: 'icy_lot',
+        } as Parameters<typeof sheetReducer>[1]),
+    ];
+  };
 
   test('property: no alert, page, card, search or email has it, from any app, and none drops it unsaid', async () => {
     const edits = fc.array(
@@ -464,26 +492,7 @@ describe('a report that hides its launch keeps the line to itself, whatever is e
         await withGroup(w);
         const [putInId, parkingAreaId] = [await w.launch(), await w.lot()];
         const reportId = await w.post({ showPutIn: false });
-        const STEPS: readonly Step[] = [
-          spotPlaced,
-          spotOff,
-          launchChosen(putInId),
-          set('parkingAreaId', parkingAreaId),
-          set('parkingAreaId', undefined),
-          set('showPutIn', false),
-          set('showPutIn', true),
-          (sheet) => set('accessNote', `${sheet.scalars.accessNote ?? ''} `)(sheet),
-          // Their own words for the lot or launch, typed in an empty box.
-          (sheet) =>
-            sheet.scalars.accessNote?.trim() ? sheet : set('accessNote', 'Two cars fit.')(sheet),
-          (sheet) =>
-            sheetReducer(sheet, {
-              type: 'select',
-              field: 'accessConditions',
-              key: 'icy_lot',
-              value: 'icy_lot',
-            } as Parameters<typeof sheetReducer>[1]),
-        ];
+        const STEPS = stepsAt(putInId, parkingAreaId);
         for (const { app, steps, ...says } of sequence) {
           const opened = await open(w, app, reportId);
           const chosen = steps.map((step) => STEPS[step] as Step);
@@ -513,6 +522,224 @@ describe('a report that hides its launch keeps the line to itself, whatever is e
     expect(filed).toBeGreaterThan(0);
     expect(gone).toBeGreaterThan(0);
   }, 60_000);
+
+  const says = {
+    point: fc.constantFrom('null' as const, 'nothing' as const),
+    line: fc.constantFrom('null' as const, 'nothing' as const, 'it' as const),
+  };
+  const DONE = fc.array(
+    fc.oneof(
+      { weight: 3, arbitrary: fc.record({ did: fc.constant('send' as const) }) },
+      {
+        weight: 5,
+        arbitrary: fc.record({
+          did: fc.constant('edit' as const),
+          app: fc.constantFrom(...APPS),
+          steps: fc.array(fc.nat(9), { maxLength: 4 }),
+          hidden: fc.boolean(),
+          ...says,
+        }),
+      },
+      {
+        weight: 1,
+        arbitrary: fc.record({ did: fc.constantFrom('pin' as const, 'retract' as const) }),
+      },
+    ),
+    { minLength: 2, maxLength: 6 },
+  );
+
+  test('property: posted, sent late, hidden, shown, edited and pinned in any order, nobody has it while the launch is hidden', async () => {
+    const seen = { shown: 0, back: 0 };
+    await fc.assert(
+      fc.asyncProperty(fc.boolean(), fc.boolean(), DONE, async (older, hiddenFirst, done) => {
+        const w = await world();
+        await withGroup(w);
+        const [putInId, parkingAreaId] = [await w.launch(), await w.lot()];
+        const reportId = await w.post({
+          gettingOnNote: undefined,
+          parkingAreaId,
+          ...(hiddenFirst ? { showPutIn: false } : {}),
+        });
+        const STEPS = stepsAt(putInId, parkingAreaId);
+        // As the report's sheet had them when it was posted, waiting to go up after it.
+        const waiting = ['icy_lot' as const, 'other_condition' as const];
+        for (const next of done) {
+          if (next.did === 'send') {
+            const reason = waiting.shift();
+            if (reason !== undefined)
+              await w.author.as.mutation(api.accessAlerts.create, {
+                targetType: 'parking_area',
+                reportId,
+                parkingAreaId,
+                reason,
+                note: LINE,
+                idempotencyKey: reason,
+                ...(older ? {} : { noteAbout: 'spot' as const }),
+              });
+          } else if (next.did === 'edit') {
+            const opened = await open(w, next.app, reportId);
+            const chosen = next.steps.map((step) => STEPS[step] as Step);
+            const shown = set('showPutIn', !next.hidden);
+            if (next.app === 'an older app') {
+              // Its one box opens on what was filed, else on the report's line.
+              const filed = await w.author.as.query(api.accessAlerts.forReportEdit, { reportId });
+              const line = filed?.note ?? (await w.row(reportId))?.gettingOnNote;
+              const sheet = sheetOf(edited(opened, chosen));
+              await saveAsBefore(w, sheet, line, reportId, next, next.hidden);
+            } else await save(w, edited(opened, [...chosen, shown]), reportId);
+          } else {
+            const [alert] = (await w.alerts()).filter(({ status }) =>
+              next.did === 'pin' ? status !== 'official' : status !== 'retracted',
+            );
+            if (alert === undefined || alert.retractedByUserId === w.author.id) continue;
+            const reason = 'Checked.';
+            if (next.did === 'pin')
+              await w.mod.as.mutation(api.accessAlerts.setOfficial, {
+                accessAlertId: alert._id,
+                official: true,
+                reason,
+              });
+            else
+              await w.mod.as.mutation(api.accessAlerts.retract, {
+                accessAlertId: alert._id,
+                reason,
+              });
+          }
+          const sent = (await everywhere(w, reportId)).includes('pull-off');
+          const hidden = (await w.row(reportId))?.showPutIn === false;
+          if (hidden) expect(sent).toBe(false);
+          if (sent) seen.shown += 1;
+        }
+        seen.back += (await w.alerts()).filter(({ lineTakenBack }) => lineTakenBack).length;
+      }),
+      { numRuns: 150 },
+    );
+    // It was up for a while, and came down: neither is vacuous.
+    expect(seen.shown).toBeGreaterThan(0);
+    expect(seen.back).toBeGreaterThan(0);
+  }, 90_000);
+
+  describe('hiding the launch once the line is up (the founder, 2027-01-01)', () => {
+    /** Posted with the launch shown and a lot picked: the line is on the lake's page, by itself and with a chip. */
+    const up = async () => {
+      const w = await world();
+      const parkingAreaId = await w.lot();
+      const reportId = await w.post({ gettingOnNote: undefined, parkingAreaId });
+      for (const reason of ['icy_lot', 'other_condition'] as const)
+        await w.author.as.mutation(api.accessAlerts.create, {
+          targetType: 'parking_area',
+          reportId,
+          parkingAreaId,
+          reason,
+          note: LINE,
+          noteAbout: 'spot',
+        });
+      const page = async () =>
+        (await w.reader.as.query(api.accessAlerts.listForBody, { waterBodyId: w.waterBodyId })).map(
+          ({ reason, note }) => [reason, note],
+        );
+      return { w, parkingAreaId, reportId, page };
+    };
+
+    test('takes it off the lake’s page, from any app, and the report keeps it; showing it again doesn’t file it', async () => {
+      for (const app of APPS) {
+        const { w, parkingAreaId, reportId, page } = await up();
+        expect(await page()).toHaveLength(2);
+        const turn = async (shown: boolean) => {
+          if (app === 'an older app')
+            await w.edit(reportId, { parkingAreaId, ...(shown ? {} : { showPutIn: false }) });
+          else
+            await save(
+              w,
+              edited(await open(w, app, reportId), [set('showPutIn', shown)]),
+              reportId,
+            );
+        };
+        await turn(false);
+        // What else they found at the lot is still said of it.
+        expect(await page()).toEqual([['icy_lot', undefined]]);
+        expect((await w.row(reportId))?.gettingOnNote).toBe(LINE);
+        const { notes } = (await w.author.as.query(api.accessAlerts.forReport, { reportId })) ?? {};
+        expect(notes).toEqual([LINE]);
+        await turn(true);
+        expect(await page()).toEqual([['icy_lot', undefined]]);
+        expect((await w.row(reportId))?.gettingOnNote).toBe(LINE);
+      }
+    });
+
+    test('the form says so first, on the website', async () => {
+      const { w, reportId } = await up();
+      const sheet = edited(await open(w, 'web', reportId), [set('showPutIn', false)]);
+      expect(gettingOnNoteLeft(sheetOf(sheet), undefined, { files: true })).toBe(
+        'Your line about the spot you placed stays on the report, and only you and our moderators see it.',
+      );
+    });
+
+    test('words about the lot, or a launch they picked, stay up', async () => {
+      const w = await world();
+      const [putInId, parkingAreaId] = [await w.launch(), await w.lot()];
+      for (const at of [{ parkingAreaId }, { putInId, point: { lat: 43.99, lng: -72 } }]) {
+        const reportId = await w.post({ gettingOnNote: undefined, ...at });
+        const filed = {
+          conditions: ['other_condition' as const],
+          note: 'Two cars fit.',
+          noteAbout: 'place' as const,
+        };
+        await w.edit(reportId, { ...at, access: filed });
+        await w.edit(reportId, { ...at, showPutIn: false });
+        const mine = (await w.alerts()).filter((alert) => alert.reportId === reportId);
+        expect(mine).toMatchObject([{ status: 'active', note: 'Two cars fit.' }]);
+      }
+    });
+
+    test('one a moderator pinned comes off too, and the pin keeps what else it says', async () => {
+      const { w, parkingAreaId, reportId, page } = await up();
+      for (const { _id } of await w.alerts())
+        await w.mod.as.mutation(api.accessAlerts.setOfficial, {
+          accessAlertId: _id,
+          official: true,
+          reason: 'Checked.',
+        });
+      await w.edit(reportId, { parkingAreaId, showPutIn: false });
+      expect(await page()).toEqual([['icy_lot', undefined]]);
+      // The words stay on the row, for staff.
+      expect(await w.alerts()).toMatchObject([
+        { status: 'official', note: LINE },
+        { status: 'official', note: LINE },
+      ]);
+    });
+
+    test('taken off in an edit after a moderator pinned it, it goes, and the pin keeps what else it says', async () => {
+      const { w, parkingAreaId, reportId, page } = await up();
+      const [chip] = await w.alerts();
+      await w.mod.as.mutation(api.accessAlerts.setOfficial, {
+        accessAlertId: chip?._id as Id<'accessAlerts'>,
+        official: true,
+        reason: 'Checked.',
+      });
+      await w.edit(reportId, { parkingAreaId, access: { conditions: [] } });
+      expect(await page()).toEqual([['icy_lot', undefined]]);
+    });
+
+    test('put back up by a moderator after the launch was hidden, it comes back without it', async () => {
+      const { w, parkingAreaId, reportId, page } = await up();
+      const [chip] = await w.alerts();
+      const accessAlertId = chip?._id as Id<'accessAlerts'>;
+      await w.mod.as.mutation(api.accessAlerts.retract, { accessAlertId, reason: 'Not so.' });
+      await w.edit(reportId, { parkingAreaId, showPutIn: false });
+      const row = await w.t.run((ctx) =>
+        ctx.db
+          .query('moderationActions')
+          .collect()
+          .then((rows) => rows.find(({ action }) => action === 'retract_access_alert')),
+      );
+      await w.mod.as.mutation(api.undo.run, {
+        actionId: row?._id as Id<'moderationActions'>,
+        reason: 'A mistake.',
+      });
+      expect(await page()).toEqual([['icy_lot', undefined]]);
+    });
+  });
 
   describe('from the website', () => {
     const start = async (over: Parameters<World['post']>[0] = { showPutIn: false }) => {

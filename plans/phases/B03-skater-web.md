@@ -3785,7 +3785,7 @@ nothing to run. Decision: D746.
 | **The words by *Show where I got on the ice*, and the privacy notice** | cover a photo taken near either. On a desk, where they're a tip, one line of it is printed while it's off |
 | **Moving a photo that carries its own location** | nobody can: it's on the map at the one spot it has, or off it |
 | **The same photo once a watch's track has gone with its author's account** | no spot, for anybody: it came off as the track was erased. The report's other photos keep theirs |
-| **The line about a spot they placed** | the form keeps it on the report while the spot is there, and doesn't send it to the lake's page |
+| **The line about a spot they placed** | with the switch off, the form keeps it on the report while the spot is there, and doesn't send it to the lake's page. Turned off later, a line that was filed comes off that page and stays on the report (the founder, 2027-01-01) |
 
 **One way out.** `servedReportPhotos` (`lib/reportVisibility.ts`) is how a report's photos leave the server, for the report's page and
 for the group email. It asks `photoSpotWithheld` in core of each. `resolvePhotoUrls` won't run without being told which places are
@@ -3856,8 +3856,19 @@ to keep it."
 which, and `settleLine` in core takes the spot's line out of the box, into `spotLine`, when the launch is hidden or the spot is off, so
 the box is free for the other. It goes back in when the spot is all they've given again. The form says what becomes of a line that's
 out of the box, every time. Words typed over the spot's line count as that line until the box has been emptied. `withoutSpotLine`
-is the server's half, in `reports.update` and in `accessAlerts.create`: a note that is the report's own line isn't filed, and the
-rest of what came with it is.
+is the server's half in `reports.update`: a note that is the report's own line isn't filed, and the rest of what came with it is.
+
+**An entry knows when its words are that line.** `accessAlerts.noteOfSpot` is set as it's filed, from `noteAbout`, which both apps now send
+with a note: `spot` or `place`. Without it the server takes the note for the spot's when the report has a spot placed by hand, unless
+words about the lot are up already, which is what an older form opens on. A note sent after its report can wait while the report is
+edited, so one that doesn't say is read the same way once its report has been edited. With the launch hidden the words go to
+`gettingOnNote`, and the chip they came with is filed without them.
+
+**Hiding the launch later takes the line back** (`takeLinesBack`, in the same edit). Alone, it's taken back as its author could from the
+lake's page. With a chip, or pinned or already over, the entry is marked `lineTakenBack`: nobody is served the words there again, staff can still read
+them, and any pin or answer stays. Showing the launch again changes none of that, and the form leaves the line on the report (`spotLine.had`).
+
+**Not done:** with a line about the spot and words about a lot, taking the lot off drops the lot's words, and the form doesn't say so.
 
 **A card in Latest marks a launch only when the report gives one**, as the lake's markers and the group email do.
 

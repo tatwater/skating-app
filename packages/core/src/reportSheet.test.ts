@@ -1587,6 +1587,39 @@ describe('the line about a spot placed by hand (D742)', () => {
       }
     });
 
+    describe('opened again with a lot beside the spot', () => {
+      const opened = (over: Partial<Parameters<typeof sheetFromReport>[0]>) =>
+        sheetFromReport(
+          { waterBodyId: 'wb1', skateEndTime: OPENED, ...SPOT_AND_LOT, photoIds: [], ...over },
+          OPENED,
+        );
+      const SPOT_AND_LOT = { point: { lat: 44, lng: -72 }, parkingAreaId: 'lot-1' };
+
+      it('filed with the lot, it’s still about the spot: hidden, it goes back to the report', () => {
+        const s = opened({ access: { conditions: ['icy_lot'], note: LINE, noteAbout: 'spot' } });
+        expect(notes(s)).toEqual([LINE]);
+        const hidden = run([hide], s);
+        expect(notes(hidden)).toEqual([undefined]);
+        expect(sent(hidden)).toBe(LINE);
+        // Changed their mind before saving: as it was.
+        expect(notes(run([show], hidden))).toEqual([LINE]);
+        expect(sent(run([off], s))).toBeNull();
+      });
+
+      it('on the report, showing the launch again leaves it there, and files nothing by itself', () => {
+        const s = opened({ gettingOnNote: LINE, showPutIn: false });
+        expect(box(s)).toBe('');
+        const shown = run([show], s);
+        expect(accessConditionFilings(shown)).toEqual([]);
+        expect(sent(shown)).toBe(LINE);
+        expect(left(shown)).toBe('Your line about the spot you placed stays on the report.');
+        // And opened after that, with the launch shown, as well.
+        expect(accessConditionFilings(opened({ gettingOnNote: LINE }))).toEqual([]);
+        // It still goes with the spot.
+        expect(sent(run([off], shown))).toBeNull();
+      });
+    });
+
     it('goes when the spot is swapped for a launch while it’s hidden, and the sheet says so', () => {
       const s = run([hide, at, line(LINE), launch, { ...at, value: { lat: 44.1, lng: -72 } }]);
       expect(notes(s)).toEqual([]);
