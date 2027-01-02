@@ -91,4 +91,14 @@ describe('a photo near a hidden launch (D746)', () => {
     expect(photoSpotWithheld({ coord: launch }, 'unknown')).toBe(true);
     expect(photoSpotWithheld({ coord: launch, placedByHand: true }, 'unknown')).toBe(false);
   });
+
+  it('keeps back one that was near a place named before, until the report hides nothing', () => {
+    const far = { lat: 44.5, lng: -71.5 };
+    const spot = { coord: far, keptBack: true };
+    expect(photoSpotWithheld(spot, [launch])).toBe(true);
+    expect(photoSpotWithheld({ coord: far }, [launch])).toBe(false);
+    expect(photoSpotWithheld({ ...spot, placedByHand: true }, [launch])).toBe(false);
+    expect(photoSpotWithheld({ keptBack: true }, [launch])).toBe(false);
+    expect(photoSpotWithheld(spot, [])).toBe(false);
+  });
 });

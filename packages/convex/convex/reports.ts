@@ -95,7 +95,12 @@ import {
 import { marksCache, type RowMarks, rowMarks } from './lib/reportMarks';
 import { followReport } from './lib/reportPins';
 import { syncReportSubAreas } from './lib/reportSubAreas';
-import { getViewableReport, loadBlockSets, servedReport } from './lib/reportVisibility';
+import {
+  getViewableReport,
+  keepBackPhotos,
+  loadBlockSets,
+  servedReport,
+} from './lib/reportVisibility';
 import {
   assertLocatedSubAreas,
   assertPutInOfBody,
@@ -953,6 +958,10 @@ export const update = mutation({
         candidates.flatMap(({ ref }) => [ref.name, ...(ref.aliases ?? [])]),
       );
     }
+    // A photo near a place the report no longer names stays without its spot for everybody else (D762), and
+    // so does one that had none for them and is left out, if it's added again.
+    const saved = await ctx.db.get(args.reportId);
+    if (saved) await keepBackPhotos(ctx, existing, saved);
     // The list is replaced wholesale, so the back-links follow it both ways (A10 / D186), and the
     // Post's album is the union over its members, so it follows too.
     await syncReportPhotoLinks(ctx, args.reportId, existing.photoIds, photoIds);

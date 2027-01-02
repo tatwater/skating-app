@@ -2113,6 +2113,41 @@ describe('a track that goes with the account (D485)', () => {
     expect(kept?.activityId).toBeUndefined();
   });
 
+  test('a lot all that’s left to name: what others saw stays, and a photo kept back after an edit loses its spot', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'leaver');
+    const viewer = await seedUser(t, 'viewer');
+    const bodyId = await seedBody(t);
+    const activityId = await seedTrack(t, user, 'watch');
+    const photoIds = [
+      await seedPhoto(t, user, byStart),
+      await seedPhoto(t, user, midway),
+      await seedPhoto(t, user, { lat: 0.5, lng: 0.6 }),
+    ];
+    const reportId = await report(user, bodyId, activityId, photoIds);
+    await hideLaunch(t, reportId);
+    await t.run(async (ctx) => {
+      const parkingAreaId = await ctx.db.insert('parkingAreas', {
+        coord: { lat: 0.5, lng: 0.1 },
+        source: 'osm' as const,
+        status: 'visible' as const,
+        amenities: [],
+        createdAt: T0,
+      });
+      await ctx.db.patch(reportId, { parkingAreaId, pointPlaced: undefined });
+      await ctx.db.patch(photoIds[2] as Id<'photos'>, { keptBack: true });
+    });
+    const seen = async () =>
+      (await viewer.as.query(api.photos.getUrls, { reportId })).map((p) => p.coord);
+    expect(await seen()).toEqual([undefined, midway, undefined]);
+
+    await finalize(t, user.id);
+
+    expect(await seen()).toEqual([undefined, midway, undefined]);
+    const rows = await t.run((ctx) => Promise.all(photoIds.map((id) => ctx.db.get(id))));
+    expect(rows.map((p) => p?.coord)).toEqual([undefined, midway, undefined]);
+  });
+
   test('our own recording stays, so its photos are left as they are and are still measured from it', async () => {
     const t = harness();
     const user = await seedUser(t, 'leaver');
