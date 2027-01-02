@@ -1,9 +1,10 @@
 import { FORECAST_PLAN_DAYS, summarizeForecast } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { inMidwinter } from './clock.testing';
 
 /** A value the test's setup guarantees exists — throws with a message instead of a `!` (Biome). */
 function must<T>(value: T | null | undefined, what = 'a value'): T {
@@ -16,6 +17,10 @@ import schema from './schema';
 import { WEATHER_WINDOW_MAX_LOOKBACK_MS } from './weather';
 
 const modules = import.meta.glob('./**/*.*s');
+
+// Seeded from the clock, then counted by the day and the hour.
+beforeEach(inMidwinter);
+
 const HOUR_MS = 3_600_000;
 
 function convexTestWithGeo() {

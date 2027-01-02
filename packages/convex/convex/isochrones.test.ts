@@ -2,15 +2,19 @@ import { driveTimeZones, ISOCHRONE_METERS, ISOCHRONES, type IsochroneAsker } fro
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { aMinuteLater, inMidwinter } from './clock.testing';
 import { apiCallDayMs, ORS_PROVIDER } from './lib/apiMeter';
 import { failingWorkOf } from './lib/cronJobState';
 import { isochronesSpent } from './lib/limits';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
+
+// Seeded from the clock, then counted by the day.
+beforeEach(inMidwinter);
 
 function convexTestWithGeo() {
   const t = convexTest(schema, modules);
@@ -603,6 +607,7 @@ describe('a recompute that fails (D514)', () => {
     const asked = stubOrs(503);
     await recompute(t, userId);
     const [job] = await waiting(t);
+    aMinuteLater();
     await runWaiting(t);
     await t.action(internal.isochrones.recompute, job?.args[0] as never);
     expect(asked).toHaveBeenCalledTimes(2);

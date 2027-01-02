@@ -9,12 +9,17 @@
  */
 import { metricDay } from '@skating/core';
 import { convexTest } from 'convex-test';
-import { describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { inMidwinter } from './clock.testing';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
+
+// Seeded from the clock, then counted by the day.
+beforeEach(inMidwinter);
+
 const DAY = 24 * 60 * 60 * 1000;
 
 function harness() {
