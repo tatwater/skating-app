@@ -13,6 +13,13 @@ export const LAKE_CAM_JOBS = [
 ] as const;
 export type LakeCamJob = (typeof LAKE_CAM_JOBS)[number];
 
+/** Each job's tab, over its runs. */
+export const LAKE_CAM_JOB_TABS: Readonly<Record<LakeCamJob, string>> = {
+  'check lake cams': 'Check',
+  'erase old youtube data': 'Erase YouTube data',
+  'erase old camera pictures': 'Erase pictures',
+};
+
 export type CamsSearch = { cam?: string; job?: LakeCamJob };
 
 /** The route's `validateSearch`. */

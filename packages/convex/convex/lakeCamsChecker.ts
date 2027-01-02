@@ -818,11 +818,14 @@ export const eraseOldYouTube = internalMutation({
  * reader waits for it, since each asks what hasn't gone by now.
  */
 export const eraseOldPictures = internalMutation({
-  args: { cursor: v.optional(v.string()) },
-  handler: async (ctx, { cursor }): Promise<null> => {
-    const next = await eraseGoneBy(ctx, Date.now(), cursor ?? null);
-    if (next !== null) {
-      await ctx.scheduler.runAfter(0, internal.lakeCamsChecker.eraseOldPictures, { cursor: next });
+  args: { from: v.optional(v.object({ cursor: v.string(), now: v.number() })) },
+  handler: async (ctx, { from }): Promise<null> => {
+    const now = from?.now ?? Date.now();
+    const cursor = await eraseGoneBy(ctx, now, from?.cursor ?? null);
+    if (cursor !== null) {
+      await ctx.scheduler.runAfter(0, internal.lakeCamsChecker.eraseOldPictures, {
+        from: { cursor, now },
+      });
     }
     return null;
   },

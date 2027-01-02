@@ -123,12 +123,13 @@ export function useDayBack(
     };
     try {
       const got = given.current.get(to) ?? (await openEarlier({ pictureId: to }));
+      // Kept also when it's been gone past: it was counted, so going back to it isn't another look.
+      if (got !== null) given.current.set(to, got);
       if (going.current !== mine) return;
       if (got === null) {
         toast({ title: 'That picture is gone now.' });
         return stay();
       }
-      given.current.set(to, got);
       await loads(got.url, mine);
       if (going.current !== mine) return;
       setPicked({ _id: to, ...got });

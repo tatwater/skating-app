@@ -18,7 +18,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { cameraFileType } from './lib/lakeCams/files';
 import type { Got } from './lib/lakeCams/request';
-import { checksOf, keepPicture, stateOf } from './lib/lakeCams/rows';
+import { checksOf, dropPicture, keepPicture, stateOf } from './lib/lakeCams/rows';
 import { syncMapRowOfBody } from './lib/mapRows';
 import { profileFor } from './limits.testing';
 import schema from './schema';
@@ -285,7 +285,10 @@ describe('what a skater may get', () => {
     const { max, windowMs } = LIMITS.cameraEarlier;
     vi.setSystemTime(Math.ceil(Date.now() / windowMs) * windowMs + 123_456);
     for (let i = 0; i < max; i++) expect(await open(w, pictureId)).not.toBeNull();
-    await expect(open(w, pictureId)).rejects.toThrow(/looked back through a lot/);
+    await expect(open(w, pictureId)).rejects.toThrow(
+      // Two minutes into the ten.
+      /looked back through a lot.*in about 8 minutes/,
+    );
     const limits = await w.t.run((ctx) => ctx.db.query('personLimits').collect());
     expect(limits).toHaveLength(1);
     expect(new Set(limits[0]?.stamps)).toEqual(
@@ -446,6 +449,29 @@ describe('every way a camera comes down', () => {
     },
   );
 
+  test('with the cleanup stopped for days, the latest pictures go first, and it says some are left', async () => {
+    const w = await start();
+    const old = await w.t.run(async (ctx) => {
+      const ids: Id<'_storage'>[] = [];
+      for (let i = 1; i <= 4 * MAX_DAY_PICTURES; i++) {
+        const fileId = await ctx.storage.store(new Blob([String(i)]));
+        const changedAt = NOW - DAY_KEEP_MS - i * MIN;
+        const goesAt = changedAt + DAY_KEEP_MS;
+        await ctx.db.insert('lakeCamDay', { cameraId: w.id, fileId, changedAt, goesAt });
+        ids.push(fileId);
+      }
+      return ids;
+    });
+    await looks(w.t, 4);
+    const all = await w.t.run((ctx) => dropPicture(ctx, w.id));
+    expect(all).toBe(false);
+    const left = await files(w.t);
+    expect(left.length).toBeGreaterThan(0);
+    expect(left.every((id) => old.includes(id))).toBe(true);
+    await cleanup(w.t);
+    expect(await files(w.t)).toEqual([]);
+  });
+
   test('a takedown between a picture being stored and written down: neither it nor the day is left', async () => {
     const w = await start();
     await looks(w.t, 4);
@@ -556,7 +582,7 @@ describe('the cleanup', () => {
       });
       await ctx.db.delete(gone);
       const ids: Id<'_storage'>[] = [];
-      for (let i = 0; i < 230; i++) {
+      for (let i = 0; i < 430; i++) {
         const fileId = await ctx.storage.store(new Blob([String(i)]));
         const changedAt = NOW - DAY_KEEP_MS - i;
         const cameraId = i % 2 ? gone : w.id;
@@ -565,9 +591,15 @@ describe('the cleanup', () => {
       }
       return ids;
     });
-    storage.refuses = [fileIds[229] as string];
-    await cleanup(w.t);
-    expect(await files(w.t)).toEqual([fileIds[229]]);
+    storage.refuses = [fileIds[429] as string];
+    await w.t.mutation(internal.lakeCamsChecker.eraseOldPictures, {});
+    later(MIN);
+    await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+    // A cursor is refused by any query but its own, which convex-test doesn't check: one `now` for all.
+    const passes = await w.t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+    const times = passes.map((pass) => pass.args[0].from.now);
+    expect(times).toEqual([expect.any(Number), times[0]]);
+    expect(await files(w.t)).toEqual([fileIds[429]]);
     expect(await day(w.t)).toMatchObject([{ goesAt: 0 }]);
     storage.refuses = false;
     await cleanup(w.t);

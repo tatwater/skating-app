@@ -15,11 +15,15 @@ const ROWS_READ = 4 * MAX_DAY_PICTURES;
 /** Storage wouldn't delete it: due since ever, so no clock can serve it and the next cleanup takes it. */
 const OWED = 0;
 
-/** Every row a camera has, those to be erased and those owed too. */
+/**
+ * A camera's rows, those to be erased and those owed too. Newest first: if the cleanup has been stopped
+ * so long that there are more than one read holds, what's left out is long past its day.
+ */
 export function dayRows(ctx: QueryCtx, cameraId: Id<'lakeCams'>): Promise<Doc<'lakeCamDay'>[]> {
   return ctx.db
     .query('lakeCamDay')
     .withIndex('by_camera_goes', (q) => q.eq('cameraId', cameraId))
+    .order('desc')
     .take(ROWS_READ);
 }
 
@@ -71,8 +75,10 @@ export async function erase(ctx: MutationCtx, row: Doc<'lakeCamDay'>): Promise<b
 
 /** Erase a camera's whole day, in this transaction. Returns whether every file is gone. */
 export async function dropDay(ctx: MutationCtx, cameraId: Id<'lakeCams'>): Promise<boolean> {
-  let all = true;
-  for (const row of await dayRows(ctx, cameraId)) if (!(await erase(ctx, row))) all = false;
+  const rows = await dayRows(ctx, cameraId);
+  // A full read may have left some, all past their day: the cleanup's.
+  let all = rows.length < ROWS_READ;
+  for (const row of rows) if (!(await erase(ctx, row))) all = false;
   return all;
 }
 
@@ -81,7 +87,8 @@ const A_PASS = 200;
 
 /**
  * One pass of the hourly cleanup, over every camera's and any camera's that is gone. Those owed come
- * first, and one that still won't go holds up none of the rest. `null` when it has seen them all.
+ * first, and one that still won't go holds up none of the rest. `null` when it has seen them all. A
+ * cursor is good only for the query it came from, so a later pass is given the first one's `now`.
  */
 export async function eraseGoneBy(
   ctx: MutationCtx,

@@ -1363,6 +1363,8 @@ run is cut off halfway; a picture is never on screen under another's time; an ea
   would have been untrue.
 - **A camera can be deleted while storage won't delete its pictures.** It used to refuse. Now nobody is served one from that moment, its
   rows stay behind to find the files by, and the cleanup keeps trying.
+- **The cleanup's later passes use the first one's time.** A cursor works only for the query it came from, so a pass with a new time
+  would be refused, and nothing past the first 200 would go. `convex-test` doesn't check that; the review found it.
 - **The day is its own query and not part of the lake's list,** so a picture that joins it re-runs nothing for anyone who hasn't that
   camera open.
 - **The slider steps from picture to picture,** not through time, so the keyboard and a screen reader stop only where there's one. The

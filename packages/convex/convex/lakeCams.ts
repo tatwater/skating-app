@@ -18,6 +18,7 @@ import {
   cameraStanding,
   type LatLng,
   LIMITS,
+  limitRefusal,
   shownPlacement,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
@@ -204,7 +205,10 @@ export const openEarlier = mutation({
       1,
       clockWindow('cameraEarlier', now),
     );
-    if (refusal !== null) throw new ConvexError(refusal);
+    if (refusal !== null) {
+      // Worked out from the window's start, its words would always be the whole window's wait.
+      throw new ConvexError(limitRefusal('cameraEarlier', refusal.retryAt, now));
+    }
     const url = await ctx.storage.getUrl(row.fileId);
     return url === null ? null : { url, changedAt: row.changedAt };
   },

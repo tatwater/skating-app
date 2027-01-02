@@ -236,6 +236,11 @@ describe('going back', () => {
     await wait(SETTLE_MS);
     await loaded();
     isBackTo(5);
+    // It was given and counted all the same, so going back to it doesn't ask again.
+    fireEvent.change(slider(), { target: { value: '1' } });
+    await wait(SETTLE_MS);
+    expect(asked.at(-1)?.src).toBe('https://files.example/late');
+    expect(opens()).toHaveBeenCalledTimes(2);
   });
 
   it('asks for a picture’s address once, however often it’s gone back to', async () => {
