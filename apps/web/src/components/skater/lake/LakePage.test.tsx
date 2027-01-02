@@ -123,6 +123,7 @@ function answer(over: Record<string, unknown> = {}) {
     'weatherAlerts:listForBody': [],
     'hazards:listForBody': [HAZARD],
     'bodyFeatures:listForBody': [],
+    'accidents:forBody': null,
     'profiles:publicByIds': { p1: { displayName: 'Pat Lacasse', username: 'placasse' } },
     'bounties:listForBody': [{ _id: 'b1' }, { _id: 'b2' }],
     'profiles:current': { _id: 'me', role: 'member' },
@@ -510,6 +511,71 @@ describe('the Reports tab', () => {
     expect(screen.queryByRole('button', { name: 'About known hazards' })).toBeNull();
     expect(screen.getByText('No reports yet this season — be the first.')).toBeInTheDocument();
     expect(screen.queryByText(/open bount/)).toBeNull();
+  });
+
+  describe('with no hazard up, where someone went through the ice', () => {
+    const none = { 'hazards:listForBody': [] };
+    const ACCIDENT = {
+      reportId: 'r9',
+      at: now - 86_400_000,
+      skateEndTime: now - 86_400_000,
+      timeZone: 'America/New_York',
+    };
+    const list = () => document.querySelector('[data-slot="hazard-list"]') as HTMLElement;
+
+    it.each([
+      [
+        'the lake’s page',
+        {},
+        'No hazards are marked on this lake now, but someone went through the ice. See above.',
+      ],
+      [
+        'a bay’s, which may not be where it was',
+        { sub: 'bay1' },
+        'No hazards are marked in this bay now, but someone went through the ice on this lake. See above.',
+      ],
+    ])('says so on %s, under the notice it points to', (_, search, words) => {
+      answer({ ...none, 'accidents:forBody': ACCIDENT });
+      renderLake(search);
+      expect(list()).toHaveTextContent(words);
+      expect(document.body).not.toHaveTextContent('No known hazards');
+      const notice = document.querySelector('[data-slot="lake-accident"]') as HTMLElement;
+      expect(notice.compareDocumentPosition(list())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it('lists what’s weak there every season as ever', () => {
+      answer({
+        ...none,
+        'accidents:forBody': ACCIDENT,
+        'bodyFeatures:listForBody': [{ _id: 'f1', type: 'spring', name: 'Cold spring' }],
+      });
+      renderLake();
+      expect(list()).not.toHaveTextContent('No hazards are marked');
+      expect(screen.getByRole('button', { name: 'About known hazards' })).toBeInTheDocument();
+    });
+
+    it.each(['accidents:forBody', 'bodyFeatures:listForBody'])(
+      'says nothing of any until %s has answered, and keeps its place',
+      (unread) => {
+        answer({ ...none, [unread]: undefined });
+        renderLake();
+        expect(document.body).not.toHaveTextContent('No known hazards');
+        expect(screen.getAllByRole('region', { busy: true })).toHaveLength(1);
+      },
+    );
+
+    it('waits for none of it with a hazard to show', () => {
+      answer({ 'accidents:forBody': undefined, 'bodyFeatures:listForBody': undefined });
+      renderLake();
+      expect(screen.getByRole('button', { name: 'About known hazards' })).toBeInTheDocument();
+    });
+
+    it('waits for no accident signed out, where nobody is told of one', () => {
+      fakes.isAuthenticated = false;
+      answer({ ...none, 'accidents:forBody': undefined });
+      renderLake();
+      expect(list()).toHaveTextContent('No known hazards. That does not mean the ice is safe');
+    });
   });
 
   it('narrows to the bay, and loads more on demand', () => {

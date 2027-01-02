@@ -164,11 +164,11 @@ describe('the In view list', () => {
 describe('the hazard list copy rule (D237)', () => {
   it('hazard list copy: populated → tooltip only, empty → full sentence', () => {
     fc.assert(
-      fc.property(fc.nat(10_000), (count) => {
-        const copy = hazardListCopy(count);
+      fc.property(fc.nat(10_000), fc.boolean(), (hazards, bay) => {
+        const copy = hazardListCopy({ hazards, features: 0, wentThrough: false }, bay);
         // Exactly one of the two is ever shown: never silent, never said twice.
         expect((copy.tooltip === null) !== (copy.empty === null)).toBe(true);
-        if (count > 0) {
+        if (hazards > 0) {
           expect(copy).toEqual({ tooltip: UNREPORTED_HAZARDS_POSSIBLE, empty: null });
         } else {
           expect(copy).toEqual({ tooltip: null, empty: NO_KNOWN_HAZARDS });
@@ -178,12 +178,29 @@ describe('the hazard list copy rule (D237)', () => {
   });
 
   it('uses the shared strings, word for word', () => {
-    expect(hazardListCopy(1).tooltip).toBe(
+    expect(hazardListCopy({ hazards: 1, features: 0, wentThrough: false }).tooltip).toBe(
       "It's possible there are unreported hazards on this ice.",
     );
-    expect(hazardListCopy(0).empty).toMatch(
+    expect(hazardListCopy({ hazards: 0, features: 0, wentThrough: false }).empty).toMatch(
       /^No known hazards\. That does not mean the ice is safe/,
     );
+  });
+
+  it('never says none is known under the notice that someone went through, and points up to it', () => {
+    const gone = { hazards: 0, features: 0, wentThrough: true };
+    expect(hazardListCopy(gone)).toEqual({
+      tooltip: null,
+      empty: 'No hazards are marked on this lake now, but someone went through the ice. See above.',
+    });
+    expect(hazardListCopy(gone, true).empty).toBe(
+      'No hazards are marked in this bay now, but someone went through the ice on this lake. See above.',
+    );
+    // Something marked is a list, whatever happened.
+    for (const marked of [
+      { ...gone, hazards: 1 },
+      { ...gone, features: 1 },
+    ])
+      expect(hazardListCopy(marked)).toEqual({ tooltip: UNREPORTED_HAZARDS_POSSIBLE, empty: null });
   });
 });
 

@@ -7701,7 +7701,10 @@ read as all-clear. The string lives in `packages/core/src/hazardCopy.ts` beside 
 so web, mobile and the console render the same words — one rule, one home. Mobile's lists adopt
 the tooltip form when they are next touched; the copy module is shared from day one.
 
-**Related:** D3, D240; B03 §1.1.
+**Amended 2027-01-01:** the empty state doesn't say that none is known where someone went through the ice lately (D503). Its words
+there are in D690.
+
+**Related:** D3, D240, D503, D690; B03 §1.1.
 
 ## D238 — The web at launch: signed in only, and what the web never does (B03)
 **Decided** 2026-11-07 (founder). Two calls that bound the skater web rebuild:
@@ -17734,6 +17737,10 @@ report's track with its credit, and its photos by number.
 - **Nor does any of them say none is known where someone went through the ice lately**, as another report tells (D655). The page says
   so right over the small map, and at the head of the card beside or over the full one, so nothing more is said under it. The small
   map's name has that line for somebody who can't see it. What the lake is known for, and hazards only the report has, are still said.
+  **The lake's own page can't be silent**, since its list has *Known hazards* for a title. With none up, under that notice, it says *No
+  hazards are marked on this lake now, but someone went through the ice. See above.* A bay's page says where each was: *in this bay*, and
+  *on this lake*. The report form says it of an accident in the report being written, without *See above*. One rule decides them all
+  (`knownHere`).
 - **Back from the full map**, the report is where it was read to, and a key goes on from the picture.
 - **Not on it:** put-ins, depth and place names. The full map has them.
 

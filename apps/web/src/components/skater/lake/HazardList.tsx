@@ -20,6 +20,7 @@ import { Skeleton } from '@/components/kit/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { useUnits } from '@/lib/units';
 
+import { useAccidentHere } from './AccidentHere';
 import { HazardRow } from './HazardRow';
 import {
   type HazardRowInput,
@@ -49,6 +50,8 @@ export interface KnownFeature {
 export function HazardListView({
   hazards,
   features,
+  wentThrough = false,
+  bay = false,
   place,
   now,
   hrefFor,
@@ -57,6 +60,10 @@ export function HazardListView({
 }: {
   hazards: readonly HazardRowInput[];
   features: readonly KnownFeature[];
+  /** The page says, over this, that someone went through the ice on the lake lately. */
+  wentThrough?: boolean;
+  /** These are one bay's. */
+  bay?: boolean;
   /** The lake's named places and its sides, to say where each hazard is. */
   place?: PlaceNamesNear;
   now: number;
@@ -80,7 +87,10 @@ export function HazardListView({
   const current = rows.filter((r) => !r.older);
   const older = rows.filter((r) => r.older);
   const visible = showOlder ? [...current, ...older] : current;
-  const copy = hazardListCopy(hazards.length + features.length);
+  const copy = hazardListCopy(
+    { hazards: hazards.length, features: features.length, wentThrough },
+    bay,
+  );
 
   return (
     <Section
@@ -206,11 +216,19 @@ export function HazardList({
     () => (landmarks === undefined ? {} : { landmarks, frame }),
     [landmarks, frame],
   );
-  if (hazards === undefined) return <HazardListSkeleton />;
+  const accident = useAccidentHere(waterBodyId);
+  // With none up, not before the rest is known either: it would say that none is, and then take it back.
+  if (
+    hazards === undefined ||
+    (hazards.length === 0 && (features === undefined || accident === undefined))
+  )
+    return <HazardListSkeleton />;
   return (
     <HazardListView
       hazards={hazards as unknown as HazardRowInput[]}
       features={features ?? []}
+      wentThrough={accident != null}
+      bay={subAreaId !== undefined}
       place={place}
       now={Date.now()}
       hrefFor={hrefFor}

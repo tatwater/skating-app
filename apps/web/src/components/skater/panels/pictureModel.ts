@@ -5,6 +5,7 @@ import {
   bboxIntersects,
   clipFootprintToBody,
   type HazardFreshness,
+  knownHere,
   type LatLng,
   type LngLat,
   lineToPath,
@@ -440,9 +441,12 @@ export const noneLine = ({
   if (tellsOfHazards(told)) return NOT_ON_THE_MAP;
   const known = featuresLine(features.types);
   if (known !== null) return known;
-  return told.accidentHere !== null || readings.dots.some(({ thin }) => thin)
-    ? null
-    : NO_KNOWN_HAZARDS_SHORT;
+  const here = knownHere({
+    hazards: shown,
+    features: features.types.length,
+    wentThrough: told.accidentHere !== null,
+  });
+  return here !== 'none' || readings.dots.some(({ thin }) => thin) ? null : NO_KNOWN_HAZARDS_SHORT;
 };
 
 /**
