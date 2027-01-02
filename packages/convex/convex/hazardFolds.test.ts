@@ -7,6 +7,7 @@ import {
   middleOfDrawing,
   NOTIFICATION_PREF_DEFAULTS,
   onCrossable,
+  tellHazardsApart,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
@@ -46,6 +47,25 @@ const spot = (east: number, north = 0, radiusMeters = 40) => ({
   geometryKind: 'point_radius' as const,
   geometry: { type: 'Point' as const, coordinates: pos(east, north) },
   radiusMeters,
+});
+
+/** A stretch of the east shore, `out` meters deep. */
+const shore = (from: number, to: number, out: number) => ({
+  type: 'thin_ice' as const,
+  geometryKind: 'polygon' as const,
+  geometry: {
+    type: 'Polygon' as const,
+    coordinates: [
+      [
+        pos(5000 - out, from),
+        pos(5000 + out, from),
+        pos(5000 + out, to),
+        pos(5000 - out, to),
+        pos(5000 - out, from),
+      ],
+    ],
+  },
+  bufferMeters: 0,
 });
 
 const pond = (maxEast: number): Polygon => ({
@@ -101,7 +121,7 @@ async function world() {
   const sam = await person('sam');
   const row = async (id: Id<'hazards'>) => (await t.run((ctx) => ctx.db.get(id))) as Doc<'hazards'>;
   const draw = (
-    drawing: ReturnType<typeof line> | ReturnType<typeof spot>,
+    drawing: ReturnType<typeof line> | ReturnType<typeof spot> | ReturnType<typeof shore>,
     more: Partial<{ crossesHazardId: Id<'hazards'>; type: 'ridge_crossing' }> = {},
   ) => {
     vi.setSystemTime(Date.now() + 60_000);
@@ -160,6 +180,48 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
 });
 afterEach(() => vi.useRealTimers());
+
+describe('how big a hazard is said to be', () => {
+  test('with a deeper one folded in, every list says an area as wide as both, until it’s taken out', async () => {
+    const w = await world();
+    const kept = await w.draw(shore(0, 268, 40));
+    const inside = await w.draw(shore(50, 200, 25));
+    const deeper = await w.draw(shore(0, 268, 60));
+    const longer = await w.draw(shore(200, 500, 40));
+    /** In the lake's list and on its page, by what was drawn, and in a report's, by what the server made of it. */
+    const said = async () => {
+      const row = (await w.listed()).find((h) => h._id === kept);
+      const page = await w.sam.as.query(api.hazards.get, { hazardId: kept });
+      const own = await w.sam.as.query(api.hazards.listOwn, { hazardIds: [kept] });
+      const words = [row, page].map((h) => {
+        if (!h) throw new Error('it is on the map');
+        const { type, clippedFootprint } = h;
+        return tellHazardsApart([{ id: 'a', type, shape: drawnShapeOf(h), clippedFootprint }]);
+      });
+      const all = [...words, tellHazardsApart(own.hazards.map((h) => ({ ...h, id: 'a' })))].map(
+        (told) => told.get('a')?.drawn,
+      );
+      expect(new Set(all).size).toBe(1);
+      return all[0];
+    };
+    const alone = 'A stretch of shore about 875 ft long, reaching about 130 ft out';
+    expect(await said()).toBe(alone);
+    await w.fold(kept, inside);
+    expect(await said()).toBe(alone);
+    // 268 m along and 60 out from the shore, corner to corner.
+    await w.fold(kept, deeper);
+    expect(await said()).toBe('An area about 900 ft across');
+    await w.fold(kept, longer);
+    expect(await said()).toBe('An area about 1,650 ft across');
+    // In the order nobody would take them out in.
+    await w.unfold(deeper);
+    expect(await said()).toBe('An area about 1,650 ft across');
+    await w.unfold(longer);
+    expect(await said()).toBe(alone);
+    await w.unfold(inside);
+    expect(await said()).toBe(alone);
+  });
+});
 
 describe('a hazard with others folded in, folded in itself', () => {
   test('a report seen earlier that arrives late keeps every drawing under it on the map', async () => {

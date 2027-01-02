@@ -13,6 +13,7 @@
  */
 
 import type { MultiPolygon, Polygon } from 'geojson';
+import { insideRings, toSegment, type XY } from './flatShape';
 import type { LatLng } from './geometry';
 import { HAZARD_BUFFER_STEPS_M } from './hazardDraft';
 import { boundaryRings, deriveShoreBand, pathLengthMeters } from './shoreBand';
@@ -27,8 +28,6 @@ export interface ShoreStretch {
   /** How much shore it follows. */
   arcLengthMeters: number;
 }
-
-type XY = readonly [x: number, y: number];
 
 /** How far a corner may be from the depth it should be at: a shoreline is simplified by a sixteenth of it. */
 const OFF_SHARE = 0.15;
@@ -56,22 +55,7 @@ const SQUARE_CORNER = 0.85;
 
 const crossOf = (ax: number, ay: number, bx: number, by: number) => ax * by - ay * bx;
 
-function inside([x, y]: XY, ring: readonly XY[]): boolean {
-  let within = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i] as XY;
-    const [xj, yj] = ring[j] as XY;
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) within = !within;
-  }
-  return within;
-}
-
-function toSegment([x, y]: XY, [ax, ay]: XY, [bx, by]: XY): number {
-  const [dx, dy] = [bx - ax, by - ay];
-  const length2 = dx * dx + dy * dy;
-  const t = length2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / length2)) : 0;
-  return Math.hypot(ax + t * dx - x, ay + t * dy - y);
-}
+const inside = (p: XY, ring: readonly XY[]): boolean => insideRings(p, [ring]);
 
 /** How far a point is from a path, or from a ring when it closes. */
 function toPath(p: XY, path: readonly XY[]): number {

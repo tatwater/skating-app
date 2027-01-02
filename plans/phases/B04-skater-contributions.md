@@ -635,6 +635,11 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-31 · left by** the same build — **a bent stretch of shore** can't always be read back from its outline (1 in 4 of
   those 60 m deep), and one that can't still says "An area about 900 ft across" (D616). Storing the shore's two ends when
   one is drawn would settle it, for new ones. *Not yet planned.*
+- **2027-01-02 · left by** the build of D616's folded hazards — **where a hazard with others folded into it is said to be**
+  is how far its first drawing is from the landmark, and not how far the whole of it is, so one that reaches a bridge can
+  be "about 900 ft north of" it. How big it is goes by all of it now. *Not yet planned.*
+- **2027-01-02 · left by** the same build — **a hazard promoted to a known feature** takes only its own first drawing,
+  and the console's card says that one's size ("Point, 8 m radius"), whatever staff folded into it. *Not yet planned.*
 - **2026-12-31 · left by** the build of B03 §8.32 — **the phone app's report** says how far off a hazard was in meters
   whatever the skater picked ("18 m off"), doesn't offer the rest of a lake's hazards or say its list's order (D618), and
   hasn't been read for what can push those rows as something comes in (D617). Core has the list and its words

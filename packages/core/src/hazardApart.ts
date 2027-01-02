@@ -1,6 +1,6 @@
 import type { MultiPolygon, Polygon } from 'geojson';
 import { nearestOn } from './crossings';
-import { type DrawnShore, drawnExtent, drawnShore } from './drawnSize';
+import { type DrawnShore, drawnExtent, type SaidSize, saidSize } from './drawnSize';
 import { type BBox, bearingDegrees, haversineMeters, type LatLng } from './geometry';
 import { hazardTypeLabel } from './hazardCopy';
 import type { HazardShape } from './hazardGeometry';
@@ -341,6 +341,28 @@ const onLake = (stored: unknown): Polygon | MultiPolygon | undefined => {
   return outline?.type === 'Polygon' || outline?.type === 'MultiPolygon' ? outline : undefined;
 };
 
+/** How big it's said to be: as the server has worked it out, or from its drawing and its outline here. */
+function sizeOf(hazard: HazardToTell): Partial<SaidSize> {
+  const { shape, geometryKind, extentMeters, shore } = hazard;
+  if (shape === undefined)
+    return {
+      ...(geometryKind !== undefined ? { geometryKind } : {}),
+      ...(extentMeters !== undefined ? { extentMeters } : {}),
+      ...(shore !== undefined ? { shore } : {}),
+    };
+  return hazardSize(hazard.type, shape, hazard.clippedFootprint);
+}
+
+/** {@link saidSize} of a hazard as it's stored. A crossing is never said to be a size, so it stays what was drawn. */
+export function hazardSize(type: HazardType, shape: HazardShape, stored: unknown): SaidSize {
+  if (!isPassageMarker(type)) return saidSize(shape, onLake(stored));
+  const extentMeters = drawnExtent(shape);
+  return {
+    geometryKind: shape.geometryKind,
+    ...(extentMeters !== undefined ? { extentMeters } : {}),
+  };
+}
+
 /** Each of these, by its id, in words that are its own among them. */
 export function tellHazardsApart(
   hazards: readonly HazardToTell[],
@@ -349,17 +371,12 @@ export function tellHazardsApart(
 ): Map<string, HazardTold> {
   const rows = hazards.map((hazard) => {
     const coord = hazard.coord ?? (hazard.bbox && bboxMiddle(hazard.bbox));
-    const extentMeters = hazard.extentMeters ?? (hazard.shape && drawnExtent(hazard.shape));
-    return {
-      hazard,
-      coord,
-      extentMeters,
-      base: placeOf(hazard, coord, extentMeters, place, units),
-    };
+    const size = sizeOf(hazard);
+    return { hazard, coord, size, base: placeOf(hazard, coord, size.extentMeters, place, units) };
   });
   const told = new Map<string, HazardTold>();
   for (const row of rows) {
-    const { hazard, coord, extentMeters, base } = row;
+    const { hazard, coord, size, base } = row;
     const alike = rows.filter(
       (r): r is typeof row & { coord: LatLng } =>
         r.coord !== undefined && r.hazard.type === hazard.type && r.base === base,
@@ -372,13 +389,9 @@ export function tellHazardsApart(
       base === undefined && which !== undefined
         ? which.replace(/^the/, 'The')
         : [base, which].filter((part) => part !== undefined).join(', ') || undefined;
-    const geometryKind = hazard.geometryKind ?? hazard.shape?.geometryKind;
+    const { geometryKind } = size;
     // A crossing's size would read as how wide the way over is, which nobody measured.
-    const extent = isPassageMarker(hazard.type) ? undefined : extentMeters;
-    const shore = isPassageMarker(hazard.type)
-      ? undefined
-      : (hazard.shore ??
-        (hazard.shape && drawnShore(hazard.shape, onLake(hazard.clippedFootprint))));
+    const [extent, shore] = isPassageMarker(hazard.type) ? [] : [size.extentMeters, size.shore];
     const label = hazardTypeLabel(hazard.type);
     told.set(hazard.id, {
       label,
