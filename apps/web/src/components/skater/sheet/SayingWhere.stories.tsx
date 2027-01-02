@@ -215,6 +215,43 @@ function Thickness({ body, said }: { body: SheetBody; said: readonly SheetAction
   );
 }
 
+/** How they saw it, by itself over the thickness that goes by it. */
+function FromAndThickness() {
+  const [sheet, dispatch] = useReducer(sheetReducer, emptySheet(NOW, 'mascoma'));
+  const report: SheetReport = {
+    id: 'r1',
+    idempotencyKey: 'k1',
+    sheet,
+    photos: [],
+    keptPhotoIds: [],
+    bundleCandidateIds: [],
+    unbundledHazardIds: [],
+  };
+  const saw = (value: ObservedFrom, words: string) => (
+    <button
+      type="button"
+      onClick={() => dispatch({ type: 'select', field: 'observedFrom', key: value, value })}
+    >
+      {words}
+    </button>
+  );
+  return (
+    <>
+      <ThicknessPanel
+        report={report}
+        body={ORDINARY}
+        dispatch={dispatch}
+        setReport={() => {}}
+        gaps={new Set()}
+        editing={false}
+        timeZone="America/New_York"
+      />
+      {saw('shore', 'From shore')}
+      {saw('on_ice', 'On the ice')}
+    </>
+  );
+}
+
 const offline = new ConvexReactClient('https://example.invalid', {
   skipConvexDeploymentUrlCheck: true,
 });
@@ -520,7 +557,7 @@ export const ASecondPlaceOnAPhone = phone({ said: NORTH }, second(390, 844));
 export const ASecondPlaceOnASmallPhone = phone({ said: NORTH }, second(320, 568));
 
 /** The question part way down the sheet, in the box that scrolls there, with its rows held as the sheet holds them. */
-function InTheSheet({ beside, said }: { beside: boolean; said: readonly SheetAction[] }) {
+function InTheSheet({ beside, scene }: { beside: boolean; scene: Scene }) {
   const sections = useRef<HTMLDivElement>(null);
   useHoldStill(sections);
   const rows = (from: number) =>
@@ -544,7 +581,7 @@ function InTheSheet({ beside, said }: { beside: boolean; said: readonly SheetAct
         <div data-slot="sheet-questions" className={SHEET_QUESTIONS}>
           <div ref={sections} className="flex shrink-0 flex-col">
             {rows(1)}
-            <Ask said={said} />
+            <Ask {...scene} />
             {rows(15)}
           </div>
         </div>
@@ -552,12 +589,16 @@ function InTheSheet({ beside, said }: { beside: boolean; said: readonly SheetAct
     </div>
   );
 }
-const inTheSheet = (beside: boolean, play: Story['play']): Story => ({
+const inTheSheet = (
+  beside: boolean,
+  play: Story['play'],
+  scene: Scene = { said: [...NORTH, ...TWO.slice(1)] },
+): Story => ({
   tags: ['!dev'],
   render: () => (
     <ConvexProviderWithAuth client={offline} useAuth={signedOut}>
       <ConsoleModeProvider instrument={beside}>
-        <InTheSheet beside={beside} said={[...NORTH, ...TWO.slice(1)]} />
+        <InTheSheet beside={beside} scene={scene} />
       </ConsoleModeProvider>
     </ConvexProviderWithAuth>
   ),
@@ -619,6 +660,167 @@ const clearOfTheHead =
 export const ClearOfItsHead = inTheSheet(true, clearOfTheHead(1440, 900));
 export const ClearOfItsHeadOnAPhone = inTheSheet(false, clearOfTheHead(390, 844));
 export const ClearOfItsHeadOnASmallPhone = inTheSheet(false, clearOfTheHead(320, 568));
+
+/** What scrolls the sheet. */
+const columnOf = (root: HTMLElement) =>
+  [...root.querySelectorAll<HTMLElement>('[data-slot^="sheet-"]')].find(
+    (at) => getComputedStyle(at).overflowY === 'auto' && at.scrollHeight > at.clientHeight,
+  ) as HTMLElement;
+/** Is the start of it on the screen, clear of what's over the column and of an open question's head? */
+const startShows = (root: HTMLElement, at: Element | null) => {
+  if (at === null) return false;
+  const view = columnOf(root).getBoundingClientRect();
+  const head = root.querySelector('[data-slot="question-head"]');
+  const over = head !== null && !head.parentElement?.contains(at) ? null : head;
+  const from = over === null ? view.top : Math.max(view.top, over.getBoundingClientRect().bottom);
+  const { top } = at.getBoundingClientRect();
+  return top >= from - 0.5 && top + 20 <= view.bottom;
+};
+
+/** *Done*, from down past the end of the question: what it was about is there to see after. */
+const doneFromTheEnd =
+  (width: number, height: number): Story['play'] =>
+  async ({ canvasElement }) => {
+    await phoneScreen(width, height);
+    const q = within(canvasElement);
+    await userEvent.click(q.getByRole('button', { name: 'Choose on the lake' }));
+    await press(canvasElement, 'East side', () => answer(canvasElement).startsWith('East side'));
+    const head = canvasElement.querySelector('[data-slot="question-head"]') as HTMLElement;
+    const question = head.parentElement as HTMLElement;
+    await waitFor(async () => {
+      columnOf(canvasElement).scrollTop +=
+        question.getBoundingClientRect().bottom - head.getBoundingClientRect().height - 70;
+      await expect(Math.abs(overTheHead(canvasElement))).toBeLessThan(1.5);
+    });
+    const { left, top } = within(head)
+      .getByRole('button', { name: 'Done' })
+      .getBoundingClientRect();
+    const tap = () => {
+      const at = { bubbles: true, clientX: left + 8, clientY: top + 8 };
+      const under = document.elementFromPoint(at.clientX, at.clientY);
+      under?.dispatchEvent(new PointerEvent('pointerdown', at));
+      under?.dispatchEvent(new PointerEvent('pointerup', at));
+      under?.dispatchEvent(new MouseEvent('click', { ...at, cancelable: true, detail: 1 }));
+    };
+    // Once whatever came into view has settled, as a press before that is nobody's.
+    await new Promise((done) => setTimeout(done, 600));
+    tap();
+    await waitFor(() => expect(question).not.toBeInTheDocument());
+    // Pressed twice, the second is nobody's: the section it was in is there now, and would fold.
+    await new Promise((done) => setTimeout(done, 100));
+    tap();
+    await new Promise((done) => setTimeout(done, 700));
+    await expect(
+      startShows(canvasElement, canvasElement.querySelector('[data-slot="reading"]')),
+    ).toBe(true);
+    await expect(q.getByRole('button', { name: /^Thickness/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  };
+export const DoneFromTheEnd = inTheSheet(true, doneFromTheEnd(1440, 700), {
+  field: 'thickness',
+  said: DRILLED,
+});
+export const DoneFromTheEndOnAPhone = inTheSheet(false, doneFromTheEnd(390, 700), {
+  field: 'thickness',
+  said: DRILLED,
+});
+
+/** *Skip*, too, where its section is longer than the column: what was over the question and under it. */
+export const SkipFromTheEndOnAPhone = inTheSheet(
+  false,
+  async ({ canvasElement }) => {
+    await phoneScreen(390, 700);
+    const head = canvasElement.querySelector('[data-slot="question-head"]') as HTMLElement;
+    const question = head.parentElement as HTMLElement;
+    await waitFor(async () => {
+      columnOf(canvasElement).scrollTop += question.getBoundingClientRect().bottom - 200;
+      await expect(Math.abs(overTheHead(canvasElement))).toBeLessThan(1.5);
+    });
+    await press(canvasElement, 'Skip', () => !question.isConnected);
+    await new Promise((done) => setTimeout(done, 700));
+    for (const nth of [14, 15])
+      await expect(
+        startShows(
+          canvasElement,
+          within(canvasElement).getByRole('button', { name: `Another of its questions, ${nth}` }),
+        ),
+      ).toBe(true);
+  },
+  { said: NORTH },
+);
+
+/** The place a press took is said at the start of the question, which they may have gone down past. */
+export const WhatItMovedFromShows = inTheSheet(false, async ({ canvasElement }) => {
+  await phoneScreen(390, 560);
+  const q = within(canvasElement);
+  const head = canvasElement.querySelector('[data-slot="question-head"]') as HTMLElement;
+  const south = q.getByRole('button', { name: 'South end' });
+  await waitFor(async () => {
+    columnOf(canvasElement).scrollTop += south.getBoundingClientRect().top - 300;
+    await expect(Math.abs(overTheHead(canvasElement))).toBeLessThan(1.5);
+  });
+  await expect(startShows(canvasElement, q.getByRole('tablist'))).toBe(false);
+  south.click();
+  await q.findByText(/^Moved from the north end/);
+  const line = canvasElement.querySelector('[data-slot="where-took"]');
+  await waitFor(() => expect(startShows(canvasElement, line)).toBe(true));
+  await expect(headShows(canvasElement)).toBe(true);
+  await expect(within(line as HTMLElement).getByRole('button')).toHaveTextContent('Keep both');
+  await expect(head).toBeInTheDocument();
+});
+
+/** What the button at the end of the section opens comes up over it: its start is what shows. */
+const newCard =
+  (name: string, beside: boolean): Story['play'] =>
+  async ({ canvasElement }) => {
+    await phoneScreen(...((beside ? [1440, 700] : [390, 560]) as [number, number]));
+    const q = within(canvasElement);
+    const add = q.getByRole('button', { name });
+    await waitFor(async () => {
+      columnOf(canvasElement).scrollTop += add.getBoundingClientRect().top - 200;
+      await expect(Math.abs(add.getBoundingClientRect().top - 200)).toBeLessThan(2);
+    });
+    await userEvent.click(add);
+    const card = canvasElement.querySelector('[data-slot="reading-new"]');
+    await waitFor(() => expect(startShows(canvasElement, card)).toBe(true));
+    await expect(within(card as HTMLElement).getByRole('button', { name: 'Remove' })).toBeVisible();
+    await expect(startShows(canvasElement, q.getByRole('button', { name: 'A number' }))).toBe(true);
+  };
+/** Kept back while they weren't out there and shown again, it isn't new, and the column stays where they are. */
+export const ACardThatIsBackStaysPut = inTheSheet(
+  false,
+  async ({ canvasElement }) => {
+    await phoneScreen(390, 560);
+    const q = within(canvasElement);
+    await userEvent.click(q.getByRole('button', { name: addSpotWords('on_ice') as string }));
+    await press(canvasElement, 'Held me', () =>
+      q.getByRole('button', { name: 'Held me' }).matches('[aria-pressed="true"]'),
+    );
+    for (const name of ['From shore', 'On the ice']) {
+      await userEvent.click(q.getByRole('button', { name }));
+      columnOf(canvasElement).scrollTop = 0;
+      await new Promise((done) => setTimeout(done, 800));
+      await expect(columnOf(canvasElement).scrollTop).toBe(0);
+    }
+    await expect(q.getByRole('button', { name: 'Held me' })).toBeInTheDocument();
+  },
+  { said: [], panel: <FromAndThickness /> },
+);
+
+const SPOT = addSpotWords('on_ice') as string;
+const OUT_THERE: Scene = {
+  field: 'thickness',
+  said: [{ type: 'select', field: 'observedFrom', key: 'on_ice', value: 'on_ice' }],
+};
+export const ANewSpotShowsItsStart = inTheSheet(true, newCard(SPOT, true), OUT_THERE);
+export const ANewSpotShowsItsStartOnAPhone = inTheSheet(false, newCard(SPOT, false), OUT_THERE);
+export const ANewMeasurementShowsItsStartOnAPhone = inTheSheet(
+  false,
+  newCard('+ A measurement', false),
+  OUT_THERE,
+);
 
 /** What has just been opened in the thickness question, on a phone. */
 const begun = (from: ObservedFrom): SheetAction[] => [

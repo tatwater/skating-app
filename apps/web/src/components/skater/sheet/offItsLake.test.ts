@@ -53,10 +53,10 @@ describe('a Report off its lake (`withoutLake`)', () => {
       { type: 'setScalar', key: 'skateStartTime', value: NOW - 3 * HOUR },
       { type: 'setScalar', key: 'conditions', value: conditions },
       { type: 'setScalar', key: 'notes', value: 'Cold and quiet' },
-      { type: 'setScalar', key: 'thicknessScope', value: 'everywhere_tested' },
       { type: 'select', field: 'quality', key: 'good', value: 'good' },
       { type: 'select', field: 'iceTypes', key: 'black_ice', value: { type: 'black_ice' } },
       reading('r1'),
+      { type: 'setScalar', key: 'thicknessScope', value: 'everywhere_tested' },
     );
     const { waterBodyId: _id, ...said } = r.sheet;
     expect(withoutLake(r, 'new').sheet).toEqual(said);
@@ -101,7 +101,7 @@ describe('a Report off its lake (`withoutLake`)', () => {
       key: 'thicknessScope',
       value: 'everywhere_tested',
     };
-    const off = withoutLake(report(scope, reading('r1', 'N')), 'new').sheet;
+    const off = withoutLake(report(reading('r1', 'N'), scope), 'new').sheet;
     expect(off.scalars.thicknessScope).toBeUndefined();
     expect(off.touchedScalars).toEqual({});
     expect(off.fields.thickness.chips.map((c) => c.value)).toEqual([
