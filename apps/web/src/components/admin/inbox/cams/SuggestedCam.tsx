@@ -58,15 +58,22 @@ export function SuggestedCam({
   // What this person moved or is editing is this item's. Somebody else sending the same link makes theirs
   // the newest ask, and the read starts over: what was held is shown until it's in, or the form would go.
   const { itemId } = item;
-  const [moved, setMoved] = useState<{ of: string; to: Placement } | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [moved, setMoved] = useState<{ of: string; to: Placement; opensOn: string } | null>(null);
+  // The form has no map, so it sends the place that was on it: a newer ask's pin waits to be seen.
+  const [editing, setEditing] = useState<{ of: string; shown: Placement } | null>(null);
+  const [putBack, setPutBack] = useState(0);
   const last = useRef<{ of: string; held: Suggestion | null } | null>(null);
   const latest = loaded(suggestion);
   if (latest !== undefined) last.current = { of: itemId, held: latest };
   const [adding, setAdding] = useState(false);
   const held = last.current?.of === itemId ? last.current.held : null;
   const waiting = suggestion === undefined && last.current?.of !== itemId;
-  const shown = held === null ? null : moved?.of === itemId ? moved.to : placementAsked(held);
+  const mine = moved?.of === itemId ? moved : null;
+  const open = locked === null && item.can.approve === null;
+  const edited = open && editing?.of === itemId ? editing : null;
+  const shown = held === null ? null : (edited?.shown ?? mine?.to ?? placementAsked(held));
+  // The map opens again on another person's pin, or on one put back, and never on what's moved here.
+  const opensOn = mine?.opensOn ?? `${held?.placed?.requestId ?? ''} ${putBack}`;
   const draft = held === null ? null : suggestedDraft(held, item.body?.name ?? 'Lake', now);
 
   const sending = useRef<Omit<Parameters<typeof approveSuggestion>[0], 'requestId'> | null>(null);
@@ -94,14 +101,13 @@ export function SuggestedCam({
   };
   const onWrite = async (w: RequestWrite): Promise<boolean> => {
     if (w.kind !== 'approve') return write(w);
-    if (draft === null) return false;
+    if (draft === null || shown === null) return false;
     if (unsettled(draft) === null) return add(draft);
-    setEditing(itemId);
+    setEditing({ of: itemId, shown });
     return false;
   };
 
-  const open = locked === null && item.can.approve === null;
-  const form = open && editing === itemId && draft !== null;
+  const form = edited !== null && draft !== null;
   return (
     <InspectorFrame
       locked={locked}
@@ -145,15 +151,15 @@ export function SuggestedCam({
             onSave={async (chosen) => {
               setAdding(true);
               // Added, so an undo comes back to the request and not to this.
-              if (await add(chosen)) setEditing((was) => (was === itemId ? null : was));
+              if (await add(chosen)) setEditing((was) => (was?.of === itemId ? null : was));
               setAdding(false);
             }}
           />
         </div>
       ) : (
         <SuggestedCamView
-          // Another person's pin is another place to open the map on.
-          key={`${itemId} ${held.placed?.requestId ?? ''}`}
+          key={itemId}
+          opensOn={opensOn}
           item={item}
           suggestion={held}
           lake={shore}
@@ -164,9 +170,15 @@ export function SuggestedCam({
             <CamPlaceMap {...props} mode={resolvedTheme === 'light' ? 'light' : 'dark'} />
           )}
           {...(open && {
-            onPlace: (to: Placement) => setMoved({ of: itemId, to }),
-            onEdit: () => setEditing(itemId),
-            ...(!samePlacement(shown, placementAsked(held)) && { onPutBack: () => setMoved(null) }),
+            onPlace: (to: Placement) => setMoved({ of: itemId, to, opensOn }),
+            onEdit: () => setEditing({ of: itemId, shown }),
+            ...(held.placed !== null &&
+              !samePlacement(shown, placementAsked(held)) && {
+                onPutBack: () => {
+                  setMoved(null);
+                  setPutBack((n) => n + 1);
+                },
+              }),
           })}
           {...(open &&
             held.youTubeLink === 'video' && {

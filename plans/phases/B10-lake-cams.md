@@ -371,8 +371,8 @@ changes.
 | `flag` | `cameraId`, `reason`: a `CAMERA_FLAG_REASONS` but `my_camera`, `note?` | `contentFlags`, new target type `lakeCam` |
 | `itsMyCamera` | `cameraId`, `message` (may be empty), `wants: 'link_only' \| 'nothing'`, `replyTo?` | `supportTickets`, with a new optional `lakeCamId` and `replyToEmail` |
 | `suggest` | `waterBodyId`, `address`, `name?`, `point?`, `bearingDeg?`, `widthDeg?`, `note?` | `waterBodyRequests`, new kind `suggest_camera`, with an optional `camera` object |
-| `checkLink` (an action) | `waterBodyId`, `address` | Nothing. What the form says of a link before it's sent |
-| `suggestion` (staff) | `requestId` | Nothing. A `SuggestionView`: the link, where the skater put it, what YouTube said, what we have `onFile`. Where the newest ask has no pin, another open ask's for the same camera, by its `requestId` |
+| `checkLink` (an action) | `waterBodyId`, `address` | Nothing. What the form says of a link before it's sent. YouTube isn't asked once 3,000 of the day's units are spent, and the form says what it does when YouTube doesn't answer |
+| `suggestion` (staff) | `requestId` | Nothing. A `SuggestionView`: the link, where the skater put it, what YouTube said, what we have `onFile`. Where the newest ask has no pin, another's for the same camera, open or answered with it, by its `requestId` |
 | `lookAgain` (staff, an action) | `requestId` | YouTube's answer about the link, fetched again |
 | `approveSuggestion` | `requestId`, what `add` takes | `{ cameraId }` and what every Inbox decision answers. Placed by the staff member, `person` |
 

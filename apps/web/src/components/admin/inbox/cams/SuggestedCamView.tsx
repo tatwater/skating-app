@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 
 import { Button } from '@/components/kit/button';
 import { DisplayWord } from '@/components/kit/display-word';
@@ -39,10 +39,12 @@ export interface SuggestedCamViewProps {
   now: number;
   draft: CamDraft;
   shown: Placement;
+  /** The map opens afresh, on what's shown, when this changes. */
+  opensOn?: string | undefined;
   /** Absent: somebody has answered, or this person may not. */
   onPlace?: ((next: Placement) => void) | undefined;
   onEdit?: (() => void) | undefined;
-  /** Back to where the skater had it. Absent while it's there. */
+  /** Back to where the skater had it. Absent while it's there, and where no skater said. */
   onPutBack?: (() => void) | undefined;
   /** Ask YouTube again. Absent where there's no video to ask about. */
   onLookAgain?: (() => Promise<void>) | undefined;
@@ -55,6 +57,27 @@ const NO_PLACE: Placement = { point: null, bearingDeg: null, widthDeg: null };
 
 const KICK = 'text-kick leading-snug font-semibold tracking-kick uppercase text-fg3';
 
+/** The map, framed on what it's given first. */
+function Opened({
+  shown,
+  lake,
+  onChange,
+  renderMap,
+}: Pick<SuggestedCamViewProps, 'shown' | 'lake' | 'renderMap'> & {
+  onChange: SuggestedCamViewProps['onPlace'];
+}) {
+  const [frame] = useState(() => placeFrame(shown, lake));
+  return frame === null
+    ? null
+    : renderMap({
+        frame,
+        lake,
+        shown,
+        ...(onChange !== undefined && { onChange }),
+        className: 'h-[20rem]',
+      });
+}
+
 export function SuggestedCamView({
   item,
   suggestion,
@@ -62,6 +85,7 @@ export function SuggestedCamView({
   now,
   draft,
   shown,
+  opensOn,
   onPlace,
   onEdit,
   onPutBack,
@@ -71,7 +95,8 @@ export function SuggestedCamView({
 }: SuggestedCamViewProps) {
   const lakeName = item.body?.name ?? 'this lake';
   const size = item.body?.areaSqM == null ? null : acres(item.body.areaSqM);
-  const [frame] = useState(() => placeFrame(shown, lake));
+  // Each of the spot's two buttons goes as it's pressed: the focus stays by them.
+  const spot = useRef<HTMLDivElement>(null);
   const [looking, setLooking] = useState(false);
   const videoId = playable(suggestion, now);
   const tells = tellsWords(item);
@@ -88,14 +113,7 @@ export function SuggestedCamView({
           videoId !== null && '@[44rem]:grid-cols-2',
         )}
       >
-        {frame !== null &&
-          renderMap({
-            frame,
-            lake,
-            shown,
-            ...(onPlace !== undefined && { onChange: onPlace }),
-            className: 'h-[20rem]',
-          })}
+        <Opened key={opensOn} shown={shown} lake={lake} onChange={onPlace} renderMap={renderMap} />
         {videoId !== null && (
           <div className="flex aspect-video w-full items-center overflow-hidden bg-lift-05 @[44rem]:aspect-auto">
             <div className="aspect-video w-full">{player(videoId)}</div>
@@ -111,7 +129,7 @@ export function SuggestedCamView({
           ))}
         </Note>
       )}
-      <div className="flex min-w-0 flex-col gap-(--space-3)">
+      <div ref={spot} tabIndex={-1} className="flex min-w-0 flex-col gap-(--space-3) outline-none">
         <div className="flex min-w-0 flex-col gap-(--space-1)">
           <span className={KICK}>Does it show the lake, and nobody’s yard?</span>
           <h2 className="m-0 min-w-0">
@@ -149,13 +167,25 @@ export function SuggestedCamView({
             {shown.point !== null && (
               <>
                 <Turning shown={shown} onChange={onPlace} disabled={false} />
-                <Button size="sm" onClick={() => onPlace(NO_PLACE)}>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    spot.current?.focus({ preventScroll: true });
+                    onPlace(NO_PLACE);
+                  }}
+                >
                   Leave out the spot
                 </Button>
               </>
             )}
             {onPutBack !== undefined && (
-              <Button size="sm" onClick={onPutBack}>
+              <Button
+                size="sm"
+                onClick={() => {
+                  spot.current?.focus({ preventScroll: true });
+                  onPutBack();
+                }}
+              >
                 Put it back
               </Button>
             )}

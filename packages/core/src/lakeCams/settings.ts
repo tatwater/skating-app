@@ -42,6 +42,11 @@ export const TINY_PICTURE_BYTES = 5_000;
 /** YouTube's rule is 30 days. Two are kept in hand, so a missed sweep doesn't break it. */
 export const YOUTUBE_KEEP_MS = 28 * DAY;
 /**
+ * Once this many of the day's YouTube units (UTC, everybody's) are spent, a link a skater pastes isn't
+ * asked about. The checker needs the rest, and YouTube gives us 10,000 a day.
+ */
+export const YOUTUBE_UNITS_BEFORE_LINKS_STOP = 3_000;
+/**
  * The most `search.list` calls in any 24 hours, all channels together: the schedule's, and with a staff
  * member's press. YouTube allows 100 a day, and counting back 24 hours keeps any day of theirs to it.
  */

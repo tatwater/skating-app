@@ -29,6 +29,7 @@ import { LakeAction } from '../actions/LakeAction';
 import { CamAsk } from '../cams/CamAsk';
 import { CamsMap } from '../cams/CamsMap';
 import { CamsPane } from '../cams/CamsPane';
+import type { CamsAsk } from '../cams/CamViewer';
 import { CAMS_CLOSED, camsEdit, camsHref } from '../cams/camsNav';
 import { SuggestCam } from '../cams/suggest/SuggestCam';
 import { useOpenCams } from '../cams/useOpenCams';
@@ -97,10 +98,21 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
   );
   const camsOn = act === 'cams';
   const [camLarge, setCamLarge] = useState(false);
-  const suggesting = camsOn && search.ask === 'suggest';
+  // Nobody can send one to a lake that's off the map, so its address is only the cameras'.
+  const suggesting =
+    camsOn && search.ask === 'suggest' && !leaving && !(body !== null && offTheMap(body));
   const cams = useOpenCams(body?._id ?? null, camsOn, search, suggesting);
   // Asked of the camera that's open, so it goes when that one does. Sending in another needs none.
-  const ask = suggesting || (camsOn && cams.cam !== undefined) ? search.ask : undefined;
+  const ask: CamsAsk | undefined = suggesting
+    ? 'suggest'
+    : camsOn && cams.cam !== undefined && search.ask !== 'suggest'
+      ? search.ask
+      : undefined;
+  // A camera opened from the form isn't a form closed: the focus goes into it, until something's asked again.
+  const opened = useRef(false);
+  const asking = useRef(false);
+  if (ask !== undefined && !asking.current) opened.current = false;
+  asking.current = ask !== undefined;
   // A form takes the full screen's place, and closing it gives back the card.
   if (camLarge && (cams.cam === undefined || ask !== undefined)) setCamLarge(false);
   // Its button is a new one where a phone's sheet came back after the form: it's told it was the one.
@@ -109,6 +121,7 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
   const onOpenCams = (ids?: readonly string[]) => {
     // Its own mark, pressed again, isn't another page to go back through.
     if (!suggesting && ids?.length === 1 && ids[0] === cams.cam?._id) return;
+    opened.current = suggesting;
     nav.push(nav.with(camsEdit(ids)));
   };
   useMapSpec(
@@ -178,7 +191,7 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
       nav={nav}
       large={camLarge}
       onLarge={setCamLarge}
-      asked={lastAsked.current}
+      asked={opened.current ? undefined : lastAsked.current}
       onSuggest={
         leaving || offTheMap(lake) ? undefined : () => nav.push(nav.with({ ask: 'suggest' }))
       }
@@ -218,8 +231,7 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
       waterBodyId={lake._id}
       another={hasCams}
       onShow={({ waterBodyId, cameraId, otherLake }) => {
-        // A camera opened, not a question closed: the focus goes into it.
-        lastAsked.current = undefined;
+        opened.current = true;
         nav.push(
           otherLake === null
             ? nav.with(camsEdit([cameraId]))

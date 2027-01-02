@@ -22,6 +22,7 @@ import {
   tooLongMessage,
   toWebAddress,
   YOUTUBE_KEEP_MS,
+  YOUTUBE_UNITS_BEFORE_LINKS_STOP,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -38,6 +39,7 @@ import {
 } from './_generated/server';
 import { fileFlag } from './contentFlags';
 import { WITHDRAWN_BY_ASKER } from './corpusRequests';
+import { apiCallDayMs, recordApiCall } from './lib/apiMeter';
 import { requireCapability, requireContributor } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { queueLibraryRefresh } from './lib/bodyLibrary';
@@ -47,7 +49,7 @@ import { openFlagsOn } from './lib/inboxFlags';
 import { fileMember, flagLane, requestSource } from './lib/inboxItems';
 import { capabilitiesFor, DECIDED_REFUSAL } from './lib/inboxRules';
 import { readPlacement } from './lib/lakeCams/fields';
-import { rightsOf, showsCams } from './lib/lakeCams/rows';
+import { rightsOf, showsCams, YOUTUBE_PROVIDER } from './lib/lakeCams/rows';
 import { addCamera } from './lib/lakeCams/staffWrites';
 import {
   type OnFile,
@@ -182,13 +184,37 @@ function youTubeCall(): YouTubeCall | null {
   return key ? { key, standIn: standInBaseUrl('LAKE_CAMS_BASE_URL') } : null;
 }
 
+/** Count a unit about to be spent on a link. Skaters' stop at a part of the day's, and staff's don't. */
+export const spendOnLink = internalMutation({
+  args: { staff: v.boolean(), now: v.number() },
+  handler: async (ctx, { staff, now }): Promise<boolean> => {
+    const today = await ctx.db
+      .query('externalApiCalls')
+      .withIndex('by_provider_day', (q) =>
+        q.eq('provider', YOUTUBE_PROVIDER).eq('dayMs', apiCallDayMs(now)),
+      )
+      .first();
+    if (!staff && (today?.calls ?? 0) >= YOUTUBE_UNITS_BEFORE_LINKS_STOP) return false;
+    await recordApiCall(ctx, YOUTUBE_PROVIDER, 1, now);
+    return true;
+  },
+});
+
 /** Ask YouTube about one video, counting the unit. `null`: no answer, which says nothing of the video. */
-async function askAbout(ctx: ActionCtx, videoId: string): Promise<SuggestedStream | null> {
+async function askAbout(
+  ctx: ActionCtx,
+  videoId: string,
+  staff = false,
+): Promise<SuggestedStream | null> {
   const call = youTubeCall();
   if (call === null) return null;
   // As the checker's: a lost count never stops the look.
   try {
-    await ctx.runMutation(internal.lakeCamsChecker.countYouTube, { now: Date.now() });
+    const may = await ctx.runMutation(internal.lakeCamsAsks.spendOnLink, {
+      staff,
+      now: Date.now(),
+    });
+    if (!may) return null;
   } catch (err) {
     console.warn('lake cams: a YouTube unit went uncounted', err);
   }
@@ -401,13 +427,14 @@ export const forgetLookUp = internalMutation({
 async function lookUpVideo(
   ctx: ActionCtx,
   requestId: Id<'waterBodyRequests'>,
+  staff = false,
 ): Promise<'kept' | 'nothing_to_ask' | 'no_key' | 'no_answer'> {
   const videoId: string | null = await ctx.runQuery(internal.lakeCamsAsks.videoToLookUp, {
     requestId,
   });
   if (videoId === null) return 'nothing_to_ask';
   if (youTubeCall() === null) return 'no_key';
-  const youTube = await askAbout(ctx, videoId);
+  const youTube = await askAbout(ctx, videoId, staff);
   if (youTube === null) return 'no_answer';
   await ctx.runMutation(internal.lakeCamsAsks.keepLookUp, { requestId, youTube });
   return 'kept';
@@ -440,7 +467,7 @@ export const lookAgain = action({
   args: { requestId: v.id('waterBodyRequests') },
   handler: async (ctx, { requestId }): Promise<null> => {
     await ctx.runMutation(internal.lakeCamsAsks.assertMayLook, {});
-    const got = await lookUpVideo(ctx, requestId);
+    const got = await lookUpVideo(ctx, requestId, true);
     if (got !== 'kept') throw new ConvexError(NO_LOOK[got]);
     return null;
   },

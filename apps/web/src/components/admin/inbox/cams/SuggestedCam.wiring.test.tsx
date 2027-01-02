@@ -215,12 +215,61 @@ describe('a suggested camera', () => {
     expect(sent(ADD)[0]?.placement).toMatchObject({ point: { lat: 43.66, lng: -72.19 } });
   });
 
+  const theirs = (point: { lat: number; lng: number }) => ({
+    ...LIVE,
+    placed: { ...must(LIVE.placed, 'the pin'), requestId: 'rq_theirs' as typeof REQUEST_ID, point },
+  });
+  const wedge = () =>
+    must(pane().querySelector('[data-slot="cam-wedge"]'), 'the wedge').getAttribute('points');
+
+  it('a pin that comes in behind the form isn’t sent unseen', async () => {
+    const { rerender } = open(LIVE);
+    press('Change what goes up');
+    await within(pane()).findByRole('textbox', { name: /^Name/ });
+    h.answers['lakeCamsAsks:suggestion'] = () => theirs({ lat: 43.66, lng: -72.19 });
+    rerender(page());
+    press(/^Add/);
+    await waitFor(() => expect(sent(ADD)).toHaveLength(1));
+    expect(sent(ADD)[0]?.placement).toMatchObject({ point: LIVE.placed?.point });
+  });
+
+  it('one put back is where the map is, and a moved one keeps its map', () => {
+    const { rerender } = open(LIVE);
+    const first = wedge();
+    fireEvent.click(within(pane()).getByRole('button', { name: 'Leave out the spot' }));
+    h.answers['lakeCamsAsks:suggestion'] = () => theirs({ lat: 43.66, lng: -72.19 });
+    rerender(page());
+    press('Put it back');
+    expect(wedge()).toBe(first);
+  });
+
+  it('is only put back where a skater had put it', () => {
+    const at = (lng: number, lat: number) => [lng, lat];
+    const ring = [at(-72.2, 43.6), at(-72.1, 43.6), at(-72.1, 43.7), at(-72.2, 43.6)];
+    h.answers['waterBodies:get'] = () => ({
+      available: true,
+      body: { polygon: { type: 'Polygon', coordinates: [ring] } },
+    });
+    open({ ...LIVE, placed: null });
+    const map = must(pane().querySelector('[data-slot="cam-place-map"]'), 'the map');
+    fireEvent.pointerDown(map, { clientX: 40, clientY: 40, button: 0, isPrimary: true });
+    fireEvent.pointerUp(map, { clientX: 40, clientY: 40, button: 0, isPrimary: true });
+    expect(within(pane()).getByRole('button', { name: 'Leave out the spot' })).toBeInTheDocument();
+    expect(within(pane()).queryByRole('button', { name: 'Put it back' })).toBeNull();
+  });
+
   it('a pin that’s wrong can be left out, and nothing is sent of it', async () => {
     open(LIVE);
     press('Leave out the spot');
     expect(within(pane()).queryByRole('button', { name: 'Leave out the spot' })).toBeNull();
+    // The button's gone, and the focus hasn't.
+    expect(document.activeElement).toContainElement(
+      within(pane()).getByRole('button', { name: 'Put it back' }),
+    );
+    expect(document.body).not.toHaveFocus();
     press('Put it back');
     expect(within(pane()).queryByRole('button', { name: 'Put it back' })).toBeNull();
+    expect(document.body).not.toHaveFocus();
     press('Leave out the spot');
     press(/^Approve/);
     await waitFor(() => expect(sent(ADD)).toHaveLength(1));

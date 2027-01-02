@@ -10,6 +10,7 @@ import {
   REQUEST_KINDS,
   requestKindsFor,
   YOUTUBE_KEEP_MS,
+  YOUTUBE_UNITS_BEFORE_LINKS_STOP,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -230,6 +231,33 @@ describe('a pasted link', () => {
     expect(fetch).toHaveBeenCalledTimes(LIMITS.cameraLinkCheck.max);
     expect(await check(WATCH, ben)).toEqual({ did: 'new', looks: 'plays' });
     expect(await send(WATCH)).toEqual({ did: 'sent' });
+  });
+
+  test('stops asking once the day’s units are for the checker, and staff still can', async () => {
+    const { t, check, send, lookUps, requests, mod } = await world();
+    const fetch = youTube([live()]);
+    const spent = (calls: number) =>
+      t.run(async (ctx) => {
+        for (const row of await ctx.db.query('externalApiCalls').collect()) {
+          await ctx.db.delete(row._id);
+        }
+        const dayMs = Math.floor(NOW / 86_400_000) * 86_400_000;
+        const day = { provider: 'youtube', dayMs, calls, weightedCalls: calls, updatedAt: NOW };
+        await ctx.db.insert('externalApiCalls', day);
+      });
+    await spent(YOUTUBE_UNITS_BEFORE_LINKS_STOP - 1);
+    expect(await check(WATCH)).toEqual({ did: 'new', looks: 'plays' });
+    // What it says when YouTube doesn't answer, and it isn't asked as the link is sent either.
+    expect(await check(WATCH)).toEqual({ did: 'new', looks: 'youtube' });
+    expect(await send(WATCH)).toEqual({ did: 'sent' });
+    await lookUps();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const requestId = (await requests())[0]?._id as Id<'waterBodyRequests'>;
+    await mod.as.action(api.lakeCamsAsks.lookAgain, { requestId });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect((await requests())[0]?.camera?.youTube?.live).toBe(true);
+    const [day] = await t.run((ctx) => ctx.db.query('externalApiCalls').collect());
+    expect(day?.calls).toBe(YOUTUBE_UNITS_BEFORE_LINKS_STOP + 1);
   });
 
   test('a stranger gets no answer', async () => {
