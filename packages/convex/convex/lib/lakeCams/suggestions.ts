@@ -5,6 +5,8 @@
 
 import {
   addressKey,
+  type CameraShows,
+  type CameraStanding,
   cameraShows,
   cameraStanding,
   isCamerasStream,
@@ -14,7 +16,7 @@ import {
 import type { Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { allCams, checksOf, factsFrom, rightsOf, showsCams, stateOf } from './rows';
+import { allCams, factsOf, rightsOf, showsCams, stateOf } from './rows';
 import type { suggestedStream } from './validators';
 
 type Camera = Doc<'lakeCams'>;
@@ -27,8 +29,11 @@ export type HaveIt = {
   waterBodyId: Id<'waterBodies'>;
   /** The lake it's on, where that isn't the one they're on. */
   otherLake: string | null;
-  /** It's off, as far as anybody has looked. One just added, or not looked at yet, isn't called off. */
-  off: boolean;
+  /**
+   * It's off now: one we check comes back by itself, and one staff said is off waits for them. `null`
+   * where it's on, or where nobody has seen it working yet, which says nothing of it.
+   */
+  off: 'comes_back' | 'said_off' | null;
 };
 export type Recognized = HaveIt | { did: 'known' };
 
@@ -72,9 +77,12 @@ async function matches(ctx: QueryCtx, clue: Clue, here: Id<'waterBodies'>): Prom
   return [...sure, ...near];
 }
 
-/** Whether we looked and it wasn't there. A look YouTube gave no answer to isn't one of these. */
-const lookedInVain = async (ctx: QueryCtx, cameraId: Id<'lakeCams'>) =>
-  ((await checksOf(ctx, cameraId))?.failuresInARow ?? 0) > 0;
+function offOf(standing: CameraStanding, shows: CameraShows): HaveIt['off'] {
+  if (shows.as !== 'off') return null;
+  // A link is off only on staff's word.
+  if (standing === 'link') return 'said_off';
+  return shows.lastSeenAt === null ? null : 'comes_back';
+}
 
 /** The camera this is, as a skater on `here` may hear of it, or `null` for one that's new to us. */
 export async function recognize(
@@ -88,19 +96,19 @@ export async function recognize(
   found.sort((a, b) => Number(b.waterBodyId === here) - Number(a.waterBodyId === here));
   for (const camera of found) {
     const { waterBodyId } = camera;
-    if (waterBodyId === undefined || cameraStanding(rightsOf(camera)) === 'hidden') continue;
+    const standing = cameraStanding(rightsOf(camera));
+    if (waterBodyId === undefined || standing === 'hidden') continue;
     if (!(await showsCams(ctx, waterBodyId))) continue;
-    const state = await stateOf(ctx, camera._id);
-    const shows = cameraShows(await factsFrom(ctx, camera, state, now), now);
     return {
       did: 'have_it',
       cameraId: camera._id,
       waterBodyId,
       otherLake: waterBodyId === here ? null : ((await ctx.db.get(waterBodyId))?.name ?? null),
+      // A stream is a clue only while YouTube says it's live, which is newer than our last look.
       off:
-        shows.as === 'off' &&
-        shows.newUntil === undefined &&
-        (camera.saidOff !== undefined || state !== null || (await lookedInVain(ctx, camera._id))),
+        'address' in clue
+          ? offOf(standing, cameraShows(await factsOf(ctx, camera, now), now))
+          : null,
     };
   }
   return { did: 'known' };

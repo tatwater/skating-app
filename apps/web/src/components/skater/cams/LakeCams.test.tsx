@@ -960,7 +960,7 @@ describe('the page around them', () => {
         cameraId: 'cam2',
         waterBodyId: 'mascoma',
         otherLake: null,
-        off: false,
+        off: null,
         ...over,
       });
       fireEvent.change(screen.getByLabelText('Link to it'), {

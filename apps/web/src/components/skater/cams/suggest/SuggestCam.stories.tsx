@@ -29,7 +29,7 @@ const OURS: LinkCheck = {
   cameraId: 'cam1' as never,
   waterBodyId: 'mascoma' as never,
   otherLake: null,
-  off: true,
+  off: 'comes_back',
 };
 const LINK = 'youtube.com/watch?v=jB4Iwn2GJS4';
 const sent = fn(async () => ({ did: 'sent' }));

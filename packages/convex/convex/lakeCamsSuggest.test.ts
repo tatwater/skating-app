@@ -292,30 +292,21 @@ describe('one we have', () => {
       }),
     );
     const have = { did: 'have_it', cameraId, waterBodyId: w.mirror, otherLake: null };
-    expect(await both(w, WATCH)).toEqual({ ...have, off: false });
+    expect(await both(w, WATCH)).toEqual({ ...have, off: null });
     await w.t.run((ctx) => ctx.db.patch(state, { confirmedAt: NOW - 86_400_000 }));
-    expect(await both(w, `https://youtu.be/${ID}?si=abc`)).toEqual({ ...have, off: true });
+    expect(await both(w, `https://youtu.be/${ID}?si=abc`)).toEqual({ ...have, off: 'comes_back' });
   });
 
   test('by its stream’s channel and our words for it, once YouTube has said whose it is', async () => {
     const w = await world();
     const cameraId = await camera(w.t, { ...STREAM, waterBodyId: w.mirror });
     youTube([live()]);
-    expect(await w.check(WATCH)).toMatchObject({ did: 'have_it', cameraId, off: false });
-    // Looked for with no answer, which says nothing of it; then looked for, and not there.
-    const checks = await w.t.run((ctx) =>
-      ctx.db.insert('lakeCamChecks', {
-        cameraId,
-        lastCheckedAt: NOW,
-        noAnswerAt: NOW,
-        failuresInARow: 0,
-        recent: [],
-        changes: [],
-      }),
+    expect(await w.check(WATCH)).toMatchObject({ did: 'have_it', cameraId, off: null });
+    // We last saw it a day ago, on another address. YouTube just said it's live, so it isn't off.
+    await w.t.run((ctx) =>
+      ctx.db.insert('lakeCamStates', { cameraId, lastSeenAt: NOW - 86_400_000 }),
     );
-    expect(await w.check(WATCH)).toMatchObject({ did: 'have_it', cameraId, off: false });
-    await w.t.run((ctx) => ctx.db.patch(checks, { noAnswerAt: undefined, failuresInARow: 1 }));
-    expect(await w.check(WATCH)).toMatchObject({ did: 'have_it', cameraId, off: true });
+    expect(await w.check(WATCH)).toMatchObject({ did: 'have_it', cameraId, off: null });
     youTube([live({ title: 'The reading room' })]);
     expect(await w.check(WATCH)).toEqual({ did: 'new', looks: 'plays' });
   });
@@ -334,7 +325,7 @@ describe('one we have', () => {
       waterBodyId: w.other,
       otherLake: 'Lake Placid',
       // Not looked at yet: nobody is told that it's off.
-      off: false,
+      off: null,
     });
     // Nor while its first picture waits for an age.
     const state = await w.t.run(async (ctx) => {
@@ -345,12 +336,12 @@ describe('one we have', () => {
         firstPictureAt: NOW - 3_600_000,
       });
     });
-    expect(await both(w, url)).toMatchObject({ did: 'have_it', cameraId, off: false });
+    expect(await both(w, url)).toMatchObject({ did: 'have_it', cameraId, off: null });
     // Seen working once, and not now.
     await w.t.run((ctx) =>
       ctx.db.patch(state, { firstPictureAt: undefined, changedAt: NOW - 5 * 86_400_000 }),
     );
-    expect(await both(w, url)).toMatchObject({ did: 'have_it', cameraId, off: true });
+    expect(await both(w, url)).toMatchObject({ did: 'have_it', cameraId, off: 'comes_back' });
   });
 
   test('by its page or channel on this lake only, since either can hold several cameras', async () => {
@@ -362,11 +353,15 @@ describe('one we have', () => {
     await w.t.run((ctx) => ctx.db.patch(elsewhere, { waterBodyId: undefined }));
     expect(await w.check(PAGE)).toEqual({ did: 'new', looks: 'page' });
     await w.t.run((ctx) => ctx.db.patch(elsewhere, { waterBodyId: w.mirror }));
-    expect(await both(w, PAGE)).toMatchObject({ did: 'have_it', cameraId: elsewhere, off: false });
+    expect(await both(w, PAGE)).toMatchObject({ did: 'have_it', cameraId: elsewhere, off: null });
     // Staff found it off, and nobody knows when it last worked.
     const saidOff = { at: NOW, byUserId: w.mod.id };
     await w.t.run((ctx) => ctx.db.patch(elsewhere, { saidOff }));
-    expect(await both(w, PAGE)).toMatchObject({ did: 'have_it', cameraId: elsewhere, off: true });
+    expect(await both(w, PAGE)).toMatchObject({
+      did: 'have_it',
+      cameraId: elsewhere,
+      off: 'said_off',
+    });
 
     const stream = await camera(w.t, { ...STREAM, waterBodyId: w.other });
     const channel = `youtube.com/channel/${CHANNEL}`;

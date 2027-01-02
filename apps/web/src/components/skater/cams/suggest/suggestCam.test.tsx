@@ -34,7 +34,7 @@ const have = (over: object = {}): LinkCheck => ({
   cameraId: 'cam1' as never,
   waterBodyId: 'mascoma' as never,
   otherLake: null,
-  off: false,
+  off: null,
   ...over,
 });
 const NEW = (looks: Extract<LinkCheck, { did: 'new' }>['looks']): LinkCheck => ({
@@ -101,18 +101,21 @@ describe('the words', () => {
     { did: 'not_a_link' },
     { did: 'known' },
     have(),
-    have({ off: true }),
+    have({ off: 'comes_back' }),
+    have({ off: 'said_off' }),
     have({ otherLake: 'Lake Placid' }),
-    have({ otherLake: 'Lake Placid', off: true }),
+    have({ otherLake: 'Lake Placid', off: 'comes_back' }),
     ...(['plays', 'link_only', 'not_live', 'youtube', 'page'] as const).map(NEW),
   ];
   it('say something for every answer, and nothing of the ice', () => {
     const all = [...Object.values(W), ...told.map(linkWords)];
     for (const words of all)
       expect(d3Banned(words.replace('we should know', '')), words).toBeNull();
-    expect(linkWords(have({ otherLake: 'Lake Placid', off: true }))).toBe(
+    expect(linkWords(have({ otherLake: 'Lake Placid', off: 'comes_back' }))).toBe(
       'We have this one on Lake Placid. It’s off right now, and it comes back by itself.',
     );
+    // Nobody checks one we only link to, so nothing is promised of it.
+    expect(linkWords(have({ off: 'said_off' }))).toBe('We have this one. It’s off right now.');
   });
   it('a hidden camera is one we know about, and no more', () => {
     expect(linkWords({ did: 'known' })).toBe('Thanks, we already know about this one.');
@@ -207,7 +210,7 @@ describe('the link', () => {
 
 describe('one we have', () => {
   it('has nothing to send, only the way to it', async () => {
-    m.check.mockResolvedValue(have({ off: true }));
+    m.check.mockResolvedValue(have({ off: 'comes_back' }));
     const { unmount } = show(true);
     await type(LINK);
     await screen.findByText(/^We have this one/);
@@ -217,7 +220,7 @@ describe('one we have', () => {
     fireEvent.submit((await link()).closest('form') as HTMLFormElement);
     expect(suggest).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: W.show }));
-    expect(onShow).toHaveBeenCalledWith(have({ off: true }));
+    expect(onShow).toHaveBeenCalledWith(have({ off: 'comes_back' }));
     // Opened again, it starts blank.
     unmount();
     show(true);

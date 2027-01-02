@@ -49,9 +49,11 @@ export function linkWords(told: LinkCheck): string {
       return 'Thanks, we already know about this one.';
     case 'have_it': {
       const where = told.otherLake === null ? '' : ` on ${told.otherLake}`;
-      return told.off
-        ? `We have this one${where}. It’s off right now, and it comes back by itself.`
-        : `We have this one${where}.`;
+      const off = {
+        comes_back: ' It’s off right now, and it comes back by itself.',
+        said_off: ' It’s off right now.',
+      };
+      return `We have this one${where}.${told.off === null ? '' : off[told.off]}`;
     }
     case 'new':
       return LOOKS[told.looks];
