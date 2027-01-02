@@ -21,6 +21,17 @@ export function photoUploadCoord(
   return placeOnMap ? coord : undefined;
 }
 
+/**
+ * The location a photo's file gives, if it can be one: two numbers, on the globe, and not 0, 0, which is what
+ * a camera writes when it had no fix.
+ */
+export function photoFix(lat: unknown, lng: unknown): LatLng | undefined {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return undefined;
+  const fix = { lat: lat as number, lng: lng as number };
+  if (Math.abs(fix.lat) > 90 || Math.abs(fix.lng) > 180) return undefined;
+  return fix.lat === 0 && fix.lng === 0 ? undefined : fix;
+}
+
 /** What a stored photo says of its spot: where, and whether a person picked it on the map. */
 export interface PhotoSpot {
   coord?: LatLng;

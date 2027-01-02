@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import type { LineString } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import { haversineMeters, type LatLng } from './geometry';
-import { hiddenLaunchPlaces, photoSpotWithheld, photoUploadCoord } from './photo';
+import { hiddenLaunchPlaces, photoFix, photoSpotWithheld, photoUploadCoord } from './photo';
 import { PUT_IN_CLIP_M } from './track';
 
 describe('photoUploadCoord (D42 client gate)', () => {
@@ -18,6 +18,24 @@ describe('photoUploadCoord (D42 client gate)', () => {
 
   it('is undefined when there is no coord regardless of opt-in', () => {
     expect(photoUploadCoord(true, undefined)).toBeUndefined();
+  });
+});
+
+describe('photoFix — what a file gives for a location', () => {
+  it('takes one on the globe, and nothing else', () => {
+    expect(photoFix(44.46, -73.15)).toEqual({ lat: 44.46, lng: -73.15 });
+    // The equator and the prime meridian are places. Both at once is a camera with no fix.
+    expect(photoFix(0, -73.15)).toEqual({ lat: 0, lng: -73.15 });
+    for (const [lat, lng] of [
+      [0, 0],
+      [-0, 0],
+      [90.1, 10],
+      [10, -180.1],
+      [Number.NaN, 10],
+      [44.46, undefined],
+      ['44.46', -73.15],
+    ])
+      expect(photoFix(lat, lng)).toBeUndefined();
   });
 });
 

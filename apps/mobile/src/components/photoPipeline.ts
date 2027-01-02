@@ -1,4 +1,4 @@
-import type { PhotoTimeFields } from '@skating/core';
+import { type PhotoTimeFields, photoFix } from '@skating/core';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { exifCoord, photoTimeOf } from '../lib/photo';
@@ -66,7 +66,7 @@ async function resizeAndStrip(asset: PhotoAssetLike, maxEdge: number): Promise<s
 
 /** Read EXIF GPS from the original, then produce the stripped full + thumb. */
 export async function processPhoto(asset: PhotoAssetLike): Promise<ProcessedPhoto> {
-  const coord = exifCoord(asset.exif) ?? asset.location;
+  const coord = exifCoord(asset.exif) ?? photoFix(asset.location?.lat, asset.location?.lng);
   const time = photoTimeOf(asset.exif, asset.creationTime);
   const [fullUri, thumbUri] = await Promise.all([
     resizeAndStrip(asset, FULL_MAX_EDGE),
