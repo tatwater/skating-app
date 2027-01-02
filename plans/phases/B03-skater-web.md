@@ -3906,7 +3906,7 @@ nothing to run. Decisions: D756 to D758.
 
 | | Before | Now |
 | --- | --- | --- |
-| **A launch nobody named** | "Southeast side launch · near Clay Point, the north one" | "Alton Bay launch"; "Meredith Bay launch, by Weirs Beach" |
+| **A launch nobody named** | "Southeast side launch, 2 of 3" | "Alton Bay launch"; "Meredith Bay launch, by Weirs Beach" |
 | **One launch in two places** | a name each on the map, in the list and in the report | the server's one name |
 | **An answer to a finding** | the box jumped, and nothing showed | it stays, and the answer shows as pressed |
 | **Mud, a lot not plowed, a full lot** | "Still blocked / It's open" | "Still true / Not any more" |

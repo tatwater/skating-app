@@ -18560,7 +18560,7 @@ somebody found at a pull-off nobody has mapped went unsaid.
 ## D744 — A launch nobody named is called by the place it stands at, or its side of the lake in words (B03; amends D72)
 
 > **Amended by [D756](#d756--one-name-for-a-launch-the-same-everywhere-by-the-bay-its-in-b03-amends-d744) (2027-01-01).** The bay it's in comes
-> first, and a town before the side of the lake. The server tells two of one name apart, in one thing and not two, and `pinNames` is gone.
+> first, and a town before the side of the lake. The server tells two of one name apart, and `pinNames` is gone.
 
 **Decided (2027-01-01, from the scouts' *R86*; the founder can change it).** One with no name was "SSE launch", to the letter of a
 sixteen-point compass.
@@ -18740,8 +18740,8 @@ like a newcomer's first visit. Somebody who agreed to an earlier version now rea
 ## D756 — One name for a launch, the same everywhere, by the bay it's in (B03; amends D744)
 
 **Decided (2027-01-01, from the scouts' *R382*, *R383* and *R387*; the order of names is for the founder to look over).** 53 of
-Winnipesaukee's 71 launches shared a name with another. The list told them apart by adding to it, sometimes twice over ("Southeast side
-launch · near Clay Point, the north one"), and the map, which added nothing, had three alike.
+Winnipesaukee's 71 launches shared a name with another. The list told them apart with a count or a second place ("Southeast side
+launch, 2 of 3", "Northeast side launch · toward the east"), and the map, which added nothing, had three alike.
 
 - **Its own name first.** Else, in this order: **the bay it's in, the landmark it stands at, its town, its side of the lake**.
   "Alton Bay launch", "Cummings Beach launch", "Swanton launch", "South side launch".
