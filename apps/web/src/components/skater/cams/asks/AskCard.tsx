@@ -25,7 +25,8 @@ export function AskCard({
   onClose,
   children,
 }: {
-  cam: Pick<LakeCamView, '_id' | 'waterBodyId'>;
+  /** Whose button the focus goes back to. `suggest` is the one that asks for a camera we don't have. */
+  cam: Pick<LakeCamView, 'waterBodyId'> & { _id: LakeCamView['_id'] | 'suggest' };
   title: string;
   foot: ReactNode;
   onClose: () => void;

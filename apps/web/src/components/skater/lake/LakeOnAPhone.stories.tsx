@@ -26,6 +26,7 @@ import { StoryRouter } from '../panels/storyRouter';
 import { PhoneLakeSheet } from '../phone/PhoneLakeDrawer';
 import { HazardSheetChrome } from '../sheet/HazardSheetFrame';
 import { StoryRegion } from '../storySupport';
+import { AccidentHereView } from './AccidentHere';
 import { ALERTS_TITLE, AlertStripView } from './AlertStrip';
 import { AccessProblemPopover } from './access/AccessViews';
 import { HazardListView } from './HazardList';
@@ -92,6 +93,7 @@ const PLACES: WeatherPlace[] = [
 ];
 
 const NOW = Date.UTC(2027, 0, 16, 16, 52);
+const DAY = 86_400_000;
 
 // ── The screen ────────────────────────────────────────────────────────────────────────────────
 
@@ -109,7 +111,14 @@ function Page({ children }: { children: ReactNode }) {
 
 const picked = fn();
 
-function Lake({ over }: { over?: (close: () => void) => ReactNode }) {
+function Lake({
+  over,
+  wentThrough = false,
+}: {
+  over?: (close: () => void) => ReactNode;
+  /** Someone went through the ice here lately, and no hazard is up. */
+  wentThrough?: boolean;
+}) {
   const [tab, setTab] = useState<LakeTab>('reports');
   const [opened, setOpened] = useState(false);
   return (
@@ -119,28 +128,57 @@ function Lake({ over }: { over?: (close: () => void) => ReactNode }) {
           label="Mascoma Lake"
           header={<LakeHeader {...HEADER} />}
           body={
-            <LakeTabs tab={tab} onTabChange={setTab} notices={<AlertStripView alerts={ALERTS} />}>
+            <LakeTabs
+              tab={tab}
+              onTabChange={setTab}
+              notices={
+                wentThrough ? (
+                  <AccidentHereView
+                    accident={{
+                      reportId: 'r-accident' as never,
+                      at: NOW - DAY,
+                      skateEndTime: NOW - DAY,
+                      timeZone: 'America/New_York',
+                    }}
+                    now={NOW}
+                    link={link('/report/r-accident')}
+                  />
+                ) : (
+                  <AlertStripView alerts={ALERTS} />
+                )
+              }
+            >
               <TabStack>
-                <button type="button" onClick={() => setOpened(true)}>
-                  Open the action
-                </button>
-                <WeatherAtSelect places={PLACES} selected={WHOLE_LAKE} onSelect={picked} />
-                <AccessProblemPopover putInName="the town beach" onPost={null} />
+                {/* What only the presses need. */}
+                {!wentThrough && (
+                  <>
+                    <button type="button" onClick={() => setOpened(true)}>
+                      Open the action
+                    </button>
+                    <WeatherAtSelect places={PLACES} selected={WHOLE_LAKE} onSelect={picked} />
+                    <AccessProblemPopover putInName="the town beach" onPost={null} />
+                  </>
+                )}
                 <HazardListView
-                  hazards={[
-                    {
-                      _id: 'narrows',
-                      type: 'open_water',
-                      freshness: 'fresh',
-                      provisional: false,
-                      subAreaName: 'The Narrows',
-                      firstReportedAt: NOW,
-                      createdAt: NOW,
-                      lastConfirmedAt: NOW,
-                      confirmCount: 2,
-                    },
-                  ]}
+                  hazards={
+                    wentThrough
+                      ? []
+                      : [
+                          {
+                            _id: 'narrows',
+                            type: 'open_water',
+                            freshness: 'fresh',
+                            provisional: false,
+                            subAreaName: 'The Narrows',
+                            firstReportedAt: NOW,
+                            createdAt: NOW,
+                            lastConfirmedAt: NOW,
+                            confirmCount: 2,
+                          },
+                        ]
+                  }
                   features={[]}
+                  wentThrough={wentThrough}
                   now={NOW}
                   hrefFor={(id) => `/hazard/${id}`}
                   onOpen={(_, e) => e.preventDefault()}
@@ -277,6 +315,25 @@ export const OnItsSide: Story = {
     column.scrollTop = 500;
     await waitFor(() => expect(box('lake-tab-strip').top).toBeCloseTo(box('lake-sidebar').top, 0));
     await expect(box('lake-sidebar-head').bottom).toBeLessThanOrEqual(box('lake-sidebar').top);
+  },
+};
+
+/** Nobody has marked a hazard and someone went through: the list says both, with the notice over it on one screen. */
+export const SomeoneWentThroughAndNoneMarked: Story = {
+  render: () => <Lake wentThrough />,
+  play: async () => {
+    await phoneScreen(390, 844);
+    useChromeStore.setState({ phoneDrawerSnap: 'full' });
+    await drawerAt('full');
+    const words = body.getByText(
+      'No hazards are marked on this lake now, but someone went through the ice. See above.',
+    );
+    await waitFor(() => onScreen(words));
+    onScreen(slot('lake-accident'));
+    await expect(box('lake-accident').bottom).toBeLessThanOrEqual(
+      words.getBoundingClientRect().top,
+    );
+    await expect(document.body).not.toHaveTextContent('No known hazards');
   },
 };
 

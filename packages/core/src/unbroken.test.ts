@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { NO_ALERT_IS_NOT_ALL_CLEAR, NO_KNOWN_HAZARDS, NO_KNOWN_HAZARDS_SHORT } from './hazardCopy';
+import {
+  NO_ALERT_IS_NOT_ALL_CLEAR,
+  NO_KNOWN_HAZARDS,
+  NO_KNOWN_HAZARDS_IN_BAY,
+  NO_KNOWN_HAZARDS_SHORT,
+} from './hazardCopy';
 import { KNOW_BEFORE_YOU_GO } from './knowBeforeYouGo';
 import { unbroken } from './unbroken';
 
@@ -11,6 +16,7 @@ describe('words that say something isn’t safe', () => {
   const whys = KNOW_BEFORE_YOU_GO.questions.map(({ why }) => why).filter((why) => /safe/.test(why));
   it.each<readonly [text: string, whole: string]>([
     [NO_KNOWN_HAZARDS, 'not mean the ice is safe'],
+    [NO_KNOWN_HAZARDS_IN_BAY, 'not mean the ice is safe'],
     [NO_KNOWN_HAZARDS_SHORT, 'not mean the ice is safe.'],
     [NO_ALERT_IS_NOT_ALL_CLEAR, 'not mean the ice is safe'],
     ...whys.map((why) => [why, 'never 100% safe.'] as const),

@@ -80,6 +80,7 @@ export const FACET_LABELS: Readonly<Record<string, string>> = {
   restore: 'Restore',
   contest_access: 'Contest access',
   takedown: 'Takedown',
+  suggest_camera: 'Lake cams',
   bays: 'Bays',
   landmarks: 'Landmarks',
   overlap: 'Overlap',
@@ -207,6 +208,8 @@ export const catalogChip = (acres: string) => `catalog match · ${acres}`;
 export const NO_CANDIDATE = 'no candidate';
 /** "lookalike 0.4 mi". */
 export const lookalikeChip = (distance: string) => `lookalike ${distance}`;
+/** A suggested camera's row: it has no name of its own yet. */
+export const cameraOn = (lake: string) => `A camera on ${lake}`;
 export const DRAWN_CHIP = 'drawn body';
 /** "92 % overlap". */
 export const overlapChip = (percent: number) => `${percent} % overlap`;

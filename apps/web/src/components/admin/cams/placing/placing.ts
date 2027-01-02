@@ -8,6 +8,8 @@ import {
   type Placed,
 } from '@skating/core';
 
+import { wholeBearing } from '@/lib/mapHold';
+
 /**
  * Placing a camera: what's on the map, what somebody has moved, and what each button sends. The page
  * around it only draws this.
@@ -92,9 +94,6 @@ export function whatToSave(camera: CameraPlacement, shown: Placement): Placement
 
 // ── Moving it ───────────────────────────────────────────────────────────────────────────────────
 
-/** A direction in whole degrees, 0 to 359. */
-export const wholeBearing = (deg: number): number => ((Math.round(deg) % 360) + 360) % 360;
-
 const wholeWidth = (deg: number): number =>
   Math.min(MAX_VIEW_WIDTH_DEG, Math.max(MIN_VIEW_WIDTH_DEG, Math.round(deg)));
 
@@ -115,12 +114,6 @@ export const withoutDirection = (p: Placement): Placement => ({
   bearingDeg: null,
   widthDeg: null,
 });
-
-/** Which way a point on screen lies from another, in degrees from north. The map is always north up. */
-export const bearingOnScreen = (
-  from: { x: number; y: number },
-  to: { x: number; y: number },
-): number => (Math.atan2(to.x - from.x, from.y - to.y) * 180) / Math.PI;
 
 /** The width that puts the wedge's edge at `edgeDeg`, turning about its middle. */
 export function widthToEdge(bearingDeg: number, edgeDeg: number): number {

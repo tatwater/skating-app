@@ -48,6 +48,7 @@ const SOURCE_WRITERS: Record<string, string> = {
   'corpusRequests.ts#retract': 'the asker withdraws it',
   'corpusRequests.ts#recordResolution': 'an admit resolved to a catalog feature',
   'corpusRequests.ts#seedBayRequests': 'a script’s asks (origin seed: files nothing)',
+  'lakeCamsAsks.ts#suggest': 'a skater sends in a camera',
   'lib/landmarkProposals.ts#fileLandmarkProposals': 'a report’s where asks for a landmark',
   'lib/requestDecisions.ts#closeRow': 'every request decision, each sibling page’s included',
   // The Inbox's inverses (S2): an undo reopens the flags and the asks a decision closed.

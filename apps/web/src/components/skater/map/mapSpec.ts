@@ -144,7 +144,10 @@ export interface MapSpec {
   overlays: MapOverlays;
   /** The key's words for the `track` overlay; `null` when it isn't keyed. */
   trackKey: MapTrackKey | null;
-  /** What the key says where the map has no hazard to show, so an empty one never looks like a clear lake (D3). */
+  /**
+   * What the key says where the map has no hazard to show, so an empty one never looks like a clear lake (D3). A
+   * phone's map has only that they're loading: the report's card says the rest.
+   */
   hazardWords: string | null;
   /** Say how many of the lake's hazards there are while none of them is in view: the map went in to a part without. */
   countsHazards: boolean;

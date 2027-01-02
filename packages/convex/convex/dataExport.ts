@@ -407,18 +407,22 @@ export const collect = internalQuery({
       ),
       // The catalog's answer to an `admit` is the catalog's polygon, not something they said: named,
       // not copied — a lake outline can be most of a document.
-      waterBodyRequests: requests.map(({ candidate, decidedByUserId: _decider, ...rest }) => ({
-        ...rest,
-        ...(candidate
-          ? {
-              candidate: {
-                source: candidate.source,
-                externalId: candidate.externalId,
-                name: candidate.name,
-              },
-            }
-          : {}),
-      })),
+      waterBodyRequests: requests.map(
+        ({ candidate, camera, decidedByUserId: _decider, ...rest }) => ({
+          ...rest,
+          // The link they sent, without what YouTube told us of it.
+          ...(camera ? { camera: { ...camera, youTube: undefined } } : {}),
+          ...(candidate
+            ? {
+                candidate: {
+                  source: candidate.source,
+                  externalId: candidate.externalId,
+                  name: candidate.name,
+                },
+              }
+            : {}),
+        }),
+      ),
       supportTickets: support.tickets,
       consentRecords: consentRecords.map(
         ({

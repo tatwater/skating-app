@@ -50,6 +50,7 @@ const RULES: Readonly<Record<string, Rule>> = {
   'weatherArchive.ts#getWeatherDaysForBody': { limit: 'weatherMiss' },
   'bounties.ts#create': { limit: 'weatherMiss' },
   'corpusRequests.ts#create': { limit: 'corpusRequest' },
+  'lakeCamsAsks.ts#suggest': { limit: 'corpusRequest' },
   'googlePhotos.ts#begin': { limit: 'googlePhotosPick' },
   'googlePhotos.ts#photo': { limit: 'googlePhotosFetch' },
   'groupReply.ts#confirm': { limit: 'groupReplyConfirm' },
@@ -65,6 +66,12 @@ const RULES: Readonly<Record<string, Rule>> = {
   'lakeCamsAsks.ts#itsMyCamera': {
     bounded: 'Five new tickets an hour per person; the safety mail goes to staff, not out.',
     by: 'MAX_TICKETS_PER_WINDOW',
+  },
+  'lakeCamsAsks.ts#checkLink': {
+    bounded:
+      'Forty looks at YouTube a day per person; past that a link is answered from what we hold, and ' +
+      'nobody is told.',
+    by: 'tryTakeLimit',
   },
   'groupShares.ts#share': {
     bounded: 'Three group shares a day per author, and 20 rows a day counting canceled ones.',
@@ -196,6 +203,8 @@ const RULES: Readonly<Record<string, Rule>> = {
   'corpusDuplicates.ts#decideDuplicate': staff,
   'corpusRequests.ts#approve': staff,
   'corpusRequests.ts#decline': staff,
+  'lakeCamsAsks.ts#approveSuggestion': staff,
+  'lakeCamsAsks.ts#lookAgain': staff,
   'inboxWrites.ts#alertVerdict': staff,
   'inboxWrites.ts#dismissFlags': staff,
   'inboxWrites.ts#fixedFlags': staff,

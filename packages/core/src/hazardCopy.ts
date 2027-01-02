@@ -608,6 +608,10 @@ const NONE_KNOWN = 'No known hazards. That does not mean the ice is safe';
  */
 export const NO_KNOWN_HAZARDS = `${NONE_KNOWN} — only that nobody has reported one on this lake.`;
 
+/** The same of one bay, which speaks for no more than itself: the rest of the lake may have some. */
+export const NO_KNOWN_HAZARDS_IN_BAY =
+  'No known hazards in this bay. That does not mean the ice is safe — only that nobody has reported one here.';
+
 /** The same on a report's maps, which have a line's room (D690). It names the lake: another's hazards can be in view. */
 export const NO_KNOWN_HAZARDS_SHORT =
   'No known hazards on this lake. That does not mean the ice is safe.';

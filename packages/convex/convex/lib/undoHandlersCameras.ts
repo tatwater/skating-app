@@ -1,6 +1,6 @@
 /**
  * **The lake cams' undos** (B10 §5, D226) — the code half of their `undoPolicy.ts` rows. An added camera
- * is removed; every other write has what it replaced (`prev`) put back by `lib/lakeCams/staffWrites`,
+ * is removed, unless it answered a skater's request, whose own undo does it; every other write has what it replaced (`prev`) put back by `lib/lakeCams/staffWrites`,
  * through the rules the press goes by.
  *
  * **Which undo may lift an owner's "no".** Only the undo of the row that put it there: a takedown, or a
@@ -24,10 +24,18 @@ const putsBack = (as: ModerationAction): UndoHandler => ({
   run: ({ ctx, actor, row, reason }) => putBackCamera(ctx, actor, row, as, reason),
 });
 
+/** Undone by itself, the skaters who sent it in would go on being told that it's up. */
+export const ADDED_ON_REQUEST =
+  'A skater sent this one in. Undo the approval of their request instead, and it goes with it.';
+
 const cameraIdOf = (row: Doc<'moderationActions'>) => row.targetId as Id<'lakeCams'>;
 
 export const CAMERA_UNDO_HANDLERS = {
   add_lake_cam: {
+    blocked: (row) =>
+      (row.metadata as { requestId?: string } | undefined)?.requestId !== undefined
+        ? ADDED_ON_REQUEST
+        : null,
     undoTakesAway: () => UNDO_POLICY.add_lake_cam.takesAway(),
     run: ({ ctx, actor, row, reason }) => removeCamera(ctx, actor, cameraIdOf(row), reason),
   },

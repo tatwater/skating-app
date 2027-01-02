@@ -129,6 +129,7 @@ function Lake({ cams, at = '', mode }: { cams: readonly LakeCamView[]; at?: stri
       large={large}
       onLarge={setLarge}
       asked={last.current}
+      onSuggest={fn()}
       onClose={close}
     />
   );

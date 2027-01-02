@@ -6,7 +6,8 @@ import { useSkaterMapStore } from '@/stores/skaterMapStore';
 import { BOARD_NOON } from '@/test/boardNow';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 
-vi.mock('convex/react', () => convexReact);
+const check = vi.hoisted(() => vi.fn());
+vi.mock('convex/react', () => ({ ...convexReact, useAction: () => check }));
 vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({
     state: {},
@@ -28,6 +29,7 @@ vi.mock('@clerk/tanstack-react-start', () => ({
 import { LakePage } from '../lake/LakePage';
 import { lakeSearchSchema } from '../lake/lakeSearch';
 import { MapFloatContext } from '../map/MapFloat';
+import { activeMapHandlers } from '../map/useMapSpec';
 import {
   camera,
   changed,
@@ -131,11 +133,11 @@ function open(cams: readonly LakeCamView[], query = 'act=cams') {
     'accessPoints:accessForBody': { putIns: [], parking: [], blockedIds: [], alerts: [] },
   }))
     fakes.queries.set(name, value);
+  /** What the route was given: as the router's own, a render behind the address. */
+  let matched = '';
   function Page() {
     const [float, setFloat] = useState<HTMLElement | null>(null);
-    const search = lakeSearchSchema.parse(
-      Object.fromEntries(new URLSearchParams(fakes.location.searchStr)),
-    );
+    const search = lakeSearchSchema.parse(Object.fromEntries(new URLSearchParams(matched)));
     return (
       <MapFloatContext.Provider value={float}>
         <LakePage id="mascoma" search={search} />
@@ -144,10 +146,15 @@ function open(cams: readonly LakeCamView[], query = 'act=cams') {
     );
   }
   fakes.location = { pathname: '/water/mascoma', searchStr: query && `?${query}` };
+  matched = fakes.location.searchStr;
   const view = render(<Page />);
-  const again = () => view.rerender(<Page />);
+  const again = () => {
+    matched = fakes.location.searchStr;
+    view.rerender(<Page />);
+  };
   const go = (href: string) => {
     fakes.location = { pathname: '/water/mascoma', searchStr: href.replace(/^[^?]*/, '') };
+    view.rerender(<Page />);
     again();
   };
   fakes.push.mockImplementation(go);
@@ -740,6 +747,19 @@ describe('full screen', () => {
     expect(large()).toHaveTextContent('This camera is off.');
   });
 
+  it.each(['wrong', 'suggest'])('goes as a form opens under it: %s', (ask) => {
+    const { go } = open([STILL, LIVE], 'act=cams&cam=cam1');
+    press('Full screen');
+    expect(large()).not.toBeNull();
+    // By the browser's own forward button: nothing under the full screen can be pressed.
+    go(`/water/mascoma${at('cam1')}&ask=${ask}`);
+    expect(large()).toBeNull();
+    expect(question()).not.toBeNull();
+    go(`/water/mascoma${at('cam1')}`);
+    expect(large()).toBeNull();
+    expect(pane()).toHaveTextContent(STILL.name);
+  });
+
   it('is there for every camera on the card, so its arrows never move', () => {
     open(MANY, 'act=cams&cam=cam1');
     for (const _ of MANY) {
@@ -885,6 +905,162 @@ describe('the page around them', () => {
     // A new button, in a sheet that came back, and still the one that was pressed.
     expect(inPane(/Something’s wrong/)).toHaveFocus();
     expect(answerCount()).toBe(1);
+  });
+
+  describe('sending in another', () => {
+    const form = () => screen.queryByRole('dialog', { name: /^Know a/ });
+    const settle = () => act(() => void vi.advanceTimersByTime(100));
+
+    it.each([
+      ['a desk', () => {}],
+      ['a phone', onAPhone],
+    ])('takes the cameras’ place, and closing it gives back the one that was open: %s', (_, on) => {
+      on();
+      open([STILL, LIVE], 'act=cams&cam=cam2');
+      press('Know another one?');
+      expect(fakes.push).toHaveBeenLastCalledWith('/water/mascoma?act=cams&cam=cam2&ask=suggest');
+      expect(form()).not.toBeNull();
+      // Out of the way of the map, where the pin goes.
+      expect(screen.queryByRole('region', { name: 'Lake cams' })).toBeNull();
+      expect(useSkaterMapStore.getState().specs.flow?.id).not.toBe('cams');
+      settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(form()).toBeNull();
+      settle();
+      expect(inPane('Know another one?')).toHaveFocus();
+      expect(pane()).toHaveTextContent(LIVE.name);
+      expect(answerCount()).toBe(1);
+    });
+
+    it('is in one row with what’s wrong, after it', () => {
+      open([STILL]);
+      const foot = inPane(/Something’s wrong/).parentElement as HTMLElement;
+      expect(
+        within(foot)
+          .getAllByRole('button')
+          .map((b) => b.textContent),
+      ).toEqual(['Something’s wrong', 'Know another one?']);
+    });
+
+    it('is offered under the list, and where the one in the address is gone', () => {
+      const { go } = open(MANY);
+      expect(inPane('Know another one?')).toBeInTheDocument();
+      go('/water/mascoma?act=cams&cam=taken-down');
+      press('Know another one?');
+      expect(form()).not.toBeNull();
+      fireEvent.keyDown(form() as Element, { key: 'Escape' });
+      expect(form()).toBeNull();
+      expect(pane()).toHaveTextContent('We don’t show this camera any more.');
+    });
+
+    const settled = () => act(async () => void (await vi.advanceTimersByTimeAsync(1_000)));
+    const found = (over: object) => {
+      check.mockResolvedValue({
+        did: 'have_it',
+        cameraId: 'cam2',
+        waterBodyId: 'mascoma',
+        otherLake: null,
+        off: null,
+        ...over,
+      });
+      fireEvent.change(screen.getByLabelText('Link to it'), {
+        target: { value: 'youtube.com/watch?v=jB4Iwn2GJS4' },
+      });
+    };
+
+    it('one we have is shown, with the focus moved into it', async () => {
+      open([STILL, LIVE], 'act=cams&cam=cam1');
+      press('Know another one?');
+      found({});
+      await settled();
+      fireEvent.click(screen.getByRole('button', { name: 'Show me' }));
+      expect(fakes.push).toHaveBeenLastCalledWith('/water/mascoma?act=cams&cam=cam2');
+      settle();
+      expect(pane()).toHaveTextContent(LIVE.name);
+      expect(pane()).toHaveFocus();
+    });
+
+    it('one we have on another lake is shown there', async () => {
+      open([STILL], 'act=cams&cam=cam1');
+      press('Know another one?');
+      found({ cameraId: 'cam9', waterBodyId: 'placid', otherLake: 'Lake Placid' });
+      await settled();
+      fireEvent.click(screen.getByRole('button', { name: 'Show me' }));
+      expect(fakes.push).toHaveBeenLastCalledWith('/water/placid?act=cams&cam=cam9');
+    });
+
+    it('the mark of the camera it was opened from still opens it, and the focus goes in', () => {
+      open([STILL, LIVE], 'act=cams&cam=cam2');
+      press('Know another one?');
+      act(() => activeMapHandlers().onOpenCams?.(['cam2']));
+      expect(form()).toBeNull();
+      settle();
+      expect(pane()).toHaveTextContent(LIVE.name);
+      expect(pane()).toHaveFocus();
+      // Asked again and only closed, it's the button's once more.
+      press('Know another one?');
+      settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      settle();
+      expect(inPane('Know another one?')).toHaveFocus();
+    });
+
+    it('closed before the cameras are in, it still goes back to them', () => {
+      const { again } = open([STILL], 'act=cams&ask=suggest');
+      fakes.queries.set('lakeCams:listForBody', undefined);
+      again();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(fakes.location.searchStr).toBe('?act=cams');
+    });
+
+    it('counts no camera nobody has seen yet', () => {
+      open([STILL], 'act=cams&ask=suggest');
+      expect(form()).not.toBeNull();
+      expect(answerCount()).toBe(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(answerCount()).toBe(1);
+    });
+
+    it('from About on a lake with none, and closing it goes back there', () => {
+      open([], 'tab=about');
+      expect(screen.getByText('We don’t know of a camera on this lake.')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Know a camera here?' }));
+      expect(form()).not.toBeNull();
+      settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(fakes.replace).toHaveBeenLastCalledWith('/water/mascoma?tab=about');
+      settle();
+      expect(screen.getByRole('button', { name: 'Know a camera here?' })).toHaveFocus();
+    });
+
+    it('isn’t in About where the lake has one, or for somebody whose account is going', () => {
+      const { unmount } = open([STILL], 'tab=about');
+      expect(screen.queryByRole('button', { name: /^Know a/ })).toBeNull();
+      unmount();
+      fakes.queries.set('profiles:current', {
+        _id: 'me',
+        role: 'member',
+        deletionRequestedAt: 1,
+      });
+      const { go } = open([], 'tab=about');
+      expect(screen.queryByRole('button', { name: /^Know a/ })).toBeNull();
+      go('/water/mascoma?act=cams');
+      expect(screen.queryByRole('button', { name: /^Know a/ })).toBeNull();
+    });
+
+    it('isn’t offered on a lake taken off the map, where it would be refused', () => {
+      const { again, go } = open([], 'tab=about');
+      const lake = fakes.queries.get('waterBodies:get') as { body: object };
+      fakes.queries.set('waterBodies:get', { ...lake, body: { ...lake.body, removedAt: 1 } });
+      again();
+      expect(screen.queryByRole('button', { name: /^Know a/ })).toBeNull();
+      go('/water/mascoma?act=cams');
+      expect(screen.queryByRole('button', { name: /^Know a/ })).toBeNull();
+      // Nor by its address.
+      go('/water/mascoma?act=cams&ask=suggest');
+      expect(form()).toBeNull();
+      expect(pane()).toHaveTextContent('No cameras on Mascoma Lake right now.');
+    });
   });
 
   it('opened again after a question, moves into the plate as it did the first time', () => {

@@ -88,7 +88,7 @@ export type InboxDecision = (typeof INBOX_DECISIONS)[number];
 export const INBOX_FACETS: Readonly<Record<InboxLane, readonly string[]>> = {
   safety: ['all', 'reports', 'hazards', 'people'],
   accessReports: ['all', 'disputes', 'new'],
-  requests: ['all', 'admit', 'activate', 'restore', 'contest_access', 'takedown'],
+  requests: ['all', 'admit', 'activate', 'restore', 'contest_access', 'takedown', 'suggest_camera'],
   placesAsked: ['all', 'bays', 'landmarks'],
   drawnBodies: ['all', 'overlap', 'newWater'],
   contentFlags: ['all', 'reports', 'comments', 'alerts', 'photos', 'people'],

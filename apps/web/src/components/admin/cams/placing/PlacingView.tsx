@@ -299,7 +299,7 @@ export function PlacingView({
 }
 
 /** The wedge's two numbers, for when a hand isn't exact enough. */
-function Turning({
+export function Turning({
   shown,
   onChange,
   disabled,

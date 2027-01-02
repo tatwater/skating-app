@@ -72,10 +72,15 @@ export const PICTURE_PHOTOS = [
   { photoId: 'p3', coord: { lat: 43.6142, lng: -72.1358 }, thumbUrl: 'c' },
 ];
 
-type Told = Pick<ReportPanelData, 'hazards' | 'takenBack' | 'thinIce'>;
+type Told = Pick<ReportPanelData, 'hazards' | 'takenBack' | 'thinIce' | 'lake'>;
 
 /** A report that tells of no hazard. */
-export const NOTHING_TOLD: ReportTold = { report: {}, listed: [], thinIceMarked: false };
+export const NOTHING_TOLD: ReportTold = {
+  report: {},
+  listed: [],
+  thinIceMarked: false,
+  accidentHere: null,
+};
 
 /** A spring and the narrows by the bridge, which the lake has every season. */
 export const PICTURE_FEATURES: PictureInput['features'] = [
@@ -96,10 +101,25 @@ export const PICTURE_FEATURES: PictureInput['features'] = [
 ];
 
 /** What the report on a card tells of, by its own list, as its page has it from the same rows. */
-export const toldBy = ({ hazards, takenBack, thinIce }: Told): ReportTold => ({
+export const toldBy = ({ hazards, takenBack, thinIce, lake }: Told): ReportTold => ({
   report: {},
   listed: [...hazards, ...takenBack],
   thinIceMarked: thinIce !== null,
+  accidentHere: lake?.accident?.line ?? null,
+});
+
+/** A report with no hazard of its own, on a lake with none up, where someone went through lately. */
+export const whereSomeoneWentThrough = (data: ReportPanelData): ReportPanelData => ({
+  ...data,
+  hazards: [],
+  lake: {
+    bodyId: 'w1',
+    others: null,
+    accident: {
+      reportId: 'r8',
+      line: 'Someone went through the ice on Mascoma Lake on Sun, Jan 3.',
+    },
+  },
 });
 
 /** What a report's full map says with this many hazards on it: by the page's own rule, never typed into a story. */

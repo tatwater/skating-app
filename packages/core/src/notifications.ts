@@ -835,6 +835,7 @@ const ASKED_TO: Record<RequestKind, (lake: string | null) => string> = {
   takedown: (lake) => `to take ${lake ?? 'a lake'} off the map`,
   name_bay: (lake) => (lake ? `to name a bay on ${lake}` : 'to name a bay'),
   name_landmark: (lake) => (lake ? `to name a place on ${lake}` : 'to name a place'),
+  suggest_camera: (lake) => (lake ? `to add a camera on ${lake}` : 'to add a camera'),
 };
 
 /** What an approved ask did, as the asker hears it. */
@@ -849,6 +850,8 @@ const APPROVED: Record<RequestKind, (lake: string | null) => string> = {
     lake ? `Gli added the bay you named on ${lake}` : 'Gli added the bay you named',
   name_landmark: (lake) =>
     lake ? `Gli added the place you named on ${lake}` : 'Gli added the place you named',
+  suggest_camera: (lake) =>
+    lake ? `Gli added the camera you found on ${lake}` : 'Gli added the camera you found',
 };
 
 /** Said when a view pairs an `about` with an outcome no writer gives it — a sentence, never a throw. */

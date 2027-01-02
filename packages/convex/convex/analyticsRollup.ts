@@ -668,7 +668,8 @@ export async function rollupDaySupport(
  * Its own transaction (`rollupPulseDayJob`), beside `rollupDay`'s: each day job stays one day's
  * scans. A contributor is anyone with a standing contribution this day (`lib/contributions`, D253):
  * a report whose skate ended on it, or a hazard, an access alert, a "not publicly accessible" report,
- * a put-in placed or a corpus request made on it. Comments are not contributions.
+ * a put-in placed or a corpus request made on it, or a camera suggested on it that has been approved by
+ * the time this runs. Comments are not contributions.
  *
  * A count whose read hits `cap` is saved with **no number** (`meta.capped`), and the other fields of
  * the day still save: a slice of a day is never written as the day, and the chart draws that day
