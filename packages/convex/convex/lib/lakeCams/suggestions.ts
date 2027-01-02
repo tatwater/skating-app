@@ -14,7 +14,7 @@ import {
 import type { Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { allCams, factsOf, rightsOf, showsCams, stateOf } from './rows';
+import { allCams, checksOf, factsFrom, rightsOf, showsCams, stateOf } from './rows';
 import type { suggestedStream } from './validators';
 
 type Camera = Doc<'lakeCams'>;
@@ -27,7 +27,7 @@ export type HaveIt = {
   waterBodyId: Id<'waterBodies'>;
   /** The lake it's on, where that isn't the one they're on. */
   otherLake: string | null;
-  /** It was working, and isn't now. One we've never seen working may be new to us, and isn't called off. */
+  /** It's off, as far as anybody has looked. One just added, or not looked at yet, isn't called off. */
   off: boolean;
 };
 export type Recognized = HaveIt | { did: 'known' };
@@ -72,6 +72,10 @@ async function matches(ctx: QueryCtx, clue: Clue, here: Id<'waterBodies'>): Prom
   return [...sure, ...near];
 }
 
+/** Whether we looked and it wasn't there. A look YouTube gave no answer to isn't one of these. */
+const lookedInVain = async (ctx: QueryCtx, cameraId: Id<'lakeCams'>) =>
+  ((await checksOf(ctx, cameraId))?.failuresInARow ?? 0) > 0;
+
 /** The camera this is, as a skater on `here` may hear of it, or `null` for one that's new to us. */
 export async function recognize(
   ctx: QueryCtx,
@@ -86,13 +90,17 @@ export async function recognize(
     const { waterBodyId } = camera;
     if (waterBodyId === undefined || cameraStanding(rightsOf(camera)) === 'hidden') continue;
     if (!(await showsCams(ctx, waterBodyId))) continue;
-    const shows = cameraShows(await factsOf(ctx, camera, now), now);
+    const state = await stateOf(ctx, camera._id);
+    const shows = cameraShows(await factsFrom(ctx, camera, state, now), now);
     return {
       did: 'have_it',
       cameraId: camera._id,
       waterBodyId,
       otherLake: waterBodyId === here ? null : ((await ctx.db.get(waterBodyId))?.name ?? null),
-      off: shows.as === 'off' && shows.lastSeenAt !== null,
+      off:
+        shows.as === 'off' &&
+        shows.newUntil === undefined &&
+        (camera.saidOff !== undefined || state !== null || (await lookedInVain(ctx, camera._id))),
     };
   }
   return { did: 'known' };

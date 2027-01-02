@@ -302,6 +302,20 @@ describe('one we have', () => {
     const cameraId = await camera(w.t, { ...STREAM, waterBodyId: w.mirror });
     youTube([live()]);
     expect(await w.check(WATCH)).toMatchObject({ did: 'have_it', cameraId, off: false });
+    // Looked for with no answer, which says nothing of it; then looked for, and not there.
+    const checks = await w.t.run((ctx) =>
+      ctx.db.insert('lakeCamChecks', {
+        cameraId,
+        lastCheckedAt: NOW,
+        noAnswerAt: NOW,
+        failuresInARow: 0,
+        recent: [],
+        changes: [],
+      }),
+    );
+    expect(await w.check(WATCH)).toMatchObject({ did: 'have_it', cameraId, off: false });
+    await w.t.run((ctx) => ctx.db.patch(checks, { noAnswerAt: undefined, failuresInARow: 1 }));
+    expect(await w.check(WATCH)).toMatchObject({ did: 'have_it', cameraId, off: true });
     youTube([live({ title: 'The reading room' })]);
     expect(await w.check(WATCH)).toEqual({ did: 'new', looks: 'plays' });
   });
@@ -349,6 +363,10 @@ describe('one we have', () => {
     expect(await w.check(PAGE)).toEqual({ did: 'new', looks: 'page' });
     await w.t.run((ctx) => ctx.db.patch(elsewhere, { waterBodyId: w.mirror }));
     expect(await both(w, PAGE)).toMatchObject({ did: 'have_it', cameraId: elsewhere, off: false });
+    // Staff found it off, and nobody knows when it last worked.
+    const saidOff = { at: NOW, byUserId: w.mod.id };
+    await w.t.run((ctx) => ctx.db.patch(elsewhere, { saidOff }));
+    expect(await both(w, PAGE)).toMatchObject({ did: 'have_it', cameraId: elsewhere, off: true });
 
     const stream = await camera(w.t, { ...STREAM, waterBodyId: w.other });
     const channel = `youtube.com/channel/${CHANNEL}`;
