@@ -535,7 +535,12 @@ describe('a setting that didn’t save is a toast (D268)', () => {
       NOT_SAVED.notifications,
     ],
     ['profile', 'profiles:updateProfile', 'Public profile', NOT_SAVED.stillPublic],
-    ['reporting', 'profiles:setShowPutInDefault', 'Show where I got on the ice', NOT_SAVED.putIn],
+    [
+      'reporting',
+      'profiles:setShowPutInDefault',
+      'Display where I got on the ice',
+      NOT_SAVED.putIn,
+    ],
     [
       'reporting',
       'profiles:setAggregateTracksOptOut',
@@ -937,7 +942,7 @@ describe('reports and tracks', () => {
     const optOut = mutation('profiles:setAggregateTracksOptOut');
     const disconnect = mutation('strava:disconnect');
     page('reporting');
-    fireEvent.click(screen.getByRole('switch', { name: 'Show where I got on the ice' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Display where I got on the ice' }));
     expect(putIn).toHaveBeenCalledWith({ showPutIn: false });
     fireEvent.click(
       screen.getByRole('switch', { name: "Don't use my paths in community heatmaps" }),
@@ -980,7 +985,7 @@ describe('reports and tracks', () => {
     fakes.queries.set('strava:connectionStatus', { configured: true, connected: false });
     fakes.queries.set('profiles:current', me({ deletionRequestedAt: Date.now() }));
     page('reporting');
-    expect(screen.queryByRole('switch', { name: 'Show where I got on the ice' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Display where I got on the ice' })).toBeNull();
     // Connecting is closed while leaving.
     expect(screen.queryByRole('button', { name: 'Connect with Strava' })).toBeNull();
   });

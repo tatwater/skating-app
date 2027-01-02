@@ -21,7 +21,7 @@
 export const SHOW_PUT_IN_HEADING = 'Put-ins on your reports';
 
 /** The switch's label — on the report form and on settings. "On" means shown, matching the field. */
-export const SHOW_PUT_IN_LABEL = 'Show where I got on the ice';
+export const SHOW_PUT_IN_LABEL = 'Display where I got on the ice';
 
 /** What the switch does and doesn't do, on the report form. */
 export const SHOW_PUT_IN_EXPLAINER =

@@ -888,7 +888,7 @@ link and the credit on `getForReport`; `listTracksForBody` and the tracks layer 
 **Settled in the build.**
 
 - **A kept track is kept whole**, as our own recordings are; nothing trims the stretch on land. The
-  report's *Show where I got on the ice* and the aggregate layer's clip apply as for any track.
+  report's *Display where I got on the ice* and the aggregate layer's clip apply as for any track.
 - **The bar is four of the 24 samples, capped at the samples there are**: a short track of six points
   needs four of its six inside. A sample the lookups can't vouch for counts as nothing either way.
 - **The near test is the resolver's own**: inside an outline, or within its 120 m buffer from a read
