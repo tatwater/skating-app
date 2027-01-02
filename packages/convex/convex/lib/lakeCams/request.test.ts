@@ -61,6 +61,7 @@ const routes: Record<string, RequestListener> = {
     res.writeHead(200, { 'content-type': 'text/html' });
     res.write('<title>Half a p');
   },
+  '/too-many.jpg': (_, res) => res.writeHead(429, jpeg).end(),
   '/gone.jpg': (_, res) => res.writeHead(404, jpeg).end(),
   '/says-big.jpg': (_, res) => res.writeHead(200, { ...jpeg, 'content-length': '999999' }).end(),
   '/is-big.jpg': (_, res) => {
@@ -157,6 +158,7 @@ describe('what an owner’s server may not do', () => {
     ['/is-big.jpg', 'too_big'],
     ['/cut.jpg', 'cut_off'],
     ['/no.jpg', 'turned_away'],
+    ['/too-many.jpg', 'turned_away'],
     ['/proof.jpg', 'turned_away'],
     ['/one-moment.html', 'turned_away'],
     ['/busy.jpg', 'refused'],

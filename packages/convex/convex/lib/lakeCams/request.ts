@@ -99,8 +99,8 @@ class BrokeOff extends Error {
   }
 }
 
-/** Statuses that tell us no. */
-const TOLD_NO = [401, 403, 451];
+/** Statuses that tell us no, or to ask less often. */
+const TOLD_NO = [401, 403, 429, 451];
 /** Headers two hosts put on a page that asks for proof of being a person: SiteGround's and Cloudflare's. */
 const PROOF_HEADERS = ['sg-captcha', 'cf-mitigated'];
 /** What such pages say. Only for naming what we got: whatever a page says, it's not a picture. */

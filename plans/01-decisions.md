@@ -19019,7 +19019,9 @@ form's words on 2027-01-02.**
 **Decided (2027-01-02, the governor).** Asking a server that has said no again and again, at the same pace, is what its
 filters are there to stop.
 
-- **A camera's usual wait doubles after each time we're turned away,** up to a day. Any picture puts it back to its own pace.
+- **A camera's usual wait doubles after each time we're turned away,** up to a day. Only a picture puts it back to its own pace.
+- **"Too many requests" (429) counts.** It's the plainest way a server can ask us to slow down. How long it asks for
+  (`Retry-After`) isn't read yet.
 - **A timeout or an error doesn't count,** so an ordinary bad day keeps today's pace.
 - **Cameras that share one visit share the wait,** and a picture of any of them ends it for all.
 - ***Check now* ignores the added wait,** and staff see in Machinery that we've slowed down, and why.

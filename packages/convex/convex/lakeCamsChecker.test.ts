@@ -1682,8 +1682,8 @@ describe('a look that failed', () => {
 
   test.each([
     ['turned_away', 403],
+    ['turned_away', 429],
     ['refused', 404],
-    ['refused', 429],
   ] as const)('%s (%i) isn’t asked again', async (why, status) => {
     const t = harness();
     await add(t, still('resort'));
