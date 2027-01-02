@@ -720,7 +720,7 @@ export const WhereItWasComesUp: StoryObj = {
     const open = await c.findByRole('button', { name: /^Open water/ });
     const line = () => canvasElement.querySelector('[data-slot="where-line"]');
     await waitFor(() => expect(rows()).toHaveLength(8));
-    must(open.closest<HTMLElement>('[data-slot="sheet-section"]')).style.marginTop = '60rem';
+    must(open.closest<HTMLElement>('[data-slot="sheet-question"]')).style.marginTop = '60rem';
     column().scrollTop += open.getBoundingClientRect().bottom - window.innerHeight + 4;
     await drawn();
     const was = middle(open);
@@ -797,7 +797,9 @@ const ROUND = {
 async function aTrackComesIn(canvas: HTMLElement, by: 'mouse' | 'finger') {
   const c = within(canvas);
   await waitFor(() => expect(rows()).toHaveLength(8));
-  c.getByRole('checkbox').click();
+  // A photo on the report already, so what's under the rows has a place to ask about.
+  change((r) => ({ ...r, keptPhotoIds: ['kept'] }));
+  (await c.findByRole('checkbox')).click();
   const more = c.getByRole('button', { name: /^Show the other/ });
   column().scrollTop += more.getBoundingClientRect().bottom - window.innerHeight * 0.7;
   await drawn();

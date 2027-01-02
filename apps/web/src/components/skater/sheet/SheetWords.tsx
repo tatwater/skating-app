@@ -250,7 +250,7 @@ function PhotoStrip({
 
   return (
     // As far under the words as the line is under it (`pb`), which the gap above it is part of.
-    <div className="mt-[calc(var(--space-5)-var(--space-2_5))] flex flex-col gap-(--space-2)">
+    <div className="mt-(--space-2_5) flex flex-col gap-(--space-2)">
       <div data-slot="photo-strip" className="flex flex-wrap items-center gap-(--space-1_5)">
         {tiles.map((tile) => (
           <PhotoTile
