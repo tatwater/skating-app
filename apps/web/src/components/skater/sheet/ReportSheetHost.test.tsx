@@ -16,8 +16,9 @@ import {
   useRouterState,
 } from '@tanstack/react-router';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
+import { hearBackFirst } from '@/lib/backStack';
 import { endGpxRun, type GpxRun, gpxDrafts, startGpxRun } from '@/lib/gpxRuns';
 import { editOfReport, sending } from '@/lib/sends';
 import { whenSheetPhotosSettled } from '@/lib/sheetPhotos';
@@ -42,6 +43,7 @@ import {
   stubObjectUrls,
 } from '@/lib/sheetStore.fixtures';
 import { skaterRootSearchSchema } from '@/lib/skaterSearch';
+import { BackToCloseProvider, backStackOf } from '@/lib/useBackToClose';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
 import { OwnActions } from '../panels/OwnActions';
 import { panelLinkState } from '../panels/panelNavigation';
@@ -193,15 +195,24 @@ function OwnReport() {
   );
 }
 
-function renderAt(url: string, kind: 'memory' | 'browser' = 'memory') {
+type Router = ReturnType<typeof renderAt>;
+
+/** `phone`: with the app's hold on Back, which on a phone puts away what's open first (`BackClosesOverlays`). */
+function renderAt(url: string, kind: 'memory' | 'browser' = 'memory', phone?: boolean) {
+  // Before the router listens, as the app has it.
+  if (phone !== undefined) hearBackFirst();
   const root = createRootRoute({
     validateSearch: skaterRootSearchSchema,
-    component: () => (
-      <>
-        <Outlet />
-        <ReportSheetHost />
-      </>
-    ),
+    component: () => {
+      const page = (
+        <>
+          <Outlet />
+          <ReportSheetHost />
+        </>
+      );
+      if (phone === undefined) return page;
+      return <BackToCloseProvider overlays={phone}>{page}</BackToCloseProvider>;
+    },
   });
   const page = (path: string, text: string) =>
     createRoute({
@@ -218,6 +229,7 @@ function renderAt(url: string, kind: 'memory' | 'browser' = 'memory') {
     history: kind === 'memory' ? createMemoryHistory({ initialEntries: [url] }) : browserAt(url),
   });
   render(<RouterProvider router={router} />);
+  if (phone !== undefined) onTestFinished(() => backStackOf(router as never).destroy());
   return router;
 }
 
@@ -877,15 +889,16 @@ describe('an edit opened from a report over Latest', () => {
   const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
   const pause = () => act(() => new Promise((r) => setTimeout(r, 50)));
   /** Latest, a report opened from it, and *Edit report* pressed there. */
-  async function editing(kind: 'memory' | 'browser') {
+  async function editing(kind: 'memory' | 'browser', phone?: boolean, landed = '/latest') {
     h.openWebDoor.mockImplementation(async () => ({
       ...freshSheet('b1'),
       mode: { kind: 'edit', reportId: 'r1' },
     }));
     if (kind === 'browser') await pause();
-    const router = renderAt('/latest', kind);
+    const router = renderAt(landed, kind, phone);
     await screen.findByText('Latest');
-    await act(async () => router.history.push('/latest?report=r1', panelLinkState('latest')));
+    if (landed === '/latest')
+      await act(async () => router.history.push('/latest?report=r1', panelLinkState('latest')));
     const report = router.state.location.state;
     fireEvent.click(await screen.findByRole('button', { name: 'Edit report' }));
     await screen.findByTestId('sheet');
@@ -931,6 +944,49 @@ describe('an edit opened from a report over Latest', () => {
     press('Close');
     fireEvent.click(await screen.findByRole('button', { name: 'Leave without saving' }));
     await waitFor(() => expect(router.state.location.state).toEqual(report));
+  });
+
+  // The save answers the question itself. A step back the browser has made already, and the router is
+  // holding, isn't made again; a link's is still to make.
+  describe.each([
+    ['on a laptop', false],
+    ['with a phone’s Back', true],
+  ])('saved while it asks whether to lose the changes, %s', (_, phone) => {
+    const savedUnderTheQuestion = async () => {
+      expect(await screen.findByText('Leave without saving?')).toBeInTheDocument();
+      await pause();
+      fireEvent.click(screen.getByRole('button', { name: 'Done', hidden: true }));
+      await waitFor(() => expect(screen.queryByTestId('sheet')).not.toBeInTheDocument());
+      await pause();
+    };
+
+    it.each([
+      ['Close', () => press('Close')],
+      ['the browser’s Back', () => window.history.back()],
+      ['a link', (router: Router) => void router.navigate({ to: '/' } as never)],
+    ] as const)('with %s held, it’s on the report over Latest', async (_, leave) => {
+      const { router, report } = await editing('browser', phone);
+      act(() => updateSheet((p) => ({ ...p, title: 'Changed', dirty: true })));
+      await act(async () => leave(router));
+      await savedUnderTheQuestion();
+      expect(router.state.location.href).toBe('/latest?report=r1');
+      expect(router.state.location.state).toEqual(report);
+      expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
+      // The browser is where the router says, and the next Back is Latest.
+      expect(window.location.search).toBe('?report=r1');
+      await act(async () => window.history.back());
+      await waitFor(() => expect(router.state.location.href).toBe('/latest'));
+    });
+
+    it('on the tab’s first page, it’s on that page, and not on the site before it', async () => {
+      const { router } = await editing('browser', phone, '/latest?report=r1');
+      const edit = window.history.state.__TSR_index;
+      act(() => updateSheet((p) => ({ ...p, title: 'Changed', dirty: true })));
+      await act(async () => press('Close'));
+      await savedUnderTheQuestion();
+      expect(router.state.location.href).toBe('/latest?report=r1');
+      expect(window.history.state.__TSR_index).toBe(edit - 1);
+    });
   });
 });
 

@@ -106,6 +106,13 @@ export function ReportSheetHost() {
   return <Host door={door} navState={location.state} />;
 }
 
+/** What the leave guard has stopped, and the way to let it go on. */
+interface Guard {
+  status: 'blocked' | 'idle';
+  action?: string | undefined;
+  proceed?: (() => void) | undefined;
+}
+
 function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   const navigate = useNavigate();
   const router = useRouter();
@@ -156,6 +163,8 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
 
   // ── Closing ───────────────────────────────────────────────────────────────────────────────────
   const overPage = canGoBack && isOverPage(navState);
+  /** What the leave guard below is holding as of the last render, for a save that lands under its question. */
+  const guard = useRef<Guard>({ status: 'idle' });
   /** When it last asked to step back: a second press before the browser has would be a page further. */
   const steppedAt = useRef(Number.NEGATIVE_INFINITY);
   const stepBack = useCallback(
@@ -223,7 +232,13 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       // A Post that went out has closed itself already, and what's stored by now may be another's.
       if (getSheet() !== null) setSheet(null);
       // Posted or saved: nothing is left to lose, whatever the last render's blocker still holds.
-      if (editing && overPage) return stepBack(true);
+      if (editing && overPage) {
+        // Saved with the leave question up over a Back: the browser has made that step already, and
+        // the router is holding it. It's let through, as a second would be a page further.
+        const { status, action, proceed } = guard.current;
+        if (status === 'blocked' && action !== 'PUSH' && action !== 'REPLACE') return proceed?.();
+        return stepBack(true);
+      }
       void navigate({ to: '/report/$id', params: { id: reportId }, ignoreBlocker: true });
     },
     [navigate, overPage, stepBack],
@@ -340,6 +355,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     disabled: !open || waiting || question !== null,
     withResolver: true,
   });
+  guard.current = blocker;
 
   // Photos this browser couldn't keep live only in the page, the sheet open or closed over them: so
   // closing it asks nothing, and leaving the page (a reload, or off to a watch maker's sign-in) asks.
