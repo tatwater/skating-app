@@ -7,6 +7,7 @@ import {
   Outlet,
   RouterProvider,
   useNavigate,
+  useParams,
   useRouter,
   useRouterState,
 } from '@tanstack/react-router';
@@ -16,8 +17,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LatestFrame } from '@/components/skater/latest/LatestFrame';
 import { usePagePlace } from '@/components/skater/pageArea';
+import { InsetCard, PanelColumn } from '@/components/skater/panels/InsetCard';
 import { PanelDrawer } from '@/components/skater/panels/PanelDrawer';
+import { polyfillAnimate, stubPhone } from '@/components/skater/panels/panelTestMocks';
 import { SkaterFrame } from '@/components/skater/SkaterFrame';
+import { useChromeStore } from '@/stores/chromeStore';
 
 import { GIVE_UP_MS, keepPagePlaces, PAGE_TAKEN, SETTLED_MS } from './pageScroll';
 
@@ -110,6 +114,43 @@ function Reports() {
   );
 }
 
+/** A report or a hazard as a card over its lake, each on its own page, its words arriving as the feed's do. */
+function CardPage() {
+  // Its own address, as a page of the app knows it: still this one while the next is on its way.
+  const { id } = useParams({ strict: false });
+  const pathname = `/card/${id}`;
+  return (
+    <PanelColumn>
+      <InsetCard
+        key={pathname}
+        label="Card"
+        backTo={null}
+        returnKey={pathname}
+        onClose={() => {}}
+        foot={<textarea aria-label={`Words on ${pathname}`} />}
+      >
+        <Latest />
+      </InsetCard>
+    </PanelColumn>
+  );
+}
+
+/** Latest with that report open over it, before its full map is gone to. */
+function ReportInADrawer() {
+  return (
+    <LatestFrame
+      filters="Filters"
+      aside="Wanted"
+      feed="Posts"
+      report={
+        <PanelDrawer label="Report" backTo="Latest" returnKey="/card/report" onClose={() => {}}>
+          The report
+        </PanelDrawer>
+      }
+    />
+  );
+}
+
 /** A page that says which of its columns is up only once it has drawn, as Latest does on a phone. */
 let showColumn = (_: string) => {};
 function Columns() {
@@ -143,6 +184,8 @@ function app() {
       page('/opened', ReportAtItsAddress),
       page('/reports', Reports),
       page('/columns', Columns),
+      page('/card/$id', CardPage),
+      page('/over', ReportInADrawer),
       // A card on its own address, with the page it was opened from drawn again behind it.
       page('/report', () => (
         <section>
@@ -339,6 +382,106 @@ describe('a page’s place', () => {
       await step(-1);
       await screen.findByText('Report r2');
       await waitFor(() => expect(body()?.scrollTop).toBe(200));
+    });
+  });
+
+  describe.each([
+    ['beside its lake', false],
+    ['over its lake on a phone', true],
+  ])('in a card %s', (_, phone) => {
+    const body = () => document.querySelector<HTMLElement>('[data-slot="inset-card-body"]');
+    const snap = () => useChromeStore.getState().phoneDrawerSnap;
+    const raise = (to: 'half' | 'full') =>
+      act(async () => useChromeStore.getState().setPhoneDrawerSnap(to));
+    const openCard = async (id: string) => {
+      await go(`/card/${id}`);
+      await screen.findByRole('textbox', { name: `Words on /card/${id}` });
+    };
+    let restore = () => {};
+    beforeEach(() => {
+      polyfillAnimate();
+      if (phone) restore = stubPhone();
+      useChromeStore.setState({ phoneDrawerSnap: 'half' });
+    });
+    afterEach(() => restore());
+
+    it('is where it was read to, and as high, on Back from a hazard pressed in it', async () => {
+      await openCard('report');
+      await raise('full');
+      scroll(body(), 640);
+      // The hazard's is its own: at its top, and at half.
+      await openCard('hazard');
+      expect([body()?.scrollTop, snap()]).toEqual([0, phone ? 'half' : 'full']);
+      // What it says comes a beat after the card does.
+      arrived = false;
+      await step(-1);
+      await screen.findByRole('textbox', { name: 'Words on /card/report' });
+      expect(snap()).toBe('full');
+      if (body()) (body() as HTMLElement).scrollTop = 0;
+      await feedArrives(true);
+      await waitFor(() => expect(body()?.scrollTop).toBe(640));
+      // And Forward finds the hazard as it was.
+      await step(1);
+      await screen.findByRole('textbox', { name: 'Words on /card/hazard' });
+      expect([body()?.scrollTop, snap()]).toEqual([0, phone ? 'half' : 'full']);
+    });
+
+    it('is so on the first Back to a report that was open over Latest before it was on its map', async () => {
+      await go('/over');
+      scroll(document.querySelector('[data-slot="panel-drawer-body"]'), 300);
+      await openCard('report');
+      // On its map it's opened anew: the drawer's place is the drawer's.
+      expect([body()?.scrollTop, snap()]).toEqual([0, 'half']);
+      await raise('full');
+      scroll(body(), 640);
+      await openCard('hazard');
+      await step(-1);
+      await screen.findByRole('textbox', { name: 'Words on /card/report' });
+      expect(snap()).toBe('full');
+      await waitFor(() => expect(body()?.scrollTop).toBe(640));
+      await step(-1);
+      await waitFor(() =>
+        expect(document.querySelector('[data-slot="panel-drawer-body"]')?.scrollTop).toBe(300),
+      );
+    });
+
+    it('is its top, at half, when it’s opened again', async () => {
+      await openCard('report');
+      await raise('full');
+      scroll(body(), 640);
+      await openCard('hazard');
+      await openCard('report');
+      expect([body()?.scrollTop, snap()]).toEqual([0, phone ? 'half' : 'full']);
+    });
+
+    it('is at half, at its top, if it was lowered once it had been come back to', async () => {
+      await openCard('report');
+      await raise('full');
+      scroll(body(), 640);
+      await openCard('hazard');
+      await step(-1);
+      await screen.findByRole('textbox', { name: 'Words on /card/report' });
+      await waitFor(() => expect([body()?.scrollTop, snap()]).toEqual([640, 'full']));
+      fireEvent.pointerDown(document.body);
+      await raise('half');
+      // A finger can't scroll it there, so what it lowers is back at its top.
+      const left = phone ? 0 : 640;
+      expect(body()?.scrollTop).toBe(left);
+      await openCard('hazard');
+      await step(-1);
+      await screen.findByRole('textbox', { name: 'Words on /card/report' });
+      await waitFor(() => expect([body()?.scrollTop, snap()]).toEqual([left, 'half']));
+    });
+
+    it('is at half if that’s where it was left', async () => {
+      await openCard('report');
+      await raise('full');
+      await raise('half');
+      await openCard('hazard');
+      await raise('full');
+      await step(-1);
+      await screen.findByRole('textbox', { name: 'Words on /card/report' });
+      expect(snap()).toBe(phone ? 'half' : 'full');
     });
   });
 

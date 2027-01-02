@@ -7,8 +7,7 @@ import { useChromeStore } from '@/stores/chromeStore';
 import { activeTopLevel } from '../chrome';
 import { GlobalSearch } from '../GlobalSearch';
 import { NotificationsMenu } from '../NotificationsMenu';
-import { useNewReportHere } from '../sheet/newReportHere';
-import { reportSheetLinkState } from '../sheet/sheetHostModel';
+import { useNewReportHere, useOpenNewReport } from '../sheet/newReportHere';
 import { PhoneMenuSheet } from './PhoneMenuSheet';
 import { PhoneSearchView } from './PhoneSearchView';
 import { PhoneTabBarView } from './PhoneTabBarView';
@@ -29,6 +28,7 @@ export function PhoneChrome({ live }: { live: boolean }) {
   const location = useRouterState({ select: (s) => s.location });
   const { pathname, searchStr } = location;
   const newReportHref = useNewReportHere(pathname, searchStr);
+  const openNewReport = useOpenNewReport();
 
   // A new page (not a new query on the same one) leaves no overlay hanging over it — the desktop
   // bar's rule, kept while it's the phone bar that's mounted.
@@ -67,8 +67,7 @@ export function PhoneChrome({ live }: { live: boolean }) {
         onNavigate={go}
         onNewReport={() => {
           // The door records itself, and says so in the state so the sheet's host doesn't count it again.
-          capture('report_sheet_opened', { entry: 'phone_tab' });
-          router.history.push(newReportHref, reportSheetLinkState());
+          if (openNewReport(newReportHref)) capture('report_sheet_opened', { entry: 'phone_tab' });
         }}
       />
     </>

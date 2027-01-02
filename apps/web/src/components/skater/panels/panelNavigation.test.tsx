@@ -23,6 +23,7 @@ import {
   panelTriggerKey,
   panelTriggerProps,
   pinLinkState,
+  reportRowState,
   resolvePanelSource,
   restoreFocus,
   useClosePanel,
@@ -98,10 +99,26 @@ describe('the door a card came through', () => {
 
   it('a pin pressed over a card that knows its lake’s page is a step further from it', () => {
     const bay = { bodyId: 'w1', subAreaId: 's1' };
-    const over = (state: unknown) => pinLinkState({ pathname: '/report/r1', state }, null);
+    const over = (state: unknown) => pinLinkState({ pathname: '/hazard/h0', state }, null);
     const first = over(panelLinkState('water_body', bay));
     expect(first).toEqual({ panelSource: 'map', panelLake: bay, panelSteps: 2 });
     expect(over(first)).toEqual({ panelSource: 'map', panelLake: bay, panelSteps: 3 });
+  });
+
+  it('a pin pressed over a report, or a hazard opened from one, is so far from the report too', () => {
+    const bay = { bodyId: 'w1', subAreaId: 's1' };
+    const over = (pathname: string, state: unknown) => pinLinkState({ pathname, state }, null);
+    const first = over('/report/r1', panelLinkState('water_body', bay));
+    expect(first).toEqual({
+      panelSource: 'map',
+      panelLake: bay,
+      panelSteps: 2,
+      panelReport: 1,
+    });
+    expect(over('/hazard/h1', first)).toMatchObject({ panelSteps: 3, panelReport: 2 });
+    // Opened from a report that no lake's page is behind: an email's, or one over Latest.
+    expect(over('/report/r1', {})).toEqual({ panelSource: 'map', panelReport: 1 });
+    expect(over('/hazard/h1', reportRowState())).toEqual({ panelSource: 'map', panelReport: 2 });
   });
 
   it('a pin pressed anywhere else says only that it was a pin', () => {
