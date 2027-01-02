@@ -25,6 +25,8 @@ export interface StillLook {
   /** When the picture last changed; before it ever has, when we first looked. */
   unchangedSince: number;
   usualIntervalMs?: number;
+  /** Skaters are still told it's just been added (`newUntil`): a first night of one picture is no trouble. */
+  isNew?: boolean;
   /** The picture's size isn't the last one's. */
   sizeChanged?: boolean;
   /** When the size last changed, if staff are still being told. */
@@ -69,7 +71,10 @@ export function stillTroubles(look: StillLook): Partial<Record<CameraTrouble, bo
     dark: false,
     tiny_file: false,
     // Until its pace is learned, by the time skaters are told it's the last picture.
-    stuck: pace === 'unknown' ? now - unchangedSince >= PICTURE_LAST_MS : pace === 'late',
+    stuck:
+      pace === 'unknown'
+        ? look.isNew !== true && now - unchangedSince >= PICTURE_LAST_MS
+        : pace === 'late',
     size_changed:
       look.sizeChanged === true ||
       (sizeChangedAt !== undefined && now - sizeChangedAt < SIZE_CHANGED_FOR_MS),

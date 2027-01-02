@@ -512,7 +512,7 @@ describe('a picture camera', () => {
     expect(await files(t)).toEqual([]);
   });
 
-  test('pointed at a new address, it’s stuck only six hours after its first picture there', async () => {
+  test('pointed at a new address, it’s stuck only a day after its first picture there, as a new camera is', async () => {
     const t = harness();
     const id = await add(t, still('resort'));
     await run(t);
@@ -520,7 +520,7 @@ describe('a picture camera', () => {
     askFor.mockResolvedValue(sends(png(1)));
     await run(t, 7 * DAY);
     expect((await rows(t, id)).troubles).toEqual([]);
-    await run(t, 5 * HOUR);
+    await run(t, 23 * HOUR);
     expect((await rows(t, id)).troubles).toEqual([]);
     await run(t, 2 * HOUR);
     expect((await rows(t, id)).troubles).toMatchObject([{ trouble: 'stuck' }]);
@@ -1791,8 +1791,11 @@ describe('a camera just added', () => {
     await run(t);
     await run(t, 15 * HOUR);
     expect(await shows(t, id)).toEqual({ as: 'off', lastSeenAt: null, newUntil: NOW + DAY });
+    // One picture all night is what a camera that stops at dusk sends: staff are asked nothing until the day is up.
+    expect((await rows(t, id)).troubles).toEqual([]);
     await run(t, 9 * HOUR);
     expect(await shows(t, id)).toEqual({ as: 'off', lastSeenAt: null });
+    expect((await rows(t, id)).troubles).toMatchObject([{ trouble: 'stuck' }]);
     askFor.mockResolvedValue(sends(png(2)));
     await run(t, EVERY);
     expect(await shows(t, id)).toMatchObject({ as: 'picture', changedAt: NOW + DAY });

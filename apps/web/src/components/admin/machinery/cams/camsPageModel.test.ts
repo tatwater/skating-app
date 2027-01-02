@@ -45,7 +45,11 @@ const pictureAged = (ms: number, rest: Partial<StaffCam> = {}): StaffCam => ({
 });
 
 /** Its first picture is here, and has no age yet. */
-const ADDED: StaffCam = { ...OFF, shows: { as: 'off', lastSeenAt: null, newUntil: NOW + HOUR } };
+const ADDED: StaffCam = {
+  ...OFF,
+  lastSeenAt: null,
+  shows: { as: 'off', lastSeenAt: null, newUntil: NOW + HOUR },
+};
 
 describe('across the top', () => {
   it('counts each out of the cameras we may show, and links apart', () => {
@@ -83,6 +87,7 @@ describe('across the top', () => {
     const added = figures([SHOWING, ADDED]);
     expect(added.pictures).toMatchObject({ value: '1 / 2', sub: '1 just added' });
     expect(added.off.value).toBe('0');
+    expect(figures([SHOWING, ADDED, OFF]).pictures.sub).toBe('1 off, 1 just added');
     const two = figures([pictureAged(7 * HOUR), pictureAged(30 * HOUR)]);
     // The least either has gone without: true of both.
     expect(two.pictures.sub).toBe('2 haven’t changed in 7 h');
@@ -139,6 +144,7 @@ describe('a camera just added', () => {
     });
     const quiet = { ...ADDED, needsALook: false, troubles: [], pace: 'unknown' as const };
     expect(camState(quiet, NOW).word).toBe('New');
+    expect(camFigures(ADDED, NOW, ZONE).last).toMatchObject({ value: '—', sub: 'No age yet' });
     expect(camState(quiet, NOW + HOUR).word).toBe('Off');
   });
 });

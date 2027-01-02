@@ -184,6 +184,7 @@ export async function recordPicture(ctx: MutationCtx, look: PictureLook): Promis
   const answer = got.ok ? look.retried?.answer : got.answer;
   const usual = usualIntervalMs(changes) ?? undefined;
   const sizeSpell = (await openTroubles(ctx, cameraId)).find((t) => t.trouble === 'size_changed');
+  const shows = cameraShows(await factsOf(ctx, camera, at), at);
   const troubles = stillTroubles({
     now: at,
     failure: got.ok ? undefined : got.why,
@@ -191,6 +192,7 @@ export async function recordPicture(ctx: MutationCtx, look: PictureLook): Promis
     lastPictureAt: picture?.from === from ? picture?.seenAt : undefined,
     unchangedSince,
     usualIntervalMs: usual,
+    isNew: shows.as === 'off' && shows.newUntil !== undefined,
     sizeChanged,
     sizeChangedAt: sizeSpell?.startedAt,
     moved: look.movedTo !== undefined,

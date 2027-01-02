@@ -28,6 +28,7 @@ describe('a look that got a picture', () => {
   test('is stuck by its own pace, or by six hours before one is learned', () => {
     const unchangedSince = NOW - PICTURE_LAST_MS;
     expect(look({ unchangedSince }).stuck).toBe(true);
+    expect(look({ unchangedSince, isNew: true }).stuck).toBe(false);
     expect(look({ unchangedSince: unchangedSince + 1 }).stuck).toBe(false);
     expect(look({ unchangedSince, usualIntervalMs: PICTURE_LAST_MS }).stuck).toBe(false);
     expect(look({ unchangedSince: NOW - 3_600_000, usualIntervalMs: 120_000 }).stuck).toBe(true);

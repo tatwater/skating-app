@@ -127,7 +127,8 @@ export const OffAndNeverSeen: Story = {
 
 export const JustAdded: Story = {
   render: () =>
-    viewer({ ...OFF, shows: { as: 'off', lastSeenAt: null, newUntil: BOARD_NOON + 1 } }),
+    // Somebody has placed it: it's drawn standing there, and never as one that's off.
+    viewer({ ...STILL, shows: { as: 'off', lastSeenAt: null, newUntil: BOARD_NOON + 1 } }),
 };
 
 export const Many: Story = {

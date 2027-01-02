@@ -306,7 +306,8 @@ to write. A name or shape that has to change, changes here in the same commit.
   for a road feed or USGS. The two make one row in `recent`, with `retried: true` and the second one's time and answer. If that one
   worked, `answer` is what the first got.
 - **What a look makes of a camera's troubles** is core's `stillTroubles`. *Dark* is three failures in a row, dated from the
-  first, **and** two hours since the last picture.
+  first, **and** two hours since the last picture. *Stuck*, before a pace is learned, is six hours of one picture, or
+  a day for a camera just added.
 - **A YouTube camera keeps no history:** no `recent`, `changes` or pace, and its trouble is deleted when it ends.
 - **`onSince`** is set when `cameraShows` starts to give a picture or a video, and cleared when it stops, also by
   time alone.

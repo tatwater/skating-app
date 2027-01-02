@@ -43,7 +43,7 @@ const plays = ({ kind, shows }: Pick<StaffCamRow, 'kind' | 'shows'>) =>
   kind !== 'link' && (shows.as === 'picture' || shows.as === 'video' || shows.as === 'off');
 
 /** Off only until its first picture can be dated. */
-const isNew = (shows: CameraShows) => shows.as === 'off' && shows.newUntil !== undefined;
+export const isNew = (shows: CameraShows) => shows.as === 'off' && shows.newUntil !== undefined;
 
 /** The head's five figures, out of the cameras we may show. */
 export function figuresOf(list: CamsList, budget: number, at: number): CamsFigures {
@@ -62,6 +62,7 @@ export function figuresOf(list: CamsList, budget: number, at: number): CamsFigur
   );
   const added = stills.filter((c) => isNew(c.shows)).length;
   const offStills = stills.length - shown.length - added;
+  const waiting = added > 0 ? `${added} just added` : null;
   const warns = (kind: CameraKind) =>
     playing.some((c) => c.kind === kind && c.needsALook) ? ({ tone: 'warn' } as const) : {};
   return {
@@ -84,12 +85,12 @@ export function figuresOf(list: CamsList, budget: number, at: number): CamsFigur
         aging.length > 0
           ? `${aging.length} ${aging.length === 1 ? 'hasn’t' : 'haven’t'} changed in ${shortAge(
               at - Math.max(...aging.map((s) => s.changedAt)),
-            )}`
-          : offStills > 0
-            ? `${offStills} off`
-            : added > 0
-              ? `${added} just added`
-              : 'None are old or off',
+            )}${waiting === null ? '' : `, ${waiting}`}`
+          : offStills + added > 0
+            ? [offStills > 0 ? `${offStills} off` : null, waiting]
+                .filter((part) => part !== null)
+                .join(', ')
+            : 'None are old or off',
       ...warns('still'),
     },
     off: {
@@ -295,7 +296,11 @@ export function camFigures(cam: StaffCam, at: number, timeZone?: string): CamFig
       : {
           label: kind === 'still' ? 'Last new picture' : 'Last seen working',
           value: seen === null ? '—' : momentOf(seen, at, timeZone),
-          sub: seen === null ? 'Not seen yet' : `${shortAge(at - seen)} ago`,
+          sub: isNew(shows)
+            ? 'No age yet'
+            : seen === null
+              ? 'Not seen yet'
+              : `${shortAge(at - seen)} ago`,
           ...(cam.pace === 'late'
             ? { tone: 'warn' as const }
             : seen === null && { tone: 'dim' as const }),

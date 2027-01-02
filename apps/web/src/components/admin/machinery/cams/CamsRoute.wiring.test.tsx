@@ -235,6 +235,15 @@ describe('what’s read', () => {
     expect(asked('lakeCamsStaff:get')).toEqual([]);
   });
 
+  it('shows staff the picture we hold of one just added, and what skaters are told meanwhile', () => {
+    const shows = { as: 'off', lastSeenAt: null, newUntil: Date.now() + 60_000 } as const;
+    const storedPicture = { url: 'https://files.example/first.jpg', ageKnown: false };
+    answerWith([{ ...SHOWING, shows, storedPicture, lastSeenAt: null }]);
+    mount();
+    expect(pane().querySelector('img')).toHaveAttribute('src', storedPicture.url);
+    expect(pane()).toHaveTextContent('Skaters see that it’s just been added');
+  });
+
   it('rests the list once it has moved, and asks again at once after a takedown here', async () => {
     const { rerender } = mount();
     expect(h.asks.list).toBe(true);

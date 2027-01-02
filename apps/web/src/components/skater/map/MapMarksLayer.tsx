@@ -853,7 +853,7 @@ export function MapMarksLayer({
             data-slot="cam"
             data-pin={mark.id}
             data-attr="map-cam"
-            aria-label={`${title}: ${body.replace(/ · (Off|All off|New)$/, (_, state) => `, ${state.toLowerCase()}`)}`}
+            aria-label={`${title}: ${body.replace(/ · (Off|All off|New|All new)$/, (_, state) => `, ${state.toLowerCase()}`)}`}
             aria-current={open ? 'true' : undefined}
             onMouseDown={(e) => keepFocus(key, e)}
             onClick={(e) => press(key, e)}

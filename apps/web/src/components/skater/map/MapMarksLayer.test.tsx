@@ -1487,6 +1487,7 @@ describe('MapMarksLayer', () => {
       pin: { lat: 5, lng: 5 },
       facing: null,
       off,
+      added: false,
     });
     const one = { id: 'Dock', lng: 5, lat: 5, off: false, cams: [placed('Dock')] };
     const draw = (

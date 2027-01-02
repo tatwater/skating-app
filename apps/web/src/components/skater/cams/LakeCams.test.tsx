@@ -452,9 +452,10 @@ describe('a camera that’s off', () => {
 
   it('only until its first picture can be dated is new, and nowhere called off', () => {
     const shows = { as: 'off', lastSeenAt: null, newUntil: BOARD_NOON + 60_000 } as const;
-    open([STILL, { ...OFF, shows }]);
+    open([STILL, { ...OFF, pin: STILL.pin, shows }]);
     const row = within(pane()).getByRole('link', { name: /Town Beach/ });
     expect(row).toHaveTextContent(/New$/);
+    expect(row.querySelector('[data-off]')).toBeNull();
     fireEvent.click(row);
     press('Full screen');
     const full = screen.getByRole('dialog');

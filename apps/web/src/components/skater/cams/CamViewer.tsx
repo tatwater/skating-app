@@ -13,7 +13,15 @@ import { cn } from '@/lib/utils';
 import { CamDrawing, type LakeOutline } from './CamDrawing';
 import { CamFullScreen } from './CamFullScreen';
 import { CamShows, Says, SiteLink } from './CamParts';
-import { AGE_TONE, agoWords, creditWords, ONE_VIEW, pictureWhen, whereWords } from './camWords';
+import {
+  AGE_TONE,
+  agoWords,
+  creditWords,
+  ONE_VIEW,
+  offWord,
+  pictureWhen,
+  whereWords,
+} from './camWords';
 import type { LakeCamView } from './useLakeCams';
 import { useLiveStart } from './useLiveStart';
 
@@ -143,7 +151,8 @@ export function CamViewer({
   const picture = shows.as === 'picture' && broken !== shows.url ? shows : null;
   const credit = creditWords(cam);
   const where = whereWords(cam, !live);
-  const site = shows.as === 'off' || shows.as === 'link' ? null : cam.pageUrl;
+  const isOff = shows.as === 'off' && offWord(shows) === 'Off';
+  const site = isOff || shows.as === 'link' ? null : cam.pageUrl;
   const open = { cam, outline, now, picture, onBroken: setBroken, start, live };
 
   return (

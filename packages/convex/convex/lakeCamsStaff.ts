@@ -400,7 +400,7 @@ export const list = query({
         showing: count(({ shows }) => shows.as === 'picture' || shows.as === 'video'),
         live: count(({ shows }) => shows.as === 'video'),
         fresh: count(({ shows }) => shows.as === 'picture' && shows.age === 'fresh'),
-        off: count(({ shows }) => shows.as === 'off'),
+        off: count(({ shows }) => shows.as === 'off' && shows.newUntil === undefined),
         notCheckedYet: count((c) => c.notCheckedYet),
       },
       youTubeSearchesToday: channels

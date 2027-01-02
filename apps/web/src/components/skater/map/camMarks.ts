@@ -6,6 +6,7 @@
 
 import { type CameraFacing, groupBySpot, type LatLng, viewWedgeRing } from '@skating/core';
 import { metersPerPixel } from '@/lib/pointDraw';
+import { offWord } from '../cams/camWords';
 import type { LakeCamView } from '../cams/useLakeCams';
 import { MARK_FACE } from './showOnMap';
 
@@ -16,8 +17,8 @@ export interface PlacedCam {
   pin: LatLng;
   facing: CameraFacing | null;
   off: boolean;
-  /** Off only until its first picture can be dated: it's never called off. */
-  added?: true;
+  /** Just added: nothing to show until its first picture can be dated, and never off meanwhile. */
+  added: boolean;
 }
 
 /** One mark: a camera, or all those on its spot. */
@@ -30,20 +31,11 @@ export interface CamMarkModel extends LatLng {
 }
 
 export function placedCams(cams: readonly LakeCamView[]): PlacedCam[] {
-  return cams.flatMap(({ _id, name, pin, facing, shows }) =>
-    pin === null
-      ? []
-      : [
-          {
-            id: _id,
-            name,
-            pin,
-            facing,
-            off: shows.as === 'off',
-            ...(shows.as === 'off' && shows.newUntil !== undefined ? { added: true as const } : {}),
-          },
-        ],
-  );
+  return cams.flatMap(({ _id, name, pin, facing, shows }) => {
+    if (pin === null) return [];
+    const word = shows.as === 'off' ? offWord(shows) : null;
+    return [{ id: _id, name, pin, facing, off: word === 'Off', added: word === 'New' }];
+  });
 }
 
 /** The zoom marks are grouped and wedges sized at: in steps, so a pinch doesn't redraw them each frame. */
@@ -103,10 +95,10 @@ export function camViewFeatures(
 export function camMarkWords({ cams, off }: CamMarkModel): { title: string; body: string } {
   const [only] = cams;
   if (cams.length === 1 && only) {
-    const state = only.added ? ' · New' : off ? ' · Off' : '';
+    const state = off ? ' · Off' : only.added ? ' · New' : '';
     return { title: 'Lake cam', body: `${only.name}${state}` };
   }
-  const allOff = off && !cams.some(({ added }) => added);
+  const state = off ? ' · All off' : cams.every(({ added }) => added) ? ' · All new' : '';
   const names = cams.map(({ name }) => name).join(', ');
-  return { title: `${cams.length} lake cams`, body: `${names}${allOff ? ' · All off' : ''}` };
+  return { title: `${cams.length} lake cams`, body: `${names}${state}` };
 }
