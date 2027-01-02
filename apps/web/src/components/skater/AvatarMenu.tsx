@@ -6,7 +6,7 @@ import { useRole } from '@/lib/useRole';
 
 import { useThemeChoice } from '../useThemeChoice';
 import { AvatarMenuView } from './AvatarMenuView';
-import { useChromeOverlay } from './chrome';
+import { useChromeOverlay, useDraftHref } from './chrome';
 import { useFeedbackHost } from './feedback/FeedbackHost';
 import { SignOutDialog } from './settings/SignOutGuard';
 import { useGuardedSignOut } from './settings/useGuardedSignOut';
@@ -15,8 +15,8 @@ import { useOpenReportSheet } from './sheet/newReportHere';
 /**
  * Everything the account menu does, whichever skin draws it — the desktop avatar menu (board 3.24)
  * or the phone's sheet (board 9.5): the person, the role, the theme, the avatar overlay, and Sign
- * out through the draft guard (board 7.15), whose "Open the draft" reopens the sheet over this page;
- * and Send feedback, which asks the shell's `FeedbackHost` to open its one dialog (held above both
+ * out through the draft guard (board 7.15), whose "Open the draft" reopens the sheet over this page, or
+ * over Explore from a page with no sheet; and Send feedback, which asks the shell's `FeedbackHost` to open its one dialog (held above both
  * skins, so a draft outlives a layout switch). Spread `menu` on the view (its `triggerRef` tells the
  * host where focus returns) and `signOutDialog` on `SignOutDialog`.
  */
@@ -30,6 +30,7 @@ export function useAccountMenu() {
   const feedback = useFeedbackHost();
   const { open, onOpenChange } = useChromeOverlay('avatar');
   const openSheet = useOpenReportSheet();
+  const draftHref = useDraftHref();
   return {
     menu: {
       open,
@@ -51,9 +52,7 @@ export function useAccountMenu() {
       ...guard.dialog,
       onOpenDraft: (draft: { post: string }) => {
         guard.dialog.onOpenChange(false);
-        const params = new URLSearchParams(location.searchStr);
-        params.set('post', draft.post);
-        openSheet(`${location.pathname}?${params.toString()}`);
+        openSheet(draftHref(location.pathname, location.searchStr, draft.post));
       },
     },
   };
