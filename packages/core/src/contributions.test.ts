@@ -43,11 +43,12 @@ describe('what a contribution is (the founder, 2026-11-13)', () => {
     expect(contributionStands.putIn({ source: 'official', status: 'visible' })).toBe(false);
   });
 
-  it('counts a request to add or activate a body, or a proposed name, until declined', () => {
+  it('counts a request to add or activate a body, or a proposed name, until declined or taken back', () => {
     for (const kind of CONTRIBUTING_REQUEST_KINDS) {
       expect(contributionStands.corpusRequest({ kind, status: 'open' })).toBe(true);
       expect(contributionStands.corpusRequest({ kind, status: 'approved' })).toBe(true);
       expect(contributionStands.corpusRequest({ kind, status: 'declined' })).toBe(false);
+      expect(contributionStands.corpusRequest({ kind, status: 'retracted' })).toBe(false);
     }
     for (const kind of ['restore', 'takedown', 'contest_access']) {
       expect(contributionStands.corpusRequest({ kind, status: 'open' })).toBe(false);

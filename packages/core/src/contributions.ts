@@ -20,7 +20,7 @@
  * - a **"not publicly accessible" report** — a `no_public_access` flag on a body (not dismissed);
  * - a **put-in a person added** (an `official` put-in with the person who placed it, visible);
  * - a **request about the corpus** — add or activate a body — or a **proposed bay or landmark name**
- *   (not declined);
+ *   (not declined, and not taken back);
  * - a **lake camera a skater suggested** — only once staff approve it, which is stricter than the other
  *   requests. It goes on counting when the camera goes dark or its owner has it taken down: the
  *   suggestion was good. (The founder, 2027-01-01.)
@@ -88,5 +88,6 @@ export const contributionStands: {
     r.kind === 'suggest_camera'
       ? r.status === 'approved'
       : (CONTRIBUTING_REQUEST_KINDS as readonly string[]).includes(r.kind) &&
-        r.status !== 'declined',
+        r.status !== 'declined' &&
+        r.status !== 'retracted',
 };
