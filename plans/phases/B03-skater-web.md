@@ -3539,13 +3539,14 @@ stored that needs a backfill, nothing to run. Decisions: D717 and D718, both the
 
 | | Before | Now |
 | --- | --- | --- |
-| **Hiding a report with 500 flags, on a busy server** | mostly failed | hidden at once; the flags close over the next ten seconds or so |
-| **The receipt** | how many flags closed | the same up to 50, and past that "the flags on it are closing now" |
+| **Hiding a report with 500 flags, on a busy server** | mostly failed | hidden at once; the flags close over the next twenty seconds or so |
+| **The receipt** | how many flags closed | the same up to 25, and past that "the flags on it are closing now" |
 | **Past 500 flags** | the rest stayed open | all of them close |
 | **The flag's page meanwhile** | | says they're closing; *Restore* and *Undo* work, and *Dismiss* says why it has to wait |
 | **Undoing a hide that closed more than 1,000** | the first 1,000 opened again | all of them |
 | **Undoing that undo** | hidden again, its flags left open | hidden again, and its flags close again |
 | **A batch of flags that fails on a busy server** | the hide or the undo failed with it | tried again two minutes later, up to three times; then the flag's page says some didn't close, or didn't open again |
+| **A dismissal undone, put back and undone again, before its flags had all opened** | the rest stayed dismissed, with nothing said | all of them open |
 | **The groups' email, for thin ice marked on the map and not measured** | no warning | "Thin ice marked by Pat.", and the long part about it |
 | **The same, with more on that lake's map than could be read** | | "May have hazards", among the facts |
 
@@ -3555,21 +3556,31 @@ had the longest note it can hold, and its own sender to tell:
 
 | | read | documents read | written | own time |
 | --- | --- | --- | --- | --- |
-| hiding a report with 1,000 flags | 0.1 MB | 102 | 27 | 0.01 s |
+| hiding a report with 25 flags, which all close with it | 0.4 MB | 311 | 131 | 0.08 s, and 0.09 s at the slowest |
+| undoing it, with all 25 | 0.2 MB | 263 | 96 | 0.04 s, and 0.12 s |
+| hiding one with 26, which close behind it | 0.1 MB | 77 | 26 | 0.04 s, and 0.07 s |
+| undoing that, with the first five | 0.1 MB | 119 | 36 | 0.04 s, and 0.05 s |
+| dismissing 25 from the Inbox, or the first 25 of 26 | 0.4 MB | 345 | 105 | 0.08 s, and 0.1 s |
+| hiding a report with 1,000 | 0.1 MB | 81 | 26 | 0.05 s |
+| closing 25 of them, the most one goes at | 0.5 MB | 741 | 105 | 0.06 s, and 0.09 s |
+| opening 25 again | 0.3 MB | 723 | 78 | 0.06 s, and 0.11 s |
+| dismissing 500 from the Inbox | 0.7 MB | 1,239 | 102 | 0.07 s |
 | hiding a post of 20 reports with 1,000 | 1.0 MB | 323 | 83 | 0.01 s |
-| closing 50 of them, the most one goes at | 0.9 MB | 1,014 | 205 | 0.1 to 0.5 s, and 0.7 s at the slowest |
-| undoing it, with the first five flags | 1.4 MB | 423 | 93 | 0.1 s |
-| opening 50 again, the most one goes at | 0.9 MB | 1,477 | 155 | 0.1 to 0.25 s, and 0.95 s at the slowest |
-| restoring it from the Inbox part-way | 0.3 MB | 595 | 15 | 0.05 s |
+| restoring from the Inbox part-way | 0.3 MB | 595 | 15 | 0.05 s |
 | its writer deleting it | 0.1 MB | 51 | 26 | 0.04 s |
-| looking whether 50 had gone through | | 2 | 1 | 0.05 to 0.1 s, and 0.5 s at the slowest |
+| looking whether a batch had gone through | | 2 | 1 | 0.04 s, and 0.2 s |
 
-All 1,000 had closed after 22 s, and each sender was told once, by then or after the minute. Undone part-way, all 1,000 were open
-again and nobody was told. Hidden again part-way through an undo, and an undo undone part-way, all 1,000 ended closed.
+Hiding a post, restoring part-way and a writer's delete were measured while 50 went at a time, which they don't depend on. At 50,
+closing a batch took 0.7 s at the slowest and opening one 0.95 s, which is why it's 25: that many also go with the press itself, and
+nothing runs a press again.
 
-With 125 flags and one batch made to run past its second, in the hide and then in its undo, the look two minutes later ran it again
-with 10, and every flag ended closed, and then open. Made to fail every time, it stopped after the third try, about eight minutes on,
-and the flag's page said so.
+All 1,000 had closed after 41 s, and each sender was told once, by then or after the minute. Undone, all were open again after 43 s.
+Undone 15 seconds in by another moderator, all 1,000 were open 22 s later and nobody was told. 150 dismissed, undone, put back and
+undone again, with a few seconds between, ended open.
+
+Measured at 50: with one batch made to run past its second, in the hide and then in its undo, the look two minutes later ran it again
+with fewer, and every flag ended closed, and then open. Made to fail every time, it stopped after the third try, about eight minutes
+on, and the flag's page said so.
 
 **What the measuring found.** With nothing between one go and the next, an undo pressed while the flags were closing lost to them
 five times running and failed. They leave each other a second now, and the undo leaves the flags to the background as the hide does.
@@ -3578,7 +3589,16 @@ five times running and failed. They leave each other a second now, and the undo 
 - Restoring and dismissing from the Inbox still takes the 500 flags its page shows at a time. More than that stay, and are shown.
 - A hide undone and pressed again inside a minute can tell the senders sooner than a minute after the second.
 - *Dismiss* undone while it was still closing flags, and then that undo undone, leaves open the flags it hadn't got to.
+- Hidden a second time while an earlier undo is still opening its flags, and then that hide restored or undone, and put back again:
+  some can be open on what's hidden. They're in the queue, and its page has them.
+- Putting back the undo of a *Dismiss* of several hundred, in the seconds while its flags are still opening, can fail and say so:
+  with 500 it lost to them five times running. Nothing had changed, and once they're open it works.
+- One person whose flag is dismissed twice, the second dismissal overlapping the first and then undone, can be told "dismissed" twice.
 - After an undo that gave up, the flags still closed have no button that opens them: the page says there may be more than it shows.
+  Hidden again after that, it says nothing of them.
+- *Restore* while a hide is still closing its flags, when every batch has failed, leaves no note. What's open is in the queue.
+- A hide can still be marked as closing when its last flag has closed. Undone just then, and every batch of the undo failing, its
+  flags stay closed with no note.
 - If the looks themselves failed as well, the flag's page says so ten minutes later, and one already open only once it's reloaded.
 - The sheet doesn't know of a thin ice mark put up apart from the report, so the note about the email shows once it's posted.
 

@@ -17970,19 +17970,20 @@ the lake's shape opened a report. People press the title.
 **Decided (2027-01-01, the founder):** hiding something closed its flags in the same step (D685), so a report with some hundreds
 of them could fail to hide at all. That is the report that most needs to come down.
 
-- **The hide is first and never waits.** Up to 50 flags close with it, as before. With more, all of them close in the background,
-  50 at a time, a second apart: about 22 seconds for 1,000. The receipt says "the flags on it are closing now".
+- **The hide is first and never waits.** Up to 25 flags close with it, as before. With more, all of them close in the background,
+  25 at a time, a second apart: about 40 seconds for 1,000. The receipt says "the flags on it are closing now".
 - **Every flag there was at the hide is closed**, where it stopped at 500. One that comes in afterward stays open, and so does the
   moderator's own (D289).
 - **In between, the flag's page says the flags are closing.** *Restore* works. *Dismiss* alone is refused, with the reason, so two
   decisions never race for the same flags.
-- **Undo works at any point**: what had closed opens again, and the closing stops. So does it for another moderator's undo. Past 50,
+- **Undo works at any point**: what had closed opens again, and the closing stops. So does it for another moderator's undo. Past 25,
   five open with the undo, so it's back in the queue at once, and the rest follow.
 - **A batch that fails is finished, either way.** Two minutes after each was due, something looks whether it ran, and runs it
   again if it didn't, with fewer flags each time. After three tries it stops, and the flag's page says that some didn't close, or
-  didn't open again. What's left open can then be dismissed.
+  didn't open again. What's left open can then be dismissed. Nothing runs a press again that ran out of its second, so what
+  goes with one is no more than a batch.
 - **The latest decision has the flags.** Hiding it again, undoing an undo, or ruling again on a lake, while an earlier decision is
-  still closing or opening its flags, takes over whatever is left.
+  still closing or opening its flags, takes over whatever is left. Undone in its turn, it gives back both.
 - **Each sender is told once**, a minute after their flag closes, and not at all if the hide was undone by then.
 - **The same from the report's own page and from the Inbox.** A writer deleting their own report never closed its flags, and
   doesn't now: staff still see them.
