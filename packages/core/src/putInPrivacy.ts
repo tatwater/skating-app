@@ -33,7 +33,7 @@ export const SHOW_PUT_IN_EXPLAINER =
   "Turn this off for private property, or a launch you'd rather not advertise. Your report still names the lake, but other people won't see where you got on or parked, the ends of your path, or where photos near those were taken. A spot you pick yourself for a photo still shows.";
 
 /** Posting a new report remembers the switch. Changing one that's up is about that report alone. */
-export const SHOW_PUT_IN_REMEMBERED = 'Remembered for your next report.';
+export const SHOW_PUT_IN_REMEMBERED = 'We’ll remember this for your next report.';
 
 /** The words by the switch on a new report, or on one being changed. */
 export const showPutInExplainer = (editing: boolean): string =>
