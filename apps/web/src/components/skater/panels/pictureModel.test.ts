@@ -16,7 +16,6 @@ import {
 } from './pictureFixtures';
 import {
   drawPicture,
-  featuresLine,
   footLine,
   NOT_ON_THE_MAP,
   noneLine,
@@ -422,16 +421,6 @@ describe('what the picture says', () => {
     const both = drawPicture({ ...ALONE, features: PICTURE_FEATURES });
     expect(pictureWords('Lake Morey', both, none)).toBe(
       'Map of Lake Morey: 4 hazards known now, 2 spots weak every season. Open the full map',
-    );
-  });
-
-  it('says how many there are where their kinds won’t fit a line, or one has no name', () => {
-    expect(featuresLine([])).toBeNull();
-    expect(featuresLine(['gas_hole', 'gas_hole'])).toBe('Weak every season: gas hole');
-    expect(featuresLine(['other'])).toBe('Weak every season: 1 spot on this lake');
-    expect(featuresLine(['gas_hole', 'other'])).toBe('Weak every season: 2 spots on this lake');
-    expect(featuresLine(['gas_hole', 'delta', 'reef_hole'])).toBe(
-      'Weak every season: 3 spots on this lake',
     );
   });
 

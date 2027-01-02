@@ -1,16 +1,9 @@
-import { api } from '@skating/convex/api';
-import type { Id } from '@skating/convex/dataModel';
 import { ACCIDENT_READ, accidentHereLine } from '@skating/core';
-import { useConvexAuth, useQuery } from 'convex/react';
-import type { FunctionReturnType } from 'convex/server';
 import { useMemo } from 'react';
-import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { ACCIDENT_LINK, AccidentLine } from '../accident/AccidentLine';
 import { panelTriggerProps } from '../panels/panelNavigation';
 import type { HeaderLink } from './LakeHeader';
-
-/** The newest accident on this lake while it's still news, as `accidents.forBody` answers. */
-export type AccidentHereData = NonNullable<FunctionReturnType<typeof api.accidents.forBody>>;
+import { type AccidentHereData, useAccidentHere } from './useAccidentHere';
 
 /**
  * A lake's line about a recent accident (D503), above the tabs with the weather alerts, for as long as
@@ -43,19 +36,6 @@ export function AccidentHereView({
       </AccidentLine>
     </div>
   );
-}
-
-/**
- * The accident this page tells of: `null` with none, and `undefined` until that's known. Nobody signed out is told of
- * one (B07), so for them it's none, and nothing waits for it.
- */
-export function useAccidentHere(waterBodyId: string): AccidentHereData | null | undefined {
-  const { isAuthenticated, isLoading } = useConvexAuth();
-  const accident = useQuery(
-    api.accidents.forBody,
-    useSignedInArgs({ waterBodyId: waterBodyId as Id<'waterBodies'> }),
-  );
-  return isAuthenticated || isLoading ? accident : null;
 }
 
 export function AccidentHere({

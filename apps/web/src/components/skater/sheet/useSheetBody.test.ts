@@ -134,6 +134,18 @@ describe('useSheetBody', () => {
     expect(loading()).toBeUndefined();
   });
 
+  it('says when its hazards haven’t been read, on their way or not, so an empty list isn’t none', () => {
+    const unread = () => renderHook(() => useSheetBody('b1')).result.current?.hazardsUnread;
+    answerAll();
+    expect(unread()).toBeUndefined();
+    const had = fakes.queries.get('hazards:listForBody');
+    fakes.queries.set('hazards:listForBody', undefined);
+    expect(unread()).toBe(true);
+    fakes.queries.set('hazards:listForBody', had);
+    fakes.queries.set('waterBodies:get', new Error('no'));
+    expect(unread()).toBe(true);
+  });
+
   it('keeps the dock a report says it got on at, and never offers its author’s own spot as a launch', () => {
     answerAll();
     const dock = {

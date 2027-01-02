@@ -56,6 +56,8 @@ export interface SheetBody {
   waterBodyId: string;
   /** Its launches, bays, landmarks or hazards are still on their way: an empty list of one says nothing yet. */
   loading?: true;
+  /** Its hazards haven't been read, whether or not they will be: an empty list of them is no list. */
+  hazardsUnread?: true;
   /** Its outline is, so nothing that hangs on its shape can be said (core `WhereLake`). */
   outlinePending?: true;
   name: string;
@@ -252,6 +254,7 @@ export function useSheetBody(
     return {
       waterBodyId,
       ...(loading ? { loading } : {}),
+      ...(hazardRows === undefined ? { hazardsUnread: true as const } : {}),
       ...(outlinePending ? { outlinePending } : {}),
       name: body?.name ?? '',
       ...(body !== null && where !== undefined
