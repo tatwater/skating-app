@@ -38,10 +38,13 @@ export type FlagActionsProps = {
   author?: ReactNode;
 };
 
-type Asking = Exclude<FlagVerb, 'restore'>;
+/** The verbs that act on one press: each gives something back, or says what's been done. */
+type AtOnce = 'restore' | 'fixed';
+type Asking = Exclude<FlagVerb, AtOnce>;
 
 const LABEL: Record<FlagVerb, string> = {
   dismiss: W.dismiss,
+  fixed: W.fixed,
   hide: W.hide,
   remove: W.remove,
   restore: W.restore,
@@ -84,8 +87,8 @@ export function FlagActions({ item, onWrite, pane, author }: FlagActionsProps) {
 
   const press = (verb: FlagVerb) => {
     if (busy !== null) return;
-    if (verb === 'restore') {
-      void run(verb, { kind: 'restore' });
+    if (verb === 'restore' || verb === 'fixed') {
+      void run(verb, { kind: verb });
       return;
     }
     setAsking(verb);

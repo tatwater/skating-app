@@ -40,27 +40,30 @@ import { PHOTO_WORDS as P } from './photoWords';
 /** What a lever asks the server to do. */
 export type FlagWrite =
   | { kind: 'dismiss'; reason?: string }
+  | { kind: 'fixed' }
   | { kind: 'takeDown'; status: 'hidden' | 'removed'; reason: string }
   | { kind: 'alert'; verb: 'pin' | 'unpin' | 'retract'; reason: string }
   | { kind: 'restore'; reason?: string };
 
-/** The four Inbox writes, as this path calls them (a story or a test fakes them). */
+/** The Inbox's writes, as this path calls them (a story or a test fakes them). */
 export type FlagServer = {
   dismissFlags: (args: DismissArgs) => Promise<InboxWriteResultData>;
+  fixedFlags: (args: Pick<DismissArgs, 'itemId'>) => Promise<InboxWriteResultData>;
   takeDown: (args: TakeDownArgs) => Promise<InboxWriteResultData>;
   alertVerdict: (args: AlertVerdictArgs) => Promise<InboxWriteResultData>;
   restoreAndDismiss: (args: RestoreArgs) => Promise<InboxWriteResultData>;
 };
 
-/** The real server: the four mutations. */
+/** The real server. */
 export function useFlagServer(): FlagServer {
   const dismissFlags = useMutation(api.inboxWrites.dismissFlags);
+  const fixedFlags = useMutation(api.inboxWrites.fixedFlags);
   const takeDown = useMutation(api.inboxWrites.takeDown);
   const alertVerdict = useMutation(api.inboxWrites.alertVerdict);
   const restoreAndDismiss = useMutation(api.inboxWrites.restoreAndDismiss);
   return useMemo(
-    () => ({ dismissFlags, takeDown, alertVerdict, restoreAndDismiss }),
-    [dismissFlags, takeDown, alertVerdict, restoreAndDismiss],
+    () => ({ dismissFlags, fixedFlags, takeDown, alertVerdict, restoreAndDismiss }),
+    [dismissFlags, fixedFlags, takeDown, alertVerdict, restoreAndDismiss],
   );
 }
 
@@ -70,7 +73,7 @@ export function undoTargetOf(
   write: FlagWrite,
   first: FlagFirstFlag,
 ): { targetType: AuditTarget; targetId: string } {
-  if (write.kind === 'dismiss' || !item.target.exists) {
+  if (write.kind === 'dismiss' || write.kind === 'fixed' || !item.target.exists) {
     return { targetType: 'contentFlag', targetId: first ?? item.target.targetId };
   }
   const t = item.target.targetType;
@@ -83,6 +86,8 @@ export function receiptTitle(write: FlagWrite): string {
   switch (write.kind) {
     case 'dismiss':
       return W.receipt.dismissed;
+    case 'fixed':
+      return W.receipt.fixed;
     case 'takeDown':
       return write.status === 'hidden' ? W.receipt.hidden : W.receipt.removed;
     case 'alert':
@@ -155,6 +160,8 @@ export function argsOf(itemId: string, write: FlagWrite) {
         args: { itemId: id, ...(reason !== null && { reason }) },
       } as const;
     }
+    case 'fixed':
+      return { kind: 'fixed', args: { itemId: id } } as const;
     case 'takeDown':
       return {
         kind: 'takeDown',
@@ -198,6 +205,8 @@ export function useFlagWrites({
           switch (call.kind) {
             case 'dismiss':
               return server.dismissFlags(call.args);
+            case 'fixed':
+              return server.fixedFlags(call.args);
             case 'takeDown':
               return server.takeDown(call.args);
             case 'alert':

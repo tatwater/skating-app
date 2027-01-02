@@ -7,6 +7,7 @@ import {
   type CommandItem,
   CommandPalette,
 } from '@/components/kit/command-palette';
+import { useResting } from '@/lib/useResting';
 import { CONSOLE_MODES, LEGACY_PAGES } from './consoleNav';
 
 /**
@@ -19,15 +20,6 @@ import { CONSOLE_MODES, LEGACY_PAGES } from './consoleNav';
 
 /** How long typing rests before the server is asked. */
 const SEARCH_REST_MS = 150;
-
-function useResting(value: string, ms: number): string {
-  const [rested, setRested] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setRested(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return rested;
-}
 
 /** Where a chosen row goes. */
 export type PaletteTarget = { to: string };

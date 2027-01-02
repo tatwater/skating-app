@@ -219,6 +219,15 @@ export const TICKET_CHIP: Readonly<Record<Doc<'supportTickets'>['category'], str
   other: 'other',
   feedback: 'feedback',
 };
+const LAKE_CAM_CHIP = { owner: 'camera owner', about: 'lake cam' } as const;
+/** What a ticket is about: its category, and a lake cam. *Other* says nothing beside that. */
+export const ticketChips = (
+  category: Doc<'supportTickets'>['category'],
+  lakeCam: keyof typeof LAKE_CAM_CHIP | null,
+): string[] => [
+  ...(lakeCam && category === 'other' ? [] : [TICKET_CHIP[category]]),
+  ...(lakeCam ? [LAKE_CAM_CHIP[lakeCam]] : []),
+];
 
 /**
  * A decision as a moderator says it — a decided row's chip and the lock's line ("Decided by Sarah

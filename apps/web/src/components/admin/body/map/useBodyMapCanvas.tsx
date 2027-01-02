@@ -115,6 +115,7 @@ export function useBodyMapCanvas({
   stretch = null,
   aerial: aerialSwitch = false,
   maxZoom = MAX_ZOOM,
+  zoomAbout = null,
 }: {
   bbox: BBoxLike;
   /** The page's mode; the map's own inks follow it unless the summer aerial is on (`mapInks`). */
@@ -140,6 +141,11 @@ export function useBodyMapCanvas({
   aerial?: boolean;
   /** The camera's ceiling: the console's {@link MAX_ZOOM} unless a caller goes closer. */
   maxZoom?: number;
+  /**
+   * What the zoom buttons close in on, as `[lng, lat]`: it keeps its place on screen. Without one, or
+   * with it out of view, they zoom on the middle.
+   */
+  zoomAbout?: readonly [number, number] | null;
 }): BodyMapCanvas {
   // The basemap follows the page (a change of it re-creates the map); everything the console draws on
   // it follows the ink mode — over the summer aerial, the dark map's in either theme — and is
@@ -295,8 +301,25 @@ export function useBodyMapCanvas({
 
   const surface = useLiveSurface(liveMap);
 
-  const zoomIn = useCallback(() => liveMap()?.zoomIn(), [liveMap]);
-  const zoomOut = useCallback(() => liveMap()?.zoomOut(), [liveMap]);
+  const zoomAboutRef = useRef(zoomAbout);
+  zoomAboutRef.current = zoomAbout;
+  const zoomBy = useCallback(
+    (step: 1 | -1) => {
+      const map = liveMap();
+      if (!map) return;
+      const [lng, lat] = zoomAboutRef.current ?? [];
+      if (lng === undefined || lat === undefined || !map.getBounds().contains([lng, lat])) {
+        if (step === 1) map.zoomIn();
+        else map.zoomOut();
+        return;
+      }
+      const zoom = Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), map.getZoom() + step));
+      map.easeTo({ zoom, around: { lng, lat } });
+    },
+    [liveMap],
+  );
+  const zoomIn = useCallback(() => zoomBy(1), [zoomBy]);
+  const zoomOut = useCallback(() => zoomBy(-1), [zoomBy]);
   const map = liveMap();
   const zoom = surface?.zoom ?? 0;
   return {

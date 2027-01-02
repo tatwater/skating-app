@@ -121,6 +121,7 @@ import {
   BODY_FEATURE_TYPES,
   BOUNTY_GATE_DECISIONS,
   BOUNTY_STATUSES,
+  CAMERA_OWNER_WANTS,
   CANONICAL_SOURCES,
   COMMENT_SOURCES,
   CRON_OUTCOMES,
@@ -5619,6 +5620,8 @@ export default defineSchema({
     replyToEmail: v.optional(v.string()),
     // The lake cam the ticket is about (B10). The row may be gone since; a merge never changes its id.
     lakeCamId: v.optional(v.id('lakeCams')),
+    // What its owner asked for there. Absent where staff picked the camera: the email says it.
+    lakeCamWants: v.optional(literals(CAMERA_OWNER_WANTS)),
     // The `From` header's display name, control characters removed, at most `MAX_EMAIL_NAME_LENGTH`.
     fromName: v.optional(v.string()),
     // The subject line, cleaned (`cleanSubject`), at most `MAX_EMAIL_SUBJECT_LENGTH`.

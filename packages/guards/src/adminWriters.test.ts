@@ -38,6 +38,10 @@ const INVENTORY: Record<string, string> = {
   'components/admin/said.ts': 'the one helper itself, and the Legacy net (`useSaidMutation`)',
   'components/admin/body/frame/BodyConsoleRoute.tsx': 'the boost: sendFor',
   'components/admin/body/tabs/access/AccessTab.tsx': 'the pick store; act (sendFor)',
+  'components/admin/body/tabs/cams/CamsTab.tsx': 'attempt (sendFor), naming the camera',
+  'components/admin/cams/TakeDownCam.tsx': 'said, naming the camera',
+  'components/admin/cams/checkNow.ts': 'said, naming the camera or that some weren’t checked',
+  'components/admin/cams/placing/PlacingRoute.tsx': 'said, naming the camera',
   'components/admin/body/tabs/hazards/HazardsTab.tsx': 'sendFor',
   'components/admin/body/tabs/hazards/useFeatureTask.tsx': 'the feature task: act (sendFor)',
   'components/admin/body/tabs/imagery/ImageryTab.tsx': 'sendFor, through the pick store',
@@ -74,6 +78,7 @@ const INVENTORY: Record<string, string> = {
     'useDecisionRunner (admin/actions): said, naming the bay',
   'components/admin/corpus/merges/useMergeWrites.ts':
     'useDecisionRunner (admin/actions): said, naming the lake',
+  'components/admin/inbox/cams/TicketCamera.tsx': 'said, as “Camera not saved”',
   'components/admin/inbox/handlers/Access/useAccessWrites.ts': 'said, naming the body',
   'components/admin/inbox/handlers/Drawn/useDrawnWrites.ts':
     'useDecisionRunner (admin/actions): said, naming the body',

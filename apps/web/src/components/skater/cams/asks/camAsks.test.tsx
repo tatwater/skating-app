@@ -84,8 +84,8 @@ describe('the words', () => {
       offer: expect.stringContaining('All we show is a link'),
       linkToo: null,
     });
-    // Its picture taken down already.
-    const down = cam({ shows: LINK_ONLY.shows });
+    // Its picture taken down already, and then said to be off: still nothing but a link.
+    const down = cam({ onlyALink: true });
     expect(ownerAsk(down)).toEqual(ownerAsk(LINK_ONLY));
     // With no page there's no link to promise.
     const nowhere = ownerAsk(cam({ pageUrl: null }));

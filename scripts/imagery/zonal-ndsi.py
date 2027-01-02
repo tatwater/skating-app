@@ -8,7 +8,10 @@
 Emits, per body:
 
     [{"waterBodyId": "…", "ndsiMean": 0.62, "ndsiPixels": 3140,
-      "ndsiHist": [...40 bins over -1..1...]}, …]
+      "ndsiSnowPixels": 2980, "ndsiHist": [...40 bins over -1..1...]}, …]
+
+`ndsiSnowPixels` is the count that passes the whole snow test (`SNOW_NDSI`, `SNOW_MIN_GREEN`). Read it, not
+the mean, for how much of a lake is snow: over dark water the mean lands anywhere.
 
 ## What it is for, and the one thing it is not for
 
@@ -71,6 +74,11 @@ HIST_BINS = 40
 HIST_MIN = -1.0
 HIST_MAX = 1.0
 
+# The usual snow test has two halves. NDSI alone isn't one: over dark water both bands are near zero, so
+# the ratio lands anywhere, and open Champlain averaged 0.93 on 2026-12-17. Snow is also bright.
+SNOW_NDSI = 0.4
+SNOW_MIN_GREEN = 0.1
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -127,6 +135,7 @@ def main() -> int:
     zone_slots = max_zone + 1
     total = np.zeros(zone_slots)
     counts = np.zeros(zone_slots, dtype=np.int64)
+    snow = np.zeros(zone_slots, dtype=np.int64)
     hist = np.zeros(zone_slots * HIST_BINS, dtype=np.int64)
     bin_width = (HIST_MAX - HIST_MIN) / HIST_BINS
 
@@ -170,6 +179,8 @@ def main() -> int:
 
         total += np.bincount(z, weights=ndsi, minlength=zone_slots)
         counts += np.bincount(z, minlength=zone_slots)
+        snowy = (ndsi >= SNOW_NDSI) & (g[ok] >= SNOW_MIN_GREEN)
+        snow += np.bincount(z[snowy], minlength=zone_slots)
         # `HIST_BINS - 1` catches exactly +1.0, which would otherwise index one past the last bin.
         bins = np.minimum(((ndsi - HIST_MIN) / bin_width).astype(np.int64), HIST_BINS - 1)
         hist += np.bincount(z * HIST_BINS + bins, minlength=zone_slots * HIST_BINS)
@@ -186,6 +197,7 @@ def main() -> int:
                 # and 0 is a perfectly ordinary value for open water.
                 "ndsiMean": round(total[zone] / n, 4) if n > 0 else None,
                 "ndsiPixels": n,
+                "ndsiSnowPixels": int(snow[zone]) if n > 0 else None,
                 "ndsiHist": [int(v) for v in hist[zone]] if n > 0 else None,
             }
         )

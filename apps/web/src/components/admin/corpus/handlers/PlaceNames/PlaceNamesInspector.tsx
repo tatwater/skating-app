@@ -153,7 +153,7 @@ function DismissMenu({
 }
 
 /** *Another lake*: the search over every body, and its hits to pick from. */
-function AnotherLake({
+export function AnotherLake({
   search,
   picked,
   onPick,

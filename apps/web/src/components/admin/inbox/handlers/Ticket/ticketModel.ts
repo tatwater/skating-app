@@ -9,7 +9,7 @@ import { ageInWords } from '@/lib/ages';
 import { formatBytes } from '../../../shell/byteWords';
 import { shownName } from '../../blocks/shownName';
 import type { InboxItemView } from '../../list/inboxTypes';
-import { TICKET_CHIP } from '../../words/inboxWords';
+import { ticketChips } from '../../words/inboxWords';
 import { dayTime } from '../Flag/flagFormat';
 import { TICKET_WORDS as W } from './ticketWords';
 
@@ -91,9 +91,13 @@ export function attachmentSlotsOf(
 
 // ── The head ─────────────────────────────────────────────────────────────────────────────────
 
-/** "Support · account". */
+/** Whether the ticket is a lake cam owner's own ask, or one staff found to be about a camera. */
+export const lakeCamOf = ({ camera }: TicketItem['ticket']): 'owner' | 'about' | null =>
+  camera == null ? null : camera.wants === null ? 'about' : 'owner';
+
+/** "Support · account", or "Support · camera owner" for one from a lake cam's. */
 export const headTitle = (item: Pick<TicketItem, 'ticket'>): string =>
-  W.title(TICKET_CHIP[item.ticket.category]);
+  W.title(ticketChips(item.ticket.category, lakeCamOf(item.ticket)).join(' · '));
 
 /** The head's age, written out ("4 days ago"). */
 export const headAge = (item: Pick<TicketItem, 'ticket'>, now: number): string =>
@@ -303,9 +307,12 @@ export function askerShown(item: Pick<TicketItem, 'person'>): string | null {
   return shownName(item.person.person);
 }
 
-/** The address a reply goes to, as the dock shows it: an emailed ticket's sender, else `null`. */
+/**
+ * The address a reply goes to, as the dock shows it: an emailed ticket's sender, or where somebody
+ * writing from the app asked to be answered; `null` for their account's own.
+ */
 export const dockAddress = (item: Pick<TicketItem, 'ticket'>): string | null =>
-  item.ticket.email?.fromEmail ?? null;
+  item.ticket.email?.fromEmail ?? item.ticket.replyTo ?? null;
 
 /** Who a reply reaches, as the dock says it: an emailed ticket's address, else the person. */
 export function dockTo(item: Pick<TicketItem, 'person' | 'ticket'>): string {
@@ -545,6 +552,10 @@ export function leversOf(item: Pick<TicketItem, 'can'>): TicketLevers {
     refusals: [...new Set(refusals)],
   };
 }
+
+/** Whether staff have answered since they last wrote, or an answer is on its way. */
+export const answeredOrAnswering = (item: Pick<TicketItem, 'ticket' | 'messages'>): boolean =>
+  item.ticket.repliedAt !== null || item.messages.some((m) => m.reply?.status === 'settling');
 
 /** The mode the dock shows: the one chosen if it is still allowed, else the first that is. */
 export function dockModeOf(chosen: DockMode, modes: readonly DockMode[]): DockMode | null {

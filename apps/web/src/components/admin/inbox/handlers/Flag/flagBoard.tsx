@@ -48,6 +48,8 @@ export type FlagFixtureReads = {
   /** What the map slot holds instead of the stand-in (a story's `ItemMapView` over fixtures). */
   mapSlot?: ReactNode;
   levers?: readonly MenuLever[];
+  /** What a flagged lake cam draws under its name. */
+  cameraOf?: (item: FlagItem) => ReactNode;
   onWrite: (write: FlagWrite) => Promise<boolean>;
   /** *Try again* on a failed context read. */
   onRetry?: () => void;
@@ -66,6 +68,7 @@ export function StoryFlagInspector({
   mapSlot,
   levers,
   hazards,
+  cameraOf,
   onWrite,
   onRetry,
 }: FlagFixtureReads & { item: FlagItem; now: number }) {
@@ -86,6 +89,7 @@ export function StoryFlagInspector({
       item.target.exists &&
       HAS_PLACE.has(item.target.targetType) && { map: mapSlot ?? <MapStandIn /> }),
     ...(hazards !== undefined && { hazardsOf: () => <ReportHazardsView hazards={hazards} /> }),
+    ...(cameraOf !== undefined && { cameraOf: () => cameraOf(item) }),
     onWrite,
     pane,
     bodyLink: (id) => storyLink(`/admin/body/${id}`),

@@ -15,6 +15,8 @@ import {
 
 import { ReadBoundary } from '@/components/kit/read-boundary';
 import { useRole } from '@/lib/useRole';
+import { PlacingRoute } from '../cams/placing/PlacingRoute';
+import { placingQueryOf } from '../cams/placing/placingSearch';
 import { CorpusTaskRoute } from '../corpus/CorpusTaskRoute';
 import { HazardMergesRoute } from '../corpus/merges/HazardMergesRoute';
 import { mergesQueryOf } from '../corpus/merges/mergesSearch';
@@ -110,6 +112,8 @@ export function BodiesRoute(props: BodiesRouteProps) {
   // *All season*'s Hazard merges (`?lane=hazard-merges`): the season's merges and their inspector.
   const merges = mergesQueryOf(search, seasonOf(Date.now()));
   if (merges !== null) return <HazardMergesRoute query={merges} />;
+  const placing = placingQueryOf(search);
+  if (placing !== null) return <PlacingRoute query={placing} />;
   return <LibraryRoute search={search} {...props} />;
 }
 

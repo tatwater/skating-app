@@ -34,7 +34,7 @@ import {
   SOMEONE,
   TARGET_CHIP,
   TARGET_TITLE,
-  TICKET_CHIP,
+  ticketChips,
   UNTITLED,
   WITHDRAWN_CHIP,
   WITHDRAWN_SUB,
@@ -252,7 +252,10 @@ function openFacts(row: InboxRowView): Pick<RowView, 'chips' | 'title' | 'sub'> 
         sub: join(row.fromSkate && FROM_SKATE, row.drawer?.displayName),
       };
     case 'ticket': {
-      const chips: RowChip[] = [{ label: TICKET_CHIP[row.category], tone: 'default' }];
+      const chips: RowChip[] = ticketChips(row.category, row.lakeCam).map((label) => ({
+        label,
+        tone: 'default',
+      }));
       // Kept for a legal reason (D458); read as truthy: a backend a deploy behind serves none.
       if (row.legalHold === true) chips.push({ label: LEGAL_HOLD_CHIP, tone: 'warn' });
       // Read nullish: a backend a deploy behind serves no `email` at all.

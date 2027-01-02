@@ -39,6 +39,7 @@ export const HEALTH_FAMILY_PATH: Readonly<Partial<Record<HealthFamily, string>>>
   lists: '/admin/machinery/lists',
   people: '/admin/machinery/people',
   geometry: '/admin/machinery/geometry',
+  lakeCams: '/admin/machinery/lake-cams',
 };
 
 /** A family's page path, or `null` when none is planned yet. */

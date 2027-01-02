@@ -1071,6 +1071,45 @@ describe('remove', () => {
     expect(await read(t, id)).not.toBeNull();
     expect(await audit(t, id)).toEqual([]);
   });
+
+  test('one whose picture is on its way says so, and any other failure says what it is', async () => {
+    const { t, body, as, mod } = await start();
+    const id = await put(t, camera(body));
+    await t.run((ctx) =>
+      ctx.db.insert('lakeCamChecks', {
+        cameraId: id,
+        failuresInARow: 0,
+        recent: [],
+        changes: [],
+        storing: [NOW],
+      } as never),
+    );
+    await expect(as.mutation(api.lakeCamsStaff.remove, { cameraId: id })).rejects.toThrow(
+      /being fetched right now/,
+    );
+    const other = await put(t, camera(body, { source: OTHER_STILL }));
+    await expect(
+      t.run((ctx) =>
+        removeCamera(
+          {
+            ...ctx,
+            db: {
+              ...ctx.db,
+              get: ctx.db.get.bind(ctx.db),
+              query: ctx.db.query.bind(ctx.db),
+              insert: (table: string, row: never) =>
+                table === 'lakeCamsGone'
+                  ? Promise.reject(new Error('no room'))
+                  : ctx.db.insert(table as never, row),
+              delete: ctx.db.delete.bind(ctx.db),
+            },
+          } as never,
+          { _id: mod },
+          other,
+        ),
+      ),
+    ).rejects.toThrow('no room');
+  });
 });
 
 test('a refusal reaches the toast: a ConvexError whose data is its words', async () => {
@@ -1188,7 +1227,11 @@ describe('the lists', () => {
       shows: { as: 'picture', age: 'fresh' },
       notCheckedYet: true,
       needsALook: false,
+      stands: { point: PIN, bearingDeg: null, widthDeg: null },
     });
+    // Only *Dark* may be checked and has given us nothing: *Page* is never checked, *Nowhere* is hidden.
+    expect(names({ cams: list.cams.filter((c) => c.unseen) })).toEqual(['Dark']);
+    expect(list.cams[3]).toMatchObject({ name: 'Live', stands: null });
     expect(list.cams[1]).toMatchObject({ waterBodyId: null, waterBodyName: null });
     expect(names(await all(as, 'needs_a_look'))).toEqual(['Dark']);
     expect(names(await all(as, 'staff_only'))).toEqual(['Nowhere']);

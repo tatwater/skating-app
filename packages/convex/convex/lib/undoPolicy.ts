@@ -575,6 +575,11 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: never,
     capability: 'inbox.support.hold',
   },
+  set_ticket_camera: {
+    undo: { kind: 'none', why: 'Pick the right camera on the conversation instead.' },
+    takesAway: never,
+    capability: 'inbox.support',
+  },
 
   // ── Photos (B01-5e) ────────────────────────────────────────────────────────────────────────────
   // The purge is permanent (§11's *Permanent* row): the bytes are gone, and the removal's dialog says

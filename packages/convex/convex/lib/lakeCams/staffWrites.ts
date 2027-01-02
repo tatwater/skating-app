@@ -39,6 +39,7 @@ import {
   checksOf,
   deleteCamera,
   dropPicture,
+  PictureInTheWay,
   rightsOf,
   stateOf,
 } from './rows';
@@ -731,8 +732,10 @@ export async function removeCamera(
   });
   try {
     await deleteCamera(ctx, cameraId, actor._id, Date.now());
-  } catch {
-    refuse('Its picture couldn’t be deleted just now, so the camera is still here. Try again.');
+  } catch (error) {
+    // Anything else says what it is: it isn't the picture's doing.
+    if (!(error instanceof PictureInTheWay)) throw error;
+    refuse(error.message);
   }
 }
 
