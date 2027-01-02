@@ -4146,10 +4146,11 @@ when it held somewhere new (`view`) is gone: another lake, the imagery and the c
 **After posting.** With the page under it one entry back, the form's entry becomes the report's. Landed on by its address, the form's
 entry becomes the page under it, and the report is a page more. Those two are written to the browser one at a time (`flush`): two changes at
 once are written as one. A post that lands while the form is asking about its draft after the browser's Back is added as it was, since the
-browser is on the page under the form by then.
+browser is on the page under the form by then. So is one that lands after the form was closed.
 
 **The photos.** The readings are placed first, off the photos' spots where there's room, and then the photos (`photoSpots.ts`). One that can
-stay on its spot is never put off it by one that can't. With no clear place within 74 px it's on its spot, under what's there.
+stay on its spot is never put off it by one that can't. With no clear place within 74 px it's on its spot, under what's there. A few pins
+have more numbers than fit, and count the rest ("1, 3, 5 +2").
 
 **Not done.** The full map still has one number on top of several that are close: it can be zoomed, and each pin can be pressed. The new report's
 own "Back to" its lake opens the lake on *Reports*, whichever tab the form was opened from; the browser's Back is that tab.

@@ -243,7 +243,10 @@ function photoNumbers(numbers: readonly number[]): string {
   let left = numbers.length;
   for (const { text, of } of parts) {
     const longer = said === '' ? text : `${said}, ${text}`;
-    if (said !== '' && longer.length > MOST_NUMBERS) return `${said} +${left}`;
+    const counted = `${said} +${left}`;
+    // The last is written where that's no longer than counting it.
+    const fits = longer.length <= MOST_NUMBERS || (of === left && longer.length <= counted.length);
+    if (said !== '' && !fits) return counted;
     said = longer;
     left -= of;
   }
@@ -261,8 +264,8 @@ function photoPinWide(label: string): number {
 
 /**
  * One of a report's photos on its map: a round pin with the photo's number, so it can be told from the square
- * marks and found in the report. `stacked`: others are on the same spot under it. Several that share a pin have all
- * their numbers on it (`photoNumbers`), on a longer one.
+ * marks and found in the report. `stacked`: others are on the same spot under it. Several that share a pin have
+ * their numbers on a longer one (`photoNumbers`).
  */
 function PhotoPin({
   n,

@@ -70,7 +70,7 @@ function hides(a: PlacedPhoto, b: PlacedPhoto): boolean {
   return Math.hypot(Math.max(0, apart - ends), a.y + a.at.y - b.y - b.at.y) < PIN_PX;
 }
 
-/** Those that would hide one another share a pin, with every number on it. */
+/** Those that would hide one another share a pin, with their numbers on it. */
 export function photoGroups(photos: readonly PhotoSpot[]): Group[] {
   const groups: PhotoSpot[][] = [];
   for (const photo of [...photos].sort((a, b) => a.n - b.n)) {
