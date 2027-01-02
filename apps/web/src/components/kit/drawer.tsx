@@ -12,6 +12,7 @@ import {
 
 import { cn } from '@/lib/utils';
 import { useArrivals, useDoublePress } from './double-press';
+import { useWholeFlick } from './drawer-flick';
 import { type OverlayBackProps, useOverlayBack } from './overlay-back';
 import { COVERED, OverlayRoot, useCovered } from './overlay-nesting';
 import {
@@ -49,6 +50,7 @@ import {
  *   here opens a beat after it mounts, so it starts under the edge and stops where it was asked to.
  * - **A double tap is one tap** (`double-press`): the sheet lands under the finger that opened it, and so
  *   does whatever the next tap puts in it.
+ * - **A flick counts on a busy page** (`drawer-flick`), which hears it as one move.
  */
 
 /** The phone mocks' snap points: half the screen, then full (the sheet stops under the top bar). */
@@ -127,6 +129,7 @@ function DrawerContent({
   const covered = useCovered();
   const arrivals = useArrivals();
   const viewport = useRef<HTMLDivElement>(null);
+  useWholeFlick(viewport);
   const position = container != null ? 'absolute' : 'fixed';
   return (
     <DrawerPrimitive.Portal container={container}>

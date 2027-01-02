@@ -251,6 +251,32 @@ export const FlickFromFull: Story = {
   },
 };
 
+/**
+ * A page busy for the whole of a flick hears it as one move, however far the finger went. It's the same
+ * flick: to half, to full, and off the page.
+ */
+export const FlickOnABusyPage: Story = {
+  render: () => (
+    <Page>
+      <LakeSheet />
+    </Page>
+  ),
+  play: async () => {
+    await phoneScreen(390, 844);
+    closed.mockClear();
+    await sheetAt('half');
+    const flick = (from: number, to: number) =>
+      realFinger()(fingerPath({ x: 195, y: from }, { x: 195, y: to }, 1), { hold: 90, over: 5 });
+    await flick(600, 450);
+    await sheetAt('full');
+    await flick(100, 250);
+    await sheetAt('half');
+    await expect(closed).not.toHaveBeenCalled();
+    await flick(460, 610);
+    await waitFor(() => expect(closed).toHaveBeenCalled());
+  },
+};
+
 /** A dialog asked from the lake takes a finger, over everything: none falls through to the sheet. */
 export const DialogTakesATouch: Story = {
   render: () => (

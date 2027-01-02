@@ -111,6 +111,10 @@ const sessionOf = (ctx: CommandContext): Promise<CdpSession> => {
  * A finger, on a page `touchScreen` has made a phone: down at the first point, held there for `hold`
  * ms, along the rest over `over` ms, and up. The browser's own input, so what it does with a press
  * (a click after a tap, a scroll it takes for itself) happens.
+ *
+ * Each touch says when a hand would have made it. The page's answer to one is waited for before the next,
+ * and a page that draws slowly answers late: a flick asked for in 60 ms was heard as one of 600, its finger
+ * lifted long after it had stopped, which is no flick.
  */
 export const finger = async (
   ctx: CommandContext,
@@ -124,13 +128,21 @@ export const finger = async (
   const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
   const [down, ...rest] = path;
   if (down === undefined) return;
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(down) });
+  const start = Date.now();
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ms: number, point?: typeof down) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: point === undefined ? [] : at(point),
+      timestamp: (start + ms) / 1000,
+    });
+  await touch('touchStart', 0, down);
   if (hold > 0) await wait(hold);
-  for (const point of rest) {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(point) });
-    await wait(over / rest.length);
+  const step = rest.length > 0 ? over / rest.length : 0;
+  for (const [i, point] of rest.entries()) {
+    await touch('touchMove', hold + i * step, point);
+    await wait(step);
   }
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await touch('touchEnd', hold + rest.length * step);
 };
 
 /**
