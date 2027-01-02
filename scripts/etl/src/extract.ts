@@ -205,6 +205,38 @@ export function osmTrailExportArgs(filtered: string, out: string): string[] {
 }
 
 /**
+ * The water that can have islands in it (D788): **relations only**, because an outline drawn as one
+ * way has no room for a hole. That leaves a few megabytes of a state instead of a few hundred.
+ */
+export const OSM_ISLAND_WATER_TAGS = ['r/natural=water', 'r/landuse=reservoir'] as const;
+
+/** `osmium tags-filter` argv — the lakes with islands. Exported by {@link osmExportArgs}. */
+export function osmIslandWaterFilterArgs(pbf: string, out: string): string[] {
+  return ['tags-filter', '-t', pbf, ...OSM_ISLAND_WATER_TAGS, '-o', out, '--overwrite'];
+}
+
+/**
+ * Everything that could join an island to land: every `highway`, from a motorway to a footpath, a
+ * pier, and a ferry's line. Too wide costs a launch left on the map; too narrow takes a real one off.
+ */
+export const OSM_LINK_TAGS = ['w/highway', 'w/man_made=pier', 'w/route=ferry'] as const;
+
+/** `osmium tags-filter` argv — every way that could join an island to land. */
+export function osmLinkFilterArgs(pbf: string, out: string): string[] {
+  return ['tags-filter', '-t', pbf, ...OSM_LINK_TAGS, '-o', out, '--overwrite'];
+}
+
+/**
+ * `osmium extract` argv — of those, the ones with a point in the lakes asked about.
+ *
+ * **`complete_ways` is load-bearing**: a bridge cut off at the water's edge would never reach the
+ * shore, and the island would read as cut off.
+ */
+export function osmLinksInLakesArgs(links: string, lakes: string, out: string): string[] {
+  return ['extract', '-p', lakes, '-s', 'complete_ways', links, '-o', out, '--overwrite'];
+}
+
+/**
  * One acre in km², the unit NHD and 3DHP both publish `areasqkm` in.
  *
  * Expressed exactly rather than rounded, because it is compared with `>=` against a float the
