@@ -1,9 +1,11 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
+import { useRouter } from '@tanstack/react-router';
 import { type RequestForQueries, useQueries } from 'convex/react';
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useSignedInQueries } from '@/lib/signedInArgs';
 import { useNewReportHref, withNewReport } from '../chrome';
+import { overPageState, reportSheetLinkState } from './sheetHostModel';
 
 /** What a page is about, as its address says it. */
 type PageItem = { kind: 'water' | 'report' | 'hazard' | 'bounty'; id: string };
@@ -80,4 +82,26 @@ export function useNewReportHere(pathname: string, search: string): string {
   const lakeId = usePageLakeId(pathname, search);
   // A page about a lake always has the sheet's host under it, so there's nothing to fall back from.
   return lakeId === undefined ? blank(pathname, search) : withNewReport(pathname, search, lakeId);
+}
+
+const pathOf = (href: string) => href.replace(/[?#].*$/, '');
+
+/**
+ * The door itself: New report opens at `href`, over the page it's pressed on, and closing it is the step back
+ * to that page as it was (`overPageState`). From a page with no sheet host it opens over Explore, and closes
+ * to that. `false` if it was open already: a second press would be an entry more, to close all over again.
+ */
+export function useOpenNewReport(): (href: string) => boolean {
+  const router = useRouter();
+  return useCallback(
+    (href: string) => {
+      const from = router.history.location;
+      if (from.href === href) return false;
+      const recorded = reportSheetLinkState();
+      const over = pathOf(from.href) === pathOf(href);
+      router.history.push(href, over ? overPageState({ ...from.state, ...recorded }) : recorded);
+      return true;
+    },
+    [router],
+  );
 }

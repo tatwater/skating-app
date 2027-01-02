@@ -93,7 +93,8 @@ const LOOKUP_MS = 3000;
  *   never dropped for a new door, and never opened as if it were about the lake on screen either.
  * - **Closing removes the params** (`replace`), never `history.back()` — a deep link has nothing to
  *   go back to. Only a sheet that was opened over the page just behind it closes by that step
- *   (`isOverPage`): *Edit report*, which saves to where it was opened too. Cancel throws the draft away.
+ *   (`isOverPage`): *Edit report*, which saves to where it was opened too, and *New report* (`useOpenNewReport`).
+ *   Cancel throws the draft away.
  * - **Closing asks** what to do with a new report that has something in it: keep it here, throw it
  *   away, or go on writing (`KeepDraftDialog`). With nothing to keep it in (an edit, or a browser that
  *   wouldn't store it) it asks whether to lose it (`LeaveDialog`). The browser's Back and any link
@@ -319,6 +320,8 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     void navigate({
       to: '.',
       search: (prev: Record<string, unknown>) => lakelessSearch(prev),
+      // Still the page it was opened over, and still closed by the step back to it.
+      state: (prev: object) => prev,
       replace: true,
       ignoreBlocker: true,
     } as never);

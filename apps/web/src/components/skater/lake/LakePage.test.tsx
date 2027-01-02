@@ -18,7 +18,15 @@ vi.mock('@/components/kit/toast', async (original) => ({
   toast: toasts.toast,
 }));
 vi.mock('@tanstack/react-router', () => ({
-  useRouter: () => ({ history: { push: fakes.push, replace: nav.replace } }),
+  useRouter: () => ({
+    history: {
+      push: fakes.push,
+      replace: nav.replace,
+      get location() {
+        return { href: `${fakes.location.pathname}${fakes.location.searchStr}`, state: {} };
+      },
+    },
+  }),
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) =>
     select({ location: fakes.location }),
 }));
@@ -210,6 +218,7 @@ describe('the header', () => {
     fireEvent.click(link);
     expect(fakes.push).toHaveBeenCalledWith('/water/mascoma?tab=about&post=new&postBody=mascoma', {
       reportSheetEntryRecorded: true,
+      reportSheetOverPage: true,
     });
     expect(fakes.capture).toHaveBeenCalledWith('report_sheet_opened', { entry: 'water_body' });
   });

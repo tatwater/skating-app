@@ -30,11 +30,12 @@ export interface PageNav {
   replace: (href: string) => void;
   /** The current page's URL with `edit` applied. */
   with: (edit: SearchEdit) => string;
-  /** Props for an in-app link: a real `href`, a plain click handed to the router (with `state`). */
+  /** Props for an in-app link: a real `href`, a plain click handed to the router (with `state`), or to `go`. */
   link: (
     href: string,
     before?: () => void,
     state?: object,
+    go?: PageNav['push'],
   ) => { href: string; onClick: (event: ReactMouseEvent<HTMLAnchorElement>) => void };
 }
 
@@ -54,13 +55,13 @@ export function usePageNav(): PageNav {
     push,
     replace,
     with: (edit) => hrefWith(pathname, search, edit),
-    link: (href, before, state) => ({
+    link: (href, before, state, go = push) => ({
       href,
       onClick: (event) => {
         if (!isPlainLeftClick(event)) return;
         event.preventDefault();
         before?.();
-        push(href, state);
+        go(href, state);
       },
     }),
   };
