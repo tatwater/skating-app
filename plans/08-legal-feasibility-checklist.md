@@ -52,7 +52,7 @@ feasibility pass before it's even a legal question · 🟢 cleared · ⏸ dorman
 | L18 | Donations vs. app-store billing rules | Q14 | ⛔ | choose the vehicle; a link-out avoids the store's cut and review |
 | L19 | Email compliance — unsubscribe, sender identity, postal address | D174, Q10 | 🟡 | one-click unsubscribe built; the lawyer confirms the rest |
 | L20 | Google OAuth verification for the Photos Picker; Play's photo-permission policy | D207 | 🟡 | unverified-app screen and Google's 100-user cap for the alpha; verification with the store registration; Android holds no photo permission |
-| L21 | Lake cameras: YouTube's terms and player rules, the New England road data agreement, other people's pictures shown until they object | D731, D738, D754, Q10 | 🟡 | YouTube's lines in the terms and the privacy notice; the lawyer's answer, asked with the other open questions. Not a gate (the founder, 2027-01-01) |
+| L21 | Lake cameras: YouTube's terms and player rules, the New England road data agreement, other people's pictures shown until they object | D731, D738, D759, Q10 | 🟡 | YouTube's lines in the terms and the privacy notice; the lawyer's answer, asked with the other open questions. Not a gate (the founder, 2027-01-01) |
 
 ---
 
@@ -336,7 +336,7 @@ Phase B10 shows public cameras that look at a lake. Three things decide what we 
 - **Everyone else's still pictures.** We copy a picture from its owner's site and serve it again, unless its
   owner or its terms say no.
 - **Live guardrail, to ship with the first cameras:** the credit and a link to the owner on every camera; the newest
-  picture and the day before it kept, never more (D754); a way to ask that needs no account; every picture down before anyone proves anything;
+  picture and the day before it kept, never more (D759); a way to ask that needs no account; every picture down before anyone proves anything;
   the "no" kept on the camera's row (D731). Nothing from a list of unsecured cameras.
 - [ ] YouTube's lines in `TERMS.md` and `PRIVACY.md`, before the first YouTube camera shows. Written
   2027-01-01. The founder approved the wording as written that day, and asking everyone to accept again. It

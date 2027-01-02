@@ -21,7 +21,7 @@ vi.mock('@/components/kit/toast', async (load) => ({
 import { CamViewer } from './CamViewer';
 import { camera, changed, HOUR, LIVE, MINUTE, OUTLINE, PICTURE, STILL } from './camFixtures';
 import { agoWords, backWhen } from './camWords';
-import { GIVE_UP_MS, SETTLE_MS, useDayBack } from './useDayBack';
+import { GIVE_UP_MS, PICTURE_GIVE_UP_MS, SETTLE_MS, useDayBack } from './useDayBack';
 import type { LakeCamView } from './useLakeCams';
 
 const LAKE = { lat: 43.62, lng: -72.13 };
@@ -251,6 +251,18 @@ describe('going back', () => {
     expect(opens()).toHaveBeenCalledTimes(2);
   });
 
+  it('leaves the browser’s own keys alone', () => {
+    hold([5, 3]);
+    open();
+    const button = screen.getByRole('button', { name: 'Earlier picture' });
+    for (const held of ['altKey', 'metaKey', 'ctrlKey', 'shiftKey']) {
+      fireEvent.keyDown(button, { key: 'ArrowLeft', [held]: true });
+    }
+    expect(slider().value).toBe('2');
+    fireEvent.keyDown(button, { key: 'ArrowLeft' });
+    expect(slider().value).toBe('1');
+  });
+
   it('steps with the arrows beside it, which stop at the ends', async () => {
     hold([5, 3]);
     open();
@@ -431,7 +443,7 @@ describe('a picture that can’t be had', () => {
       const ask = opens();
       if (what === 'its address') ask.mockImplementationOnce(() => new Promise(() => {}));
       fireEvent.change(slider(), { target: { value: '1' } });
-      await wait(SETTLE_MS + GIVE_UP_MS - 1);
+      await wait(SETTLE_MS + (what === 'the picture' ? PICTURE_GIVE_UP_MS : GIVE_UP_MS) - 1);
       expect(screen.getByText(/^Getting/)).toBeInTheDocument();
       await wait(1);
       expect(m.toast).toHaveBeenCalledWith({
@@ -443,11 +455,24 @@ describe('a picture that can’t be had', () => {
       isNewest();
       // Nor does one that came have it said of it later.
       await goTo(0);
-      await wait(2 * GIVE_UP_MS);
+      await wait(2 * PICTURE_GIVE_UP_MS);
       isBackTo(5);
       expect(m.toast).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('erased while it came: what was on screen stays, and it says so', async () => {
+    open();
+    await goTo(1);
+    isBackTo(3);
+    fireEvent.change(slider(), { target: { value: '0' } });
+    await wait(SETTLE_MS);
+    hold([3]);
+    set({});
+    await loaded();
+    isBackTo(3);
+    expect(m.toast).toHaveBeenCalledWith({ title: 'That picture is gone now.' });
+  });
 
   it('lost after it was up: back to the newest, and asked for afresh next time', async () => {
     open();
@@ -475,6 +500,16 @@ describe('after dark', () => {
     await loaded();
     expect(screen.queryByText('It’s dark there now.')).toBeNull();
     expect(screen.getByText(/The lake may be different/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'See it before sunset' })).toBeNull();
+  });
+
+  it('is offered where the newest changed by day and reached us only after dark', () => {
+    hold([8, 6], NIGHT);
+    const late = (gotAt: number | null) => camera({ ...night(5 * HOUR), gotAt });
+    open(late(NIGHT - MINUTE), NIGHT);
+    expect(screen.getByRole('button', { name: 'See it before sunset' })).toBeVisible();
+    // Got while it was light, it's a picture from before sunset itself.
+    set({ cam: late(NIGHT - 5 * HOUR + MINUTE), now: NIGHT });
     expect(screen.queryByRole('button', { name: 'See it before sunset' })).toBeNull();
   });
 

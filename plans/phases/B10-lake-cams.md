@@ -228,8 +228,8 @@ to write. A name or shape that has to change, changes here in the same commit.
   ten minutes of the clock by one person (`LIMITS.cameraOpen`), and never says so. The limit is over all cameras together, holds
   no time finer than its ten minutes, and isn't touched by a camera's first open of the day, whose row is dated:
   so nothing we keep says which camera somebody opened.
-- `lakeCams.listEarlier({ cameraId })` → `{ _id, changedAt }[]`, oldest first and without the newest: the times a skater can go
-  back to. Asked for the one camera that's open. `[]` for a signed-out caller, or a camera that has no day to show.
+- `lakeCams.listEarlier({ cameraId })` → `{ _id, changedAt, gotAt }[]`, oldest first and without the newest: the times a skater can go
+  back to. `changedAt` is the one to say. `gotAt`, when we first had it, tells whether it's from before sunset, and `LakeCamView.gotAt` is the newest's. Asked for the one camera that's open. `[]` for a signed-out caller, or a camera that has no day to show.
 - `lakeCams.openEarlier({ pictureId })` → `{ url, changedAt } | null`. One picture's address, with the time that belongs to
   it; `null` once it's gone. A mutation, because it counts against the person: 240 in one ten minutes of the clock, over all
   cameras (`LIMITS.cameraEarlier`). Past that it refuses in words for a toast. Nothing kept says which camera or which hour.
@@ -506,7 +506,7 @@ The plan first had a Cloudflare Worker writing to R2. The governor changed that 
    the cleaner refuses is not kept, and the refusal's code goes on the check.
 3. **It keeps the newest, and a day before it,** in Convex file storage. The new file replaces the old one on the row, and
    the old one joins the day: one from each half hour, or each hour where it's over 400 KB, gone 24 hours after it
-   changed (§15, D754). Any other is deleted.
+   changed (§15, D759). Any other is deleted.
 4. **Deleting all of them, in one step, is the takedown.** So is hiding a camera, a "no", deleting it, or a new address. If one can't
    be deleted, none is served, and it's tried again. Nothing else of ours holds a copy, so there is no cache to clear.
 
@@ -1172,7 +1172,7 @@ with the camera.
 - Copying video through our servers. YouTube forbids it, and elsewhere it's the expensive part.
 - Automatic import from any directory.
 
-## §15 — A day back (D754)
+## §15 — A day back (D759)
 
 > **Status:** built for pictures, 2027-01-01, as the founder ruled (§15.7). For video nothing of ours was built. §15.1 to §15.6 are
 > the study as it was written; §15.8 is what the build changed. **The mock:** `skating-mockups/lake-cams/day-back/`, twelve boards.
@@ -1320,6 +1320,8 @@ answers 202 with a tiny page every time, and the other two with "One moment, ple
 from, and not to our name. So asking twice doesn't help, and the app rightly doesn't: a look that's told no has no second try.
 
 - **They launch as links,** to their owners' own pages, until we find an honest way in.
+- **A server that keeps saying no is asked less.** The wait doubles each time, up to a day (§1.4). Before this it was asked at full pace
+  for as long as it said no.
 
 ### §15.6 — The build
 
@@ -1361,7 +1363,7 @@ run is cut off halfway; a picture is never on screen under another's time; an ea
   would be refused, and nothing past the first 200 would go. `convex-test` doesn't check that; the review found it.
 - **Each row also keeps when we first had the picture** (`gotAt`). A picture's time is the last look before it that worked, so after failed
   looks a dark one could be dated to the afternoon, and *See it before sunset* would have opened it. It goes by `gotAt` now.
-- **With no signal it gives up after 20 seconds** and says so. Convex keeps a request waiting for ever, with no error.
+- **With no signal it gives up after 20 seconds** and says so, and gives a picture that's on its way 90. Convex keeps a request waiting for ever, with no error.
 - **The day is its own query and not part of the lake's list,** so a picture that joins it re-runs nothing for anyone who hasn't that
   camera open.
 - **The slider steps from picture to picture,** not through time, so the keyboard and a screen reader stop only where there's one. The

@@ -31,11 +31,12 @@ import {
   allCams,
   camsOfBody,
   earlierOf,
-  factsOf,
+  factsFrom,
   hasADay,
   mayVisit,
   rightsOf,
   showsCams,
+  stateOf,
 } from './lib/lakeCams/rows';
 import { tryTakeLimit } from './lib/limits';
 import { mapRowFor } from './lib/mapRows';
@@ -61,6 +62,8 @@ export interface LakeCamView {
   onlyALink: boolean;
   /** We look at it ourselves, so one that's off comes back by itself. */
   checked: boolean;
+  /** When we first had the picture it shows, which tells whether that's from before dark. */
+  gotAt: number | null;
   /** What may be drawn. Aged on an open page with core's `cameraShowsNow`. */
   shows: Exclude<CameraShows, { as: 'hidden' }>;
 }
@@ -87,7 +90,8 @@ async function viewOf(
   camera: Doc<'lakeCams'>,
   now: number,
 ): Promise<LakeCamView | null> {
-  const facts = await factsOf(ctx, camera, now);
+  const state = await stateOf(ctx, camera._id);
+  const facts = await factsFrom(ctx, camera, state, now);
   const shows = cameraShows(facts, now);
   if (shows.as === 'hidden' || camera.waterBodyId === undefined) return null;
   return {
@@ -102,6 +106,7 @@ async function viewOf(
     ...shownPlacement(camera),
     onlyALink: cameraStanding(facts) === 'link',
     checked: mayVisit(camera),
+    gotAt: shows.as === 'picture' ? (state?.gotAt ?? null) : null,
     shows,
   };
 }

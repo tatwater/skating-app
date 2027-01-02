@@ -4763,6 +4763,8 @@ export default defineSchema({
     pictureFileId: v.optional(v.id('_storage')),
     /** When the picture last changed (core's `pictureChangedAt`): never simply when we fetched it. */
     changedAt: v.optional(v.number()),
+    /** When we first had this picture: after looks that failed, hours past `changedAt`. */
+    gotAt: v.optional(v.number()),
     /**
      * The usual time between changes, copied from `lakeCamChecks` as the picture is written
      * (`keepPicture`): staff's list reads a camera's pace here, so it doesn't re-run at every look.

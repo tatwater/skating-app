@@ -540,6 +540,7 @@ export async function keepPicture(
   const next = {
     pictureFileId: picture.fileId,
     changedAt: picture.changedAt,
+    gotAt: old === picture.fileId ? state?.gotAt : Date.now(),
     firstPictureAt: picture.changedAt === undefined ? picture.firstAt : undefined,
     usualIntervalMs: (await checksOf(ctx, cameraId))?.usualIntervalMs,
     filesOwed: owed.length > 0 ? owed : undefined,
@@ -578,7 +579,7 @@ export async function dropPicture(ctx: MutationCtx, cameraId: Id<'lakeCams'>): P
 }
 
 /** How long after a deletion storage refused we ask it again. */
-const OWED_AGAIN_MS = 10 * 60_000;
+const OWED_AGAIN_MS = [10, 60, 6 * 60].map((minutes) => minutes * 60_000);
 
 /** Why {@link deleteCamera} kept a camera, in words for whoever asked: it’s being fetched. */
 export class PictureInTheWay extends Error {}
@@ -610,7 +611,9 @@ export async function deleteCamera(
   }
   if (!(await dropPicture(ctx, cameraId))) {
     // No row of it is left for a look to try again from, and the daily pass could be a day away.
-    await ctx.scheduler.runAfter(OWED_AGAIN_MS, internal.lakeCamsChecker.eraseGone, {});
+    for (const ms of OWED_AGAIN_MS) {
+      await ctx.scheduler.runAfter(ms, internal.lakeCamsChecker.eraseGone, {});
+    }
   }
   const left = await stateOf(ctx, cameraId);
   const state = left?.filesOwed === undefined ? left : null;

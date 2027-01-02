@@ -256,6 +256,8 @@ describe('what a skater may get', () => {
     await looks(w.t, 1);
     const got = Date.now();
     await looks(w.t, 1);
+    const list = await w.skater.query(api.lakeCams.listForBody, { waterBodyId: w.body });
+    expect(Math.abs((list.cams[0]?.gotAt as number) - Date.now())).toBeLessThan(MIN);
     const last = (await earlier(w)).at(-1);
     expect(Math.abs((last?.changedAt as number) - changed)).toBeLessThan(MIN);
     expect(Math.abs((last?.gotAt as number) - got)).toBeLessThan(MIN);
@@ -450,6 +452,28 @@ describe('every way a camera comes down', () => {
     storage.refuses = false;
     await w.t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await files(w.t)).toEqual([]);
+  });
+
+  test('a deleted camera’s day that won’t go doesn’t hold up what comes after it', async () => {
+    const w = await start();
+    const owed = await w.t.run(async (ctx) => {
+      const camera = (await ctx.db.get(w.id)) as Doc<'lakeCams'>;
+      const { _id, _creationTime, ...row } = camera;
+      const gone = [await ctx.db.insert('lakeCams', row), await ctx.db.insert('lakeCams', row)];
+      const ids: Id<'_storage'>[] = [];
+      for (let i = 0; i < 121; i++) {
+        const fileId = await ctx.storage.store(new Blob([String(i)]));
+        const cameraId = gone[i < 120 ? 0 : 1] as Id<'lakeCams'>;
+        await ctx.db.insert('lakeCamDay', { cameraId, fileId, changedAt: 1, gotAt: 1, goesAt: 0 });
+        ids.push(fileId);
+      }
+      for (const id of gone) await ctx.db.delete(id);
+      return ids;
+    });
+    storage.refuses = owed.slice(0, 120);
+    await w.t.mutation(internal.lakeCamsChecker.eraseGone, {});
+    await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await files(w.t)).toEqual(owed.slice(0, 120));
   });
 
   test('with one file that won’t go: the rest do, and putting the camera back shows none of them', async () => {

@@ -35,6 +35,8 @@ export const SETTLE_MS = 300;
 
 /** With no signal nothing ever answers, and it isn't an error either: this long is long enough. */
 export const GIVE_UP_MS = 20_000;
+/** And for the picture itself, which comes slowly where the signal is weak. */
+export const PICTURE_GIVE_UP_MS = 90_000;
 
 /** The open camera's last day of pictures, and which of them is up. `null` is always the newest. */
 export interface DayBack {
@@ -82,6 +84,9 @@ export function useDayBack(
   /** Addresses already given, so going back to one isn't another look. */
   const given = useRef(new Map<PictureId, Omit<EarlierShown, '_id'>>());
 
+  /** Whether this one may still be shown, asked once it has come. */
+  const stillHeld = useRef<(id: PictureId | null) => boolean>(() => false);
+
   if (of !== cameraId) {
     setOf(cameraId);
     setPicked(null);
@@ -107,6 +112,7 @@ export function useDayBack(
 
   const earlier = earlierPictures(held ?? [], newest.changedAt, now);
   const isHeld = (id: PictureId | null | undefined) => earlier.some(({ _id }) => _id === id);
+  stillHeld.current = isHeld;
   const shown = picked !== null && isHeld(picked._id) ? picked : null;
   const here = shown?._id ?? null;
   const at = aim === null || isHeld(aim) ? aim : here;
@@ -124,22 +130,30 @@ export function useDayBack(
       setAim(here);
       setGetting(false);
     };
-    mine.timer = setTimeout(() => {
-      drop();
-      toast({ title: NOT_LOADED, tone: 'bad' });
+    const gone = () => {
+      toast({ title: 'That picture is gone now.' });
       stay();
-    }, GIVE_UP_MS);
+    };
+    const giveUpIn = (ms: number) => {
+      clearTimeout(mine.timer);
+      mine.timer = setTimeout(() => {
+        drop();
+        toast({ title: NOT_LOADED, tone: 'bad' });
+        stay();
+      }, ms);
+    };
+    giveUpIn(GIVE_UP_MS);
     try {
       const got = given.current.get(to) ?? (await openEarlier({ pictureId: to }));
       // Kept also when it's been gone past: it was counted, so going back to it isn't another look.
       if (got !== null) given.current.set(to, got);
       if (going.current !== mine) return;
-      if (got === null) {
-        toast({ title: 'That picture is gone now.' });
-        return stay();
-      }
+      if (got === null) return gone();
+      giveUpIn(PICTURE_GIVE_UP_MS);
       await loads(got.url, mine);
       if (going.current !== mine) return;
+      // Erased, or past its day, while it came: what was on screen stays.
+      if (!stillHeld.current(to)) return gone();
       setPicked({ _id: to, ...got });
       setGetting(false);
     } catch (error) {
@@ -158,7 +172,15 @@ export function useDayBack(
     at,
     getting: getting && at !== here,
     daylight: lake === undefined ? [] : daylightBetween(lake, now - DAY_KEEP_MS, now),
-    lit: lake === undefined ? null : beforeSunset(earlier, newest.changedAt, lake, now),
+    lit:
+      lake === undefined
+        ? null
+        : beforeSunset(
+            earlier,
+            { changedAt: newest.changedAt, gotAt: cam?.gotAt ?? newest.changedAt },
+            lake,
+            now,
+          ),
     move: (to, how) => {
       if (how === 'now') return void go(to);
       const mine = drop();

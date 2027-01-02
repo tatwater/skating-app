@@ -80,14 +80,16 @@ export function daylightBetween(
  */
 export function beforeSunset<P extends { changedAt: number; gotAt: number }>(
   earlier: readonly P[],
-  newestAt: number,
+  newest: { changedAt: number; gotAt: number },
   lake: { lat: number; lng: number },
   now: number,
 ): P | null {
   // As long before the sun's up as after it's down, it's light: that day is then the last one.
   const last = daylightBetween(lake, now - DAY_MS, now + DARK_AFTER_SUNSET_MS).at(-1);
   if (last === undefined || now < last.sunsetMs + DARK_AFTER_SUNSET_MS) return null;
-  if (newestAt <= last.sunsetMs) return null;
+  // One that came while it was still dusk, and not hours later with an old time.
+  if (newest.changedAt <= last.sunsetMs && newest.gotAt < last.sunsetMs + DARK_AFTER_SUNSET_MS)
+    return null;
   const lit = earlier.filter(
     ({ changedAt, gotAt }) => changedAt >= last.sunriseMs && gotAt <= last.sunsetMs,
   );

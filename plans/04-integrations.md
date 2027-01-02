@@ -206,7 +206,7 @@ launch list are [`phases/B10-lake-cams.md`](./phases/B10-lake-cams.md).
 | **USGS** river and lake cameras ([NIMS API](https://api.waterdata.usgs.gov/docs/nims)) | still pictures, every 15 minutes to an hour: Lake Champlain at Port Henry and Rouses Point | federal, public. A free api.data.gov key raises the hourly limit; we don't plan on one |
 | **Owners' own sites** — marinas, a resort, community webcam pages | still pictures | no terms found either way; shown until the owner says no (D731) |
 
-Still pictures are fetched and cleaned by a Convex action, and the newest is kept with the 24 hours before it (D738, D754).
+Still pictures are fetched and cleaned by a Convex action, and the newest is kept with the 24 hours before it (D738, D759).
 
 *Considered:* **Windy webcams** — the largest catalog, but free pictures are small and may carry its ads;
 useful for finding cameras, and waits on a key. **New York and Massachusetts road cameras** — not read yet.

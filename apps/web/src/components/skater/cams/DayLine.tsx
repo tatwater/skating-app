@@ -66,6 +66,7 @@ export function DayLine({
     move();
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
     if (by === undefined && !event.key.startsWith('Arrow')) return;
     // These keys are the day's here. Full screen's own would step to another camera.

@@ -122,20 +122,39 @@ describe('before sunset', () => {
   it('after dark it’s the last one from while it was light', () => {
     // 4:14 PM is before sunset; 5:14 PM isn't.
     const day = pictures(8, 4, 3, 2, 1);
-    expect(beforeSunset(day, NOW, CHAMPLAIN, NOW)).toEqual(day[2]);
-    expect(beforeSunset([...day].reverse(), NOW, CHAMPLAIN, NOW)?.changedAt).toBe(NOW - 3 * HOUR);
+    expect(beforeSunset(day, { changedAt: NOW, gotAt: NOW }, CHAMPLAIN, NOW)).toEqual(day[2]);
+    expect(
+      beforeSunset([...day].reverse(), { changedAt: NOW, gotAt: NOW }, CHAMPLAIN, NOW)?.changedAt,
+    ).toBe(NOW - 3 * HOUR);
   });
 
   it('one we only got in the dark isn’t it, though its time is from the afternoon', () => {
     const [four] = pictures(3);
     const dark = { changedAt: NOW - 2.9 * HOUR, gotAt: NOW - 1.7 * HOUR };
-    expect(beforeSunset([four, dark] as never, NOW, CHAMPLAIN, NOW)).toEqual(four);
-    expect(beforeSunset([dark], NOW, CHAMPLAIN, NOW)).toBeNull();
+    expect(
+      beforeSunset([four, dark] as never, { changedAt: NOW, gotAt: NOW }, CHAMPLAIN, NOW),
+    ).toEqual(four);
+    expect(beforeSunset([dark], { changedAt: NOW, gotAt: NOW }, CHAMPLAIN, NOW)).toBeNull();
+  });
+
+  it('a newest one we only got in the dark leaves the button, though its time is from the afternoon', () => {
+    const day = pictures(4);
+    expect(
+      beforeSunset(day, { changedAt: NOW - 3 * HOUR, gotAt: NOW - MIN }, CHAMPLAIN, NOW),
+    ).toEqual(day[0]);
+    // Got at dusk, minutes after it changed, it's from before sunset as well.
+    const [, today] = daylightBetween(CHAMPLAIN, NOW - 30 * HOUR, NOW);
+    const set = today?.sunsetMs as number;
+    const dusk = { changedAt: set - 8 * MIN, gotAt: set + 2 * MIN };
+    expect(beforeSunset(day, dusk, CHAMPLAIN, NOW)).toBeNull();
+    expect(beforeSunset(day, { ...dusk, changedAt: set + MIN }, CHAMPLAIN, NOW)).toEqual(day[0]);
   });
 
   it('before dawn it’s yesterday’s', () => {
     const early = NOW + 11 * HOUR;
-    expect(beforeSunset(pictures(3, 2), early, CHAMPLAIN, early)?.changedAt).toBe(NOW - 3 * HOUR);
+    expect(
+      beforeSunset(pictures(3, 2), { changedAt: early, gotAt: early }, CHAMPLAIN, early)?.changedAt,
+    ).toBe(NOW - 3 * HOUR);
   });
 
   it('it isn’t dark till half an hour after sunset, nor from half an hour before sunrise', () => {
@@ -143,7 +162,8 @@ describe('before sunset', () => {
     const set = today?.sunsetMs as number;
     const rise = (today?.sunriseMs as number) + 24 * HOUR;
     const lit = [{ changedAt: set - 10 * MIN, gotAt: set - MIN }];
-    const at = (now: number) => beforeSunset(lit, now - MIN, CHAMPLAIN, now);
+    const at = (now: number) =>
+      beforeSunset(lit, { changedAt: now - MIN, gotAt: now - MIN }, CHAMPLAIN, now);
     expect(at(set + 29 * MIN)).toBeNull();
     expect(at(set + 31 * MIN)).toEqual(lit[0]);
     expect(at(rise - 35 * MIN)).toEqual(lit[0]);
@@ -152,12 +172,23 @@ describe('before sunset', () => {
 
   it('there’s none by day, from a camera that stopped before dark, or with nothing from while it was light', () => {
     const noon = NOW - 7 * HOUR;
-    expect(beforeSunset(pictures(8, 9), noon, CHAMPLAIN, noon)).toBeNull();
-    expect(beforeSunset(pictures(8), NOW - 3 * HOUR, CHAMPLAIN, NOW)).toBeNull();
-    expect(beforeSunset(pictures(2, 1), NOW, CHAMPLAIN, NOW)).toBeNull();
+    expect(
+      beforeSunset(pictures(8, 9), { changedAt: noon, gotAt: noon }, CHAMPLAIN, noon),
+    ).toBeNull();
+    expect(
+      beforeSunset(
+        pictures(8),
+        { changedAt: NOW - 3 * HOUR, gotAt: NOW - 3 * HOUR },
+        CHAMPLAIN,
+        NOW,
+      ),
+    ).toBeNull();
+    expect(beforeSunset(pictures(2, 1), { changedAt: NOW, gotAt: NOW }, CHAMPLAIN, NOW)).toBeNull();
     // From before sunrise that day: as dark as now.
-    expect(beforeSunset(pictures(13), NOW, CHAMPLAIN, NOW)).toBeNull();
-    expect(beforeSunset(pictures(3), NOW, { lat: 89, lng: 0 }, NOW)).toBeNull();
+    expect(beforeSunset(pictures(13), { changedAt: NOW, gotAt: NOW }, CHAMPLAIN, NOW)).toBeNull();
+    expect(
+      beforeSunset(pictures(3), { changedAt: NOW, gotAt: NOW }, { lat: 89, lng: 0 }, NOW),
+    ).toBeNull();
   });
 });
 

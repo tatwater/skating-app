@@ -33,6 +33,7 @@ export const EARLIER: EarlierPicture[] = Array.from({ length: 23 }, (_, i) => ({
 })).filter((_, i) => i < 8 || i > 10);
 export const DARK = (): LakeCamView =>
   camera({
+    gotAt: EVENING - 13 * MINUTE,
     shows: { ...changed(0), url: DARK_PICTURE, changedAt: EVENING - 14 * MINUTE } as never,
   });
 
@@ -57,6 +58,7 @@ export function camera(
     pin: { lat: 43.6211, lng: -72.1457 },
     facing: { bearingDeg: 60, widthDeg: 55 },
     checked: true,
+    gotAt: null,
     shows: changed(4 * MINUTE),
     ...over,
     _id: (over._id ?? 'cam1') as Id<'lakeCams'>,

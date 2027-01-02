@@ -243,6 +243,7 @@ describe('a lake’s cameras, as a skater reads them', () => {
           'checked',
           'credit',
           'facing',
+          'gotAt',
           'kind',
           'name',
           'onlyALink',

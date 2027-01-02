@@ -93,8 +93,8 @@ export async function clearGone(
       const room = A_PASS - deleted;
       const rows = await rowsOf(ctx, table, { of: row.cameraId }, room);
       for (const each of rows) if (await clearRow(ctx, table, each, now)) deleted++;
-      // The next pass begins with what's left of this one.
-      if (rows.length === room) return { done: false, last };
+      // The next pass begins with what's left of this one, or past it when a whole pass of it wouldn't go.
+      if (rows.length === room) return { done: false, last: deleted > 0 ? last : row.cameraId };
     }
     last = row.cameraId;
   }
