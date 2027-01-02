@@ -26,6 +26,7 @@ import { SheetContainerProvider } from './sheetSlots';
  * in what order, and how the top of it is spaced (D783–D786). The lake has no outline here, so there's no
  * map to wait for.
  */
+const NOW = Date.UTC(2027, 0, 16, 16, 52);
 const LAKE = {
   available: true,
   body: {
@@ -92,7 +93,7 @@ function Opened() {
   const [container, setContainer] = useState<HTMLElement | null>(null);
   useEffect(() => {
     setSheet(
-      openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Mascoma Lake' }, Date.now(), () =>
+      openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Mascoma Lake' }, NOW, () =>
         crypto.randomUUID(),
       ),
     );
@@ -331,7 +332,10 @@ const accidentRow = (size: Size): Story => ({
     await expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth + 1);
     const words = document.createRange();
     words.selectNodeContents(button);
-    await expect(words.getClientRects()).toHaveLength(1);
+    // One line of them.
+    await expect(words.getBoundingClientRect().height).toBeLessThan(
+      2 * Number.parseFloat(getComputedStyle(button).fontSize),
+    );
     const asked = within(row).getByText(ACCIDENT_WEB_WORDS.row);
     await expect(box(asked).right).toBeLessThanOrEqual(box(button).left);
     await expect(box(button).right).toBeLessThanOrEqual(box(row).right);
