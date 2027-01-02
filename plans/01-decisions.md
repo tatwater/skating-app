@@ -8140,7 +8140,8 @@ that absolutely should count as contributions."
 
 - **Counts:** a report; a hazard; an access alert; a "not publicly accessible" report (the
   `no_public_access` flag on a body); a put-in a person added; a request about the corpus (add or
-  activate a body); a proposed bay or landmark name.
+  activate a body); a proposed bay or landmark name; a lake camera a skater suggested, once staff
+  approve it.
 - **Does not count:** comments, hazard confirmations and alert votes, ratings and kudos, photos (they
   belong to a report), and flags on other people's content.
 - **Only while it stands:** an item its author withdrew or retracted, or a moderator removed, hid,
@@ -8155,6 +8156,15 @@ that absolutely should count as contributions."
 **Why:** a contributors figure answers "who is adding to what the app knows"; chatter and votes on
 someone else's data are participation, not contribution, and a withdrawn item added nothing that
 remains.
+
+**Amended 2027-01-01, founder call (B10):** a suggested lake camera is its skater's contribution when
+staff approve it. Waiting, declined or taken back, it isn't, which is stricter than the other requests.
+It is dated by when it was sent in, and goes on counting if the camera goes dark or its owner has it
+taken down. A camera staff add by hand, a link to one we have, and a flag on a camera don't count. It
+is the same table as the other requests, so the rule grew and no kind was added. Approving one can add
+to a day already counted: this week, the season, and the daily strip's today and yesterday pick it up
+at their next computation, and an older day of the strip only when it's backfilled, as for any late
+change. No public profile shows it, and it moves no reputation.
 
 **Related:** D17, D50, D186, D248, D250, [`phase-B01`](./phases/B01-admin-console.md) §7.
 

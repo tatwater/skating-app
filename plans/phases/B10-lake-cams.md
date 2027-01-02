@@ -776,6 +776,9 @@ One look by a person stays: does the picture show the lake, and not somebody's y
 - **The form is a question asked of a lake's cameras** (`act=cams&ask=suggest`), and has their place while
   it's open, since the pin needs the map. Closing it goes back to the camera or the list it was opened
   from, or to the lake where there are none.
+- **An approved suggestion is its skater's contribution** (the founder, 2027-01-01; D253), dated by when
+  they sent it in. A waiting or declined one isn't. It goes on counting if the camera goes dark or its
+  owner has it taken down.
 - **Two people can send in the same camera.** Staff read the newest ask, with the pin of whoever placed
   one, and can leave out a pin that's wrong.
 

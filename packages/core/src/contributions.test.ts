@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { CONTRIBUTING_REQUEST_KINDS, contributionStands } from './contributions';
+import { REQUEST_KINDS, REQUEST_STATUSES } from './corpusRequests';
 
 describe('what a contribution is (the founder, 2026-11-13)', () => {
   it('counts a report or a hazard while it stands', () => {
@@ -51,6 +52,22 @@ describe('what a contribution is (the founder, 2026-11-13)', () => {
     for (const kind of ['restore', 'takedown', 'contest_access']) {
       expect(contributionStands.corpusRequest({ kind, status: 'open' })).toBe(false);
     }
+  });
+
+  it('counts a suggested camera only once it’s approved', () => {
+    for (const status of REQUEST_STATUSES) {
+      expect(contributionStands.corpusRequest({ kind: 'suggest_camera', status })).toBe(
+        status === 'approved',
+      );
+    }
+    expect(CONTRIBUTING_REQUEST_KINDS).not.toContain('suggest_camera');
+  });
+
+  it('says of every kind of request whether it counts', () => {
+    const counted = REQUEST_KINDS.filter((kind) =>
+      contributionStands.corpusRequest({ kind, status: 'approved' }),
+    );
+    expect(new Set(counted)).toEqual(new Set([...CONTRIBUTING_REQUEST_KINDS, 'suggest_camera']));
   });
 
   it('never counts anything withdrawn, retracted, removed, hidden, declined or dismissed', () => {

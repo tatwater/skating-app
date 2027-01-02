@@ -29,6 +29,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { APPROVED_BY_ADDING, WITHDRAWN_BY_ASKER } from './corpusRequests';
 import { ALREADY_SENT, NOT_A_LINK, TOO_MANY_OPEN } from './lakeCamsAsks';
+import { contributorsBetween, firstContributionAt } from './lib/contributions';
 import { DECIDED_REFUSAL } from './lib/inboxRules';
 import { syncMapRowOfBody } from './lib/mapRows';
 import schema from './schema';
@@ -660,6 +661,49 @@ describe('staff’s answer', () => {
     await mod.as.mutation(api.undo.run, { actionId: got.actionId, reason: 'Wrong lake' });
     expect(await cams()).toEqual([]);
     expect((await requests()).map((r) => r.status)).toEqual(['open', 'open']);
+  });
+
+  test('yes makes it a contribution of everyone who sent it, on the day they did', async () => {
+    const { t, mod, ana, ben, approve, requestId, requests, cams } = await sent();
+    const week = () =>
+      t.run(async (ctx) => [
+        ...(await contributorsBetween(ctx, NOW - 1, NOW + 60_000, 100)).people,
+      ]);
+    const first = () => t.run((ctx) => firstContributionAt(ctx, ana.id));
+    const sentAt = (await requests()).find((r) => r.requesterId === ana.id)?.createdAt as number;
+    expect(await week()).toEqual([]);
+    expect(await first()).toBeNull();
+    vi.setSystemTime(NOW + 3 * 86_400_000);
+    const { actionId, cameraId } = await approve();
+    expect(new Set(await week())).toEqual(new Set([ana.id, ben.id]));
+    expect(await first()).toBe(sentAt);
+    // The owner has it taken down: the suggestion was still a good one.
+    await mod.as.mutation(api.lakeCamsStaff.takeDown, { cameraId, how: 'asked' });
+    expect((await cams())[0]?.ownerNo).toBeDefined();
+    expect(await first()).toBe(sentAt);
+    const undo = async () => {
+      const [down] = await t.run((ctx) =>
+        ctx.db
+          .query('moderationActions')
+          .filter((q) => q.eq(q.field('action'), 'take_down_lake_cam'))
+          .collect(),
+      );
+      await mod.as.mutation(api.lakeCamsStaff.undoTakeDown, {
+        actionId: down?._id as Id<'moderationActions'>,
+      });
+      await mod.as.mutation(api.undo.run, { actionId, reason: 'Wrong lake' });
+    };
+    await undo();
+    expect(await week()).toEqual([]);
+    await mod.as.mutation(api.corpusRequests.decline, { requestId, note: 'It shows a porch.' });
+    expect(await week()).toEqual([]);
+    expect(await first()).toBeNull();
+  });
+
+  test('a camera staff add by hand is nobody’s contribution', async () => {
+    const { t, mod, mirror } = await world();
+    await mod.as.mutation(api.lakeCamsStaff.add, { waterBodyId: mirror, ...FIELDS });
+    expect(await t.run((ctx) => firstContributionAt(ctx, mod.id))).toBeNull();
   });
 
   test('no needs a note, which the skater reads, and adds nothing', async () => {
