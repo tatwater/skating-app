@@ -295,12 +295,12 @@ scripts/bathymetry/tile.sh                                    # -> .scratch/buil
 scripts/bathymetry/tile.sh --upload dev/bathymetry-20260801.pmtiles
 ```
 
-z9–z14. The ceiling is set by D81 rather than by cartography — contours are detail-view furniture, so
-the only zoom that has to look right is the one a drawer opens at, and z14 is already finer than the
-25 m grid the surfaces were solved on. The floor is a guard rail: a drawer can be open while the
-camera is zoomed out, and a whole state's isobaths at z5 is a lot of tile for a picture nobody can
-read. `--drop-densest-as-needed` rather than `--drop-fraction-as-needed`, so a sparse lake keeps every
-line it has instead of being thinned alongside a dense one.
+z9–z14 for every lake, and z6–z8 for the few that open wider than 9 (`BANDS.md`). The ceiling is set
+by D81 rather than by cartography — contours are detail-view furniture, so the only zoom that has to
+look right is the one a drawer opens at, and z14 is already finer than the 25 m grid the surfaces
+were solved on. Every lake in the wide tiles would be a lot of tile for a picture that draws one of
+them. `--drop-densest-as-needed` rather than `--drop-fraction-as-needed`, so a sparse lake keeps
+every line it has instead of being thinned alongside a dense one.
 
 Uploads go to the **public** basemap bucket via the Phase 02b lane — browsers range-read the overlay
 exactly like the basemap. That is the opposite of `.raw/`, which is third-party source data and is
@@ -335,7 +335,8 @@ lake exactly as it does for the majority of bodies no agency ever surveyed. Ther
 about and no fallback tile source to reach for — which also means a mis-set URL is silent. If a lake
 you know is in `contours.geojsonl` draws flat, check this first.
 
-Currently on dev: `dev/bathymetry-20261109.pmtiles` — the lines and the filled depth bands (`BANDS.md`) in one archive.
+Newest: `dev/bathymetry-20270102.pmtiles` — the lines and the filled depth bands (`BANDS.md`) in one archive, with the wide tiles.
+`dev/bathymetry-20261109.pmtiles` is the same without them, and stays: apps already installed read it.
 
 **Always upload under a new key rather than overwriting one.** The public R2 URL is CDN-cached, so
 replacing the bytes behind a key that clients already hold is how a fix appears not to have worked.

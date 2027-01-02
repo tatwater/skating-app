@@ -1,8 +1,7 @@
-import { quarterQuadAt } from '@skating/core';
+import { CONTOUR_EVERY_LAKE_ZOOM, quarterQuadAt } from '@skating/core';
 import { act, render, waitFor } from '@testing-library/react';
 import { useMemo } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-
 import {
   CONTOUR_LAYER_ID,
   CONTOUR_OPACITY,
@@ -399,6 +398,33 @@ describe('the Bathy layer on the console map', () => {
     map().box = { clientWidth: 656, clientHeight: 830 };
     act(() => map().fire('moveend'));
     expect(toasts.map((t) => t.title)).toEqual([BATHY_WORDS.zoomTitle]);
+  });
+
+  it('says to zoom in, and not that there are none, where only the biggest lakes have tiles', () => {
+    shell.map = new FakeMap();
+    map().zoom = CONTOUR_EVERY_LAKE_ZOOM - 0.5;
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    // Until the tiles are in, it may be one of them.
+    expect(toasts).toEqual([]);
+    tile();
+    expect(toasts).toEqual([]);
+    map().sourceLoaded = true;
+    tile();
+    tile();
+    expect(toasts.map((t) => t.title)).toEqual([BATHY_WORDS.zoomTitle]);
+  });
+
+  it('draws one of the biggest from out there, and says nothing', () => {
+    shell.map = new FakeMap();
+    map().zoom = CONTOUR_EVERY_LAKE_ZOOM - 0.5;
+    const { rerender } = render(<Harness />);
+    goLive(rerender, <Harness />);
+    map().sourceLoaded = true;
+    map().lines = [MASCOMA_LINE];
+    tile();
+    expect(shell.credit).not.toBeNull();
+    expect(toasts).toEqual([]);
   });
 
   it('never says to zoom in over lines already drawn', () => {

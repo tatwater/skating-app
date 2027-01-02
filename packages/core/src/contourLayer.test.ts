@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   BAND_SOURCE_LAYER,
+  CONTOUR_EVERY_LAKE_ZOOM,
   CONTOUR_FULL_ZOOM,
   CONTOUR_MIN_ZOOM,
   CONTOUR_SOURCE_LAYER,
@@ -86,12 +87,19 @@ describe('contourColorExpression', () => {
 });
 
 describe('contourWidthExpression', () => {
-  it('starts where the archive does, and thins on the way out to it', () => {
-    // The biggest lakes open between the two, and had no contours at all when this was 11 (D781).
-    expect(CONTOUR_MIN_ZOOM).toBe(9);
-    const [floor, atFloor, full, atFull] = contourWidthExpression().slice(3) as number[];
-    expect([floor, full]).toEqual([CONTOUR_MIN_ZOOM, CONTOUR_FULL_ZOOM]);
-    expect(atFloor).toBeLessThan(atFull as number);
+  it('starts wider than Lake Champlain opens, and thins on the way out', () => {
+    // It opens between zoom 6 and 8, and had no contours at all when this was 11, or 9 (D790).
+    expect(CONTOUR_MIN_ZOOM).toBe(6);
+    const stops = contourWidthExpression().slice(3);
+    const at = (zoom: number) => stops[stops.indexOf(zoom) + 1] as number;
+    expect(at(CONTOUR_EVERY_LAKE_ZOOM)).toBeLessThan(at(CONTOUR_FULL_ZOOM));
+  });
+
+  it('asks for its stops in order, as MapLibre needs them', () => {
+    const zooms = contourWidthExpression()
+      .slice(3)
+      .filter((_, i) => i % 2 === 0) as number[];
+    expect(zooms).toEqual([...new Set(zooms)].sort((a, b) => a - b));
   });
 
   it('starts at the zoom floor and stays a hairline', () => {

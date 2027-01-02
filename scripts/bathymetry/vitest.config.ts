@@ -45,6 +45,7 @@ export default defineConfig({
         // GMT and GDAL are installed, and is skipped where they are not.
         'src/bandChain.ts',
         'src/buildBands.ts',
+        'src/pickWide.ts', // file glue, run by its test; the rules are in wide.ts
         'src/fetch.ts',
         'src/probe.ts',
         'src/verify.ts',

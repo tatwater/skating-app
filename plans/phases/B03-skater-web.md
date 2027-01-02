@@ -783,7 +783,7 @@ Recorded at close-out (2026-11-07). Telegraphic; the commits carry the detail.
   band 1, so color comes from `bandIndex` and the legend over an open lake prints each band's real
   `minDepthFt`–`maxDepthFt` ("0–10 ft", "70+ ft"), never the ramp's edges. Unmeasured coves on fitted lakes
   ship unclipped (founder); every band carries `lane` for a provenance treatment nothing draws yet. Bands
-  exist z9–14; the layer keeps the contours' z11 floor (z9 since §8.74). The ramp's edges and band math have one home,
+  exist z9–14; the layer keeps the contours' z11 floor (z9 since §8.74, and z6 for the biggest lakes since §8.77). The ramp's edges and band math have one home,
   `@skating/core`'s `contourLayer.ts`. A local archive can't be tried through the web dev server — its
   Nitro static handler answers a Range request with the whole file, which pmtiles rejects — so BANDS.md
   now says to serve it with `serve --cors`. The upload followed on 2026-11-09:
@@ -4306,9 +4306,7 @@ so they thin toward 9. The console's own floor was already 9, and is now the sam
 | **Lake Winnipesaukee** | over 9 | over 9 | over 9 | over 9 | 8.7 |
 | **Lakes opening below 11** | 30 | 11 | 7 | 3 | 72 |
 
-**What fixing them would take.** Tile the lines and bands that exist again from zoom 6 (`tile.sh --minimum-zoom`), upload under a new key,
-point both apps at it, and lower the constant with lines thinned further. No contour is computed again, but the bands' intermediate file
-has to be found or remade. Every lake would be in the wide tiles unless they're kept to these three.
+**Since fixed** with tiles from zoom 6 (§8.77).
 
 **Not tried:** a real phone, a real trackpad, or a signed-in app. The old shell's own search is as it was.
 
@@ -4352,6 +4350,40 @@ somewhere we hold no roads. It also stops if it reads no ways at all, which woul
 steps are in `scripts/etl/README.md`. Parking needn't be loaded again for this.
 
 **Not done:** it hasn't been loaded anywhere. A launch on the mainland with no road near it isn't looked for.
+
+### 8.77 Champlain opens with its depths (2027-01-02)
+
+What §8.74 left: a few lakes open wider than zoom 9, where the contour tiles stopped. Tiles, web and the phone app. Nothing stored changes.
+Decision: D790.
+
+**Where the tiles came from.** The live archive's line file was still here: tiled on 2026-08-09, its lines match the live archive's in all
+12,118 tiles that have any. The bands' file was gone with the checkout it was made in, so the bands of the lakes below were traced again from those lines by
+the same code. Against the live ones, 4 of 5,429 pieces differ, by rounding. Zoom 9 to 14 wasn't made from either: `tile.sh --onto` takes
+the live archive's tiles as they are, and all 13,620 are the same bytes.
+
+**Which lakes.** `wide.ts` takes the lakes that open below zoom 9 in what a 320 by 568 phone leaves of its map: Champlain, Moosehead,
+Winnipesaukee, Grand (ME), Sebago, Graham, Mooselookmeguntic, Winnisquam, Nicatous, Umbagog and Thompson. Measured both ways:
+
+| | These eleven | Every lake |
+| --- | --- | --- |
+| **Added to the archive** | 0.25 MB | 3.0 MB |
+| **Heaviest tile at zoom 6, 7, 8, unpacked** | 46, 56, 65 KB | 982, 601, 392 KB |
+
+The heaviest at zoom 9 is 157 KB. The every-lake column was tiled from the live zoom 9 tiles, so it's close rather than exact. Nothing is dropped from
+the eleven's tiles but rings too small to hold a shape: under an eighth of a pixel.
+
+**What's drawn.** Looked at in both themes: Champlain at 1280×720, 1440×900, 2560×1440 and on a phone, and Moosehead and Winnipesaukee on
+a phone. With every line on, the middle of Champlain was one dark patch over its own depth colors, so the lines come in by the step (`contourWideStops`).
+
+**The switch.** The new archive is `dev/bathymetry-20270102.pmtiles`, 41.4 MB, beside the old one, which installed apps still read. Either app works
+with either archive: the old code with the new one is as it was, and the new code with the old one draws nothing below zoom 9. So the setting
+can change first, `VITE_BATHYMETRY_PMTILES_URL` in Vercel and `EXPO_PUBLIC_BATHYMETRY_PMTILES_URL` in EAS. Both are built in, so each takes a build.
+
+**The file said whose machine made it.** `tippecanoe` writes its command line, folders and all, into the archive, and the live one has it.
+`tile.sh` takes it out now.
+
+**Not done:** on a 320 by 568 phone Champlain opens just under zoom 6, where the site's map doesn't draw lakes at all, its outline included.
+**Not tried:** the phone app, or a real phone.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

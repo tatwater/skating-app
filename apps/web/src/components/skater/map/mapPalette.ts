@@ -19,8 +19,9 @@
  */
 
 import {
+  CONTOUR_EVERY_LAKE_ZOOM,
   CONTOUR_FULL_ZOOM,
-  CONTOUR_MIN_ZOOM,
+  contourWideStops,
   DEPTH_BAND_EDGES_FT,
   type HazardPalette,
 } from '@skating/core';
@@ -149,7 +150,8 @@ export function bandFillColor(ramp: DepthRamp): unknown[] {
 
 /**
  * Index lines are 1.2 px, the rest 0.8 (mock `bathy`), from `CONTOUR_FULL_ZOOM` in. Farther out they close
- * up on each other, so they thin, the plain ones more: the 25 ft lines are still there to count.
+ * up on each other, so they thin, the plain ones more: the 25 ft lines are still there to count. Wider than
+ * every lake's tiles, they go by the step (`contourWideStops`).
  */
 export function contourWidthByBand(): unknown[] {
   const width = (index: number, plain: number) => [
@@ -162,7 +164,8 @@ export function contourWidthByBand(): unknown[] {
     'interpolate',
     ['linear'],
     ['zoom'],
-    CONTOUR_MIN_ZOOM,
+    ...contourWideStops(0.4),
+    CONTOUR_EVERY_LAKE_ZOOM,
     width(0.7, 0.3),
     CONTOUR_FULL_ZOOM,
     width(1.2, 0.8),
