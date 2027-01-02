@@ -268,6 +268,21 @@ export function readingFromDraft(
   };
 }
 
+/**
+ * What the sheet keeps of the reading on screen: `null` for a new one with nothing in it yet, so a cleared
+ * number never stays behind. One with its place given is kept with nothing else said, and *Post* asks for the
+ * rest: what they were on their way to saying may be that it didn't hold (D748).
+ */
+export function readingToKeep(
+  draft: ReadingDraft,
+  kept: ThicknessReadingInput,
+  fresh: boolean,
+): ThicknessReadingInput | null {
+  const built = readingFromDraft(draft, kept);
+  const says = saysSomething(built) || draftUnread(draft) || built.where !== undefined;
+  return fresh && !says ? null : built;
+}
+
 /** The quick row's band and whether it held them, or `null` with none picked. */
 export function pickedBand(
   sheet: ReportSheetState,

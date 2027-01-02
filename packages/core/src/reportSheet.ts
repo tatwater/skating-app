@@ -1113,6 +1113,19 @@ export function hasUnreadThickness(state: ReportSheetState): boolean {
   );
 }
 
+/**
+ * A reading with its place given and nothing said of it, by its key: no number, no count, and not whether it
+ * held. No report can carry one, so *Post* waits for the answer, and nothing else puts it away (D748): what
+ * they were on their way to saying may be that it didn't hold.
+ */
+export function placedUnsaid(state: ReportSheetState): string | null {
+  const { chips } = state.fields.thickness;
+  const found = Object.entries(state.typedThickness ?? {}).find(
+    ([key, t]) => t.where !== undefined && !chips.some((c) => c.key === key),
+  );
+  return found?.[0] ?? null;
+}
+
 // ── The quick thickness path (D195) ─────────────────────────────────────────────────────────────
 
 /**
@@ -1511,7 +1524,8 @@ export function sheetTakenOffByVantage(state: ReportSheetState): string | null {
   const [from] = selectedValues(state, 'observedFrom');
   const readings = selectedValues(state, 'thickness');
   const held = seenOffIce(from) ? readings.find((r) => r.supportable === true) : undefined;
-  const whose = heldTheirs(from, held?.method) ? 'theirs' : 'mine';
+  // As they said it, which was before they said they weren't there: of a figure somebody gave them, *them*.
+  const whose = heldTheirs(undefined, held?.method) ? 'theirs' : 'mine';
   const tested =
     readings.length > 0 &&
     state.scalars.thicknessScope !== undefined &&
@@ -1530,9 +1544,9 @@ export function sheetTakenOffByVantage(state: ReportSheetState): string | null {
       ? [`${HELD_QUESTIONS[whose]} no longer says ${HELD_ANSWERS[whose].held}`]
       : []),
     ...(tested
-      ? [`your thickness no longer says ${THICKNESS_SCOPE_LABELS.everywhere_tested}`]
+      ? [`Your thickness no longer says ${THICKNESS_SCOPE_LABELS.everywhere_tested}`]
       : []),
-  ];
+  ].map((words, i) => (i === 0 ? words : words.replace(/^Your/, 'your')));
   const last = gone.pop();
   if (last === undefined) return null;
   return `${gone.length > 0 ? `${gone.join(', ')}, and ` : ''}${last}, since you weren’t out on the ice.`;

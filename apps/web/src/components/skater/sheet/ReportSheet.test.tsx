@@ -5,12 +5,15 @@ import {
   ACCIDENT_QUESTIONS,
   ACCIDENT_WAIT,
   type AccidentInput,
+  addSpotWords,
   CROSSING_PAST_MESSAGE,
   dayStartOf,
   FUTURE_REPORT_MESSAGE,
   limitRefusal,
   movePhotoToReport,
+  OBSERVED_FROM_LABELS,
   openPostSheet,
+  PLACED_UNSAID_POST,
   POST_MAX_REPORTS,
   type PostDraft,
   type PostSheet,
@@ -19,6 +22,7 @@ import {
   SPOT_CLOSED_WORDS,
   STALE_HAZARD_MESSAGE,
   sheetReducer,
+  toReportInput,
   updateReport,
   WATCH_WORDS,
 } from '@skating/core';
@@ -942,6 +946,83 @@ describe('posting (5.23–5.27)', () => {
         (c) => (c.value as { valueCm: number }).valueCm,
       ),
     ).toEqual([3.5 * 2.54]);
+  });
+
+  /** A Post with everything but its thickness, a spot added there, and its place given and done with. */
+  const withASpotPlaced = (from: 'secondhand' | 'on_ice') => {
+    h.post.mockResolvedValue({ kind: 'posted', postId: 'p1', reportId: 'rep-1' });
+    setSheet(withEnd(withLake(openSheet())));
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: /^How did you see it/ }));
+    fireEvent.click(screen.getByRole('button', { name: OBSERVED_FROM_LABELS[from] }));
+    if (from === 'on_ice') {
+      fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+      fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    }
+    fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: /^Thickness/ }));
+    fireEvent.click(screen.getByRole('button', { name: addSpotWords(from) as string }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose on the lake' }));
+    fireEvent.click(screen.getByRole('button', { name: 'North end' }));
+    fireEvent.click(
+      document.querySelector('[data-attr="sheet-question-done"]') as HTMLButtonElement,
+    );
+  };
+  const thicknessSent = () => {
+    const sent = h.post.mock.calls[0]?.[1] as PostSheet;
+    return toReportInput((sent.reports[0] as SheetReport).sheet).iceThickness;
+  };
+
+  it('sends a spot somebody was told didn’t hold, by the button and its place alone', async () => {
+    withASpotPlaced('secondhand');
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
+    expect(thicknessSent()).toEqual({
+      readings: [{ method: 'told', supportable: false, where: { sector: 'N' } }],
+    });
+  });
+
+  it('holds a Post over a spot with its place and no answer, goes to it, and sends it answered', async () => {
+    withASpotPlaced('on_ice');
+    expect(getSheet()?.dirty).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /^Thickness/ }));
+    expect(screen.getByRole('button', { name: /^Thickness/ })).toHaveTextContent('One to fix');
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(PLACED_UNSAID_POST);
+    const held = screen.getByRole('button', { name: 'Held me' });
+    expect(held).toHaveFocus();
+    // Theirs to say which.
+    for (const answer of [held, screen.getByRole('button', { name: "Didn't hold me" })])
+      expect(answer).toHaveAttribute('aria-pressed', 'false');
+    expect(h.post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: "Didn't hold me" }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
+    expect(thicknessSent()).toEqual({
+      readings: [{ method: 'estimated', supportable: false, where: { sector: 'N' } }],
+    });
+  });
+
+  it('says what still holds the Post once the first of two things has been put right', async () => {
+    withASpotPlaced('on_ice');
+    const unread = { mode: 'single', method: 'measured', value: '3 or so' } as const;
+    act(() =>
+      updateSheet((p) => {
+        const [spot] = p.reports as [SheetReport];
+        const typedThickness = { 'reading:9': { ...unread, min: '', max: '', pokes: '' } };
+        const second = { ...spot, id: 'second', sheet: { ...spot.sheet, typedThickness } };
+        return { ...p, reports: [second, spot] };
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    act(() =>
+      updateSheet((p) =>
+        updateReport(p, 'second', (r) => ({ ...r, sheet: { ...r.sheet, typedThickness: {} } })),
+      ),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(PLACED_UNSAID_POST);
   });
 
   it('holds a Post over a line that’s too long, opens Access on it, and sends it once it fits', async () => {

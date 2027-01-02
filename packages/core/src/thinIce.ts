@@ -403,6 +403,29 @@ export const THIN_ICE_QUESTIONS = {
   audienceMoved: 'This changed who it’s for to Experienced only.',
 } as const;
 
+/** The same, of somebody who was told of it: it's whoever was out there they can say any of this about (D749). */
+const THIN_ICE_QUESTIONS_TOLD = {
+  ...THIN_ICE_QUESTIONS,
+  lead: 'Thanks for passing it on. These are optional, and they’re about whoever was out there, as far as you know.',
+  reach: 'How far did they go?',
+  gear: 'What did they have with them?',
+  company: 'Were they with anyone?',
+} as const;
+
+/** What the sheet asks where the ice was thin, by how its author saw it, and what it calls who was with them. */
+export const thinIceAsks = (
+  observedFrom: ObservedFrom | undefined,
+): {
+  questions: { readonly [Q in keyof typeof THIN_ICE_QUESTIONS]: string };
+  companies: Record<ThinIceCompany, string>;
+} =>
+  observedFrom === 'secondhand'
+    ? {
+        questions: THIN_ICE_QUESTIONS_TOLD,
+        companies: { ...THIN_ICE_COMPANY_LABELS, alone: 'On their own' },
+      }
+    : { questions: THIN_ICE_QUESTIONS, companies: THIN_ICE_COMPANY_LABELS };
+
 /** What they had with them, as readers see it. Nothing picked is no answer, and never "no gear" (D3). */
 export const THIN_ICE_GEAR_ROW = 'What they had with them';
 

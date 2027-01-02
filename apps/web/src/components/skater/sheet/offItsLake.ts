@@ -5,6 +5,7 @@ import {
   type FieldValue,
   hazardAnswers,
   type PostSheet,
+  placedUnsaid,
   type ReportSheetState,
   type SheetFieldKey,
   type SheetReport,
@@ -15,6 +16,8 @@ import {
   sheetAudience,
   sheetQuality,
   thicknessAnswerTyped,
+  thicknessBoxesUnread,
+  thicknessWaiting,
   unplacedByTheApp,
   type Where,
   withoutStart,
@@ -58,7 +61,7 @@ export function withoutLake(report: SheetReport, idempotencyKey: string): SheetR
     sentPinIds: _pinIds,
     ...rest
   } = withSpot(report, undefined);
-  const { waterBodyId: _id, ...sheet } = report.sheet;
+  const { waterBodyId: _id, typedThickness = {}, ...sheet } = report.sheet;
   const {
     point: _point,
     putInId: _putIn,
@@ -86,10 +89,12 @@ export function withoutLake(report: SheetReport, idempotencyKey: string): SheetR
         : withoutPlaces(key as SheetFieldKey, field as ChipField<unknown>),
     ]),
   ) as unknown as ReportSheetState['fields'];
-  const typed = Object.entries(sheet.typedThickness ?? {}).map(([key, { where: _, ...t }]) => [
-    key,
-    t,
-  ]);
+  const typed = Object.entries(typedThickness).flatMap(([key, { where, ...t }]) =>
+    // One that was only its place has nothing left to keep.
+    where !== undefined && !thicknessBoxesUnread(t.mode, t, t.units) && !thicknessWaiting(t)
+      ? []
+      : [[key, t] as const],
+  );
   return {
     ...rest,
     idempotencyKey,
@@ -210,6 +215,7 @@ function placeAnswers(report: SheetReport): string[] {
     ['where you parked', scalars.parkingAreaId !== undefined],
     ['what you said about getting on', conditions || Boolean(scalars.accessNote)],
     ['which part of the lake you saw things on', parts],
+    ['the place of a spot you hadn’t finished', placedUnsaid(sheet) !== null],
     ['the spot where someone went through', spotOf(report) !== undefined],
     ['your answers about its hazards', Object.keys(hazardAnswers(sheet)).length > 0],
     ['where your photos are on its map', report.photos.some((p) => p.placeOnMap)],

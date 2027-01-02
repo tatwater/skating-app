@@ -1,5 +1,5 @@
 import type { Where } from '@skating/core';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
@@ -149,6 +149,86 @@ describe('WhereCards on a phone, with no map beside the sheet (row 9)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Instrument done' }));
     expect(screen.getByTestId('mode')).toHaveTextContent('none');
     expect(screen.getByText('Where was the black ice?')).toBeInTheDocument();
+  });
+});
+
+describe('two where questions open at once, in two sections', () => {
+  function Two() {
+    const [open, setOpen] = useState({ Glass: true, '4″': true });
+    const [where, setWhere] = useState<Record<string, Where | undefined>>({});
+    const { mode } = useConsoleMode();
+    return (
+      <>
+        <output data-testid="said">{JSON.stringify(where)}</output>
+        <button
+          type="button"
+          onClick={() => mode?.kind === 'where' && mode.onChange({ sector: 'S' })}
+        >
+          Click the lake
+        </button>
+        {(['Glass', '4″'] as const).map((label) => (
+          <section key={label} aria-label={label}>
+            <WhereCards
+              cards={[
+                {
+                  id: label,
+                  label,
+                  question: `Where was ${label}?`,
+                  where: where[label],
+                  onChange: (w) => setWhere((was) => ({ ...was, [label]: w })),
+                },
+              ]}
+              body={null}
+              open={open[label]}
+              onClose={() => setOpen((was) => ({ ...was, [label]: false }))}
+              activeId={null}
+              onActivate={() => {}}
+            />
+          </section>
+        ))}
+      </>
+    );
+  }
+  const two = () =>
+    render(
+      <ConsoleModeProvider>
+        <ModeProbe />
+        <Two />
+      </ConsoleModeProvider>,
+    );
+  const inside = (label: string) => within(screen.getByRole('region', { name: label }));
+  const press = (label: string, name: string) =>
+    fireEvent.click(inside(label).getByRole('button', { name }));
+  const said = () => JSON.parse(screen.getByTestId('said').textContent ?? '{}');
+
+  it('has the map follow the one still open when the other is done', () => {
+    two();
+    expect(screen.getByTestId('mode')).toHaveTextContent('4″');
+    press('4″', 'Done');
+    expect(screen.getByTestId('mode')).toHaveTextContent('Glass');
+    fireEvent.click(screen.getByRole('button', { name: 'Click the lake' }));
+    expect(said()).toEqual({ Glass: { sector: 'S' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Instrument done' }));
+    expect(screen.getByTestId('mode')).toHaveTextContent('none');
+  });
+
+  it('answers the one somebody is in, and one asks for a click only while it would get it', () => {
+    two();
+    press('Glass', 'A point on the lake');
+    expect(screen.getByTestId('mode')).toHaveTextContent('Glass');
+    expect(inside('Glass').getByRole('button', { name: 'Click the water…' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    press('4″', 'North end');
+    expect(screen.getByTestId('mode')).toHaveTextContent('4″');
+    expect(inside('Glass').getByRole('button', { name: 'A point on the lake' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    press('Glass', 'A point on the lake');
+    fireEvent.click(screen.getByRole('button', { name: 'Click the lake' }));
+    expect(said()).toEqual({ Glass: { sector: 'S' }, '4″': { sector: 'N' } });
   });
 });
 

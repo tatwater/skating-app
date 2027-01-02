@@ -18413,6 +18413,43 @@ with two launches had four pins, two of them missing from the question, and "Tap
 
 ---
 
+## D748 — A spot with its place given never goes without its answer (B03; extends D502, D728)
+
+**Decided (2027-01-01, from the try of §8.61; the founder can change it).** Somebody pressed "+ A spot that didn't hold", gave the place
+and posted. Nothing went out: not the spot, and not the thin-ice warning it brings. The same on the ice, for a spot with its place and
+neither *Held me* nor *Didn't hold me*.
+
+- **Secondhand, the spot opens with *Didn't hold them* chosen.** It's the only answer there, and the button has said it. Pressing it takes
+  it off.
+- **On the ice nobody answers for them.** The card says what's missing as soon as the place is given, and *Post* stops and goes to it.
+- **A place is kept like something typed**: through a folded section, another tab, *Didn't check* and a draft. Only saying where again, or
+  *Remove*, takes it away. A lake changed takes it with it, and says so.
+- **The same for a number that never came.** *A measurement* with a place and nothing else holds *Post* too, since one press turns either
+  card into the other.
+- **Never filled in on the server.** A reading with a place and nothing else is refused there, as it was.
+
+**Why:** the warning is for the next person out. A spot nobody finished may be one that didn't hold (D3).
+
+**Related:** D3, D502, D539, D659, D728, [`phase-B03`](./phases/B03-skater-web.md) §8.63.
+
+---
+
+## D749 — The map is with the question somebody is in, and a question's head covers none of its answers (B03; extends D206, D720, D721)
+
+**Decided (2027-01-01, the builder's call, with the founder to confirm the words).**
+
+- **Two where questions can be open at once, and the map is with the one opened or pressed last.** When that one closes it's with the
+  other. It isn't one question at a time: closing the first would move the page under the press that opened the second (D612).
+- **"Moved from the east side." has its room from the start**, one line under the answer. Coming in over the chip just pressed, it slid
+  the question's tabs under its head.
+- **Told of thin ice, the questions are about whoever was out there**: "What did they have with them?" They're still asked (D703), and the
+  part about somebody going through isn't touched.
+- **The line that says what came off says what was pressed**: "Did it hold you? no longer says Held me", whoever it's about now.
+
+**Related:** D206, D554, D612, D703, D720, D721, D728, [`phase-B03`](./phases/B03-skater-web.md) §8.63.
+
+---
+
 ## D750 — Two infrared pictures beside true color: false color and shortwave (A06e; extends D146, D147, D150)
 
 **Decided 2027-01-01 (founder).** Each Sentinel-2 pass is published as three pictures a skater can switch between,

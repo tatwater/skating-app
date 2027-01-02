@@ -54,6 +54,41 @@ export const addSpotWords = (observedFrom: ObservedFrom | undefined): string | n
       ? "+ A spot that didn't hold"
       : null;
 
+/**
+ * What pressing that has already said: secondhand there's one answer, it's on the button, and it's what brings
+ * the thin-ice warning, so the spot opens with it chosen (D748). On the ice it's theirs to say which of the two.
+ */
+export const spotSaysFirst = (
+  observedFrom: ObservedFrom | undefined,
+): { method: 'told'; supportable: boolean } | null => {
+  const [only, ...others] = heldChoices(observedFrom);
+  return only === undefined || others.length > 0 ? null : { method: 'told', supportable: only };
+};
+
+/**
+ * Is the one chosen kept until the other is, on a spot with no number (D502)? It's all such a spot says. With
+ * only the one answer there's no other to go to, so pressing it takes it off (D748).
+ */
+export const heldStays = (
+  observedFrom: ObservedFrom | undefined,
+  reading: Parameters<typeof heldChoices>[1],
+): boolean => heldChoices(observedFrom, reading).length > 1;
+
+/** On a spot whose place they've given and not whether it held. */
+export const spotUnsaidWords = (
+  observedFrom: ObservedFrom | undefined,
+  method?: ThicknessReading['method'],
+): string =>
+  heldChoices(observedFrom, { ...(method ? { method } : {}) }).length === 0
+    ? 'This spot isn’t on your report yet. Give it a number, or remove it.'
+    : heldTheirs(observedFrom, method)
+      ? 'Now say if it held them. This spot isn’t on your report until you do.'
+      : 'Now say if it held you. This spot isn’t on your report until you do.';
+
+/** What *Post* says while a reading has its place and nothing else (core `placedUnsaid`). */
+export const PLACED_UNSAID_POST =
+  'One of your spots has a place, but doesn’t say how the ice was there. Finish it or remove it, then try again.';
+
 /** What the readings may be said of: off the ice, never everywhere they tested. */
 export const scopeChoices = (observedFrom: ObservedFrom | undefined): readonly ThicknessScope[] =>
   seenOffIce(observedFrom)

@@ -23,7 +23,7 @@ import {
   unlistedAt,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { CheckboxRow } from '@/components/kit/checkbox';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { Textarea } from '@/components/ui/textarea';
@@ -31,7 +31,7 @@ import { useSignedInArgs } from '@/lib/signedInArgs';
 import { cn } from '@/lib/utils';
 import { AccessFoundList } from '../AccessFoundList';
 import { accessFound } from '../accessFound';
-import { useConsoleMode } from './ConsoleMode';
+import { type ConsoleMode, useConsoleMode, useMapQuestion } from './ConsoleMode';
 import { MapButton } from './MapButton';
 import { PinChip } from './PinChip';
 import { PinChoices } from './PinChoices';
@@ -90,7 +90,7 @@ export function AccessPanel({
   const { putInId, parkingAreaId, point } = sheet.scalars;
   const [asking, setAsking] = useState(false);
   const [placing, setPlacing] = useState(false);
-  const { setMode, disarm, instrument } = useConsoleMode();
+  const { setMode, instrument } = useConsoleMode();
   // A folded section's chips stay mounted (its effects are the sheet's), but point at nothing.
   const pointable = instrument && !sheet.collapsed.access;
 
@@ -174,18 +174,22 @@ export function AccessPanel({
   // reads through; the mode itself is armed once, when the question opens, and disarmed with it.
   const handlers = useRef({ choosePutIn, chooseLot, chooseShore, clearPutIn });
   handlers.current = { choosePutIn, chooseLot, chooseShore, clearPutIn };
-  useEffect(() => {
-    // No map beside the sheet on a phone (row 9): opening the question doesn't open one over it.
-    if (!asking || !instrument) return;
-    setMode({
-      kind: 'putIn',
-      onPickPin: (id, kind) =>
-        kind === 'putIn' ? handlers.current.choosePutIn(id) : handlers.current.chooseLot(id),
-      onPickShore: (coord) => handlers.current.chooseShore(coord),
-      onExit: () => setAsking(false),
-    });
-    return () => disarm('putIn');
-  }, [asking, instrument, setMode, disarm]);
+  // No map beside the sheet on a phone (row 9): opening the question doesn't open one over it.
+  const asksMap = asking && instrument;
+  const mapQuestion = useMemo<ConsoleMode | null>(
+    () =>
+      asksMap
+        ? {
+            kind: 'putIn',
+            onPickPin: (id, kind) =>
+              kind === 'putIn' ? handlers.current.choosePutIn(id) : handlers.current.chooseLot(id),
+            onPickShore: (coord) => handlers.current.chooseShore(coord),
+            onExit: () => setAsking(false),
+          }
+        : null,
+    [asksMap],
+  );
+  const { take } = useMapQuestion(mapQuestion);
   // Asked near the foot of the column, all there was to see of the launches was the question's name.
   const question = useRef<HTMLDivElement>(null);
   const notYet = useComesIntoView(question, asking ? 'open' : null);
@@ -247,7 +251,10 @@ export function AccessPanel({
       {asking ? (
         <QuestionBlock
           ref={question}
-          onClickCapture={notYet}
+          onClickCapture={(e) => {
+            take();
+            notYet(e);
+          }}
           title="Where did you get on?"
           onDone={() => setAsking(false)}
         >
