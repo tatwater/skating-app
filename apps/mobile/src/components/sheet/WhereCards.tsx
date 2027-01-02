@@ -6,6 +6,7 @@ import {
   type LetGo,
   type LocatedFieldKey,
   landmarkLetGo,
+  nextAfterSkip,
   nextToAnswer,
   partsToOffer,
   patchPart,
@@ -59,8 +60,8 @@ export const toAnswer = (card: WhereCard): boolean => card.unanswered ?? card.wh
 /**
  * The where cards on the phone (A10-6, founder call 2026-09-23): one card per selected ice or
  * surface chip, as a carousel with its peers visible — a row of card tabs, a dot on any card with
- * no answer yet, *Skip* and *Done* (*Skip* leaves the card as its question found it, D721; *Done* goes on to the
- * next one still to answer, and takes one more place left empty with it, D724) — and the lake with its compass ring **inside the block**, since
+ * no answer yet, *Skip* and *Done* (*Skip* leaves the card as its question found it, D721; both go on to the
+ * next one still to answer, D766, and take one more place left empty with them, D724) — and the lake with its compass ring **inside the block**, since
  * a phone has no second column for the ring to live in. A tap on an arc lights the sector; a tap
  * on the water, when *a point* is armed, places one. A lake too long for its ends and sides to be a place
  * has no ring, and its points are put on the real map (`whereDraw`). Any order; D187 is not a wizard.
@@ -94,30 +95,29 @@ export function WhereCards({
     () => cards.find((c) => c.id === activeId) ?? cards[0] ?? null,
     [cards, activeId],
   );
-  /** The card as it stood when its question opened, for *Skip* to go back to. */
+  /** The card as it stood when its question opened, for *Skip* to go back to, and the others with it. */
   const [opened, setOpened] = useState<WhereCard | null>(null);
+  const [openedWith, setOpenedWith] = useState(cards);
   /** The place this card had before the last press, for as long as the one that took it stands. */
   const [took, setTook] = useState<Where | null>(null);
   const asked = open ? active : null;
   if (opened?.id !== asked?.id) {
     setOpened(asked);
+    setOpenedWith(cards);
     setTook(null);
     setPlacing(false);
   }
-  const index = active ? cards.findIndex((c) => c.id === active.id) : -1;
+  /** The next one still to answer, or none. */
+  const goTo = (after: WhereCard | null) => {
+    if (after === null) onClose();
+    else onActivate(after.id);
+  };
   const box = useRef<TamaguiElement>(null);
   useStartsAtItsStart(box, asked?.id ?? null);
   if (!open || !active) return null;
-  const next = () => {
-    const after = cards[(index + 1) % cards.length];
-    if (after && cards.length > 1) onActivate(after.id);
-    else onClose();
-  };
   const done = () => {
     if (active.spare) active.putBack();
-    const after = nextToAnswer(cards, active.id);
-    if (after === null) onClose();
-    else onActivate(after.id);
+    goTo(nextToAnswer(cards, active.id));
   };
   // One more place isn't one of them until it has one.
   const counted = cards.filter((c) => c.spare !== true);
@@ -135,7 +135,7 @@ export function WhereCards({
   };
   const skip = () => {
     opened?.putBack();
-    next();
+    goTo(nextAfterSkip(cards, active.id, openedWith));
   };
   const { onAnotherPlace } = active;
   const another = (kept?: Where) => {

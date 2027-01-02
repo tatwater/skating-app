@@ -81,6 +81,16 @@ describe('WhereCards', () => {
     expect(screen.getByTestId('mode')).toHaveTextContent('Black ice');
   });
 
+  it('Skip on the last one still to answer closes, and never goes back to one that’s answered', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'East side' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByText('Where was it like glass?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(screen.queryByText(/Where was/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('mode')).toHaveTextContent('none');
+  });
+
   it('a sector chip answers the open card, and Done leaves the mode', () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));

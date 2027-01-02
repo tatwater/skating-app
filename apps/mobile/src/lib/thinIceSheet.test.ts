@@ -10,6 +10,7 @@ import {
   selectedValues,
   sheetReducer,
   spotSaysFirst,
+  type ThicknessFigure,
   type ThicknessReadingInput,
   toReportInput,
 } from '@skating/core';
@@ -462,6 +463,22 @@ describe('the quick band', () => {
     expect(selectedValues(sheet, 'thickness')).toEqual([
       { method: 'estimated', minCm: cm(2), maxCm: cm(3), supportable: true },
     ]);
+  });
+
+  it('said to be from everywhere they tested stays so put right, and not once it’s tapped again (D765)', () => {
+    const sent = (sheet: ReportSheetState) => toReportInput(sheet).iceThickness?.scope;
+    const tap = (sheet: ReportSheetState, band: Parameters<typeof bandActions>[1]) =>
+      play(sheet, ...bandActions(sheet, band));
+    const said = play(tap(blank(), 'under_2'), {
+      type: 'sayThicknessScope',
+      scope: 'everywhere_tested',
+    });
+    const right = tap(said, '2_3');
+    expect(sent(right)).toBe('everywhere_tested');
+    expect(sent(tap(tap(right, '2_3'), '3_4'))).toBeUndefined();
+    expect(
+      sent(play(tap(right, '2_3'), addNotedFigure({ valueCm: cm(3) } as ThicknessFigure))),
+    ).toBeUndefined();
   });
 
   it('goes with its word when tapped again', () => {
