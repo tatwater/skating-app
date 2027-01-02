@@ -2,6 +2,10 @@
 // register first; on its own, `node scripts/ux-lab/register-page.mjs` only redraws the page.
 // Reads `.runs/register.json`, the cited screenshots and the scenario matrix, and writes one
 // self-contained file, `.runs/register.html`. No network, no dependencies; `sips` shrinks the images.
+//
+// What is about one session (the title, the words for each severity, the letter its ids begin with) comes
+// from `.runs/session.json`. Without that file the page is the first session's, on writing reports. The
+// matrix and the effort numbers may be missing, and any list at the end empty: that part is then left out.
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -24,6 +28,18 @@ const ENCODINGS = [
 
 const register = JSON.parse(readFileSync(join(RUNS, 'register.json'), 'utf8'));
 const { issues, effort, status } = register;
+const SESSION = join(RUNS, 'session.json');
+/**
+ * What is about one session, every part of it optional. `STATUS.md` says what each is for: `title`, `intro`
+ * (paragraphs), `idPrefix`, `severities`, `issuesNote`, `left` (`title`, `intro`, `unit`), `target`,
+ * `questionsNote`, `stands` (`intro`, `ready`, `read`, `first`, `hand`, `after`), `phone` (`title`, `intro`,
+ * `lists`) and `answered`.
+ */
+const session = existsSync(SESSION) ? JSON.parse(readFileSync(SESSION, 'utf8')) : {};
+const ID_PREFIX = session.idPrefix ?? 'R';
+// It goes into a pattern and into the page's script as it is.
+if (!/^[A-Z]$/.test(ID_PREFIX)) throw new Error('session.json: idPrefix is one capital letter.');
+const ID_IN_TEXT = new RegExp(`\\b(${ID_PREFIX}\\d+)\\b`, 'g');
 
 const warnings = [];
 const warn = (message) => warnings.push(message);
@@ -40,12 +56,15 @@ const CLASSES = {
   words: 'Wording',
   effort: 'Extra steps',
   'lab-artifact': 'Lab side effect',
+  'wrong-belief': 'Misread',
+  motion: 'Motion',
 };
 const SEVERITIES = {
   1: 'Couldn’t post, lost an entry, or the post says something the skater didn’t mean',
   2: 'Something the skater wanted to share couldn’t be done or found, or didn’t survive',
   3: 'Done, but with wrong turns, repetition or a wait',
   4: 'Polish',
+  ...session.severities,
 };
 
 const esc = (value) =>
@@ -89,8 +108,10 @@ function readIdeas() {
 /** What each run's card was, from the scenario matrix: never the card's text. */
 function readCards() {
   const cards = new Map();
+  const path = join(RUNS, 'scenarios/matrix.md');
+  if (!existsSync(path)) return cards;
   let head = [];
-  for (const line of readFileSync(join(RUNS, 'scenarios/matrix.md'), 'utf8').split('\n')) {
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (!line.startsWith('|')) continue;
     const cells = line
       .split('|')
@@ -107,11 +128,41 @@ function readCards() {
 
 const ideas = readIdeas();
 const cards = readCards();
-const cardOf = (run) => cards.get(run.split('-').at(-1).toUpperCase());
+const cardId = ({ run, card }) => card ?? run.split('-').at(-1).toUpperCase();
+const cardOf = (run) => cards.get(cardId({ run }));
+const testerRuns = effort?.perRun ?? register.runs ?? [];
 // The verifiers' runs aren't testers' runs, but their screenshots are cited.
 const runViewport = new Map(
-  [...(register.verifiers ?? []), ...effort.perRun].map((r) => [r.run, r.viewport]),
+  [...(register.verifiers ?? []), ...testerRuns].map((r) => [r.run, r.viewport]),
 );
+
+/** A screenshot is its run's size. A picture made for the founder says its own in its name. */
+const viewportOf = (shot) =>
+  runViewport.get(shot.split('/')[0]) ?? (/\/phone-[^/]*$/.test(shot) ? 'phone' : 'desktop');
+
+/**
+ * Every question waiting for the founder. An issue's `held` is one, in words, or a list of them:
+ * `{ n, title, asks, pictures }`, where `n` is the number it is answered by.
+ */
+function heldQuestions() {
+  const all = issues.flatMap((issue) =>
+    [issue.status.held ?? []].flat().map((q) => {
+      const own = typeof q === 'string' ? { asks: q } : q;
+      return { n: Number.POSITIVE_INFINITY, title: issue.title, pictures: [], ...own, issue };
+    }),
+  );
+  all.sort(
+    (a, b) =>
+      (a.first ?? 99) - (b.first ?? 99) ||
+      (a.n === b.n ? 0 : a.n - b.n) ||
+      a.issue.severity - b.issue.severity ||
+      Number(a.issue.id.slice(1)) - Number(b.issue.id.slice(1)),
+  );
+  // A question keeps its number for good, wherever it stands, so an answer given yesterday still fits.
+  const taken = [...all, ...(session.answered ?? [])].map((q) => q.n).filter(Number.isFinite);
+  let free = Math.max(0, ...taken);
+  return all.map((q) => (Number.isFinite(q.n) ? q : { ...q, n: ++free }));
+}
 
 // ---------------------------------------------------------------------------------------------
 // Images
@@ -121,7 +172,7 @@ const runViewport = new Map(
  * last goes without: so issues fixed and verified come after all the others, whatever their severity.
  */
 function shotOrder() {
-  const wanted = new Set();
+  const wanted = new Set(heldQuestions().flatMap((q) => q.pictures.map((p) => p.shot)));
   const done = (issue) => issue.status.state === 'fixed';
   for (const group of [issues.filter((i) => !done(i)), issues.filter(done)]) {
     const add = (severities, from, to) => {
@@ -151,7 +202,7 @@ function encodeShots(budget) {
         warn(`${shot}: cited, but the file is not there`);
         continue;
       }
-      const desktop = runViewport.get(shot.split('/')[0]) === 'desktop';
+      const desktop = viewportOf(shot) === 'desktop';
       for (const encoding of ENCODINGS) {
         const file = join(dir, `${index}.${encoding.format}`);
         const width = desktop ? encoding.desktop : encoding.phone;
@@ -186,13 +237,13 @@ function codeRef(ref) {
 }
 
 function figure(issue, evidence, embedded) {
-  const viewport = runViewport.get(evidence.shot.split('/')[0]) ?? 'desktop';
+  const viewport = viewportOf(evidence.shot);
   const path = `${RUNS_FROM_ROOT}/${evidence.shot}`;
   const caption = `<figcaption>${esc(evidence.shows)} <span class="path">${esc(evidence.shot)}</span></figcaption>`;
   if (!embedded.has(evidence.shot)) {
     return `<figure class="noshot"><figcaption>${esc(evidence.shows)} ${fileLink(path, null, path)}</figcaption></figure>`;
   }
-  return `<figure class="shot ${viewport}"><button type="button" class="zoom" aria-expanded="false" aria-label="Enlarge the screenshot for ${issue.id}"><img data-shot="${esc(evidence.shot)}" alt="${esc(evidence.shows)}"></button>${caption}</figure>`;
+  return `<figure class="shot ${viewport}"><button type="button" class="zoom" aria-expanded="false" aria-label="Enlarge the screenshot for ${esc(issue.id)}"><img data-shot="${esc(evidence.shot)}" alt="${esc(evidence.shows)}"></button>${caption}</figure>`;
 }
 
 const runLabel = (run) =>
@@ -203,7 +254,7 @@ function sightingList(issue) {
     const notes = [];
     if (s.partOfFinding) notes.push('in passing');
     if (s.retried) notes.push('again when retried');
-    if (s.after) notes.push(`after #${s.after}`);
+    if (s.after) notes.push(`after #${esc(s.after)}`);
     const note = notes.length ? ` <span class="muted">(${notes.join(', ')})</span>` : '';
     return `<li>${runLabel(s.run)}<br>${esc(s.testerTitle)}${note}</li>`;
   });
@@ -229,9 +280,31 @@ function suggestionList(issue) {
 const part = (title, body, extra = '') =>
   body ? `<section class="part ${extra}"><h4>${title}</h4>${body}</section>` : '';
 
+/** Who met it: the testers, and the founder or verifier who raised it. Only a register that says so has `people`. */
+const people = (issue) => issue.people ?? issue.testers;
+const PEOPLE = issues.some((i) => i.people !== undefined) ? 'people' : 'testers';
+const PERSON = PEOPLE === 'people' ? 'person' : 'tester';
+const RAISER = { founder: 'Founder', verifier: 'Verifier', code: 'Code reading' };
+
+function raised({ raisedBy, evidence }) {
+  if (!raisedBy) return '';
+  const who = {
+    founder: 'The founder',
+    verifier: 'A verifier',
+    tester: 'A tester',
+    code: evidence?.length
+      ? 'Found by reading the code'
+      : 'Found by reading the code, not seen in a browser',
+  }[raisedBy.who];
+  const when = raisedBy.on ? `, ${esc(raisedBy.on)}` : '';
+  const run = raisedBy.run ? ` <span class="run">${esc(raisedBy.run)}</span>` : '';
+  return `<p>${who}${when}.${run}</p>${raisedBy.words ? `<p>“${esc(raisedBy.words)}”</p>` : ''}`;
+}
+
 const reproduced = (issue) => issue.verification?.state.startsWith('reproduced') ?? false;
 /** A verifier has looked at it: saw it happen again, or saw it fixed. */
-const checked = (issue) => reproduced(issue) || issue.status.state === 'fixed';
+const checked = (issue) =>
+  reproduced(issue) || issue.status.state === 'fixed' || issue.raisedBy?.who === 'verifier';
 
 /** What a verifier found when they tried it again, in a sentence. */
 function verified(issue) {
@@ -239,6 +312,8 @@ function verified(issue) {
   if (!v) return '';
   const note = v.note ? ` ${esc(plain(v.note, issue.id))}` : '';
   if (v.state === 'not tested') return `<p>Not yet. ${note.trim()}</p>`;
+  if (v.state === 'not reproduced')
+    return `<p><b>Did not happen again</b>.${note} <span class="run">${esc(v.by)}</span></p>`;
   const how = v.state === 'reproduced' ? 'Reproduced' : 'Reproduced, with a difference';
   return `<p><b>${how}</b>, ${esc(v.times)}. ${note.trim()} <span class="run">${esc(v.by)}</span></p>`;
 }
@@ -254,31 +329,31 @@ const gestureTable = (g) =>
 
 const prLink = (number) => {
   const pr = status.prs.find((p) => p.number === number);
-  return pr ? `<a href="${esc(pr.url)}">#${number}</a>` : `#${number}`;
+  return pr ? `<a href="${esc(pr.url)}">#${esc(number)}</a>` : `#${esc(number)}`;
 };
-const linkIds = (html) => html.replace(/\b(R\d+)\b/g, '<a href="#$1">$1</a>');
+const linkIds = (html) => html.replace(ID_IN_TEXT, '<a href="#$1">$1</a>');
 const latestFix = (issue) => issue.status.fixes.at(-1);
 
 /** The marks an issue wears: `[shape, words]`. The words carry the meaning; the shape only helps the eye. */
 function marks(issue) {
   const { state, slates = [], held, decision } = issue.status;
   const fix = latestFix(issue);
-  const by = fix?.pr ? ` in #${fix.pr}` : '';
+  const by = fix?.pr ? ` in #${esc(fix.pr)}` : '';
   const out = [];
   if (state === 'fixed') out.push(['fixed', `<b>Fixed${by}</b> verified`]);
   if (state === 'unverified') out.push(['unverified', `<b>Fixed${by}</b> not yet verified`]);
   if (state === 'partly') out.push(['partly', `<b>Partly fixed${by}</b>`]);
   if (state === 'still')
-    out.push(['still', `<b>Still there after ${fix.pr ? `#${fix.pr}` : 'a fix'}</b>`]);
+    out.push(['still', `<b>Still there after ${fix.pr ? `#${esc(fix.pr)}` : 'a fix'}</b>`]);
   if (state === 'waiting') out.push(['waiting', `<b>Fix waiting${by}</b> not merged`]);
   for (const slate of slates) {
     const name = slate.key === 'next' ? 'Queued next' : `In a slate: ${esc(slate.name)}`;
-    const notes = [slate.pr && `#${slate.pr}`, slate.part && 'part of it']
+    const notes = [slate.pr && `#${esc(slate.pr)}`, slate.part && 'part of it']
       .filter(Boolean)
       .join(', ');
     out.push([slate.key === 'next' ? 'next' : 'current', `<b>${name}</b>${notes && ` ${notes}`}`]);
   }
-  if (held) out.push(['held', '<b>Held for the founder</b>']);
+  if (held) out.push(['held', '<b>Question for the founder</b>']);
   if (decision?.closes) out.push(['decided', '<b>Decided: no change</b>']);
   else if (decision) out.push(['decided', '<b>Decided</b> part stays as it is']);
   return out;
@@ -289,7 +364,10 @@ const badges = (issue) => {
   if (!all.length) return '';
   const left = ['partly', 'still'].includes(issue.status.state)
     ? latestFix(issue).note
-    : issue.status.held;
+    : heldQuestions()
+        .filter((q) => q.issue === issue)
+        .map((q) => `Question ${q.n}: ${q.title}`)
+        .join('. ');
   return `<span class="badges">${all.map(([shape, words]) => `<span class="badge ${shape}">${words}</span>`).join('')}</span>${left ? `<span class="leftover">${esc(plain(left, issue.id))}</span>` : ''}`;
 };
 
@@ -311,12 +389,56 @@ const VERIFIED = {
   'still there': 'Still there',
 };
 
+/** A held question in three parts: what happens now, "Either … Or …" as lettered options, "Suggested: …". */
+function question({ issue, asks }) {
+  const say = (text) => linkIds(esc(plain(text, issue.id)));
+  const [asked, ...rest] = asks.split(/ (?=(?:Either|Or|Suggested:) )/);
+  const options = rest.filter((text) => !text.startsWith('Suggested:'));
+  const suggested = rest.find((text) => text.startsWith('Suggested:'));
+  const option = (text) => {
+    const words = text.replace(/^(?:Either|Or) /, '');
+    return `<li>${say(words[0].toUpperCase() + words.slice(1))}</li>`;
+  };
+  return `<p>${say(asked)}</p>${options.length ? `<ol class="options">${options.map(option).join('')}</ol>` : ''}${suggested ? `<p><b>Suggested:</b> ${say(suggested.slice('Suggested:'.length))}</p>` : ''}`;
+}
+
+/** What the founder has answered, a line each: `answered` in the session's file. */
+function answers() {
+  const given = session.answered ?? [];
+  if (!given.length) return '';
+  const say = (text) => linkIds(esc(text));
+  const line = (a) =>
+    `<li data-answered="${esc(a.n)}"><b>${a.n ? `${esc(a.n)}. ` : ''}${esc(a.title)}</b>${a.issue ? ` <span class="muted">(<a href="#${esc(a.issue)}">${esc(a.issue)}</a>)</span>` : ''}<br>${say(a.answer)} <span class="muted">${say(a.then)}</span></li>`;
+  const group = (name, state) => {
+    const list = given.filter((a) => a.state === state);
+    return list.length
+      ? `<h3>${name}: ${list.length}</h3><ul class="plainlist">${list.map(line).join('')}</ul>`
+      : '';
+  };
+  const open = heldQuestions().length ? '' : '<p>No question is open.</p>';
+  return `<section id="answered"><h2>Answered by the founder</h2>${open}${group('Being built', 'building')}${group('Built, not merged yet', 'built')}${group('Merged, and not all of it checked', 'merged')}${group('Done, or stays as it is', 'done')}</section>\n`;
+}
+
+/** Every held question, whole, in one place: the founder answers from here. */
+function questions(embedded) {
+  const held = heldQuestions();
+  if (!held.length) return '';
+  return `<section id="questions"><h2>Waiting for the founder: ${plural(held.length, 'question')}</h2>
+<p class="muted small">The question’s number and a letter are enough for an answer, such as “${esc(held[0].n)} B”.${session.questionsNote ? ` ${esc(session.questionsNote)}` : ''}</p>
+${held
+  .map((q) => {
+    const shots = q.pictures.map((p) => figure(q.issue, p, embedded)).join('');
+    return `<div class="question" data-question="${esc(q.n)}"><h3>${esc(q.n)}. ${esc(q.title)} <span class="muted">(<a href="#${esc(q.issue.id)}">${esc(q.issue.id)}</a>)</span></h3>${question(q)}${shots && `<div class="shots">${shots}</div>`}</div>`;
+  })
+  .join('')}</section>\n`;
+}
+
 function fixStatus(issue) {
   const { fixes, slates = [], held, decision } = issue.status;
   const say = (text) => (text ? linkIds(esc(plain(text, issue.id))) : '');
   const rows = fixes.map(
     (f) =>
-      `<li><b>${VERIFIED[f.verified]}</b>, ${f.pr ? `${prLink(f.pr)} (${f.state})` : 'pull request not known'}. ${say(f.note)}${f.verifiedIn ? ` <span class="run">${esc(f.verifiedIn)}</span>` : ''}</li>`,
+      `<li><b>${VERIFIED[f.verified]}</b>, ${f.pr ? `${prLink(f.pr)} (${esc(f.state)})` : 'pull request not known'}. ${say(f.note)}${f.verifiedIn ? ` <span class="run">${esc(f.verifiedIn)}</span>` : ''}</li>`,
   );
   for (const slate of slates) {
     const name = slate.key === 'next' ? 'Queued next' : `In a slate now: ${esc(slate.name)}`;
@@ -324,7 +446,16 @@ function fixStatus(issue) {
       `<li><b>${name}</b>${slate.pr ? `, ${prLink(slate.pr)}` : ''}${slate.part ? ', part of it' : ''}. ${say(slate.note)}</li>`,
     );
   }
-  if (held) rows.push(`<li><b>Held for the founder</b>, not being built. ${say(held)}</li>`);
+  for (const q of held ? heldQuestions().filter((one) => one.issue === issue) : []) {
+    rows.push(
+      `<li><b>Question ${esc(q.n)} for the founder</b>: ${esc(q.title)}.${question(q)}</li>`,
+    );
+  }
+  for (const a of (session.answered ?? []).filter((one) => one.issue === issue.id)) {
+    rows.push(
+      `<li><b>${a.n ? `Question ${esc(a.n)}, answered` : 'Answered by the founder'}</b>: ${esc(a.title)}. ${say(a.answer)} ${say(a.then)}</li>`,
+    );
+  }
   if (decision) {
     rows.push(
       `<li><b>${decision.closes ? 'Decided: no change' : 'Decided: part stays as it is'}</b>. ${say(decision.note)}</li>`,
@@ -341,18 +472,147 @@ const badgeShape = (key) => {
   return key === 'in-slate' || key.startsWith('slate-') ? 'current' : key;
 };
 
+/** What only a real phone can show, in one place: `phone` in the session's file. */
+function phoneList() {
+  const { phone } = session;
+  if (!phone) return '';
+  const line = ({ pr, what }) => `<li>${pr ? `${prLink(pr)} ` : ''}${linkIds(esc(what))}</li>`;
+  return `<section id="phone"><h2>${esc(phone.title)}</h2>
+<p class="muted small">${esc(phone.intro)}</p>
+${phone.lists.map((l) => `<h3>${esc(l.name)}</h3><ul>${l.items.map(line).join('')}</ul>`).join('')}</section>\n`;
+}
+
+/** Whether an issue is in a slate that is built and waits for the founder (`waits` on the slate). */
+function waitsForFounder(issue) {
+  const waiting = status.currentSlates.filter((s) => s.waits === 'founder').map((s) => s.key);
+  return (issue.status.slates ?? []).some((s) => waiting.includes(s.key));
+}
+
+/** What severity 1 and 2 come to, when the session has a `target` for them: the page's first answer. */
+function targetStrip() {
+  if (!session.target) return '';
+  const settled = { fixed: 0, unverified: 1, decided: 4 };
+  const place = (i) => settled[i.status.state] ?? (waitsForFounder(i) ? 3 : 2);
+  const kinds = [
+    'Fixed and verified',
+    'Fixed, not yet verified',
+    'Not fixed yet',
+    'Waiting for the founder',
+    'Decided: no change',
+  ];
+  const rows = [
+    ['Severity 1', (i) => i.severity === 1],
+    ['Severity 2', (i) => i.severity === 2],
+    ['Both', serious],
+  ].map(([label, among]) => ({
+    label,
+    cells: kinds.map((_, at) => issues.filter((i) => among(i) && place(i) === at)),
+  }));
+  const cell = (list, label, kind) =>
+    list.length
+      ? `<button type="button" data-ids="${esc(list.map((i) => i.id).join(' '))}" aria-label="${esc(label)}: ${list.length} ${esc(kind)}">${list.length}</button>`
+      : '<span class="muted">0</span>';
+  const both = rows.at(-1).cells;
+  const why = (i) => {
+    const { fixes, slates = [], decision } = i.status;
+    if (i.status.state === 'decided') return decision?.note;
+    if (i.status.state === 'unverified') return fixes.at(-1)?.note;
+    return slates.map((s) => status.currentSlates.find((c) => c.key === s.key)?.note).find(Boolean);
+  };
+  // Issues with the same reason share it: it is said once, under the last of them.
+  const line = (i, at, list) => {
+    const reason = why(i);
+    const again = list[at + 1] && why(list[at + 1]) === reason;
+    return `<li><a href="#${esc(i.id)}">${esc(i.id)}</a> <b>${esc(i.title)}</b>${reason && !again ? `<br><span class="muted">${linkIds(esc(plain(reason, i.id)))}</span>` : ''}</li>`;
+  };
+  const rest = [3, 2, 1, 4]
+    .filter((at) => both[at].length)
+    .map(
+      (at) =>
+        `<h3>${esc(kinds[at])}: ${both[at].length}</h3><ul class="plainlist">${both[at].map(line).join('')}</ul>`,
+    )
+    .join('');
+  return `<section id="target"><h2>Severity 1 and 2: ${both[0].length} of ${both.flat().length} are fixed and verified</h2>
+<p class="muted small">${linkIds(esc(session.target))} As of ${esc(status.asOf)}.</p>
+<div class="scroll"><table class="goal"><thead><tr><th scope="col"></th><th scope="col">All</th>${kinds.map((k) => `<th scope="col">${esc(k.split(':')[0])}</th>`).join('')}</tr></thead><tbody>${rows
+    .map(
+      ({ label, cells }) =>
+        `<tr><th scope="row">${label}</th><td>${cells.flat().length}</td>${cells.map((list, at) => `<td>${cell(list, label, kinds[at])}</td>`).join('')}</tr>`,
+    )
+    .join('')}</tbody></table></div>
+${rest}</section>`;
+}
+
+/**
+ * For somebody coming back after a while: `stands` in the session's file. What can be counted is, so a
+ * verdict changed in the status file changes it here too.
+ */
+function standsStrip() {
+  const { stands } = session;
+  if (!stands) return '';
+  const say = (text) => linkIds(esc(text));
+  const kinds = [
+    ['Fixed and checked', 'fixed'],
+    ['Fixed, not all checked', 'unverified'],
+    ['Ready to merge', 'waiting'],
+    ['Left', null],
+    ['Decided: no change', 'decided'],
+  ];
+  // Every other state is something left to do, so the columns always add up to the first.
+  const settled = kinds.map(([, state]) => state);
+  const place = ({ status: { state } }) => (settled.includes(state) ? state : null);
+  const cell = (list, label) =>
+    list.length
+      ? `<button type="button" data-ids="${esc(list.map((i) => i.id).join(' '))}" aria-label="${esc(label)}: ${list.length}">${list.length}</button>`
+      : '<span class="muted">0</span>';
+  const rows = [1, 2, 3, 4, 0].map((n) => {
+    const among = issues.filter((i) => !n || i.severity === n);
+    const label = n ? `Severity ${n}` : 'All';
+    const cells = kinds.map(([kind, state]) => {
+      const list = among.filter((i) => place(i) === state);
+      return `<td>${cell(list, `${label}, ${kind}`)}</td>`;
+    });
+    return `<tr><th scope="row">${label}</th><td>${among.length}</td>${cells.join('')}</tr>`;
+  });
+  const open = status.prs.filter((p) => p.state === 'open');
+  const list = (items) =>
+    `<ul class="plainlist">${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
+  const ready = open.length
+    ? `<h3>Ready to merge</h3>${list(open.map((p) => `${prLink(p.number)} ${esc(p.title)}`))}${open.length > 1 && stands.ready ? `<p class="muted small">${say(stands.ready)}</p>` : ''}`
+    : '';
+  const waiting = [
+    ...heldQuestions().map((q) => `<a href="#questions">Question ${esc(q.n)}</a>: ${esc(q.title)}`),
+    ...(stands.read ? [say(stands.read)] : []),
+  ];
+  const first = (stands.first ?? []).map(
+    (f) => `${say(f.what)} <span class="muted">${say(f.ids.join(', '))}</span>`,
+  );
+  const hand = (stands.hand ?? []).map((h) => `${prLink(h.pr)} ${say(h.what)}`);
+  const part = (name, items) => (items.length ? `<h3>${name}</h3>${list(items)}` : '');
+  return `<section id="stands"><h2>Where this stands</h2>
+<p>${say(stands.intro)}</p>
+<div class="scroll"><table class="goal"><thead><tr><th scope="col"></th><th scope="col">All</th>${kinds.map(([k]) => `<th scope="col">${esc(k.split(':')[0])}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>
+${ready}${part('Worth doing first', first)}${part('Waiting for the founder', waiting)}${part('To try by hand, still owed', hand)}${stands.after ? `<h3>Dev and production</h3><p>${say(stands.after)}</p>` : ''}</section>\n`;
+}
+
 /** Severity 1 and 2, every issue in one place only: what the founder reads first. */
 function goalStrip() {
   const cell = (row, { key, label }) => {
     const ids = row.places[key];
     return ids.length
-      ? `<button type="button" data-ids="${ids.join(' ')}" aria-label="Severity ${row.severity}: ${ids.length} ${esc(label)}">${ids.length}</button>`
+      ? `<button type="button" data-ids="${esc(ids.join(' '))}" aria-label="Severity ${row.severity}: ${ids.length} ${esc(label)}">${ids.length}</button>`
       : '<span class="muted">0</span>';
   };
   const places = status.places.filter(
     ({ key }) => key !== 'decided' || status.goal.some((row) => row.places[key].length),
   );
-  const line = (row, key) => linkIds(row.places[key].join(', ')) || 'none';
+  const line = (row, key) => linkIds(esc(row.places[key].join(', '))) || 'none';
+  const waiting = (row) =>
+    issues
+      .filter((i) => i.severity === row.severity)
+      .filter((i) => waitsForFounder(i) || row.places.held.includes(i.id))
+      .map((i) => i.id)
+      .join(', ');
   return `<div class="scroll"><table class="goal"><thead><tr><th scope="col"></th><th scope="col">All</th>${places.map((p) => `<th scope="col">${esc(p.label)}</th>`).join('')}</tr></thead><tbody>${status.goal
     .map(
       (row) =>
@@ -362,7 +622,7 @@ function goalStrip() {
 <ul class="plainlist goalnotes">${status.goal
     .map(
       (row) =>
-        `<li><b>Severity ${row.severity}.</b> Open with no slate: ${line(row, 'no-slate')}. Partly fixed with no slate: ${line(row, 'partly')}. Held for the founder: ${line(row, 'held')}. Of the ${row.places['in-slate'].length} in a slate, ${row.partlyInSlate.length} had a first fix that left something.</li>`,
+        `<li><b>Severity ${row.severity}.</b> Open with no slate: ${line(row, 'no-slate')}. Partly fixed with no slate: ${line(row, 'partly')}. Waiting for the founder: ${linkIds(esc(waiting(row))) || 'none'}. Of the ${row.places['in-slate'].length} in a slate, ${row.partlyInSlate.length} had a first fix that left something.</li>`,
     )
     .join('')}</ul>`;
 }
@@ -398,7 +658,10 @@ ${goalStrip()}
 
 function whatChanged() {
   const { prs, currentSlates, nextSlate } = status;
-  const ids = (list) => list.map((id) => `<a href="#${id}">${id}</a>`).join(', ');
+  if (!prs.length && !currentSlates.length && !nextSlate.items.length) {
+    return '<section class="block" id="changed"><h2>What changed</h2><p>Nothing yet: no fix is merged or being built.</p></section>';
+  }
+  const ids = (list) => list.map((id) => `<a href="#${esc(id)}">${esc(id)}</a>`).join(', ');
   const byVerdict = (pr) =>
     Object.keys(VERIFIED)
       .map((v) => [v, pr.fixes.filter((f) => f.verified === v)])
@@ -412,14 +675,14 @@ function whatChanged() {
       : '';
   const prRow = (
     pr,
-  ) => `<li><a href="${esc(pr.url)}">#${pr.number}</a> <b>${esc(pr.title)}</b> <span class="muted">${pr.state === 'merged' ? 'Merged' : 'Open'}${pr.where ? `, ${esc(pr.where)}` : ''}</span>
+  ) => `<li><a href="${esc(pr.url)}">#${esc(pr.number)}</a> <b>${esc(pr.title)}</b> <span class="muted">${pr.state === 'merged' ? 'Merged' : 'Open'}${pr.where ? `, ${esc(pr.where)}` : ''}</span>
 ${pr.fixes.length || pr.note ? `<br>${byVerdict(pr)} ${esc(pr.note ?? '')}` : ''}${
   pr.fixes.length
     ? fold(
         pr.fixes.length === 1
           ? 'What it was, and what is left'
           : `What the ${pr.fixes.length} were, and what is left`,
-        `${alsoLine(pr)}<ul class="plainlist">${pr.fixes.map((f) => `<li><a href="#${f.id}">${f.id}</a> ${esc(f.title)}<br><b>${VERIFIED[f.verified]}.</b> ${linkIds(esc(plain(f.note, f.id)))}</li>`).join('')}</ul>`,
+        `${alsoLine(pr)}<ul class="plainlist">${pr.fixes.map((f) => `<li><a href="#${esc(f.id)}">${esc(f.id)}</a> ${esc(f.title)}<br><b>${VERIFIED[f.verified]}.</b> ${linkIds(esc(plain(f.note, f.id)))}</li>`).join('')}</ul>`,
       )
     : alsoLine(pr)
 }</li>`;
@@ -430,37 +693,46 @@ ${pr.fixes.length || pr.note ? `<br>${byVerdict(pr)} ${esc(pr.note ?? '')}` : ''
         issues.find((i) => i.id === id).status.slates?.[0].part
           ? ' <span class="muted">(part)</span>'
           : '';
-      const links = item.ids.map((id) => `<a href="#${id}">${id}</a>${part(id)}`).join(', ');
+      const links = item.ids
+        .map((id) => `<a href="#${esc(id)}">${esc(id)}</a>${part(id)}`)
+        .join(', ');
       return `<li>${esc(item.what)} <span class="muted">${links ? '' : 'not one of the testers’ issues'}</span>${links}</li>`;
     });
     return fold(
-      `${esc(s.name)}${s.pr ? `, #${s.pr}` : ''}: ${plural(s.items.length, 'change')}, ${touched ? `touching ${plural(touched, 'issue')}` : 'none for an issue in this list'}`,
+      `${esc(s.name)}${s.pr ? `, #${esc(s.pr)}` : ''}: ${plural(s.items.length, 'change')}, ${touched ? `touching ${plural(touched, 'issue')}` : 'none for an issue in this list'}`,
       `<p>${s.pr ? `${prLink(s.pr)}. ` : ''}${esc(s.note ?? '')}${s.branch ? ` Branch <span class="run">${esc(s.branch)}</span>.` : ''}</p><ul>${lines.join('')}</ul>`,
     );
   };
   const unknown = issues.filter((i) => i.status.fixes.some((f) => f.pr === null));
   return `<section class="block" id="changed"><h2>What changed</h2>
 <ul class="plainlist prs">${prs.map(prRow).join('')}${unknown.length ? `<li><b>Better, but which pull request did it isn’t known:</b> ${ids(unknown.map((i) => i.id))}</li>` : ''}</ul>
-<h3>Being built now</h3>
+<h3>${currentSlates.length ? 'Being built now' : 'Waiting, and not being built'}</h3>
 ${currentSlates.map(slate).join('')}${nextSlate.items.length ? slate(nextSlate) : ''}</section>`;
 }
 
 function issueRow(issue, embedded) {
-  const viewports = [...new Set(issue.sightings.map((s) => s.viewport))].sort().reverse();
+  const viewports = [
+    ...new Set([...issue.sightings.map((s) => s.viewport), ...(issue.seenOn ?? [])]),
+  ]
+    .sort()
+    .reverse();
   const className = CLASSES[issue.class] ?? issue.class;
   const code = Array.isArray(issue.code) ? issue.code : [];
   const shots = issue.evidence.map((e) => figure(issue, e, embedded)).join('');
-  const seen = shots ? `<div class="shots">${shots}</div>` : sightingList(issue);
-  const lone = issue.testers === 1;
+  const sightings = issue.sightings.length ? sightingList(issue) : '';
+  const seen = shots ? `<div class="shots">${shots}</div>` : sightings;
+  const lone = people(issue) === 1;
+  const raiser = RAISER[issue.raisedBy?.who];
   const safety = issue.safety ? '<span class="mark safety">Safety</span>' : '';
-  const seenBy = lone
-    ? checked(issue)
-      ? '1 + verifier'
-      : '1 tester only'
-    : plural(issue.testers, 'tester');
+  let seenBy = plural(issue.testers, 'tester');
+  if (raiser) {
+    const tried = issue.raisedBy.who === 'founder' && checked(issue) ? ', checked' : '';
+    seenBy = issue.testers ? `${raiser} + ${issue.testers}` : `${raiser}${tried}`;
+  } else if (lone) seenBy = checked(issue) ? '1 + verifier' : '1 tester only';
   const testers = `<span class="mark ${lone && !checked(issue) ? 'lone' : 'many'}">${seenBy}</span>`;
   const body = [
     part('Fix status', fixStatus(issue), 'fixstatus'),
+    part('Who raised it', raised(issue)),
     part('What was seen', seen),
     part('Tried again by a verifier', verified(issue)),
     part('What lets a gesture through', (issue.gestures ?? []).map(gestureTable).join('')),
@@ -484,10 +756,10 @@ function issueRow(issue, embedded) {
       'Why this severity',
       issue.severityReason && `<p>${esc(plain(issue.severityReason, issue.id))}</p>`,
     ),
-    shots ? part('Which runs hit it, in the testers’ words', sightingList(issue)) : '',
+    shots ? part('Which runs hit it, in the testers’ words', sightings) : '',
   ].join('');
-  return `<details class="issue" id="${issue.id}" data-severity="${issue.severity}" data-class="${esc(issue.class)}" data-testers="${issue.testers}" data-checked="${checked(issue)}" data-safety="${issue.safety}" data-status="${statusKeys(issue).join(' ')}" data-viewports="${viewports.join(' ')}" data-title="${esc(issue.title)}">
-<summary><span class="id">${issue.id}</span><span class="title">${esc(issue.title)}${badges(issue)}</span><span class="meta"><span class="sev s${issue.severity}">Severity ${issue.severity}</span>${testers}<span class="cls">${esc(className)}</span>${safety}<span class="on">${esc(viewports.join(', '))}</span></span></summary>
+  return `<details class="issue" id="${esc(issue.id)}" data-severity="${issue.severity}" data-class="${esc(issue.class)}" data-testers="${people(issue)}" data-checked="${checked(issue)}" data-safety="${issue.safety}" data-status="${statusKeys(issue).join(' ')}" data-viewports="${viewports.join(' ')}" data-title="${esc(issue.title)}">
+<summary><span class="id">${esc(issue.id)}</span><span class="title">${esc(issue.title)}${badges(issue)}</span><span class="meta"><span class="sev s${issue.severity}">Severity ${issue.severity}</span>${testers}<span class="cls">${esc(className)}</span>${safety}<span class="on">${esc(viewports.join(', '))}</span></span></summary>
 <div class="body">${body}</div>
 </details>`;
 }
@@ -497,7 +769,7 @@ function issueRow(issue, embedded) {
 
 const count = (test) => issues.filter(test).length;
 const serious = (i) => i.severity <= 2;
-const lone = (i) => i.testers === 1;
+const lone = (i) => people(i) === 1;
 const unconfirmed = (i) => lone(i) && !checked(i);
 
 function checkCounts() {
@@ -533,29 +805,39 @@ function checkCounts() {
   }
 }
 
-function headline() {
+function headline(embedded) {
   const { counts } = register;
-  const phone = effort.perRun.filter((r) => r.viewport === 'phone').length;
-  const desktop = effort.perRun.length - phone;
-  const ran = new Set(effort.perRun.map((r) => r.run.split('-').at(-1).toUpperCase()));
+  const phone = testerRuns.filter((r) => r.viewport === 'phone').length;
+  const desktop = testerRuns.length - phone;
+  const ran = new Set(testerRuns.map(cardId));
   const left = [...cards.keys()].filter((id) => !ran.has(id)).length;
   const stat = (value, label, preset) =>
     `<button type="button" class="stat" data-preset="${preset}"><b>${value}</b><span>${label}</span></button>`;
   const severities = [1, 2, 3, 4].map(
     (s) =>
-      `<li><button type="button" class="sevline" data-preset="severity-${s}"><b>${count((i) => i.severity === s)}</b><span><span class="sev s${s}">Severity ${s}</span> ${SEVERITIES[s]}</span></button></li>`,
+      `<li><button type="button" class="sevline" data-preset="severity-${s}"><b>${count((i) => i.severity === s)}</b><span><span class="sev s${s}">Severity ${s}</span> ${esc(SEVERITIES[s])}</span></button></li>`,
   );
+  const byFounder = count((i) => i.raisedBy?.who === 'founder');
+  const founders = byFounder ? ` and ${byFounder} the founder raised` : '';
+  const runs = `${testerRuns.length} runs so far, ${phone} on a phone and ${desktop} on a desktop.${counts.rerunRuns ? ` ${counts.rerunRuns} of them repeat a card on the build with the first fixes.` : ''}`;
+  const tried = ` Verifiers tried ${counts.verified} of those again, before any fix for them, and each happened again.`;
+  const found = `${counts.rawFindings} findings: ${counts.goodFindings} were things that worked, ${counts.droppedFindings} were dropped, and the other ${counts.problemFindings}, with ${counts.verifierOnlyFindings} that only a verifier saw${founders}, come down to ${issues.length} separate issues.`;
+  const byCode = count((i) => i.raisedBy?.who === 'code');
+  const fromCode = byCode
+    ? ` ${byCode} were found by reading the code and have not been seen in a browser.`
+    : '';
+  const raisedSoFar = `${plural(issues.length, 'issue')} so far, ${byFounder} of them raised by the founder.`;
   return `<header>
-<h1>What testers ran into while posting a report</h1>
-${statusStrip()}
+<h1>${esc(session.title ?? 'What testers ran into while posting a report')}</h1>
+${standsStrip()}${questions(embedded)}${targetStrip()}${phoneList()}${answers()}${session.intro ? `<div style="margin-bottom:22px">${session.intro.map((p) => `<p>${esc(p)}</p>`).join('')}</div>\n` : ''}${statusStrip()}
 <h2>What was found</h2>
-<p>${effort.perRun.length} runs so far, ${phone} on a phone and ${desktop} on a desktop. ${counts.rerunRuns} of them repeat a card on the build with the first fixes.${left ? ` Still to come: ${plural(left, 'more card')}.` : ''}</p>
-<p>${counts.rawFindings} findings: ${counts.goodFindings} were things that worked, ${counts.droppedFindings} were dropped, and the other ${counts.problemFindings}, with ${counts.verifierOnlyFindings} that only a verifier saw, come down to ${issues.length} separate issues. Verifiers tried ${counts.verified} of those again, before any fix for them, and each happened again.</p>
+<p>${testerRuns.length ? runs : 'No tester has finished a run yet.'}${left ? ` Still to come: ${plural(left, 'more card')}.` : ''}</p>
+<p>${counts.rawFindings ? found : raisedSoFar}${fromCode}${counts.verified ? tried : ''}</p>
 <div class="stats">
 ${stat(issues.length, 'issues in all', 'all')}
 ${stat(
   count((i) => !lone(i)),
-  'seen by two or more testers',
+  `seen by two or more ${PEOPLE}`,
   'many',
 )}
 ${stat(
@@ -565,7 +847,7 @@ ${stat(
 )}
 ${stat(
   count((i) => serious(i) && unconfirmed(i)),
-  'serious (severity 1 or 2) but seen by one tester only, and not tried again',
+  `serious (severity 1 or 2) but seen by one ${PERSON} only, and not tried again`,
   'serious-lone',
 )}
 </div>
@@ -581,12 +863,12 @@ function filters() {
   return `<div class="filters" role="group" aria-label="Filter the issues">
 <label class="search"><span>Search titles</span><input type="search" id="q" autocomplete="off"></label>
 <div class="field" role="group" aria-label="Severity"><span>Severity</span><div>${[1, 2, 3, 4].map((s) => press('sev', s, s, s <= 2)).join('')}</div></div>
-<div class="field" role="group" aria-label="Seen by"><span>Seen by</span><div>${press('seen', 'any', 'Any', true)}${press('seen', 'many', '2+ testers', false)}${press('seen', 'lone', 'One tester', false)}${press('seen', 'unchecked', 'One, unchecked', false)}</div></div>
+<div class="field" role="group" aria-label="Seen by"><span>Seen by</span><div>${press('seen', 'any', 'Any', true)}${press('seen', 'many', PEOPLE === 'people' ? '2+' : '2+ testers', false)}${press('seen', 'lone', PEOPLE === 'people' ? 'One' : 'One tester', false)}${press('seen', 'unchecked', 'One, unchecked', false)}</div></div>
 <div class="field" role="group" aria-label="Safety"><span>Safety</span><div>${press('safe', 'only', 'Bears on safety', false)}</div></div>
 <label class="field"><span>Fix status</span><select id="fix"><option value="">Any status</option><option value="unfinished">Not finished (${count((i) => statusKeys(i).includes('unfinished'))})</option>${shownLines.map((l) => `<option value="${l.key}">${esc(l.label)} (${l.all})</option>`).join('')}</select></label>
 <label class="field"><span>Kind</span><select id="cls"><option value="">All kinds</option>${classes.map((c) => `<option value="${c}">${CLASSES[c]} (${count((i) => i.class === c)})</option>`).join('')}</select></label>
 <label class="field"><span>Screen</span><select id="view"><option value="">Phone or desktop</option><option value="phone">Seen on a phone</option><option value="desktop">Seen on a desktop</option></select></label>
-<label class="field"><span>Sort by</span><select id="sort"><option value="severity">Severity, then testers</option><option value="testers">Most testers</option><option value="title">Title</option></select></label>
+<label class="field"><span>Sort by</span><select id="sort"><option value="severity">Severity, then ${PEOPLE}</option><option value="testers">Most ${PEOPLE}</option><option value="title">Title</option></select></label>
 </div>
 <div class="tally"><span id="tally" role="status"></span><button type="button" class="link" data-preset="default">Severity 1 and 2</button><button type="button" class="link" data-preset="all">Show all ${issues.length}</button></div>`;
 }
@@ -759,6 +1041,29 @@ ${fold(
 )}`;
 }
 
+/** What each tester believed after reading, and every belief that was wrong. */
+function beliefSection() {
+  const rows = register.beliefs.map((b) => [
+    `${esc(b.run)} <span class="muted">${esc(b.viewport)}</span>`,
+    b.steps,
+    b.wrongTurns,
+    b.yes,
+    b.unsure,
+    b.no,
+  ]);
+  const wrong = register.beliefs.flatMap((b) =>
+    b.wrong.map(
+      (w) =>
+        `<li><b>${esc(w.fact)}:</b> “${esc(w.said)}”.${w.truth ? ` ${linkIds(esc(w.truth))}` : ''} <span class="path">${esc(w.shot)}</span></li>`,
+    ),
+  );
+  return `<section class="block" id="beliefs"><h2>What readers came away believing</h2>
+<p>After each report a tester wrote down, from memory, what they now believed, then looked again. Steps are what they did, looking and waiting left out.</p>
+${table(['Run', 'Steps', 'Wrong turns', 'Right', 'Unsure', 'Wrong'], rows)}
+<h3>The wrong ones</h3><ul class="plainlist">${wrong.join('')}</ul></section>
+`;
+}
+
 function effortSection() {
   const rows = budgetRows();
   const budgeted = rows.filter((r) => r.budget);
@@ -840,7 +1145,7 @@ ${fold(
       'Lost',
     ],
     effort.perRun.map((r) => [
-      `${esc(r.run)}${r.after ? ` <span class="muted">(after #${r.after})</span>` : ''}`,
+      `${esc(r.run)}${r.after ? ` <span class="muted">(after #${esc(r.after)})</span>` : ''}`,
       esc(r.viewport),
       esc(r.cardLevel),
       esc((cardOf(r.run)?.Behavior ?? '').replace('straight', 'straight through')),
@@ -860,17 +1165,35 @@ function lists() {
   const row = (n, text) =>
     `<li><span class="n"><b>${n}</b> ${n === 1 ? 'tester' : 'testers'}</span><span>${text}</span></li>`;
   const byDesign = issues.filter((i) => i.class === 'by-design');
-  const more = register.nowhereToPutIt.some(
+  const more = register.nowhereToPutIt?.some(
     (n) => n.testers !== issues.find((i) => i.id === n.issue)?.testers,
   );
-  return `<section class="block" id="worked"><h2>Worked well</h2><p>Things to protect when the layout changes.</p>
-<ul class="counted">${register.workedWell.map((w) => row(w.testers, esc(w.what))).join('')}</ul></section>
-<section class="block" id="nowhere"><h2>Nowhere to put it</h2><p>What skaters wanted to say that the form has no place for.</p>
-<ul class="counted">${register.nowhereToPutIt.map((n) => row(n.testers, `${esc(n.what)} <a href="#${n.issue}">${n.issue}</a>`)).join('')}</ul>
-${more ? '<p class="muted small">Some counts here differ from the linked issue’s: this list counts the runs where it came up, reported as a problem or not.</p>' : ''}</section>
-<section class="block" id="left"><h2>Left on dev that is wrong</h2><p>Public posts from this testing that say something untrue, or don’t say they are a test. Dev only.</p>
+  // Called only when there is something to list: a session's register may leave any of these out.
+  const section = (list, html) => (list?.length ? html() : '');
+  const dropped = register.dropped ?? [];
+  const left = {
+    title: 'Left on dev that is wrong',
+    intro:
+      'Public posts from this testing that say something untrue, or don’t say they are a test. Dev only.',
+    unit: 'posts',
+    ...session.left,
+  };
+  return `${section(
+    register.workedWell,
+    () => `<section class="block" id="worked"><h2>Worked well</h2><p>Things to protect when the layout changes.</p>
+<ul class="counted">${register.workedWell.map((w) => row(w.testers, esc(w.what))).join('')}</ul></section>`,
+  )}
+${section(
+  register.nowhereToPutIt,
+  () => `<section class="block" id="nowhere"><h2>Nowhere to put it</h2><p>What skaters wanted to say that the form has no place for.</p>
+<ul class="counted">${register.nowhereToPutIt.map((n) => row(n.testers, `${esc(n.what)} <a href="#${esc(n.issue)}">${esc(n.issue)}</a>`)).join('')}</ul>
+${more ? '<p class="muted small">Some counts here differ from the linked issue’s: this list counts the runs where it came up, reported as a problem or not.</p>' : ''}</section>`,
+)}
+${section(
+  register.leftOnDev,
+  () => `<section class="block" id="left"><h2>${esc(left.title)}</h2><p>${esc(left.intro)}</p>
 ${fold(
-  `${register.leftOnDev.length} posts`,
+  `${register.leftOnDev.length} ${esc(left.unit)}`,
   table(
     ['Lake', 'What', 'What is wrong', 'Address', 'Run'],
     register.leftOnDev.map((p) => [
@@ -881,12 +1204,16 @@ ${fold(
       `<span class="run">${esc(p.run)}</span>`,
     ]),
   ),
-)}</section>
-<section class="block" id="lab"><h2>Lab notes</h2><ul class="plainlist">${(register.labNotes ?? []).map((n) => `<li>${esc(n).replace(/`([^`]+)`/g, '<code>$1</code>')}</li>`).join('')}</ul></section>
-<section class="block" id="dropped"><h2>Dropped and by design</h2>
-${fold(`Dropped (${register.dropped.length})`, `<ul class="plainlist">${register.dropped.map((d) => `<li><b>${esc(d.what)}</b><br>${esc(plain(d.why, d.what)).replace(/\b(R\d+)\b/g, '<a href="#$1">$1</a>')}</li>`).join('')}</ul>`)}
-${fold(`Working as decided, and still in the way (${byDesign.length})`, `<p>These are also in the list of issues above.</p><ul class="plainlist">${byDesign.map((i) => `<li><a href="#${i.id}">${i.id}</a> <b>${esc(i.title)}</b><br>${esc(plain(i.decision, i.id))}</li>`).join('')}</ul>`)}
-</section>`;
+)}</section>`,
+)}
+${section(register.labNotes, () => `<section class="block" id="lab"><h2>Lab notes</h2><ul class="plainlist">${register.labNotes.map((n) => `<li>${esc(n).replace(/`([^`]+)`/g, '<code>$1</code>')}</li>`).join('')}</ul></section>`)}
+${section(
+  [...dropped, ...byDesign],
+  () => `<section class="block" id="dropped"><h2>Dropped and by design</h2>
+${fold(`Dropped (${dropped.length})`, `<ul class="plainlist">${dropped.map((d) => `<li><b>${esc(d.what)}</b><br>${linkIds(esc(plain(d.why, d.what)))}</li>`).join('')}</ul>`)}
+${fold(`Working as decided, and still in the way (${byDesign.length})`, `<p>These are also in the list of issues above.</p><ul class="plainlist">${byDesign.map((i) => `<li><a href="#${esc(i.id)}">${esc(i.id)}</a> <b>${esc(i.title)}</b><br>${esc(plain(i.decision, i.id))}</li>`).join('')}</ul>`)}
+</section>`,
+)}`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -947,11 +1274,14 @@ input,select{background:var(--raised);border:1px solid var(--border);border-radi
 .badge.current,.badge.waiting{border-color:var(--accent)}.badge.current::before,.badge.waiting::before{width:0;height:0;border-radius:0;border:5px solid transparent;border-left:8px solid var(--accent);border-right:0}
 .badge.next{border-style:dashed;border-color:var(--accent)}.badge.next::before{width:0;height:0;border-radius:0;border:5px solid transparent;border-left:8px solid var(--muted);border-right:0}
 .badge.held{border-color:var(--fg);border-style:dashed}.badge.held::before{width:5px;height:9px;border-radius:0;border-width:0 2px;border-color:var(--fg)}
+.question{border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:6px;background:var(--surface);padding:10px 14px;margin:10px 0}.question h3{margin:0 0 4px}.question p{max-width:80ch;margin:6px 0}#questions,#answered,#target,#phone{margin-bottom:22px}#phone ul{max-width:90ch}#phone li{margin:6px 0}.question .zoom img{aspect-ratio:auto}
+.options{list-style:upper-alpha;margin:6px 0;padding-left:24px;max-width:78ch}.options li+li{margin-top:4px}
 .badge.decided::before{height:0;border-radius:0;border-width:1.5px 0 0}
 .badge.open::before{border-style:dotted}
 .leftover{display:block;margin-top:3px;font-weight:400;font-size:12.5px;color:var(--muted);max-width:75ch}
 .strip{max-width:560px;margin:4px 0 10px}#status+h2{margin-top:24px}.strip th,.strip td{padding:4px 12px 4px 0;vertical-align:middle}.strip th+th,.strip td+td,.strip th+td{text-align:right}.strip td[colspan]{padding-top:12px;text-align:left}
 .goal{width:auto;margin:6px 0 8px;font-size:14px}.goal th,.goal td{padding:7px 18px 7px 0;vertical-align:bottom}.goal thead th{max-width:96px}.goal tbody th,.goal tbody td{vertical-align:baseline}.goal td{font-weight:600;font-variant-numeric:tabular-nums}.goalnotes{margin-bottom:6px;font-size:13px}.goalnotes li{max-width:90ch}.goalnotes li+li{margin-top:4px}
+#stands{margin-bottom:26px}@media (max-width:480px){.goal{width:100%;font-size:13px}.goal th,.goal td{padding-right:5px}.goal tbody th{white-space:nowrap}.goal thead th{font-size:11px;overflow-wrap:normal}.goal button{min-width:0;padding:2px 4px;margin-left:-5px}}
 .strip button,.goal button{background:none;border:1px solid transparent;border-radius:4px;min-width:40px;padding:2px 8px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;text-decoration:underline;text-decoration-color:var(--border);text-underline-offset:3px}.goal button{min-width:32px;padding:2px 6px;margin-left:-6px;text-align:left}.strip button:hover,.goal button:hover{border-color:var(--accent)}
 .prs{margin-bottom:12px}.prs .fold{border:0;padding:4px 0 0}.prs .fold>summary{font-weight:400;color:var(--accent)}
 .fixstatus{border-left:3px solid var(--border);padding-left:10px}
@@ -989,6 +1319,10 @@ td b{font-weight:600}tbody th{min-width:76px}
 .plainlist{list-style:none;padding:0}.plainlist li+li{margin-top:10px}
 @media (min-width:1000px){.issue>summary{grid-template-columns:42px minmax(0,1fr) 492px;align-items:baseline;gap:2px 14px}.meta{grid-column:3;display:grid;grid-template-columns:80px 92px 122px 58px 96px;gap:2px 8px;align-items:baseline}.meta>*{grid-row:1;justify-self:start}.meta .cls{grid-column:3}.meta .safety{grid-column:4}.meta .on{grid-column:5}}
 `;
+
+/** Room for “Founder, checked” where the others say “2 testers”. */
+const RAISED_CSS =
+  '@media (min-width:1000px){.meta{grid-template-columns:80px 104px 122px 58px 96px}}\n';
 
 /** Runs in the page. Written as a function so it is linted, then printed into the document. */
 /* c8 ignore start */
@@ -1135,6 +1469,8 @@ function inPage() {
     }
   };
   for (const issue of all) issue.addEventListener('toggle', () => issue.open && fill(issue));
+  const asked = document.getElementById('questions');
+  if (asked) fill(asked);
   for (const button of document.querySelectorAll('.zoom')) {
     button.addEventListener('click', () => {
       const big = button.closest('figure').classList.toggle('big');
@@ -1168,12 +1504,17 @@ function inPage() {
 }
 /* c8 ignore stop */
 
+/** The page opens on severity 1 and 2; a session with none yet would open on an empty list. */
+const openOnAll = count(serious)
+  ? ''
+  : `<script>document.querySelector('.tally [data-preset=all]').click();</script>\n`;
+
 function page(images, sipsMissing) {
   const embedded = new Set(Object.keys(images));
-  const sorted = [...issues].sort((a, b) => a.severity - b.severity || b.testers - a.testers);
+  const sorted = [...issues].sort((a, b) => a.severity - b.severity || people(b) - people(a));
   const groups = [1, 2, 3, 4].map(
     (s) =>
-      `<h3 class="group" data-severity="${s}"><span class="sev s${s}">Severity ${s}</span> ${SEVERITIES[s]}</h3>${sorted
+      `<h3 class="group" data-severity="${s}"><span class="sev s${s}">Severity ${s}</span> ${esc(SEVERITIES[s])}</h3>${sorted
         .filter((i) => i.severity === s)
         .map((i) => issueRow(i, embedded))
         .join('\n')}`,
@@ -1189,27 +1530,27 @@ function page(images, sipsMissing) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Usability register</title>
-<style>${CSS}</style>
+<title>${esc(session.title ?? 'Usability register')}</title>
+<style>${CSS}${PEOPLE === 'people' ? RAISED_CSS : ''}</style>
 </head>
 <body>
 <main>
-${headline()}
+${headline(embedded)}
 ${whatChanged()}
 <section class="block" id="issues"><h2>Issues</h2>
 <p>Open a row for what was seen, the cause and the screenshots. Press a screenshot to enlarge it.</p>${imageNote}
 ${filters()}
 <div id="list">${groups.join('\n')}</div>
 <p id="empty" class="empty" hidden>No issue matches these filters.</p>
-<p class="muted small" style="margin-top:10px">Tester counts include people who mentioned a problem in passing. Without those, ${register.counts.replicatedCountingDirectFindingsOnly} issues were seen by two or more. R1 to R100 are the first round’s numbers, R101 to R135 came later, R136 to R154 are from the runs after #353, R155 to R164 from the checks after #354, R165 to R197 from the checks after #357, R198 to R228 from the checks after #370, R229 to R252 from the checks after #372, R253 to R271 from the checks after #373, and R272 on from the checks after #377; R92 is now part of R90. Causes were read before #353, so a line number can be a little off.</p>
+<p class="muted small" style="margin-top:10px">${session.issuesNote ? esc(session.issuesNote) : `Tester counts include people who mentioned a problem in passing. Without those, ${register.counts.replicatedCountingDirectFindingsOnly} issues were seen by two or more. R1 to R100 are the first round’s numbers, R101 to R135 came later, R136 to R154 are from the runs after #353, R155 to R164 from the checks after #354, R165 to R197 from the checks after #357, R198 to R228 from the checks after #370, R229 to R252 from the checks after #372, R253 to R271 from the checks after #373, R272 to R285 from the checks after #377, R286 to R297 from the checks after #380, R298 to R315 from the checks after #385, and R316 on from the scouting run after them; R92 is now part of R90. Causes were read before #353, so a line number can be a little off.`}</p>
 </section>
-${effortSection()}
+${register.beliefs?.length ? beliefSection() : ''}${effort ? effortSection() : ''}
 ${lists()}
 <p class="muted small" style="margin-top:32px">Built from the register as of ${esc(register.generated)}.</p>
 </main>
 <script type="application/json" id="images">${JSON.stringify(images)}</script>
-<script>(${inPage})();</script>
-</body>
+<script>(${String(inPage).replace('"#R"', `"#${ID_PREFIX}"`)})();</script>
+${openOnAll}</body>
 </html>
 `;
 }

@@ -9,7 +9,7 @@ import { KNOW_BEFORE_YOU_GO, knowBeforeYouGoAnswers, ONBOARDING_COPY } from '@sk
 import type { Page } from 'playwright';
 import { open } from './browser';
 import { createUser, findUser, signInTicket } from './clerk';
-import { ACCOUNTS_FILE, BASE_URL, type LabAccount, RUNS_DIR, readJson, writeJson } from './runs';
+import { ACCOUNTS_FILE, baseUrl, type LabAccount, RUNS_DIR, readJson, writeJson } from './runs';
 
 interface Cast {
   given: string;
@@ -132,7 +132,7 @@ async function visit(clerkUserId: string, who: Cast, shot: string) {
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
     const ticket = await signInTicket(clerkUserId);
-    await page.goto(`${BASE_URL}/sign-in?__clerk_ticket=${encodeURIComponent(ticket)}`);
+    await page.goto(`${baseUrl()}/sign-in?__clerk_ticket=${encodeURIComponent(ticket)}`);
     await page.waitForURL((u) => !u.pathname.startsWith('/sign-in'), { timeout: 60_000 });
     await page.waitForTimeout(3_000);
     const onboardedNow = new URL(page.url()).pathname !== '/';

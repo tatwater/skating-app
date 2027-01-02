@@ -1,9 +1,59 @@
 // Runs in every page before the app does (an init script). It listens and counts, and every time it
-// reports is the page's own clock. It changes two things, each said where it is done: the page doesn't
-// bounce, and a link to another program opens none. Plain JavaScript: a compiler's helpers don't exist
-// in the page.
+// reports is the page's own clock. It changes three things, each said where it is done: the page doesn't
+// bounce, a link to another program opens none, and a socket is closed when the signal goes or its host is
+// blocked. Only when told to, it makes the page crash. Plain JavaScript: a compiler's helpers don't exist in
+// the page.
 (() => {
   if (window.top !== window || window.__uxlab) return;
+
+  // Told it is offline, Chrome refuses a new socket but only holds an open one's messages back, and hands
+  // them over when it's online again. A phone that loses its signal loses its sockets: what was open closes
+  // as broken, and nothing sent or on its way comes through it later.
+  const sockets = new Set();
+  // And `lab RUN block` takes one host's away: what's open closes the same way, and a new one never opens.
+  // The daemon keeps the list, on this page and on each one loaded after it.
+  const isBarred = (socket) => {
+    const host = new URL(socket.url).hostname;
+    return (window.__uxlabBarred ?? []).some((h) => host === h || host.endsWith(`.${h}`));
+  };
+  window.WebSocket = class WebSocket extends window.WebSocket {
+    #lost = false;
+    #barred = false;
+    constructor(...args) {
+      super(...args);
+      sockets.add(this);
+      // First to hear each, so that nothing of the page's hears a lost socket.
+      for (const type of ['open', 'message', 'error', 'close']) {
+        this.addEventListener(type, (event) => {
+          if (type === 'close') sockets.delete(this);
+          if ((this.#lost || this.#barred) && event.isTrusted) event.stopImmediatePropagation();
+        });
+      }
+      if (isBarred(this)) {
+        // Given up before it opens, so that nothing is sent; told so a moment later, as it would be.
+        this.#barred = true;
+        super.close();
+        setTimeout(() => this.lose(), 50);
+      }
+    }
+    get readyState() {
+      if (this.#lost) return WebSocket.CLOSED;
+      return this.#barred ? WebSocket.CONNECTING : super.readyState;
+    }
+    send(data) {
+      if (!this.#lost) super.send(data);
+    }
+    lose() {
+      if (this.#lost) return;
+      this.#lost = true;
+      super.close();
+      this.dispatchEvent(new Event('error'));
+      this.dispatchEvent(new CloseEvent('close', { code: 1006, wasClean: false }));
+    }
+  };
+  window.addEventListener('offline', (event) => {
+    if (event.isTrusted) for (const socket of [...sockets]) socket.lose();
+  });
 
   const WATCHED = [
     'pointerdown',
@@ -171,7 +221,126 @@
   /** Bigger than a pin: something a hand would see it was putting a finger on. */
   const PIN = 64;
 
+  // ── A crash, when the lab is told to make one ──
+  //
+  // What a crash is to the app: a component throws while React draws it, and the boundary above draws the
+  // crash screen instead. So one component that is on the page is swapped, in React's own record of it, for
+  // one that only throws, and asked to draw. That record goes with everything else below the boundary, so
+  // there is nothing to put back: *Try again* draws the app's own component. Nothing of the app's outside
+  // what the boundary takes down is touched, nor any address, request or socket.
+
+  const CRASH = 'Crashed by the UX lab (lab crash), which is no fault of the app’s';
+  let crashed = null;
+  const [CLASS, ROOT, HIDEABLE] = [1, 3, 22];
+  /** React's record of an element, under a name of its own on the element. */
+  const recordOf = (el) => {
+    const key = Object.keys(el).find((k) => /^__react(Fiber|Container)\$/.test(k));
+    return key ? el[key] : null;
+  };
+  /** Everything drawn from `top` down, in order, without going below what `stop` says yes to. */
+  function* drawn(top, stop = () => false) {
+    const left = [top];
+    while (left.length > 0) {
+      const at = left.pop();
+      yield at;
+      const below = [];
+      // Kept but not shown, as a page that is being left is.
+      const hidden = at.tag === HIDEABLE && at.memoizedState !== null;
+      if (!hidden && (at === top || !stop(at))) {
+        for (let child = at.child; child; child = child.sibling) below.push(child);
+      }
+      left.push(...below.reverse());
+    }
+  }
+  const isBoundary = (at) =>
+    at.tag === CLASS &&
+    (typeof at.type.getDerivedStateFromError === 'function' ||
+      typeof at.stateNode?.componentDidCatch === 'function');
+  /** What a boundary has caught: Sentry's keeps the error, and the router's a list with the error in it. */
+  const caughtBy = (at) => [at.stateNode?.state?.error].flat()[0];
+  /** What React has on the page now, from `<body>` down: a boundary above that has no screen of the app's. */
+  const page = () => {
+    let at = [document, document.body, ...document.querySelectorAll('body *')]
+      .map(recordOf)
+      .find((record) => record !== null && record !== undefined);
+    if (!at) return null;
+    while (at.return) at = at.return;
+    if (at.tag !== ROOT) return null;
+    const top = at.stateNode.current;
+    for (const one of drawn(top)) if (one.stateNode === document.body) return one;
+    return top;
+  };
+  /** A component that can be asked to draw again: it has a `useState` or `useReducer` of its own. */
+  const redrawOf = (at) => {
+    // A function component, or one in a plain `memo`.
+    if (at.tag !== 0 && at.tag !== 15) return null;
+    for (let hook = at.memoizedState; hook; hook = hook.next) {
+      const queue = hook.queue;
+      if (typeof queue?.dispatch === 'function' && typeof queue.lastRenderedReducer === 'function')
+        return queue.dispatch;
+    }
+    return null;
+  };
+
   window.__uxlab = {
+    /**
+     * Makes the page throw while it draws: `app` under the outermost boundary, which takes everything
+     * down, and `page` under the innermost of a route's own. Answers what kept it from it, if anything did.
+     */
+    crash(how) {
+      const top = page();
+      if (!top) return 'This page isn’t drawn by React, so there is nothing to crash.';
+      const boundaries = [...drawn(top)].filter(isBoundary);
+      const under =
+        how === 'page'
+          ? boundaries.filter((b) => b.memoizedProps?.errorComponent).at(-1)
+          : boundaries[0];
+      if (!under) return 'Nothing on this page catches a crash, so the lab didn’t make one.';
+      if (boundaries.some((b) => caughtBy(b) && (b === under || how === 'page')))
+        return 'A crash screen is up already.';
+      for (const at of drawn(under, isBoundary)) {
+        const redraw = redrawOf(at);
+        if (!redraw) continue;
+        const thrown = new Error(CRASH);
+        crashed = thrown;
+        const CrashedByTheLab = () => {
+          throw thrown;
+        };
+        at.type = CrashedByTheLab;
+        if (at.alternate) at.alternate.type = CrashedByTheLab;
+        redraw({});
+        return null;
+      }
+      return 'The lab found nothing there that it could make fail.';
+    },
+    /** What the crash's own boundary shows by now: its heading, or first words, and its buttons. */
+    crashScreen() {
+      const top = page();
+      const caught = top && [...drawn(top)].find((b) => isBoundary(b) && caughtBy(b) === crashed);
+      if (!crashed || !caught) return null;
+      const elements = [...drawn(caught)]
+        .map((at) => at.stateNode)
+        .filter((n) => n instanceof Element);
+      const seen = elements.filter((el) => {
+        const { width, height } = el.getBoundingClientRect();
+        return width > 0 && height > 0 && el.textContent.trim() !== '';
+      });
+      if (seen.length === 0) return null;
+      const words =
+        seen.find((el) => /^H[1-3]$/.test(el.tagName)) ??
+        seen.find((el) => el.tagName === 'P') ??
+        seen[0];
+      return {
+        shows: words.textContent.replace(/\s+/g, ' ').trim().slice(0, 120),
+        buttons: seen.filter((el) => el.tagName === 'BUTTON').map(nameOf),
+      };
+    },
+    /** Closes what is open to a host that has just been blocked, and says how many that was. */
+    loseBarred() {
+      const barred = [...sockets].filter(isBarred);
+      for (const socket of barred) socket.lose();
+      return barred.length;
+    },
     dragBegin() {
       dragTaken = false;
     },

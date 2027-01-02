@@ -61,7 +61,18 @@ export function frameMayShow(url: string, home: string): boolean {
 }
 
 /** Steps that may be taken while the page in front isn't the app's: they read, or they lead back. */
-const NEEDS_NO_APP = new Set(['start', 'look', 'wait', 'dialogs', 'back', 'open', 'close-tab']);
+const NEEDS_NO_APP = new Set([
+  'start',
+  'look',
+  'wait',
+  'dialogs',
+  'offline',
+  'block',
+  'back',
+  'forward',
+  'open',
+  'close-tab',
+]);
 export const needsTheApp = (kind: string): boolean => !NEEDS_NO_APP.has(kind);
 
 /** One try at leaving: where to, and what the lab did about it. */

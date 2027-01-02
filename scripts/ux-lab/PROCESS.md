@@ -1,11 +1,18 @@
 # The usability QA process
 
-How the New Report flow was tested and fixed in December 2026, written down so it can be run again on
-another part of the app and improved. `README.md` explains the lab's commands and `TESTER.md` is the
-brief a tester reads; this page is for whoever runs the session.
+How a part of the app is tested and fixed with agents for skaters, written down so it can be run again on
+another part and improved. `README.md` explains the lab's commands and `TESTER.md` is the brief a tester
+reads; this page is for whoever runs the session.
 
-The first use: 21 tester runs and 6 verifier passes on the report sheet and the hazard form, 153 issues
-registered, two fix PRs merged in one day (#353, #354) and three more in flight that night.
+| | Writing a report | Reading one |
+|---|---|---|
+| When | December 2026 | December 31, 2026 to January 2, 2027 |
+| What | The report sheet and the hazard form | Latest, an open report, ratings, comments, flags, blocks, a moderator's tools |
+| Runs | 21 testers and 6 verifiers in the first wave | 14 testers, 206 verifiers |
+| Issues | 153 in the first wave | 288, 42 of them severity 1 or 2 |
+| Fixed | 9 of the first PR's 13 fixes held | 38 of the 42 verified, 3 fixed and not all tried, 1 left as decided |
+
+What follows was written from the first. *A session on reading* is what the second did differently.
 
 ## The idea in one paragraph
 
@@ -67,6 +74,36 @@ context is the only place the whole picture lives, and it is spent fastest by fi
 11. **Status.** The register's `status.json` gets each verdict (`STATUS.md` says how). Leftovers
     become the first items of the next slate. Back to 8.
 
+## A session on reading
+
+The loop was the same. These parts were not.
+
+- **Somebody has to have written what is read.** The first session's posts were still on dev. What was
+  true of each, from the card it was written from, went into an answer key no tester sees, beside the cards.
+  Cards that answer each other ran in order: one leaves a question, a later one finds it.
+- **A reader says what they believe, then looks again.** After each report they wrote down from memory what
+  they now thought was so, and checked it on the page. Of 274 beliefs, 192 were right, 25 wrong and 57
+  unsure. The wrong ones were the best findings: nobody complains of what they misread.
+- **Most issues came after the testers.** Testers raised 128, verifiers 97, agents reading the code 59, and
+  the founder 4. So every verifier lists new problems, and a reading of the code is a wave of its own. What
+  it finds is marked as not seen in a browser until somebody has.
+- **One verifier, several accounts.** A rating, a comment, a flag or a block needs a writer, a reader and
+  sometimes a moderator. One verifier held a run for each at the same time, and looked at the page as each.
+  A test account's moderator role is given for this and taken back at the end.
+- **A web-only branch was checked before it merged**, on a second port. One that changes the backend was
+  checked on dev, after the merge's deploy.
+- **Briefs were shared files.** One for everybody (the limits, the env rule, the machine), one for each role,
+  and then a short one for the slate or the check. A new ruling was added in one place.
+- **Questions to the founder kept a number** on the register's page, each with its options and a
+  suggestion. An answer was written down in his own words, with the question, before anything was built.
+- **Some things can't be tried on dev**: an accident that is being shown, a place weak every season. Tests
+  cover them, and the PR says nobody has seen them.
+
+**Two sessions ran at once**, on one server and the eight accounts. It worked because these were agreed
+first: four accounts each, and a word before borrowing one; a letter each for issue ids (`R`, `L`); a range
+of decision numbers each; and a word before restarting the server, or building in files the other is in. A
+finding on the other's ground is sent to it, never fixed in passing.
+
 ## Setting up a session
 
 - **Backend.** Everything runs against dev. Before the first post, find out who a post can notify:
@@ -103,6 +140,12 @@ corner of one, that no other run uses. For each claim, the ruling it rests on. O
 posted; only answer on hazards by test accounts. Verdict per claim from a fixed list (`fixed`, `partly`,
 `still there`, `not tested`), with the steps and shots for every case tried. A separate list of new
 problems, each marked "likely caused by the fix" or not. What was not tested and why.
+
+**When a claim is about things going wrong** (no signal, a crash, a sign-out nobody answers), name the lab's
+command for it: `offline`, `crash`, `block` (`README.md`, *Breaking it on purpose*). Say that a crash in
+`crashedByTheLab` is the lab's and never a finding, while what the app does next is. Check that the server was
+built from the commit with the fix in it. If the claim needs somebody who signed in on that very page, say not
+to use `open` or `reload` before it. These go to verifiers; a tester with a card has no use for them.
 
 **Builder:** read `CLAUDE.md` first. The base commit and the branch name. The founder's ruling in his
 own words, then what to build. The standing rules (safety invariant, refusals as toasts, relaxed copy,
@@ -166,6 +209,9 @@ not what a person on a phone would feel, and timings are never quoted as waits.
 | A status note said a PR was waiting when it had merged | Read the PR's state before reporting on it; run `gh pr checks` yourself |
 | A review comment on an older commit was read as a finding on the head | Read a re-review only when its summary names the head; judge inline comments by the commit they were made on; never reply; ask for a re-review only if it hasn't started |
 | Local suites timed out with several builders running | Rerun a timed-out suite alone; a wrong value is always real; CI decides |
+| Gates in several worktrees at once slowed every one until they timed out | `--maxWorkers=3`, and one heavy gate at a time in each |
+| Two agents wrote their PR's words to one file in the shared scratch folder | Name such a file after its branch |
+| A day of checks used up an account's daily limit on reports | Count the posts a day's checks need, and spread them over the accounts |
 | A delegate ended its turn with gates still running | "Finish inside this turn" in every brief |
 | Verifiers ran read-only git despite the brief | Harmless so far; keep saying it, and never give a tester a reason to need it |
 | A sub-thread on another billing path stopped on a spending limit, mid-build | Start builders from the session itself; small partial work is cheaper to redo than to rescue |
@@ -173,7 +219,7 @@ not what a person on a phone would feel, and timings are never quoted as waits.
 
 ## What it costs
 
-Rough figures from this session, per delegate: a minimum-report tester 5 to 9 minutes; a detailed or
+Rough figures from the first session, per delegate: a minimum-report tester 5 to 9 minutes; a detailed or
 pro card 20 to 40; a verifier 45 to 60; the analyst 20 to 40 per rebuild; a builder 40 to 45; an
 integrator through CI and one review round about 105. Three or four run at once comfortably on this
 machine. A wave of four cards plus triage is about an hour. A slate from ruling to open PR is two to
@@ -181,22 +227,17 @@ three hours.
 
 ## What to improve next time
 
-- **Check a fix before it merges.** The lab serves one build on one port. For a web-only fix a second
-  server on another port could serve the branch against dev; a fix with backend changes needs its own
-  backend, which doesn't exist yet. Until then, each PR is checked after it merges.
-- **A second account in one verifier run**, so "another skater answered" cases can be tested. Several
-  refusal rules have never been tried in a browser for this reason.
+- **Check a fix with backend changes before it merges.** A web-only fix can be: a second server on another
+  port serves the branch against dev (`README.md`, *A branch, before it merges*). One that changes the
+  backend needs a backend of its own, which doesn't exist yet, so it is checked after it merges.
 - **A real phone.** The lab has no time wheel, no on-screen keyboard, and a pinch that is only an
   approximation. Each PR lists what to try on a real device; someone has to try it.
 - **Metric units and a second time zone**, which no run covered because settings are off limits.
 - **Before/after effort as a routine**: the same three or four cards rerun after every slate, with the
   numbers side by side in the register.
-- **Feed and reading.** Everything so far tests writing. The posts left on dev are there to test
-  reading next: the Latest list, a lake's page, a report's own page.
-- **Put the new rules in the briefs.** Outside sign-ins are now the lab's to stop. Still the lead's: a hard
-  cap on what a verifier posts, a lake or a corner of its own for each, the ruling and its edge beside each
-  claim, and every "still broken" read against the decisions before the founder hears it. A confirm that
-  waits 3 s is tried with `doubletap`, never with two steps.
+- **Keep the shared briefs.** They are in `.runs/briefs/`, with one session's rulings among them, so the next
+  session writes its own. What is the same each time belongs beside `TESTER.md`, a reader's brief first.
+- **A lake's own page**, which neither session tested as a whole.
 - **Run the lab's browser tests in CI.** `test:browser` proves the fence and the hands, but only on a machine
   with the full Chromium.
 - **Separate the register's code from its findings.** The merge step (`.runs/register-build/`) mixes the

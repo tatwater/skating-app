@@ -4,16 +4,28 @@
 #   scripts/ux-lab/serve.sh            build if the web app changed since the last build, then serve
 #   scripts/ux-lab/serve.sh --rebuild  build again whatever changed
 #
+# A branch before it merges, beside that one: UXLAB_APP is the root of the checkout to build from (this
+# one if unsaid), and UXLAB_PORT the port, with its map files on the next one up. The build goes to that
+# checkout's own apps/web/.output, so one checkout serves one port at a time.
+#
 # Env comes from dev's web env file, loaded into this shell and never printed or copied: UXLAB_WEB_ENV
 # names it the first time, and its path is remembered after that (web-env.sh).
 set -euo pipefail
 
-PORT=4310
-TILES_PORT=4311
+PORT="${UXLAB_PORT:-4310}"
+# Four digits each: the fonts' address below is swapped for one of the same length.
+[[ "$PORT" =~ ^[1-9][0-9]{3}$ && "$PORT" -ge 1024 && "$PORT" -le 9998 ]] \
+  || { echo "ux-lab: UXLAB_PORT is 1024 to 9998" >&2; exit 1; }
+TILES_PORT=$((PORT + 1))
 LAB="$(cd "$(dirname "$0")" && pwd)"
-REPO="$(cd "$LAB/../.." && pwd)"
+REPO="$(cd "${UXLAB_APP:-$LAB/../..}" 2>/dev/null && pwd)" && [[ -f "$REPO/apps/web/package.json" ]] \
+  || { echo "ux-lab: UXLAB_APP is not the root of a checkout of this repo" >&2; exit 1; }
+[[ -d "$REPO/node_modules" ]] || { echo "ux-lab: run pnpm install in $REPO first" >&2; exit 1; }
 WEB="$REPO/apps/web"
-STAMP="$LAB/.runs/serve/build-stamp"
+# Kept in the build it describes, and gone with it: a build holds its own port's map address, so one
+# made for another port, or by hand, is never taken for this one's.
+STAMP="$WEB/.output/ux-lab-$PORT"
+LOG="$LAB/.runs/serve/build-$PORT.log"
 
 # shellcheck source=web-env.sh
 source "$LAB/web-env.sh"
@@ -69,14 +81,28 @@ fingerprint() {
 WANT="$(fingerprint)"
 
 if [[ "${1:-}" == --rebuild || ! -f "$WEB/.output/server/index.mjs" || "$(cat "$STAMP" 2>/dev/null)" != "$WANT" ]]; then
-  echo "ux-lab: building apps/web (a minute or so)"
-  rm -f "$STAMP"
+  # Never out from under a server that is running on it. A shell that may not look at processes finds
+  # none, so each tool is asked about this shell first: no answer means the next one can't be trusted.
+  if [[ -e "$WEB/.output" ]]; then
+    command_of() { ps -o command= -p "$1" 2>/dev/null || true; }
+    [[ "$(lsof -a -d cwd -t -p "$$" 2>/dev/null || true)" == "$$" && -n "$(command_of "$$")" ]] \
+      || { echo "ux-lab: lsof or ps can't be used here, so a server running on the last build would go unseen; run this in a shell of your own" >&2; exit 1; }
+    for pid in $(lsof -a -d cwd -t -- "$WEB" 2>/dev/null || true); do
+      command="$(command_of "$pid")"
+      [[ -n "$command" ]] \
+        || { echo "ux-lab: can't tell what process $pid is doing in $WEB; stop it, or try again if it has ended" >&2; exit 1; }
+      if [[ "$command" == *.output/server/index.mjs* ]]; then
+        echo "ux-lab: another server is running on this checkout's build (process $pid); stop it, or set UXLAB_APP to another checkout" >&2
+        exit 1
+      fi
+    done
+  fi
+  echo "ux-lab: building $WEB (a minute or so)"
   rm -rf "$WEB/.output"
-  mkdir -p "$(dirname "$STAMP")"
   # The server reads its Clerk keys when it runs; the build is not handed the secret one.
   (cd "$WEB" && env -u CLERK_SECRET_KEY NODE_ENV=production pnpm exec vite build) \
-    >"$LAB/.runs/serve/build.log" 2>&1 \
-    || { echo "ux-lab: the build failed; see scripts/ux-lab/.runs/serve/build.log" >&2; exit 1; }
+    >"$LOG" 2>&1 \
+    || { echo "ux-lab: the build failed; see $LOG" >&2; exit 1; }
   [[ -f "$WEB/.output/server/index.mjs" ]] \
     || { echo "ux-lab: the build wrote no .output/server/index.mjs" >&2; exit 1; }
   # The label fonts' address is a constant in the app, not a setting, and its bucket has the same CORS

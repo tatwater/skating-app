@@ -16,12 +16,13 @@ import {
   ACCOUNTS_FILE,
   addressed,
   ask,
-  BASE_URL,
+  baseUrl,
   type Caller,
   claim,
   isLive,
   type LabAccount,
   liveRuns,
+  portOf,
   RUNS_DIR,
   type RunInfo,
   readJson,
@@ -30,23 +31,29 @@ import {
 } from './runs';
 import { type StepRecord, userInputsOf } from './summary';
 
-const HELP = `lab start --run <id> --account <1-8> --viewport phone|desktop [--geo lat,lng|prompt] [--scheme light|dark]
+const HELP = `lab start --run <id> --account <1-8> --viewport phone|desktop [--geo lat,lng|prompt] [--scheme light|dark] [--port 4310]
 With LAB_RUN set, <run> can be left out: LAB_RUN=<id> lab look.
 lab <run> look                          a picture, touching nothing
 lab <run> tap X Y                       (click is the same)
 lab <run> doubletap X Y [--gap 130]     ms from one press to the next (doubleclick is the same)
+lab <run> taptwo X1 Y1 X2 Y2 MS         two presses in two places, MS from one to the next
 lab <run> longpress X Y [--ms 900]
 lab <run> hover X Y | rightclick X Y    desktop only
 lab <run> drag X1 Y1 X2 Y2 [--hold MS] [--ms 500]
 lab <run> swipe X1 Y1 X2 Y2 [--ms 160]  a quick flick, let go while moving
 lab <run> scroll X Y DOWN [RIGHT]       in pixels; negative is up or left
 lab <run> zoom X Y FACTOR               2 is closer, 0.5 is farther
+lab <run> resize W H                    the window, 320-2560 by 480-1600; desktop only
+lab <run> turn                          the phone on its side, or back upright; phone only
+lab <run> offline on|off                on loses the signal, off brings it back
+lab <run> block signin|data on|off      one service out of reach, the rest working: sign-in, or the data server
+lab <run> crash [page]                  makes the app crash, for its crash screen; page: only the page inside it
 lab <run> type TEXT                     into whatever has the focus
 lab <run> key KEY                       Enter, Escape, Tab, Backspace, Meta+K …
 lab <run> files PATH [PATH…]            for the open file picker, or the next one
 lab <run> drop X Y PATH [PATH…]         files dragged in from the computer; desktop only
 lab <run> dialogs accept|dismiss        how the browser's own yes-or-no boxes are answered
-lab <run> back | reload | open '/PATH' | wait MS    quotes: a shell reads ? and & itself
+lab <run> back | forward | reload | open '/PATH' | wait MS    quotes: a shell reads ? and & itself
 lab <run> close-tab                     closes every tab but the app's own page
 lab <run> snapshot                      the accessibility tree, to a file
 lab <run> targets                       press areas in view under 44 by 44
@@ -92,12 +99,12 @@ function place(text: string | undefined): { lat: number; lng: number } | null {
   return { lat, lng };
 }
 
-async function serverUp(): Promise<void> {
-  const up = await fetch(BASE_URL, { redirect: 'manual' }).then(
+async function serverUp(port?: number): Promise<void> {
+  const up = await fetch(baseUrl(port), { redirect: 'manual' }).then(
     () => true,
     () => false,
   );
-  if (!up) throw new Error(`Nothing answers at ${BASE_URL}. Is serve.sh running?`);
+  if (!up) throw new Error(`Nothing answers at ${baseUrl(port)}. Is serve.sh running?`);
 }
 
 async function start(args: string[]): Promise<void> {
@@ -119,10 +126,11 @@ async function start(args: string[]): Promise<void> {
   const geo =
     f.geo === 'prompt' ? 'prompt' : where && { latitude: where.lat, longitude: where.lng };
   // In this process's name; the browser's process writes its own over it.
-  const taken = (account: number): RunInfo => ({
+  const taken = (account: number, port?: number): RunInfo => ({
     run,
     account,
     viewport,
+    ...(port === undefined ? {} : { port }),
     pid: process.pid,
     startedAt: new Date().toISOString(),
   });
@@ -130,6 +138,7 @@ async function start(args: string[]): Promise<void> {
     const dir = claim(taken(0), true);
     return launch(dir, { dir, run, account: 0, viewport, geo, scheme }, 'nobody');
   }
+  const port = portOf(f.port ?? process.env.UXLAB_PORT);
   const wanted = f.account ?? caller.account;
   if (caller.account !== '' && wanted !== caller.account) {
     throw new Error(
@@ -140,8 +149,8 @@ async function start(args: string[]): Promise<void> {
     (a) => a.lab === Number(wanted),
   );
   if (!account) throw new Error('--account is 1 to 8.');
-  await serverUp();
-  const dir = claim(taken(account.lab), f['allow-shared'] !== undefined);
+  await serverUp(port);
+  const dir = claim(taken(account.lab, port), f['allow-shared'] !== undefined);
   const ticket = await signInTicket(account.clerkUserId).catch((err: Error) => {
     rmSync(dir, { recursive: true, force: true });
     throw err;
@@ -156,13 +165,14 @@ async function start(args: string[]): Promise<void> {
     geo,
     scheme,
     ticket,
+    port,
   };
   return launch(dir, order, account.displayName);
 }
 
 /** The run's own process, started and heard from once its first screen is up. */
 async function launch(dir: string, order: StartOrder, as: string): Promise<void> {
-  const { run, account, viewport } = order;
+  const { run, account, viewport, port } = order;
   // A tester's own scripts and files live here, where no other run's can take their name.
   const files = join(dir, 'files');
   mkdirSync(files, { recursive: true });
@@ -189,7 +199,7 @@ async function launch(dir: string, order: StartOrder, as: string): Promise<void>
   for (let i = 0; i < 2400 && !gone; i++) {
     const first = readJson<{ error?: string }>(ready);
     if (first) {
-      say({ run, account, as, viewport, files, ...first });
+      say({ run, account, as, viewport, port, files, ...first });
       if (first.error) process.exitCode = 1;
       return;
     }

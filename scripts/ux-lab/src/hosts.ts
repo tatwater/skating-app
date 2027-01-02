@@ -36,11 +36,38 @@ export const BLOCKED_HOSTS: readonly string[] = [...TOLD_HOSTS, ...SIGN_IN_HOSTS
 export const resolverRules = (): string =>
   BLOCKED_HOSTS.flatMap((h) => [`MAP ${h} ~NOTFOUND`, `MAP *.${h} ~NOTFOUND`]).join(',');
 
-export function isBlocked(url: string): boolean {
+function isUnder(url: string, hosts: readonly string[]): boolean {
   try {
     const host = new URL(url).hostname;
-    return BLOCKED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+    return hosts.some((h) => host === h || host.endsWith(`.${h}`));
   } catch {
     return false;
   }
 }
+
+export const isBlocked = (url: string): boolean => isUnder(url, BLOCKED_HOSTS);
+
+/**
+ * What `lab RUN block` can take away from the page while the rest works: Clerk, which signs people in
+ * (its development hosts, and the one its pictures come from), and Convex, which has the data and the
+ * files sent to it. The names under `localhost` are the control page's stand-ins for them.
+ */
+export const SERVICES = {
+  signin: ['accounts.dev', 'clerk.com', 'signin.localhost'],
+  data: ['convex.cloud', 'convex.site', 'data.localhost'],
+} as const;
+export type Service = keyof typeof SERVICES;
+
+export const isService = (word: string | undefined): word is Service =>
+  word !== undefined && Object.hasOwn(SERVICES, word);
+
+/** Whose address this is, if it is one of theirs. */
+export const serviceOf = (url: string): Service | undefined =>
+  (Object.keys(SERVICES) as Service[]).find((name) => isUnder(url, SERVICES[name]));
+
+/**
+ * The same hosts, and everything under them, as Chrome takes them (`Network.setBlockedURLs`, which wants
+ * the port said).
+ */
+export const blockPatterns = (services: Iterable<Service>): string[] =>
+  [...services].flatMap((name) => SERVICES[name].flatMap((h) => `*://{*.}?${h}:*/*`));

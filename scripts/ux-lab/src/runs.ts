@@ -15,7 +15,22 @@ import { fileURLToPath } from 'node:url';
 export const LAB_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const RUNS_DIR = join(LAB_DIR, '.runs');
 export const ACCOUNTS_FILE = join(RUNS_DIR, 'accounts.json');
-export const BASE_URL = 'http://localhost:4310';
+/** The founder's own server. Another, for a branch, is on a port of its own (`serve.sh`, UXLAB_PORT). */
+const DEFAULT_PORT = 4310;
+export const baseUrl = (port = DEFAULT_PORT): string => `http://localhost:${port}`;
+
+/**
+ * Which server a run is for. Four digits, with room for the map files' port after it, as `serve.sh` has
+ * it: the built app's address for those is swapped for one of the same length.
+ */
+export function portOf(said: string | undefined): number {
+  if (said === undefined || said === '') return DEFAULT_PORT;
+  const port = Number(said);
+  if (!/^\d{4}$/.test(said) || port < 1024 || port > 9998) {
+    throw new Error('--port (or UXLAB_PORT) is 1024 to 9998: the one serve.sh was started on.');
+  }
+  return port;
+}
 
 export interface LabAccount {
   lab: number;
@@ -28,6 +43,8 @@ export interface RunInfo {
   run: string;
   account: number;
   viewport: 'phone' | 'desktop';
+  /** The server it is on; absent on the lab's own page, and in runs from before there was a choice. */
+  port?: number;
   pid: number;
   startedAt: string;
 }
@@ -39,7 +56,8 @@ const RESERVED = new Set(['serve', 'gpx', 'photos', 'accounts', 'scenarios']);
 /** What an open run can be told: the lab's own words, so none of them can be a run's name. */
 const RUN_COMMANDS = new Set(
   (
-    'look tap click doubletap doubleclick longpress hover rightclick drag swipe scroll zoom type key ' +
+    'look tap click doubletap doubleclick longpress hover rightclick drag swipe scroll zoom resize type key ' +
+    'taptwo turn offline block crash forward ' +
     'files drop dialogs back reload open close-tab wait snapshot targets finish'
   ).split(' '),
 );

@@ -19,6 +19,8 @@ describe('what is the app', () => {
     }
     for (const url of [
       'http://localhost:4311/',
+      // A branch's server beside it: a run on one never wanders to the other.
+      'http://localhost:4320/',
       'https://localhost:4310/',
       'http://localhost:4310.evil.example/',
       'http://localhost:4310@evil.example/',
@@ -106,9 +108,18 @@ describe('what a tester is told', () => {
 
   it('refuses every step that presses, moves, types or hands over', () => {
     const inputs =
-      'tap click doubletap doubleclick longpress hover rightclick drag swipe scroll zoom type key files drop reload';
+      'tap click doubletap doubleclick longpress hover rightclick drag swipe scroll zoom type key files drop reload taptwo turn crash';
     for (const kind of inputs.split(' ')) expect(needsTheApp(kind), kind).toBe(true);
-    for (const kind of ['look', 'wait', 'back', 'open', 'close-tab']) {
+    for (const kind of [
+      'look',
+      'wait',
+      'back',
+      'forward',
+      'open',
+      'close-tab',
+      'offline',
+      'block',
+    ]) {
       expect(needsTheApp(kind), kind).toBe(false);
     }
   });

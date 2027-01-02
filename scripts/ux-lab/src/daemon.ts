@@ -6,17 +6,17 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { Browser, BrowserContext, FileChooser, Page } from 'playwright';
+import type { Browser, BrowserContext, CDPSession, FileChooser, Page } from 'playwright';
 import { type BrowserOrder, open, phoneAgent, SIZE } from './browser';
 import { serveControl } from './control';
 import { Fence } from './fence';
 import { type Gesture, Hands, type Point } from './hands';
-import { isBlocked } from './hosts';
+import { blockPatterns, isBlocked, isService, SERVICES, type Service, serviceOf } from './hosts';
 import { type Attempt, leftWords, needsTheApp, notTheApp, placeOf } from './outside';
 import { redact, shownPath, shownRequest } from './redact';
 import {
   answer,
-  BASE_URL,
+  baseUrl,
   collect,
   type Letter,
   LIFETIME_MS,
@@ -32,6 +32,8 @@ export interface StartOrder extends BrowserOrder {
   /** Who is signed in; absent on the lab's own control page, where nobody is. */
   clerkUserId?: string;
   ticket?: string;
+  /** The server this run belongs to; absent on the control page, which has its own. */
+  port?: number;
 }
 
 const SETTLE_CAP_MS = 3_000;
@@ -49,12 +51,20 @@ const LONGEST_MS = 30_000;
 /** The most one turn of the wheel or one pinch may do, for the same reason. */
 const FARTHEST_PX = 20_000;
 const MOST_ZOOM = 64;
+/** What a desktop window may be resized to, and how many sizes it passes through on the way. */
+const WINDOW = { width: [320, 2560], height: [480, 1600] } as const;
+const RESIZE_STEPS = 10;
 /** From one press of a double tap to the next: a quick finger's, unless the step says otherwise. */
 const DOUBLE_TAP_MS = 130;
 /** Closer than this the first press hasn't lifted yet. */
 const LEAST_GAP_MS = 60;
+/** How long a page that was made to fail has to put its crash screen up. */
+const CRASH_SCREEN_MS = 10_000;
+const SERVICE_NAMES = { signin: 'the sign-in service', data: 'the data server' } as const;
+/** What Chrome says of a request or a socket when there is no network. */
+const NO_SIGNAL = /\bERR_INTERNET_DISCONNECTED\b/;
 /** Steps that send the page nothing. */
-const TOUCHES_NOTHING = new Set(['start', 'look', 'wait', 'close-tab']);
+const TOUCHES_NOTHING = new Set(['start', 'look', 'wait', 'close-tab', 'offline', 'block']);
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const round = (n: number) => Math.round(n * 10) / 10;
@@ -78,7 +88,7 @@ interface PageEnd {
 }
 
 class Lab {
-  private pages: { page: Page; hands: Hands }[] = [];
+  private pages: { page: Page; hands: Hands; cdp: CDPSession }[] = [];
   private inflight = new Map<unknown, number>();
   private lastNetwork = Date.now();
   private errors: string[] = [];
@@ -96,6 +106,15 @@ class Lab {
   private fence: Fence;
   /** Whether the app has yet to ask where the device is, in a run started with `--geo prompt`. */
   private unasked: boolean;
+  /** The size of the window, and so of the picture, which every tab shares. */
+  private size: { width: number; height: number };
+  private offline = false;
+  /** The services the pages have asked for something, and the ones kept from them now. */
+  private reached = new Set<Service>();
+  private blocked = new Set<Service>();
+  /** Whether the page in front was loaded since the last step. */
+  private loaded = false;
+  private barredScript: { dispose: () => Promise<void> } | null = null;
 
   constructor(
     private order: StartOrder,
@@ -105,6 +124,7 @@ class Lab {
   ) {
     this.fence = new Fence(context, home, (page) => this.attach(page));
     this.unasked = order.geo === 'prompt';
+    this.size = { ...SIZE[order.viewport] };
   }
 
   private get phone() {
@@ -119,8 +139,14 @@ class Lab {
 
   async attach(page: Page): Promise<void> {
     const cdp = await this.context.newCDPSession(page);
-    const hands = new Hands(page, cdp, this.phone, SIZE[this.order.viewport]);
-    this.pages.push({ page, hands });
+    // A new tab opens at the size the run started with, whatever the window has become.
+    const { width, height } = this.size;
+    const now = page.viewportSize();
+    if (now && (now.width !== width || now.height !== height))
+      await page.setViewportSize(this.size);
+    const hands = new Hands(page, cdp, this.phone, this.size);
+    this.pages.push({ page, hands, cdp });
+    if (this.blocked.size > 0) await this.keepFrom(cdp);
     page.on('close', () => {
       this.pages = this.pages.filter((p) => p.page !== page);
     });
@@ -148,18 +174,27 @@ class Lab {
     const settledRequest = (r: unknown) => {
       if (this.inflight.delete(r)) this.lastNetwork = Date.now();
     };
+    const reach = (url: string) => {
+      const service = serviceOf(url);
+      if (service) this.reached.add(service);
+    };
     page.on('request', (r) => {
+      reach(r.url());
       if (isBlocked(r.url()) || r.url().startsWith('data:') || r.url().startsWith('blob:')) return;
       this.inflight.set(r, Date.now());
       this.lastNetwork = Date.now();
     });
     // The app's data comes over a socket: a message either way is the network at work.
     page.on('websocket', (socket) => {
+      reach(socket.url());
       const heard = () => {
         this.lastNetwork = Date.now();
       };
       socket.on('framesent', heard);
       socket.on('framereceived', heard);
+    });
+    page.on('domcontentloaded', () => {
+      if (page === this.pages.at(-1)?.page) this.loaded = true;
     });
     page.on('requestfinished', settledRequest);
     page.on('requestfailed', (r) => {
@@ -167,7 +202,10 @@ class Lab {
       const why = r.failure()?.errorText ?? 'failed';
       // The app calling its own request off (a tile panned past) is not a failure.
       if (isBlocked(r.url()) || why === 'net::ERR_ABORTED') return;
-      this.failed.push(`${why} ${r.method()} ${shownRequest(r.url())}`);
+      const blocked = /^(inspector|net::ERR_BLOCKED_BY_CLIENT)$/.test(why) && serviceOf(r.url());
+      const cut = this.offline && NO_SIGNAL.test(why);
+      const said = blocked ? 'blocked by the lab,' : cut ? 'signal cut by the lab,' : why;
+      this.failed.push(`${said} ${r.method()} ${shownRequest(r.url())}`);
     });
     page.on('response', (r) => {
       if (r.status() >= 400 && !isBlocked(r.url())) {
@@ -180,10 +218,12 @@ class Lab {
       // Said already as a failed request, or a policy that blocks nothing.
       if (/^Failed to load resource/.test(text) || /report-only|\[Report Only\]/i.test(text))
         return;
-      if (isBlocked(m.location().url)) return;
+      if (isBlocked(m.location().url) || this.isOurs(text)) return;
       this.errors.push(redact(text).slice(0, 300));
     });
-    page.on('pageerror', (e) => this.errors.push(redact(`uncaught: ${e.message}`).slice(0, 300)));
+    page.on('pageerror', (e) => {
+      if (!this.isOurs(e.message)) this.errors.push(redact(`uncaught: ${e.message}`).slice(0, 300));
+    });
     page.on('filechooser', (chooser) => {
       if (this.armedFiles) {
         const files = this.armedFiles;
@@ -205,6 +245,19 @@ class Lab {
     });
   }
 
+  /**
+   * What the lab's own doings make the page say: the crash it made, a socket it closed while opening or
+   * that had no signal to open with.
+   */
+  private isOurs(text: string): boolean {
+    return (
+      text.includes('Crashed by the UX lab') ||
+      (this.offline && NO_SIGNAL.test(text)) ||
+      (/WebSocket is closed before the connection is established/.test(text) &&
+        this.blocked.size > 0)
+    );
+  }
+
   private async fill(chooser: FileChooser, files: string[]) {
     try {
       await chooser.setFiles(chooser.isMultiple() ? files : files.slice(0, 1));
@@ -221,6 +274,22 @@ class Lab {
       sleep(3_000).then(() => []),
     ])) as string[];
     return were.map((protocol) => ({ to: `another program (${protocol})`, did: 'stopped' }));
+  }
+
+  /**
+   * Whoever signs in by a code stays on the page they did it on, which the server drew for nobody. The
+   * lab's ticket is used up by the app's own sign-in page and leaves the same, until a page is loaded
+   * again. Asked of what the server wrote into the page for Clerk; nothing of it is kept or shown.
+   */
+  private async noticeWhoseLoad(): Promise<void> {
+    const state = 'window.__clerk_init_state?.__internal_clerk_state?.__clerk_ssr_state';
+    const nobody = await Promise.race([
+      this.now.page
+        .evaluate<boolean | null>(`${state} ? !${state}.userId : null`)
+        .catch(() => null),
+      sleep(3_000).then(() => null),
+    ]);
+    if (nobody !== null) this.notes.pageLoadedFor = nobody ? 'nobody' : 'the person signed in';
   }
 
   /** The permission stops being unasked the first time the app asks: Chrome has answered no by then. */
@@ -277,6 +346,107 @@ class Lab {
     return path;
   }
 
+  /**
+   * The window's corner, dragged: the page in front goes through the sizes between, as it would under a
+   * hand, so a layout that changes on the way there changes here too. The other tabs come along.
+   */
+  private async resize(width: number, height: number): Promise<void> {
+    const from = { ...this.size };
+    const { page } = this.now;
+    for (let i = 1; i <= RESIZE_STEPS; i++) {
+      const at = (a: number, b: number) => Math.round(a + ((b - a) * i) / RESIZE_STEPS);
+      const size = { width: at(from.width, width), height: at(from.height, height) };
+      await page.setViewportSize(size);
+      // Changed in place: the hands hold the same one. Kept true at each size, should a later one fail.
+      Object.assign(this.size, size);
+    }
+    for (const other of this.pages) {
+      if (other.page !== page) await other.page.setViewportSize(this.size);
+    }
+  }
+
+  /** The phone, turned on its side or back. Chrome tells the page its screen's new way up by itself. */
+  private async turn(): Promise<void> {
+    const { width, height } = this.size;
+    const size = { width: height, height: width };
+    // The page in front first: it is the one being looked at.
+    for (const { page } of [...this.pages].reverse()) {
+      await page.setViewportSize(size);
+      // Changed in place, as in `resize`.
+      Object.assign(this.size, size);
+    }
+  }
+
+  /**
+   * The signal, lost or back, for every tab there is or will be. Chrome fails what is asked for while
+   * it's gone, and says so to the page; a socket that was open is closed there (`instrument.js`).
+   */
+  private async setOffline(offline: boolean): Promise<void> {
+    // Off from before the first thing can fail until after the last: nothing that does is put down to the app.
+    this.offline ||= offline;
+    await this.context.setOffline(offline);
+    this.offline = offline;
+  }
+
+  private async keepFrom(cdp: CDPSession): Promise<void> {
+    await cdp.send('Network.enable');
+    await cdp.send('Network.setBlockedURLs', {
+      urlPatterns: blockPatterns(this.blocked).map((urlPattern) => ({ urlPattern, block: true })),
+    });
+  }
+
+  /**
+   * One service out of reach, or back, for every tab there is or will be, while the rest works and the
+   * browser thinks it is online. Chrome fails what is asked of its hosts; an open socket to one is closed
+   * as broken, and a new one never opens (`instrument.js`). What was already on its way still arrives.
+   */
+  private async setBlocked(service: Service, on: boolean): Promise<void> {
+    if (on && !this.reached.has(service)) {
+      throw new Error(
+        `The app hasn’t asked ${SERVICE_NAMES[service]} for anything in this run, so the lab can’t tell that blocking it would do anything.`,
+      );
+    }
+    if (on) this.blocked.add(service);
+    else this.blocked.delete(service);
+    const hosts = [...this.blocked].flatMap((name) => [...SERVICES[name]]);
+    const list = `window.__uxlabBarred = ${JSON.stringify(hosts)};`;
+    const before = this.barredScript;
+    this.barredScript =
+      hosts.length > 0 ? await this.context.addInitScript({ content: list }) : null;
+    await before?.dispose();
+    let closed = 0;
+    for (const { page, cdp } of this.pages) {
+      await this.keepFrom(cdp);
+      closed += await page
+        .evaluate<number>(`${list} window.__uxlab?.loseBarred() ?? 0`)
+        .catch(() => 0);
+    }
+    if (on) this.notes.socketsClosed = closed;
+  }
+
+  /** Makes the page crash, and waits for the app's own crash screen (`instrument.js`). */
+  private async crash(how: 'app' | 'page'): Promise<void> {
+    const { page } = this.now;
+    const not = await page.evaluate<string | null>(`window.__uxlab.crash('${how}')`);
+    if (not) throw new Error(not);
+    this.notes.crashedByTheLab = 'no crash screen';
+    const until = Date.now() + CRASH_SCREEN_MS;
+    while (Date.now() < until) {
+      const screen = await page.evaluate<{ shows: string; buttons: string[] } | null>(
+        'window.__uxlab?.crashScreen() ?? null',
+      );
+      if (screen) {
+        this.notes.crashedByTheLab = screen.shows;
+        this.notes.crashButtons = screen.buttons;
+        return;
+      }
+      await sleep(50);
+    }
+    throw new Error(
+      'The lab made the page fail while it was drawing, and no crash screen of the app’s came up. The picture shows what did. open or reload starts the page again.',
+    );
+  }
+
   // ── Commands ───────────────────────────────────────────────────────────────────────────────────
 
   /** Does the thing. Answers the event whose paint the step is timed by, and the gesture if it moved. */
@@ -286,7 +456,7 @@ class Lab {
     cwd: string,
   ): Promise<{ by?: string[]; worst?: boolean; gesture?: Gesture }> {
     const { page, hands } = this.now;
-    const { width, height } = SIZE[this.order.viewport];
+    const { width, height } = this.size;
     const flag = (name: string, otherwise: number) => {
       const i = args.indexOf(`--${name}`);
       if (i === -1) return otherwise;
@@ -337,6 +507,15 @@ class Lab {
         if (gap < LEAST_GAP_MS) throw new Error(`--gap is ${LEAST_GAP_MS} to ${LONGEST_MS} ms.`);
         this.notes.pressesApartMs = await hands.twice(point(0), gap);
         return { by: ['dblclick', 'click', 'pointerup'] };
+      }
+      case 'taptwo': {
+        const [first, second] = [point(0), point(2)];
+        const gap = num(4, 'two points and the ms between: x1 y1 x2 y2 ms');
+        if (gap < LEAST_GAP_MS || gap > LONGEST_MS) {
+          throw new Error(`The gap is ${LEAST_GAP_MS} to ${LONGEST_MS} ms.`);
+        }
+        this.notes.pressesApartMs = await hands.twice(first, gap, second);
+        return { by: ['click', 'pointerup', 'pointerdown'] };
       }
       case 'longpress': {
         const ms = span('ms', 900);
@@ -411,6 +590,58 @@ class Lab {
         const ticks = Math.max(2, Math.round(Math.abs(dy) / 100));
         return { by: ['wheel'], gesture: await hands.wheel(at, 0, dy, ticks) };
       }
+      case 'resize': {
+        if (this.phone)
+          throw new Error(
+            'A phone’s screen has one size: `turn` puts it on its side. resize is for desktop.',
+          );
+        const to = [num(0, 'a size: width height'), num(1, 'a size: width height')] as const;
+        const fits = (n: number, [least, most]: readonly [number, number]) =>
+          Number.isInteger(n) && n >= least && n <= most;
+        if (!fits(to[0], WINDOW.width) || !fits(to[1], WINDOW.height)) {
+          throw new Error(
+            `A window is ${WINDOW.width.join(' to ')} wide and ${WINDOW.height.join(' to ')} high, in whole pixels.`,
+          );
+        }
+        await this.resize(...to);
+        this.notes.window = { ...this.size };
+        return {};
+      }
+      case 'turn': {
+        if (!this.phone) throw new Error('Only a phone is turned. resize is for desktop.');
+        await this.turn();
+        this.notes.phone = width < height ? 'on its side' : 'upright';
+        this.notes.window = { ...this.size };
+        return {};
+      }
+      case 'offline': {
+        const to = args[0];
+        if (to !== 'on' && to !== 'off') {
+          throw new Error('offline on cuts the network, and offline off brings it back.');
+        }
+        await this.setOffline(to === 'on');
+        return {};
+      }
+      case 'block': {
+        const [service, to] = args;
+        if (!isService(service) || (to !== 'on' && to !== 'off')) {
+          throw new Error(
+            'block signin on, or block data on, puts the sign-in service or the data server out of reach, and off brings it back.',
+          );
+        }
+        await this.setBlocked(service, to === 'on');
+        return {};
+      }
+      case 'crash': {
+        const how = args[0] ?? 'app';
+        if (how !== 'app' && how !== 'page') {
+          throw new Error(
+            'crash takes the whole app down, and crash page only the page inside it.',
+          );
+        }
+        await this.crash(how);
+        return {};
+      }
       case 'type': {
         const text = args.join(' ');
         if (text === '') throw new Error('type needs the text.');
@@ -458,6 +689,15 @@ class Lab {
           return {};
         }
         await page.goBack({ waitUntil: 'commit', timeout: 5_000 }).catch(() => null);
+        return { by: ['popstate'] };
+      }
+      case 'forward': {
+        const { cdp } = this.now;
+        const { currentIndex, entries } = await cdp.send('Page.getNavigationHistory');
+        if (currentIndex >= entries.length - 1) {
+          throw new Error('There is nothing to go forward to: the browser’s Forward is gray.');
+        }
+        await page.goForward({ waitUntil: 'commit', timeout: 5_000 }).catch(() => null);
         return { by: ['popstate'] };
       }
       case 'reload':
@@ -542,6 +782,12 @@ class Lab {
       this.notes.leftApp = [...new Set([...since, ...left].map((a) => a.to))];
     }
     await this.noticeAsking();
+    // Asked for or not: an app that loads itself again loses what its page held.
+    if (this.loaded && kind !== 'start') this.notes.pageLoadedAgain = true;
+    if ((this.loaded || kind === 'start') && this.order.clerkUserId !== undefined) {
+      await this.noticeWhoseLoad();
+    }
+    this.loaded = false;
     this.failed.push(...this.fence.framesRefused());
     const end = (await Promise.race([
       this.now.page.evaluate('window.__uxlab?.end()').catch(() => null),
@@ -572,6 +818,13 @@ class Lab {
       };
     }
 
+    // On every step while it's off, so that nobody forgets; and once when it's back.
+    if (this.offline || kind === 'offline') this.notes.network = this.offline ? 'off' : 'on';
+
+    if (this.blocked.size > 0 || kind === 'block') {
+      this.notes.blocked = [...this.blocked].sort().join(' and ') || 'nothing';
+    }
+
     const n = this.steps.length;
     const shot = await this.shoot(String(n).padStart(3, '0')).catch((err: Error) => {
       error ??= redact(err.message).slice(0, 200);
@@ -589,6 +842,10 @@ class Lab {
       timing,
       consoleErrors: [...new Set(this.errors.splice(0))],
       failedRequests: [...new Set(this.failed.splice(0))],
+      ...(this.offline ? { network: 'off' as const } : {}),
+      ...(typeof this.notes.crashedByTheLab === 'string'
+        ? { crashedByTheLab: this.notes.crashedByTheLab }
+        : {}),
       ...(error !== undefined ? { error } : {}),
     };
     this.steps.push(record);
@@ -648,6 +905,7 @@ class Lab {
       ended,
       this.looked,
     );
+    if (this.offline) await within(5_000, 'The network', this.setOffline(false)).catch(() => {});
     await within(10_000, 'Closing', this.browser.close()).catch(() => {});
     const file = join(dir, 'summary.json');
     writeJson(file, summary);
@@ -693,6 +951,7 @@ class Lab {
     this.fence.taken();
     this.fence.framesRefused();
     this.startedAt = Date.now();
+    this.loaded = false;
     return this.step('start', [], '/', 15_000);
   }
 
@@ -734,13 +993,14 @@ async function main() {
     run: order.run,
     account: order.account,
     viewport: order.viewport,
+    ...(order.port === undefined ? {} : { port: order.port }),
     pid: process.pid,
     startedAt: new Date().toISOString(),
   };
   writeJson(join(order.dir, 'run.json'), info);
   const { browser, context } = await open(order);
   try {
-    const home = order.clerkUserId === undefined ? await serveControl() : BASE_URL;
+    const home = order.clerkUserId === undefined ? await serveControl() : baseUrl(order.port);
     const lab = new Lab(order, browser, context, home);
     const first = await lab.signIn();
     writeJson(join(order.dir, 'ready.json'), first);

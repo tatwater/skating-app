@@ -53,6 +53,7 @@ Options of `start`:
 | `--geo 44.53,-73.21` | Where the device says it is, with the permission already given. Without `--geo`, the permission is denied. |
 | `--geo prompt` | A device nobody has asked yet. The first step in which the app asks says so (`askedForLocation`), and the app is told no: there is nobody here to press Allow. |
 | `--scheme light` or `dark` | The device's own setting. Light if you don't say. |
+| `--port 4320` | A branch's server instead of the usual one on 4310 (*A branch, before it merges*). The whole run belongs to it: signing in, `open`, and what counts as leaving the app. `UXLAB_PORT` serves too. The answer names the port. |
 
 If `start` says nothing answers, the server isn't up. Tell whoever runs it; don't start another.
 
@@ -69,18 +70,26 @@ could post, discard or leave.
 | `look` | A new picture, touching nothing. |
 | `tap X Y` | One tap, or one click. `click` is the same. |
 | `doubletap X Y [--gap 130]` | Two presses, `--gap` ms from one to the next (60 to 30000). `pressesApartMs` in the answer says what it came to, by the page's own clock. Chrome takes two taps as a double up to about 400 ms apart on the phone and 500 on the desktop. |
+| `taptwo X1 Y1 X2 Y2 MS` | Two presses in two places, `MS` from one to the next (60 to 30000), for a second press made before the first has been answered. `pressesApartMs` says what it came to. |
 | `longpress X Y [--ms 900]` | No `--ms` or `--hold` may be over 30000. |
 | `hover X Y`, `rightclick X Y` | Desktop only. |
 | `drag X1 Y1 X2 Y2 [--hold MS] [--ms 500]` | `--hold` presses and waits before it moves. |
 | `swipe X1 Y1 X2 Y2 [--ms 160]` | A flick, let go while moving. |
 | `scroll X Y DOWN [RIGHT]` | Pixels, from that point. Negative is up or left. On a phone one stroke goes only as far as a finger can; `fingerReached` in the answer says how far it got, so scroll again for more. Too near the edge to move at all, it is refused. |
 | `zoom X Y FACTOR` | A two-finger pinch around the point, or the mouse wheel with the pointer there. 2 is closer, 0.5 is farther; roughly. |
+| `resize W H` | Drags the window's corner to a new size, through the sizes between: 320 to 2560 wide, 480 to 1600 high. Every picture from then on is that size, and so are the points you aim at; `window` in the answer says it. Desktop only. |
+| `turn` | The phone turned on its side, and back the next time. The page stays, and so does the focus; `phone` and `window` in the answer say which way up it is now. Phone only. |
+| `offline on` or `off` | `on` loses the signal, sockets included, and `off` brings it back. Every answer says `"network":"off"` until then. `finish` brings it back too, but closes at once: say `offline off` first to see what goes through. |
+| `block signin on` or `off` | The sign-in service (Clerk) out of reach while everything else works and the device thinks it's online: for a sign-out or a sign-in that can't be answered. See *One service gone*. |
+| `block data on` or `off` | The same for the data server (Convex), its open sockets included: `socketsClosed` says how many. The app opens one again by itself after `off`, within a few seconds. |
+| `crash` | Makes the whole app crash while it's drawing, so that its crash screen comes up. `crashedByTheLab` is what the screen says, and `crashButtons` its buttons. See *A crash on purpose*. |
+| `crash page` | The same for only the page inside the app: its bars stay, and the page's own crash note comes up. |
 | `type TEXT` | Into whatever has the focus. Tap a field first. |
 | `key KEY` | `Enter`, `Escape`, `Tab`, `Backspace`, `ArrowDown`, `Meta+K` … |
 | `files PATH [PATH…]` | Answers the open file picker, or the next one to open. |
 | `drop X Y PATH [PATH…]` | Drags files in from the computer and lets go at the point. Desktop only. |
 | `dialogs accept` or `dismiss` | How the browser's own yes-or-no boxes are answered from now on. |
-| `back`, `reload` | |
+| `back`, `forward`, `reload` | The browser's own. `forward` is refused when there is nothing to go forward to. |
 | `open '/PATH'` | Goes straight to an address. A person rarely does. Keep the quotes: without them the shell takes the `?` and `&` of an address for itself. |
 | `close-tab` | Closes every tab but the app's own page. |
 | `wait MS` | |
@@ -113,6 +122,10 @@ could post, discard or leave.
 | `fingers` | A pinch had no room: one finger was off the thing at that point. Pinch nearer its middle. |
 | `dialog` | The browser's own box appeared: its words, and how it was answered. |
 | `leftApp` | Where the app tried to go outside itself. See below. |
+| `pageLoadedAgain` | The page was loaded in this step. After `open` or `reload` that's you; after anything else the app did it, and whatever its page was holding is gone. |
+| `pageLoadedFor` | With `start` and each load: who the server drew the page for. See *Signed in on the page*. |
+| `network`, `blocked` | What the lab has cut off at the moment, on every step until it's back. |
+| `crashedByTheLab` | The crash is the lab's (`crash`), never a fault of the app's. `no crash screen` means none came up. |
 | `askedForLocation` | With `--geo prompt`: the app asked where the device is, in this step. |
 | `tabsOpen` | More than one tab is open, and the newest is in front. |
 | `error` | The command didn't run, or ran out of time. The reason follows, and the exit code is 1. After one that ran out of time, nothing else touches the page until its input has ended. |
@@ -133,7 +146,7 @@ so and exits with 1:
 - If it happened after a step had answered, the next one says it in `leftApp`, and isn't done if it would
   have touched the page (*Since the last step the app tried to leave…*).
 - While the page in front isn't the app's, every step that touches a page is refused (*The page in front
-  isn't the app's…*). `look`, `wait`, `back`, `open` and `close-tab` still work.
+  isn't the app's…*). `look`, `wait`, `back`, `forward`, `open` and `close-tab` still work.
 - A link to another program, an email say, opens nothing.
 - None of these count as the person's doing in the summary. A link that leads outside is still worth a
   finding if the person would have wanted it.
@@ -142,6 +155,49 @@ What may still be reached: the app's own pages in any tab; what those pages fetc
 backend, map files, Clerk); in a frame, only the sign-in form's bot check; and Clerk's two redirects that
 sign a test account in. `src/outside.ts` is the list. The outside sign-ins the app knows (`src/hosts.ts`)
 don't resolve at all.
+
+## Breaking it on purpose
+
+Each of these is the lab's doing, so none of them counts as the person's in the summary.
+
+### A crash on purpose
+
+`crash` makes one of the app's own components throw as it draws, and leaves the rest to the app. The page
+isn't loaded again, and the address, the connections and anything waiting to be sent are left alone. Only
+what the crash screen takes down is lost, as in any crash. It works with the signal off too. Nothing has to
+be put back: *Try again* draws the app as it is.
+
+- **The crash isn't a finding.** What the app does about it may be: the screen's words, what *Try again*
+  brings back, what was lost. The summary lists the lab's crashes under `crashesByTheLab`, and leaves its
+  error out of `consoleErrors`. Any other error there is the app's own.
+- If no crash screen comes up the step says so and exits with 1.
+- `crash` is caught at the top, and every provider goes with it. `crash page` is caught by the page's own
+  note where it has one (Latest, and a report, a hazard or a bounty opened on its own), and by the big
+  crash screen where not.
+
+### No signal
+
+What fails while `offline` is on is in `failedRequests` as `signal cut by the lab, …`, and the browser's own
+error about it is left out of `consoleErrors`. The summary's `signalOffByTheLab` gives the first and last step
+of each time.
+
+### One service gone
+
+- What was already on its way when you blocked it still arrives. What fails afterwards is in
+  `failedRequests` as `blocked by the lab, …`.
+- Only the browser is kept from it: the web server still reaches both, so a page that's loaded
+  meanwhile can come up drawn for the person signed in.
+- With `signin` blocked, a reload may not load at all. Dev's sign-in service wants to see the page itself
+  from time to time. `block signin off`, then `open /`.
+- It is refused until the app has asked that service for something in this run.
+- A tab the app opens while something is blocked may get its first requests through.
+
+### Signed in on the page
+
+`start` hands the app's own sign-in page a ticket where a person would type a code. From there on the two
+are the same: the page the server drew for nobody stays, with somebody signed in on it. `start` says so
+with `"pageLoadedFor":"nobody"`. It lasts until the page is loaded again, so get around by pressing links:
+`open` and `reload` load a page drawn for the person signed in, and say so.
 
 ## Files a tester may need
 
@@ -179,8 +235,12 @@ percentile and worst, and these counts:
 `lab start --run ID --control --viewport phone` (or `desktop`) opens a page of the lab's own, with nobody
 signed in and no server needed: a plain map, one pin inside it and one laid over it, a place to drop files,
 a button that times taps, and every way out of the app there is. It writes out the map's zoom, the page's
-magnification and what was dropped. When a gesture does something odd, try it there. `open /still` there is
-a page that can't scroll and is slow to answer the wheel.
+magnification and what was dropped. When a gesture does something odd, try it there. It has more pages:
+
+- `open /still` can't scroll, and is slow to answer the wheel.
+- `open /device` says what it knows of its signal, its socket, which way up it is and when it was pressed.
+- `open /services` shows what it gets from two stand-ins for the app's services.
+- `open /crash` has both kinds of crash screen.
 
 After changing the lab itself, run `pnpm --filter @skating/ux-lab test:browser`: it drives that page with the
 lab's own commands, on both viewports, in a few minutes. CI doesn't run it, since it has only the
@@ -232,6 +292,25 @@ UXLAB_WEB_ENV=/path/to/apps/web/.env.local scripts/ux-lab/serve.sh
 It remembers that path (in `.runs/serve/web-env`, the path alone) for itself and for `lab`, so nobody has
 to say it again. With no path given or remembered, it uses this checkout's own `apps/web/.env.local`. It
 refuses anything but dev's keys.
+
+### A branch, before it merges
+
+A second server, on a port of its own, serves another checkout beside the first:
+
+```sh
+UXLAB_PORT=4320 UXLAB_APP=/path/to/the/branch/checkout scripts/ux-lab/serve.sh
+scripts/ux-lab/lab start --run v01-desk --account 5 --viewport desktop --port 4320
+```
+
+- **Only for a fix in the web app.** The branch's pages talk to dev's backend as it is, so a change to
+  `packages/convex` isn't there.
+- `UXLAB_PORT` is 1024 to 9998, and the map's files take the next port up. `UXLAB_APP` is the checkout's
+  root, with `pnpm install` done; unsaid, it is the one this lab is in.
+- A rebuild needs `lsof` and `ps`, to see that no server is running on the last build. A sandboxed shell may
+  not have them, and it is refused there.
+- The build goes to that checkout's own `apps/web/.output`, so one checkout serves one port at a time. A
+  build is refused while a server is running on the last one. Its log is `.runs/serve/build-PORT.log`.
+- The accounts are the same eight: one run each, whichever server it is on.
 
 `lab accounts` makes any of the eight accounts that is missing, and `lab check-accounts` signs in to each
 and says whether it worked. Both need `UXLAB_ACCOUNT_EMAIL`, the accounts' address with `{n}` where the

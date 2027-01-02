@@ -77,6 +77,26 @@ describe('summarize', () => {
     expect(s.timing.slowestToPaint[0]).toEqual({ step: 2, kind: 'tap', ms: 200 });
   });
 
+  it('lists a crash the lab made as the lab’s, and one it didn’t as nobody’s', () => {
+    const s = summarize(
+      [step(0, {}), step(1, { kind: 'crash', crashedByTheLab: 'Something broke' })],
+      run,
+      'finished',
+    );
+    expect(s.crashesByTheLab).toEqual([{ step: 1, screen: 'Something broke' }]);
+    expect(summarize([step(0, {})], run, 'finished').crashesByTheLab).toEqual([]);
+  });
+
+  it('says from which step to which the lab had the signal off', () => {
+    const off = { network: 'off' } as const;
+    const steps = [step(0, {}), step(1, off), step(2, off), step(3, {}), step(4, off)];
+    expect(summarize(steps, run, 'finished').signalOffByTheLab).toEqual([
+      { from: 1, to: 2 },
+      { from: 4, to: 4 },
+    ]);
+    expect(summarize([step(0, {})], run, 'finished').signalOffByTheLab).toEqual([]);
+  });
+
   it('has nothing to say of a run that did nothing', () => {
     expect(spread([])).toBeNull();
     expect(summarize([], run, 'finished').timing.gestures.framesPerSecond).toBeNull();
@@ -93,6 +113,10 @@ describe('what counts as the person’s doing', () => {
       { kind: 'tap' },
       { kind: 'tap', error: 'tap needs a point: x y.' },
       { kind: 'dialogs' },
+      // The lab's doing, not theirs.
+      { kind: 'offline' },
+      { kind: 'block' },
+      { kind: 'crash' },
       { kind: 'drop' },
     ];
     expect(userInputsOf(steps)).toEqual({ total: 3, byKind: { tap: 2, drop: 1 } });
@@ -160,8 +184,37 @@ describe('whose browser a command is for', () => {
   });
 
   it('can’t be confused by a run named for a command', () => {
-    for (const word of ['tap', 'finish', 'start', 'summary', 'close-tab']) {
+    for (const word of [
+      'tap',
+      'resize',
+      'taptwo',
+      'turn',
+      'offline',
+      'block',
+      'crash',
+      'forward',
+      'finish',
+      'start',
+      'summary',
+      'close-tab',
+    ]) {
       expect(() => runs.runDir(word)).toThrow(/A run id/);
+    }
+  });
+});
+
+describe('which server a run is on', () => {
+  it('is the founder’s, unless the command or the shell says another', () => {
+    expect(runs.portOf(undefined)).toBe(4310);
+    expect(runs.portOf('')).toBe(4310);
+    expect(runs.portOf('4320')).toBe(4320);
+    expect(runs.baseUrl()).toBe('http://localhost:4310');
+    expect(runs.baseUrl(4320)).toBe('http://localhost:4320');
+  });
+
+  it('is never a port serve.sh can’t serve on', () => {
+    for (const said of ['yes', '80', '0800', '9999', '43200', '4320/x', '-4320', '43.2']) {
+      expect(() => runs.portOf(said)).toThrow(/--port/);
     }
   });
 });
