@@ -18,7 +18,12 @@
  * Nothing on this map is a hex of its own any more, and `mapPalette.test.ts` holds that.
  */
 
-import { DEPTH_BAND_EDGES_FT, type HazardPalette } from '@skating/core';
+import {
+  CONTOUR_FULL_ZOOM,
+  CONTOUR_MIN_ZOOM,
+  DEPTH_BAND_EDGES_FT,
+  type HazardPalette,
+} from '@skating/core';
 import { nativeThemes } from '@skating/design/native';
 import type { CSSProperties } from 'react';
 import { type MapFlavor, mapEarth } from '@/lib/waterMap';
@@ -142,9 +147,26 @@ export function bandFillColor(ramp: DepthRamp): unknown[] {
   ];
 }
 
-/** Index lines are 1.2 px, the rest 0.8 (mock `bathy`). */
+/**
+ * Index lines are 1.2 px, the rest 0.8 (mock `bathy`), from `CONTOUR_FULL_ZOOM` in. Farther out they close
+ * up on each other, so they thin, the plain ones more: the 25 ft lines are still there to count.
+ */
 export function contourWidthByBand(): unknown[] {
-  return ['case', isIndexLine(['to-number', ['get', 'depthFt'], 0]), 1.2, 0.8];
+  const width = (index: number, plain: number) => [
+    'case',
+    isIndexLine(['to-number', ['get', 'depthFt'], 0]),
+    index,
+    plain,
+  ];
+  return [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    CONTOUR_MIN_ZOOM,
+    width(0.7, 0.3),
+    CONTOUR_FULL_ZOOM,
+    width(1.2, 0.8),
+  ];
 }
 
 function isIndexLine(depth: unknown[]): unknown[] {

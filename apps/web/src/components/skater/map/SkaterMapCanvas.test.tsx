@@ -72,6 +72,7 @@ class FakeMap {
   jumpTo = vi.fn();
   zoomTo = vi.fn();
   panBy = vi.fn();
+  stop = vi.fn();
   isMoving = () => false;
   resize = vi.fn();
   removed = false;
@@ -609,6 +610,151 @@ describe('the spec, applied', () => {
     expect(map().fitBounds.mock.calls[0]?.[1]).toMatchObject({ animate: false });
     view.rerender(<Harness spec={panelMapSpec('mascoma', { hazardId: 'h1' })} />);
     expect(map().fitBounds).toHaveBeenCalledOnce();
+  });
+
+  describe('a lake chosen by name (D780)', () => {
+    const chosen = (id: string, at: number) => lakeMapSpec(id, undefined, null, undefined, at);
+
+    it('is framed again where it’s already open, once for each choice', async () => {
+      const view = await mount(chosen('mascoma', 1));
+      expect(map().fitBounds).toHaveBeenCalledOnce();
+      view.rerender(<Harness spec={chosen('mascoma', 2)} />);
+      expect(map().fitBounds).toHaveBeenCalledTimes(2);
+      // Away to something on it, and Back: the map is as it was left.
+      view.rerender(<Harness spec={panelMapSpec('mascoma', { hazardId: 'h1' })} />);
+      view.rerender(<Harness spec={chosen('mascoma', 2)} />);
+      view.rerender(<Harness spec={chosen('mascoma', 1)} />);
+      expect(map().fitBounds).toHaveBeenCalledTimes(2);
+    });
+
+    it('is framed, not gone back to where they’d wandered, from a card that had the map', async () => {
+      const card = panelMapSpec('mascoma', {
+        fit: {
+          kind: 'bounds',
+          key: 'card',
+          bounds: [
+            [-73, 43],
+            [-72, 44],
+          ],
+        },
+      });
+      const view = await mount();
+      const wander = () =>
+        act(() => map().fire('movestart', { originalEvent: new Event('touchstart') }));
+      wander();
+      view.rerender(<Harness spec={card} />);
+      view.rerender(<Harness spec={lakeMapSpec('mascoma')} />);
+      // By Back, it's where it was left.
+      expect(map().flyTo).toHaveBeenCalledOnce();
+      wander();
+      view.rerender(<Harness spec={card} />);
+      map().fitBounds.mockClear();
+      view.rerender(<Harness spec={chosen('mascoma', 5)} />);
+      expect(map().flyTo).toHaveBeenCalledOnce();
+      expect(map().fitBounds).toHaveBeenCalledOnce();
+      expect(map().fitBounds.mock.calls[0]?.[0]).toEqual(boundsForBody(MASCOMA.bbox));
+    });
+
+    it('isn’t kept waiting for by a map that’s gone back to the lake before', async () => {
+      const view = await mount();
+      results.delete('waterBodies:get');
+      view.rerender(<Harness spec={lakeMapSpec('slow')} />);
+      results.set('waterBodies:get', { available: true, body: MASCOMA });
+      view.rerender(<Harness spec={lakeMapSpec('mascoma')} />);
+      // Nothing's on its way, so a quick two on the map are theirs.
+      map().rendered = [{ layer: { id: 'water-fill' }, properties: { _id: 'crystal' } }];
+      act(() =>
+        map().fire('click', {
+          point: { x: 1, y: 1 },
+          lngLat: { lng: -72.2, lat: 43.7 },
+          originalEvent: { target: map().canvas, detail: 2 },
+        }),
+      );
+      expect(navigate).toHaveBeenCalledOnce();
+    });
+
+    describe('with the map on its way', () => {
+      const press = (type: string, x = 0) =>
+        act(() => {
+          map().canvas.dispatchEvent(
+            new MouseEvent(type, { bubbles: true, buttons: 1, clientX: x }),
+          );
+        });
+      const tick = () => act(() => vi.advanceTimersByTimeAsync(1));
+      /** MapLibre's: a press stops it, and a stop is a `moveend`. */
+      const flying = async () => {
+        const view = await mount();
+        let moving = false;
+        map().isMoving = () => moving;
+        map().fitBounds.mockImplementation(() => {
+          moving = true;
+        });
+        map().canvasContainer.addEventListener('mousedown', () => {
+          moving = false;
+          map().fire('moveend', {});
+        });
+        view.rerender(<Harness spec={chosen('mascoma', 9)} />);
+        expect(map().fitBounds).toHaveBeenCalledTimes(2);
+        return view;
+      };
+      const clickLake = (detail = 1) => {
+        map().rendered = [{ layer: { id: 'water-fill' }, properties: { _id: 'crystal' } }];
+        act(() =>
+          map().fire('click', {
+            point: { x: 1, y: 1 },
+            lngLat: { lng: -72.2, lat: 43.7 },
+            originalEvent: { target: map().canvas, detail },
+          }),
+        );
+      };
+
+      it('goes on after a click, which opens nothing it lands on', async () => {
+        await flying();
+        press('mousedown');
+        press('mouseup');
+        clickLake();
+        await tick();
+        expect(map().fitBounds).toHaveBeenCalledTimes(3);
+        expect(navigate).not.toHaveBeenCalled();
+        // It's still the lake's own frame, so a phone's sheet that grows has it again.
+        const sheet = {};
+        onTestFinished(() => useMapCover.getState().set(sheet, null));
+        act(() => useMapCover.getState().set(sheet, 300));
+        expect(map().fitBounds).toHaveBeenCalledTimes(4);
+      });
+
+      it('is theirs from a drag', async () => {
+        await flying();
+        press('mousedown');
+        press('mousemove', 60);
+        press('mouseup');
+        await tick();
+        expect(map().fitBounds).toHaveBeenCalledTimes(2);
+        const sheet = {};
+        onTestFinished(() => useMapCover.getState().set(sheet, null));
+        act(() => useMapCover.getState().set(sheet, 300));
+        expect(map().fitBounds).toHaveBeenCalledTimes(2);
+      });
+
+      it('doesn’t ask about a lake under a right click', async () => {
+        await flying();
+        const preventDefault = vi.fn();
+        const over = { lngLat: { lng: -72, lat: 43 }, point: { x: 1, y: 1 }, preventDefault };
+        act(() => map().fire('contextmenu', over));
+        expect(preventDefault).not.toHaveBeenCalled();
+        expect(useSkaterMapStore.getState().pendingMapClick).toBeNull();
+      });
+
+      it('takes the second of a quick two on a result for no choice of its own', async () => {
+        const view = await mount();
+        results.delete('waterBodies:get');
+        view.rerender(<Harness spec={chosen('crystal', 9)} />);
+        clickLake(2);
+        expect(navigate).not.toHaveBeenCalled();
+        clickLake(1);
+        expect(navigate).toHaveBeenCalledOnce();
+      });
+    });
   });
 
   it('frames bounds, a point and the region', async () => {
@@ -2880,7 +3026,7 @@ describe('location', () => {
     answer(at(43.6, -72.1));
     expect(map().jumpTo).not.toHaveBeenCalled();
     // And it stops listening: the listener goes with the answer, and only the canvas's own stays.
-    expect(map().handlers.get('movestart') ?? []).toHaveLength(1);
+    expect(map().handlers.get('movestart') ?? []).toHaveLength(2);
   });
 
   it('drops a late answer once a view that frames itself has opened', async () => {
@@ -2902,8 +3048,8 @@ describe('location', () => {
   it('stops listening when the device can’t say', async () => {
     geo((_ok, err) => err({} as GeolocationPositionError));
     await mount(exploreMapSpec());
-    // The canvas's own.
-    expect(map().handlers.get('movestart') ?? []).toHaveLength(1);
+    // The canvas's own, and its flights'.
+    expect(map().handlers.get('movestart') ?? []).toHaveLength(2);
     expect(map().jumpTo).not.toHaveBeenCalled();
   });
 

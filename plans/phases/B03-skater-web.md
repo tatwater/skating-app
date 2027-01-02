@@ -783,7 +783,7 @@ Recorded at close-out (2026-11-07). Telegraphic; the commits carry the detail.
   band 1, so color comes from `bandIndex` and the legend over an open lake prints each band's real
   `minDepthFt`–`maxDepthFt` ("0–10 ft", "70+ ft"), never the ramp's edges. Unmeasured coves on fitted lakes
   ship unclipped (founder); every band carries `lane` for a provenance treatment nothing draws yet. Bands
-  exist z9–14; the layer keeps the contours' z11 floor. The ramp's edges and band math have one home,
+  exist z9–14; the layer keeps the contours' z11 floor (z9 since §8.74). The ramp's edges and band math have one home,
   `@skating/core`'s `contourLayer.ts`. A local archive can't be tried through the web dev server — its
   Nitro static handler answers a Range request with the whole file, which pmtiles rejects — so BANDS.md
   now says to serve it with `serve --cors`. The upload followed on 2026-11-09:
@@ -4170,6 +4170,53 @@ changes, and there's nothing to run. Decision: D770.
 
 **Not built:** on the web, the lake's page has no place for a finding whose launch isn't on it, so its author reads it on their report and
 staff in the console; the phone lists it on the lake's page, and not on a bay's. **Not tried:** a real phone, or a signed-in app.
+
+### 8.74 The map gets to the lake, and its depths are there (2027-01-02)
+
+From two faults outside testers met at the demo on 2027-01-01. Web; the phone app takes the contours' new floor. Nothing stored changes,
+no tiles were built, and there's nothing to run. Decisions: D780, D781, D782.
+
+**Why a chosen lake wasn't reached.** MapLibre ends a flight at any press, finger or scroll, however small, and the lake was already marked
+as framed, so nothing sent the map again. Each was tried in a real browser, with the real map and made-up data, before and after:
+
+| | Before | Now |
+| --- | --- | --- |
+| **A click, a tap, or a 5 px wobble on the way** | stopped there | goes on |
+| **A trackpad still running on, or brushed** | stopped there | goes on |
+| **A small scroll, then the mouse moved** | stopped there | goes on |
+| **A double click on a result** | the second landed on the map, and stopped it | goes on |
+| **A press of *Layers* on the way** | stopped there | goes on |
+| **The window resized on the way** | 188 px off, framed for the old size | framed for the new one |
+| **The map being dragged as the lake is found** | never sent | goes when it's let go |
+| **The lake already open, and panned away from** | nothing | framed |
+| **Lake A, then B while it's slow, then A again, after panning** | nothing | framed |
+| **From a report's card that had the map, after panning** | back to where they'd panned to | framed |
+| **A real drag, a real scroll, a zoom button** | theirs | theirs |
+
+Two more were only read in the code: a click on the way opened whatever lake slid under it, and a right click asked about it. Neither does
+now. Less motion, a second lake chosen on the way, and the map hidden behind Settings were tried and were never at fault.
+
+**What it costs.** A quick click meant for the lake next door, on the way, is ignored. So is a real scroll that began before the map set
+off, until it pauses. A lake that's been taken down still frames nothing.
+
+**Contours.** `CONTOUR_MIN_ZOOM` was 11 and the archive starts at 9. At full weight the lines closed up along Moosehead's steep west side,
+so they thin toward 9. The console's own floor was already 9, and is now the same constant.
+
+**Lakes that still open without them.** Worked out from the corpus's outlines for all 2,287 lakes with contours, with the sidebar open and
+120 px of browser around the page:
+
+| | 1280×720 | 1440×900 | 1920×1080 | 2560×1440 | A phone |
+| --- | --- | --- | --- | --- | --- |
+| **Lake Champlain** | 6.7 | 7.2 | 7.6 | 8.2 | 6.2 |
+| **Moosehead Lake** | 8.5 | 9.0 | over 9 | over 9 | 8.0 |
+| **Lake Winnipesaukee** | over 9 | over 9 | over 9 | over 9 | 8.7 |
+| **Lakes opening below 11** | 30 | 11 | 7 | 3 | 72 |
+
+**What fixing them would take.** Tile the lines and bands that exist again from zoom 6 (`tile.sh --minimum-zoom`), upload under a new key,
+point both apps at it, and lower the constant with lines thinned further. No contour is computed again, but the bands' intermediate file
+has to be found or remade. Every lake would be in the wide tiles unless they're kept to these three.
+
+**Not tried:** a real phone, a real trackpad, or a signed-in app. The old shell's own search is as it was.
 
 ### 8.75 The report sheet after the demo (2027-01-02)
 

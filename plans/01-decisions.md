@@ -19023,6 +19023,46 @@ still has it." With nothing written, it says nothing of it.
 
 ---
 
+## D780 — A map on its way to a lake gets there, unless somebody takes it (B03; extends D242)
+
+**Decided (2027-01-02, from the demo on 2027-01-01; the line between an accident and a hand on the map is the builder's pick, for the
+founder to change).** A click, a tap, a wobble or what's left of a scroll doesn't leave the map halfway to a lake whose page is open.
+
+- **A press stops the map, and letting go sends it on.** It opens nothing it lands on: it was aimed at a map that was moving.
+- **It's theirs from a drag of 20 px, or 80 px of scrolling** (one notch of a mouse's wheel is 100 or more), or 10 of a trackpad's pinch,
+  and then nothing takes it back. One setting holds all of it: `TAKES_OVER`, in `map/flight.ts`.
+- **A scroll already running when the map sets off is what's left of one**, until it pauses for a fifth of a second.
+- **A hand on the map as the lake is found holds it up**, and it goes when that lets go: they asked for the lake.
+- **A move of the app's own replaces it**: a zoom button, a card's frame.
+
+**Not chosen:** locking the map until it lands, which would fight somebody who means to move it.
+
+**Related:** D242, D782, [`phase-B03`](./phases/B03-skater-web.md) §8.74.
+
+---
+
+## D781 — Contours and depth bands draw from zoom 9, thinner on the way out (B03; amends D81)
+
+**Decided (founder, 2027-01-02).** They began at zoom 11, and a big lake opens wider than that, so it looked as if it had no depths at all.
+They begin where the archive does. Between 11 and 9 the lines thin, the plain ones more than the 25 ft ones, and the bands stay as they
+are. It's one number for the web, the phone and the console (`CONTOUR_MIN_ZOOM`). D81 stands: nothing is drawn until a lake is open.
+
+**Not done:** Lake Champlain opens below 9 in every window, and the archive has nothing there. §8.74 has the lakes and the cost.
+
+**Related:** D81, D82, [`phase-B03`](./phases/B03-skater-web.md) §8.74.
+
+---
+
+## D782 — A lake chosen in search is framed again, even where it's already open (B03; extends D242)
+
+**Decided (2027-01-02, from the same demo).** The map framed a lake once, so choosing the open one again after panning away did nothing.
+Each choice in search frames it once. It's said in the history entry and never in the address (D242), so a shared link is the same link,
+and Back leaves the map as it was left.
+
+**Related:** D242, D780, [`phase-B03`](./phases/B03-skater-web.md) §8.74.
+
+---
+
 ## D783 — A report from the ice says how it was seen, how it was and who it's for before it posts from the website (B03; extends D189, D190)
 
 **Decided (founder, 2027-01-01, after the demo; where it's enforced is the builder's call).** Somebody who was on the ice answers all three questions at the top
