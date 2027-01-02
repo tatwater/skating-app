@@ -264,6 +264,7 @@ describe('the words', () => {
     // A hazard that couldn't be moved is still on the map, where it was.
     expect(limitRefusal('hazardReshape', 2 * HOUR, 0).message).toMatch(/on the map as they were/);
     expect(limitRefusal('cameraOpen', HOUR, 0).message).toMatch(/opened a lot of cameras/);
+    expect(limitRefusal('cameraEarlier', HOUR, 0).message).toMatch(/looked back through a lot/);
     expect(limitRefusal('flag', null, 0).message).toMatch(/more than a day allows/);
     expect(isLimitRefusal('rate_limited')).toBe(false);
     expect(isLimitRefusal({ code: 'rate_limited' })).toBe(false);

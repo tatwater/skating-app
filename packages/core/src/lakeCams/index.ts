@@ -1,5 +1,6 @@
 export * from './address';
 export * from './age';
+export * from './day';
 export * from './holds';
 export * from './look';
 export * from './pace';

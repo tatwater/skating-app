@@ -27,6 +27,17 @@ export const VIDEO_TRUST_MS = 3 * HOUR;
  */
 export const NEW_CAMERA_MS = DAY;
 
+// --- A day back (day.ts)
+/** How long an earlier picture is kept, and served. The founder's: it always holds the last afternoon. */
+export const DAY_KEEP_MS = DAY;
+/** One picture is kept from each half hour, and from each hour where it's a heavy one. */
+export const DAY_EVERY_MS = 30 * MINUTE;
+export const DAY_EVERY_HEAVY_MS = HOUR;
+/** A picture file over this is heavy: somebody going back through a day of them is on a phone. */
+export const DAY_HEAVY_BYTES = 400_000;
+/** The most earlier pictures one camera has: any 24 hours touch this many half hours of the clock. */
+export const MAX_DAY_PICTURES = DAY_KEEP_MS / DAY_EVERY_MS + 1;
+
 // --- How the checker behaves (visits.ts, pace.ts, trouble.ts)
 /** How often we visit an owner's server, unless the camera's row says otherwise, and its bounds. */
 export const DEFAULT_CHECK_EVERY_MS = 10 * MINUTE;

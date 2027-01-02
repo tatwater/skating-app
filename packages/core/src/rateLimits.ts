@@ -92,6 +92,11 @@ export const LIMITS = {
   cameraOpen: { max: 60, windowMs: 10 * MINUTE_MS },
   /** Asking YouTube about a link somebody is sending in: one unit of our daily 10,000 each. */
   cameraLinkCheck: { max: 40, windowMs: DAY_MS },
+  /**
+   * Earlier pictures of lake cams looked at, all cameras together and counted by the clock as `cameraOpen`
+   * is: five cameras' whole days in ten minutes, far past anyone planning a skate.
+   */
+  cameraEarlier: { max: 240, windowMs: 10 * MINUTE_MS },
 } as const satisfies Record<string, LimitRule>;
 
 export type LimitAction = keyof typeof LIMITS;
@@ -116,6 +121,7 @@ export const LIMIT_ACTIONS = [
   'hazardReshape',
   'cameraOpen',
   'cameraLinkCheck',
+  'cameraEarlier',
 ] as const satisfies readonly LimitAction[];
 
 export function isLimitAction(value: string): value is LimitAction {
@@ -421,6 +427,7 @@ const PERSON_WORDS: Readonly<Record<LimitAction, (when: string) => string>> = {
   cameraOpen: (when) => `You've opened a lot of cameras. We'll count more ${when}.`,
   // Nobody is told: the link can be sent without the look.
   cameraLinkCheck: (when) => `You’ve checked a lot of links today. We can look again ${when}.`,
+  cameraEarlier: (when) => `You've looked back through a lot of pictures. You can go on ${when}.`,
 };
 
 /**
