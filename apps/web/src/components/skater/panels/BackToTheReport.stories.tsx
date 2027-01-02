@@ -4,6 +4,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Link,
   Outlet,
   RouterProvider,
   useNavigate,
@@ -15,10 +16,19 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { keepPagePlaces } from '@/lib/pageScroll';
 import { DOUBLE_PRESS_MS } from '../../kit/double-press';
 import { laptopScreen, must, phoneScreen, settled } from '../../kit/storyKit';
+import { LatestFrame } from '../latest/LatestFrame';
 import { HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelColumn, PanelLoading } from './InsetCard';
+import { PanelDrawer } from './PanelDrawer';
 import { HAZARD_LEAD, REPORT_PAT } from './panelFixtures';
-import { panelLinkState, pinLinkState, useClosePanel, useReportBehind } from './panelNavigation';
+import {
+  panelLinkState,
+  pictureLinkState,
+  pinLinkState,
+  useClosePanel,
+  usePanelOver,
+  useReportBehind,
+} from './panelNavigation';
 import { ReportPanelView } from './ReportPanelView';
 
 /**
@@ -49,13 +59,47 @@ function useRead<T>(data: T): T | null {
 
 function ReportPage() {
   const data = useRead(REPORT_PAT);
-  const close = useClosePanel(LAKE, LAKE);
+  const over = usePanelOver();
+  const close = useClosePanel(LAKE, LAKE, over);
   return (
     <PanelColumn>
-      <InsetCard backTo="Mascoma Lake" onClose={close} returnKey="report:r1" label="Report">
+      <InsetCard
+        backTo={over ?? 'Mascoma Lake'}
+        onClose={close}
+        returnKey="report:r1"
+        label="Report"
+      >
         {data === null ? <PanelLoading /> : <ReportPanelView data={data} />}
       </InsetCard>
     </PanelColumn>
+  );
+}
+
+/** The same report open over Latest, with the way to its full map at the top of it. */
+function LatestPage() {
+  return (
+    <LatestFrame
+      filters={<p>Filters</p>}
+      feed={<p>The feed</p>}
+      aside={<p>Wanted</p>}
+      report={
+        <PanelDrawer backTo="Latest" label="Report" returnKey="report:r1" onClose={() => {}}>
+          <ReportPanelView
+            data={REPORT_PAT}
+            picture={
+              <Link
+                to={'/report/$id' as never}
+                params={{ id: 'r1' } as never}
+                state={pictureLinkState('Latest')}
+                className="sticky top-0 z-(--z-raised) block min-h-11 bg-panel px-(--card-pad)"
+              >
+                Open the full map
+              </Link>
+            }
+          />
+        </PanelDrawer>
+      }
+    />
   );
 }
 
@@ -108,16 +152,18 @@ function Region() {
   );
 }
 
-function App() {
+/** `over`: the report is open over Latest first, and its map gone to from there. */
+function App({ over = false }: { over?: boolean }) {
   const [{ router, stop }] = useState(() => {
     const root = createRootRoute({ component: Region });
     const page = (path: string, component: () => React.ReactNode) =>
       createRoute({ getParentRoute: () => root, path, component });
-    const history = createMemoryHistory({ initialEntries: ['/water/w1'] });
-    history.push('/report/r1', panelLinkState('water_body', LAKE) as never);
+    const history = createMemoryHistory({ initialEntries: [over ? '/latest' : '/water/w1'] });
+    if (!over) history.push('/report/r1', panelLinkState('water_body', LAKE) as never);
     const made = createRouter({
       routeTree: root.addChildren([
         page('/water/$id', () => <p className="w-fit">The lake’s page</p>),
+        page('/latest', LatestPage),
         page('/report/$id', ReportPage),
         page('/hazard/$id', HazardPage),
       ]),
@@ -202,3 +248,56 @@ export const OverTheLakeOnAPhone: Story = {
     await expect(sheet().dataset.snap).toBe('full');
   },
 };
+
+/**
+ * Over Latest and over its lake are two places, each kept. However far down it was read over Latest, its full
+ * map is a map: the card at its top, and on a phone at half. The first hazard gone to from there comes back
+ * to the card, and the card to Latest, each as it was left.
+ */
+function fromLatest(phone: boolean): Story {
+  return {
+    tags: ['!dev'],
+    render: () => <App over />,
+    play: async () => {
+      await (phone ? phoneScreen(390, 700) : laptopScreen(1280, 640));
+      const sheet = () =>
+        must(document.querySelector<HTMLElement>('[data-slot="phone-lake-drawer"]'));
+      const drawer = () =>
+        must(document.querySelector<HTMLElement>('[data-slot="panel-drawer-body"]'));
+      await ridge();
+      await settled(must(drawer().closest<HTMLElement>('[data-slot="panel-drawer"]')));
+      drawer().scrollTop = 130;
+      await aBeat();
+      await expect(drawer().scrollTop).toBe(130);
+
+      await userEvent.click(page.getByRole('link', { name: 'Open the full map' }));
+      await waitFor(() => expect(card()).toBeVisible());
+      await ridge();
+      await aBeat();
+      await expect(card().scrollTop).toBe(0);
+      if (phone) {
+        await expect(sheet().dataset.snap).toBe('half');
+        await userEvent.click(page.getByRole('button', { name: 'Show more of Report' }));
+        await settled(sheet());
+      }
+
+      const readTo = await readDown();
+      await userEvent.click(await ridge());
+      await backToTheReport(readTo);
+      if (phone) await expect(sheet().dataset.snap).toBe('full');
+
+      await userEvent.click(
+        phone
+          ? page.getByRole('button', { name: /^Close/ })
+          : page.getByRole('button', { name: /^Back to Latest/ }),
+      );
+      await page.findByText('The feed');
+      await waitFor(() => expect(drawer().scrollTop).toBe(130));
+      await aBeat();
+      await expect(drawer().scrollTop).toBe(130);
+    },
+  };
+}
+
+export const FromLatestOnALaptop: Story = fromLatest(false);
+export const FromLatestOnAPhone: Story = fromLatest(true);
