@@ -67,7 +67,6 @@ import {
   canJudgeByTrack,
   heldOff,
   hiddenPutInPlacement,
-  offTheTrack,
   ownLocation,
   placementKnownFor,
   placementTrack,
@@ -1094,10 +1093,7 @@ export function sendPhotoToAccess(
   // coordinate stays on the record, so a change of mind back to a lake can still place it by it.
   return {
     ...stripped,
-    photos: [
-      ...(stripped.photos ?? []),
-      { ...offTheTrack({ ...found.photo, placeOnMap: false }), attachTo: target },
-    ],
+    photos: [...(stripped.photos ?? []), { ...found.photo, placeOnMap: false, attachTo: target }],
     dirty: true,
   };
 }

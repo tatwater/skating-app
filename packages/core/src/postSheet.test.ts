@@ -1030,6 +1030,58 @@ describe('photos placed along a track on a new Post (D478)', () => {
     expect(again).toBe(next);
   });
 
+  it('one that says where it was taken has the spot a track gives it from then on, on the map or off it (D746)', () => {
+    const post = sheet();
+    const shore = { lat: 43.6302, lng: -72.13 };
+    const timed = { takenAtMs: T + 30_000, takenAtExact: true, coord: shore };
+    let next = addPostPhotos(
+      post,
+      [photo('shown', timed), photo('kept off', timed), photo('later', { coord: shore })],
+      assignCandidates(post, { c: crystal }),
+    );
+    for (const id of ['shown', 'kept off', 'later']) next = placePhotoOnLake(next, id, crystal);
+    next = unplacePhotoByHand(next, 'kept off');
+    next = placeAlongTracks(next, assignCandidates(next, { c: crystal }, { act: track }));
+    const along = { lat: expect.closeTo(43.6452, 9), lng: -72.13 };
+    expect(onReport(next, 'shown')).toMatchObject({
+      coord: along,
+      fileCoord: shore,
+      placement: 'track',
+      placeOnMap: true,
+    });
+    // Off the map still, and that's where it goes back to.
+    expect(onReport(next, 'kept off')).toMatchObject({
+      coord: along,
+      placement: 'off',
+      placeOnMap: false,
+    });
+    next = placePhotoOnLake(next, 'kept off', crystal);
+    expect(onReport(next, 'kept off')).toMatchObject({ coord: along, placeOnMap: true });
+    // With no time the track has nothing to say of it.
+    expect(onReport(next, 'later')).toMatchObject({ coord: shore, placeOnMap: true });
+  });
+
+  it('one sent to a launch and back has the track’s spot again, or its own once the track is gone', () => {
+    const post = sheet();
+    const known = (p: PostSheet, tracks = {}) => assignCandidates(p, { c: crystal }, tracks);
+    const on = post.reports[0]?.id as string;
+    const sent = sendPhotoToAccess(
+      addPostPhotos(
+        post,
+        [photo('far', { takenAtMs: T + 30_000, takenAtExact: true, coord: home })],
+        known(post, { act: track }),
+      ),
+      'far',
+      { kind: 'put_in', id: 'l' },
+    );
+    expect(sent.photos).toMatchObject([{ id: 'far', placeOnMap: false }]);
+    const back = (tracks?: object) =>
+      onReport(movePhotoToReport(sent, 'far', on, known(sent, tracks)), 'far');
+    expect(back({ act: track })).toMatchObject({ placement: 'track', placeOnMap: true });
+    expect(back()).toMatchObject({ coord: home, placeOnMap: false });
+    expect(back()).not.toHaveProperty('placement');
+  });
+
   it('one with its own location is on the map at the one spot it has, or off it (D746)', () => {
     const post = sheet();
     const shore = { lat: 43.6302, lng: -72.13 }; // ~22 m out from the south shore: the author's press
