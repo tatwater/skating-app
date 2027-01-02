@@ -906,7 +906,8 @@ describe('isochrones.recomputeMissing', () => {
 
   /** Drive the by-hand run and the pages it schedules, past its pauses, short of any retry. */
   async function runAll(t: T, args: { pageSize?: number } = {}) {
-    vi.useFakeTimers();
+    // From the held clock on, not the real one: what the test seeded is dated by it.
+    vi.useFakeTimers({ now: Date.now() });
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     let first: unknown;
     const started = t.action(internal.isochrones.recomputeMissing, args).then((r) => {
@@ -952,7 +953,7 @@ describe('isochrones.recomputeMissing', () => {
     expect((await profileOf(t, away))?.cachedIsochronesOrigin).toEqual(AWAY);
     expect((await profileOf(t, ready))?.cachedIsochronesAt).toBeUndefined();
     expect((await profileOf(t, homeless))?.cachedIsochronesAt).toBeUndefined();
-    vi.useRealTimers();
+    inMidwinter();
     // Again, it has no one to ask for.
     expect(await t.action(internal.isochrones.countMissing, {})).toEqual({
       scanned: 5,
