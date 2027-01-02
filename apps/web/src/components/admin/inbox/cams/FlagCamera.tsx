@@ -4,7 +4,7 @@ import type { ReactElement, ReactNode } from 'react';
 
 import { Note } from '@/components/kit/note';
 import { cn } from '@/lib/utils';
-import { CamPicture } from '../../cams/CamPicture';
+import { CamPicture, PressToPlay } from '../../cams/CamPicture';
 import type { StaffCam } from '../../cams/camTypes';
 import { type CheckNow, useCheckNow } from '../../cams/checkNow';
 import { TakeDownCam } from '../../cams/TakeDownCam';
@@ -51,7 +51,7 @@ export function FlagCameraView({
   linkFor,
   takeDown,
   mayFix,
-  player,
+  player = (videoId) => <PressToPlay key={cam._id} videoId={videoId} name={cam.name} />,
 }: {
   cam: StaffCam;
   /** What its open flags say. */
@@ -96,13 +96,7 @@ export function FlagCameraView({
           {takeDown}
         </section>
       )}
-      <CamPicture
-        cam={cam}
-        now={now}
-        check={check}
-        className="max-w-[38rem]"
-        {...(player !== undefined && { player })}
-      />
+      <CamPicture cam={cam} now={now} check={check} className="max-w-[38rem]" player={player} />
       {fixes.length > 0 && (
         <ul className="m-0 flex max-w-[38rem] list-none flex-col p-0">
           {fixes.map((reason) => {

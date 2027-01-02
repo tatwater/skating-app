@@ -5,20 +5,25 @@ import {
   ACCIDENT_QUESTIONS,
   ACCIDENT_WAIT,
   type AccidentInput,
+  addSpotWords,
   CROSSING_PAST_MESSAGE,
   dayStartOf,
   FUTURE_REPORT_MESSAGE,
   limitRefusal,
   movePhotoToReport,
+  OBSERVED_FROM_LABELS,
   openPostSheet,
+  PLACED_UNSAID_POST,
   POST_MAX_REPORTS,
   type PostDraft,
   type PostSheet,
+  type ReportSheetState,
   reportEndMs,
   type SheetReport,
   SPOT_CLOSED_WORDS,
   STALE_HAZARD_MESSAGE,
   sheetReducer,
+  toReportInput,
   updateReport,
   WATCH_WORDS,
 } from '@skating/core';
@@ -164,15 +169,17 @@ vi.mock('convex/react', () => ({
   },
   // The lakes' own reads: every lake is one, unless a test says what the server answers.
   // And what they've answered before, which is nothing.
-  useQueries: (spec: Record<string, { query: unknown }>) =>
+  useQueries: (spec: Record<string, { query: unknown; args: unknown }>) =>
     Object.fromEntries(
-      Object.entries(spec).map(([id, { query }]) => [
+      Object.entries(spec).map(([id, { query, args }]) => [
         id,
         getFunctionName(query as never) === 'hazardAnswers:mine'
           ? []
-          : h.lakes.has(id)
-            ? h.lakes.get(id)
-            : { available: true, body: { _id: id } },
+          : getFunctionName(query as never) === 'hazards:listOwn'
+            ? (h.queries.get('hazards:listOwn') as (args: unknown) => unknown)(args)
+            : h.lakes.has(id)
+              ? h.lakes.get(id)
+              : { available: true, body: { _id: id } },
       ]),
     ),
 }));
@@ -944,6 +951,83 @@ describe('posting (5.23–5.27)', () => {
     ).toEqual([3.5 * 2.54]);
   });
 
+  /** A Post with everything but its thickness, a spot added there, and its place given and done with. */
+  const withASpotPlaced = (from: 'secondhand' | 'on_ice') => {
+    h.post.mockResolvedValue({ kind: 'posted', postId: 'p1', reportId: 'rep-1' });
+    setSheet(withEnd(withLake(openSheet())));
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: /^How did you see it/ }));
+    fireEvent.click(screen.getByRole('button', { name: OBSERVED_FROM_LABELS[from] }));
+    if (from === 'on_ice') {
+      fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+      fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    }
+    fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: /^Thickness/ }));
+    fireEvent.click(screen.getByRole('button', { name: addSpotWords(from) as string }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose on the lake' }));
+    fireEvent.click(screen.getByRole('button', { name: 'North end' }));
+    fireEvent.click(
+      document.querySelector('[data-attr="sheet-question-done"]') as HTMLButtonElement,
+    );
+  };
+  const thicknessSent = () => {
+    const sent = h.post.mock.calls[0]?.[1] as PostSheet;
+    return toReportInput((sent.reports[0] as SheetReport).sheet).iceThickness;
+  };
+
+  it('sends a spot somebody was told didn’t hold, by the button and its place alone', async () => {
+    withASpotPlaced('secondhand');
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
+    expect(thicknessSent()).toEqual({
+      readings: [{ method: 'told', supportable: false, where: { sector: 'N' } }],
+    });
+  });
+
+  it('holds a Post over a spot with its place and no answer, goes to it, and sends it answered', async () => {
+    withASpotPlaced('on_ice');
+    expect(getSheet()?.dirty).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /^Thickness/ }));
+    expect(screen.getByRole('button', { name: /^Thickness/ })).toHaveTextContent('One to fix');
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(PLACED_UNSAID_POST);
+    const held = screen.getByRole('button', { name: 'Held me' });
+    expect(held).toHaveFocus();
+    // Theirs to say which.
+    for (const answer of [held, screen.getByRole('button', { name: "Didn't hold me" })])
+      expect(answer).toHaveAttribute('aria-pressed', 'false');
+    expect(h.post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: "Didn't hold me" }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
+    expect(thicknessSent()).toEqual({
+      readings: [{ method: 'estimated', supportable: false, where: { sector: 'N' } }],
+    });
+  });
+
+  it('says what still holds the Post once the first of two things has been put right', async () => {
+    withASpotPlaced('on_ice');
+    const unread = { mode: 'single', method: 'measured', value: '3 or so' } as const;
+    act(() =>
+      updateSheet((p) => {
+        const [spot] = p.reports as [SheetReport];
+        const typedThickness = { 'reading:9': { ...unread, min: '', max: '', pokes: '' } };
+        const second = { ...spot, id: 'second', sheet: { ...spot.sheet, typedThickness } };
+        return { ...p, reports: [second, spot] };
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    act(() =>
+      updateSheet((p) =>
+        updateReport(p, 'second', (r) => ({ ...r, sheet: { ...r.sheet, typedThickness: {} } })),
+      ),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(PLACED_UNSAID_POST);
+  });
+
   it('holds a Post over a line that’s too long, opens Access on it, and sends it once it fits', async () => {
     h.post.mockResolvedValue({ kind: 'posted', postId: 'p1', reportId: 'rep-1' });
     const post = withEnd(withLake(openSheet()));
@@ -1369,6 +1453,78 @@ describe('sharing to a skating group (9.7, 9.8)', () => {
     expect(
       screen.getByText(new RegExp(`cancel it\\. ${THIN_ICE_EMAIL_NOTE}$`)),
     ).toBeInTheDocument();
+  });
+
+  it('says so for thin ice they drew on the map, and for an answer that will put it there', () => {
+    const note = () => screen.queryByText(new RegExp(THIN_ICE_EMAIL_NOTE));
+    const skim = (where?: unknown) =>
+      sheetWith((sheet) => {
+        const picked = sheetReducer(sheet, {
+          type: 'select',
+          field: 'sightings',
+          key: 'skim',
+          value: { type: 'skim' },
+        });
+        return where === undefined
+          ? picked
+          : sheetReducer(picked, {
+              type: 'setWhere',
+              field: 'sightings',
+              key: 'skim',
+              where: where as never,
+            });
+      });
+    const sheetWith = (edit: (sheet: ReportSheetState) => ReportSheetState) => {
+      const post = withEnd(withLake(openSheet()));
+      setSheet({ ...post, reports: post.reports.map((r) => ({ ...r, sheet: edit(r.sheet) })) });
+      return render(<Connected />);
+    };
+    h.queries.set('groupShares:sheetOffer', OFFER);
+
+    // Nothing on the map is asked about being the same one.
+    h.lakes.set('asked', []);
+
+    // Skim ice with no place goes nowhere on the map, and with one it does.
+    const plain = skim();
+    expect(note()).toBeNull();
+    plain.unmount();
+    const placed = skim({ sector: 'N' });
+    expect(note()).not.toBeNull();
+    placed.unmount();
+
+    const drawn = (type: string) => {
+      h.queries.set('hazards:listOwn', () => ({ hazards: [{ _id: 'h1', type }], takenBack: [] }));
+      return sheetWith((sheet) =>
+        sheetReducer(sheet, { type: 'setScalar', key: 'hazardIds', value: ['h1'] }),
+      );
+    };
+    const ridge = drawn('pressure_ridge');
+    expect(note()).toBeNull();
+    ridge.unmount();
+    const thin = drawn('thin_ice');
+    expect(note()).not.toBeNull();
+    thin.unmount();
+
+    // Each lake's are asked about by themselves: one request holds no more than a report does.
+    const asked: unknown[] = [];
+    h.queries.set('hazards:listOwn', (args: { hazardIds: string[] }) => {
+      asked.push(args.hazardIds);
+      const type = args.hazardIds.includes('h2') ? 'thin_ice' : 'pressure_ridge';
+      return { hazards: args.hazardIds.map((_id) => ({ _id, type })), takenBack: [] };
+    });
+    const post = withEnd(withLake(openSheet()));
+    const one = post.reports[0] as (typeof post.reports)[number];
+    const holding = (id: string, hazardId: string) => ({
+      ...one,
+      id,
+      sheet: sheetReducer(one.sheet, { type: 'setScalar', key: 'hazardIds', value: [hazardId] }),
+    });
+    setSheet({ ...post, reports: [holding(one.id, 'h1'), holding('second', 'h2')] });
+    render(<Connected />);
+    expect(note()).not.toBeNull();
+    expect(asked).toContainEqual(['h1']);
+    expect(asked).toContainEqual(['h2']);
+    expect(asked).not.toContainEqual(['h1', 'h2']);
   });
 
   it('one unticked box; ticked, Post reads Post and share and the post carries it', async () => {

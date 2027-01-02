@@ -98,7 +98,7 @@ describe('MapDockControls', () => {
   it('keeps the cameras’ button on a phone, where the imagery’s is the lake’s own', () => {
     phone.is = true;
     dock({ camCount: 1, onOpenCams: vi.fn() });
-    expect(screen.getByRole('button', { name: /^Lake cams.*1/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Lake cams.*1/ })).toHaveClass('ph-no-capture');
   });
 
   it('rests a zoom button at the end of its range', () => {

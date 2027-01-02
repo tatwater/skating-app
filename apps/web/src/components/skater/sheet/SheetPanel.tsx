@@ -1,5 +1,5 @@
 import { Collapsible as CollapsiblePrimitive } from '@base-ui/react/collapsible';
-import type { MouseEvent, ReactNode, Ref } from 'react';
+import { createContext, type MouseEvent, type ReactNode, type Ref, use } from 'react';
 import { Collapsible, CollapsibleChevron, CollapsibleContent } from '@/components/kit/collapsible';
 import { InfoTip } from '@/components/kit/info-tip';
 import { cn } from '@/lib/utils';
@@ -79,11 +79,17 @@ export function SheetPanel({
         candidates) are the sheet's, and must run whether or not the author has opened it. */}
       {/* Clipped and not hidden, which would make a scroller of it: an open question's head couldn't stay up. */}
       <CollapsibleContent keepMounted className="overflow-clip">
-        <div className="flex flex-col gap-(--space-2_5) pt-0.5 pb-(--space-4_5)">{children}</div>
+        <div className="flex flex-col gap-(--space-2_5) pt-0.5 pb-(--space-4_5)">
+          <Folded value={collapsed}>{children}</Folded>
+        </div>
       </CollapsibleContent>
     </Collapsible>
   );
 }
+
+const Folded = createContext(false);
+/** Is the section this is in folded? It stays mounted there, and nobody can see what it asks. */
+export const useFolded = (): boolean => use(Folded);
 
 /** A small caps label — a kicker over a value. */
 export function Eyebrow({ children, className }: { children: ReactNode; className?: string }) {

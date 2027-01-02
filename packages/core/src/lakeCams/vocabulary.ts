@@ -67,12 +67,16 @@ export const LOOK_FAILURES = [
   'timed_out',
   /** It answered with an error. */
   'refused',
+  /** It answered that we may not have it, or with a page that asks for proof of being a person. */
+  'turned_away',
   /** Its address, or where that sent us, is one we never ask: private, local, or not on the web. */
   'bad_address',
   'certificate',
   'too_big',
   /** It sent something that isn't a picture, or one the cleaner won't keep. */
   'not_a_picture',
+  /** It sent the start of a picture. */
+  'cut_off',
   'tiny_file',
   /** Its feed says it's off, or has nothing for it. */
   'feed_says_off',

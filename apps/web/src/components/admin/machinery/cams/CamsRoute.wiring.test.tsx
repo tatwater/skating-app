@@ -176,6 +176,19 @@ describe('what’s read', () => {
     expect(asked('lakeCamsStaff:get')).toEqual([]);
   });
 
+  it('plays a live camera somebody opened, and only offers the one it opened on by itself', () => {
+    const live = { ...SHOWING, shows: { as: 'video', videoId: 'aaaaaaaaaaa', confirmedAt: NOW } };
+    answerWith([live as StaffCam]);
+    const { rerender } = mount();
+    expect(pane().querySelector('iframe')).toBeNull();
+    fireEvent.click(within(pane()).getByRole('button', { name: 'Watch live' }));
+    expect(pane().querySelector('iframe')).not.toBeNull();
+    h.search = { cam: live._id };
+    rerender(ui());
+    expect(pane().querySelector('iframe')).not.toBeNull();
+    expect(within(pane()).queryByRole('button', { name: 'Watch live' })).toBeNull();
+  });
+
   it('opens the camera its address names, and puts a chosen one in the address', () => {
     h.search = { cam: OFF._id };
     mount();
@@ -220,6 +233,15 @@ describe('what’s read', () => {
     mount();
     expect(screen.getByText('No cameras yet')).toBeVisible();
     expect(asked('lakeCamsStaff:get')).toEqual([]);
+  });
+
+  it('shows staff the picture we hold of one just added, and what skaters are told meanwhile', () => {
+    const shows = { as: 'off', lastSeenAt: null, newUntil: Date.now() + 60_000 } as const;
+    const storedPicture = { url: 'https://files.example/first.jpg', ageKnown: false };
+    answerWith([{ ...SHOWING, shows, storedPicture, lastSeenAt: null }]);
+    mount();
+    expect(pane().querySelector('img')).toHaveAttribute('src', storedPicture.url);
+    expect(pane()).toHaveTextContent('Skaters see that it’s just been added');
   });
 
   it('rests the list once it has moved, and asks again at once after a takedown here', async () => {

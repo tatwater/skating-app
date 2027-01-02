@@ -4,6 +4,7 @@ import { groupShareFacts } from './groupShare';
 import { validateReportInput } from './report';
 import {
   emptySheet,
+  placedUnsaid,
   type ReportSheetState,
   type SheetAction,
   sectionFilled,
@@ -13,9 +14,19 @@ import {
   sheetTakenOffByVantage,
   toReportInput,
 } from './reportSheet';
-import { addSpotWords, heldChoices, scopeChoices, shownThickness } from './thicknessOffIce';
+import {
+  addSpotWords,
+  heldChoices,
+  heldStays,
+  onlySaysFirst,
+  PLACED_UNSAID_POST,
+  scopeChoices,
+  shownThickness,
+  spotSaysFirst,
+  spotUnsaidWords,
+} from './thicknessOffIce';
 import { thinIceOf } from './thinIce';
-import { type ObservedFrom, THICKNESS_METHODS } from './types';
+import { OBSERVED_FROM, type ObservedFrom, THICKNESS_METHODS } from './types';
 
 const OFF = ['shore', 'secondhand'] as const;
 const ON = [undefined, 'on_ice'] as const;
@@ -51,6 +62,85 @@ describe('what a thickness is asked off the ice', () => {
   it('a *didn’t hold* that’s there already can still be taken off', () => {
     expect(heldChoices('shore', { supportable: false })).toEqual([false]);
     expect(heldChoices('shore', { supportable: true })).toEqual([]);
+  });
+});
+
+describe('a spot with no number (D748)', () => {
+  it('opens secondhand with the one answer the button gave, and nowhere else with one', () => {
+    expect(spotSaysFirst('secondhand')).toEqual({ method: 'told', supportable: false });
+    for (const v of [...ON, 'shore'] as const) expect(spotSaysFirst(v)).toBeNull();
+    // So what opens is never that it held, and always an answer on offer.
+    for (const v of OBSERVED_FROM) {
+      const opens = spotSaysFirst(v);
+      if (opens !== null) expect(heldChoices(v)).toEqual([opens.supportable]);
+    }
+  });
+
+  it('keeps the one chosen only where there is another to choose', () => {
+    expect(heldStays('on_ice')).toBe(true);
+    expect(heldStays('secondhand')).toBe(false);
+  });
+
+  it('never takes off an answer that couldn’t be given again', () => {
+    expect(heldStays('shore', { method: 'estimated' })).toBe(true);
+    for (const v of OBSERVED_FROM)
+      for (const method of ['estimated', 'told'] as const)
+        if (!heldStays(v, { method })) expect(heldChoices(v, { method })).toEqual([false]);
+  });
+
+  it('is as good as blank while it says what its button did and nothing more', () => {
+    const first = { method: 'told', supportable: false } as const;
+    expect(onlySaysFirst('secondhand', first)).toBe(true);
+    expect(onlySaysFirst('secondhand', { ...first, where: { sector: 'N' } })).toBe(false);
+    expect(onlySaysFirst('secondhand', { ...first, valueCm: 4 })).toBe(false);
+    expect(onlySaysFirst('secondhand', { method: 'told', valueCm: 4 })).toBe(false);
+    // On the ice it was theirs to say, so it's been said.
+    expect(onlySaysFirst('on_ice', first)).toBe(false);
+  });
+
+  it('asks for the answer there is, in words that say nothing of what the ice is good for', () => {
+    expect(spotUnsaidWords('on_ice')).toContain('if it held you');
+    expect(spotUnsaidWords('on_ice', 'told')).toContain('if it held them');
+    expect(spotUnsaidWords('secondhand')).toContain('if it held them');
+    expect(spotUnsaidWords('shore')).toContain('Give it a number');
+    for (const v of OBSERVED_FROM)
+      expect(`${spotUnsaidWords(v)} ${PLACED_UNSAID_POST}`).not.toMatch(
+        /\bsafe\b|good to go|skateable|D\d{2,}|§/i,
+      );
+  });
+
+  it('waits while it has its place and no reading, and not once it has one or the place is gone', () => {
+    const typed = { mode: 'spot', method: 'estimated', value: '', min: '', max: '', pokes: '' };
+    const type = (where?: object): SheetAction =>
+      ({
+        type: 'typeThickness',
+        key: 'reading:1',
+        typed: { ...typed, ...(where ? { where } : {}) },
+      }) as SheetAction;
+    expect(placedUnsaid(run())).toBeNull();
+    expect(placedUnsaid(run(type()))).toBeNull();
+    const placed = run(type({ sector: 'N' }));
+    expect(placedUnsaid(placed)).toBe('reading:1');
+    expect(toReportInput(placed).iceThickness).toBeUndefined();
+    const said = sheetReducer(
+      placed,
+      reading('reading:1', { method: 'estimated', supportable: false }),
+    );
+    expect(placedUnsaid(said)).toBeNull();
+  });
+
+  it('waits too once it’s on the sheet and its answer is taken off', () => {
+    const where = { sector: 'N' as const };
+    const placed = run(reading('reading:1', { method: 'told', supportable: false, where }));
+    expect(placedUnsaid(placed)).toBeNull();
+    const empty = sheetReducer(placed, { type: 'setHeld', key: 'reading:1' });
+    expect(placedUnsaid(empty)).toBe('reading:1');
+    for (const says of [{ valueCm: 4 }, { minCm: 4 }, { maxCm: 4 }, { pokeCount: 2 }])
+      expect(
+        placedUnsaid(run(reading('reading:1', { method: 'told', where, ...says }))),
+      ).toBeNull();
+    // With no place either, it's the reading's own refusal.
+    expect(placedUnsaid(run(reading('reading:1', { method: 'told' })))).toBeNull();
   });
 });
 
@@ -145,9 +235,27 @@ describe('the sheet', () => {
     });
   });
 
-  it('secondhand, it’s them it’s said of', () => {
-    expect(sheetTakenOffByVantage(sheetReducer(held, from('secondhand')))).toContain(
-      'Did it hold them? no longer says Held them',
+  it('says what they pressed, as it was asked then', () => {
+    expect(sheetTakenOffByVantage(sheetReducer(held, from('secondhand')))).toBe(
+      'Did it hold you? no longer says Held me, and your thickness no longer says Everywhere I tested, since you weren’t out on the ice.',
+    );
+    const theirs = run(
+      reading('reading:1', { method: 'told', valueCm: 12.7, supportable: true }),
+      from('shore'),
+    );
+    expect(sheetTakenOffByVantage(theirs)).toBe(
+      'Did it hold them? no longer says Held them, since you weren’t out on the ice.',
+    );
+  });
+
+  it('starts with a capital when the thickness is all that changed', () => {
+    const tested = run(
+      reading('reading:1', { method: 'measured', valueCm: 12.7 }),
+      { type: 'setScalar', key: 'thicknessScope', value: 'everywhere_tested' },
+      from('secondhand'),
+    );
+    expect(sheetTakenOffByVantage(tested)).toBe(
+      'Your thickness no longer says Everywhere I tested, since you weren’t out on the ice.',
     );
   });
 

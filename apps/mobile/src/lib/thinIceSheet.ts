@@ -179,6 +179,9 @@ export function keepUnread(id: string, draft: ReadingDraft): void {
 export function forgetUnread(id: string): void {
   unreadDrafts.delete(id);
 }
+/** Is anything in this reading besides its place: something it says, or text still to put right? */
+export const saysMore = (id: string, r: ThicknessReadingInput): boolean =>
+  saysSomething(r) || unreadDrafts.has(id);
 /** The draft its editor opens on: the text it was left with, or the reading's own. */
 export function openDraft(
   id: string,
@@ -266,6 +269,21 @@ export function readingFromDraft(
     ...(kept.coord !== undefined ? { coord: kept.coord } : {}),
     ...(kept.note !== undefined ? { note: kept.note } : {}),
   };
+}
+
+/**
+ * What the sheet keeps of the reading on screen: `null` for a new one with nothing in it yet, so a cleared
+ * number never stays behind. One with its place given is kept with nothing else said, and *Post* asks for the
+ * rest: what they were on their way to saying may be that it didn't hold (D748).
+ */
+export function readingToKeep(
+  draft: ReadingDraft,
+  kept: ThicknessReadingInput,
+  fresh: boolean,
+): ThicknessReadingInput | null {
+  const built = readingFromDraft(draft, kept);
+  const says = saysSomething(built) || draftUnread(draft) || built.where !== undefined;
+  return fresh && !says ? null : built;
 }
 
 /** The quick row's band and whether it held them, or `null` with none picked. */

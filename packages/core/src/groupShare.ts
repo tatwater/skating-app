@@ -26,6 +26,7 @@ import type { HeldWords } from './heldWords';
 import { shownQuality } from './howItWas';
 import { givenNameOf } from './profile';
 import type { ChipInput, Snow } from './reportFields';
+import type { MAY_HAVE_HAZARDS, MAY_HAVE_MORE_HAZARDS } from './reportHazards';
 import {
   conditionsWords,
   describeSnow,
@@ -282,6 +283,8 @@ export interface ShareReportWords {
   putIn?: string;
   /** The report's own hazards, by type, when the map couldn't show them. */
   hazardTypes?: readonly HazardType[];
+  /** Not every mark its author made there could be read: said, or its silence would read as none (D3). */
+  hazardsUnread?: typeof MAY_HAVE_HAZARDS | typeof MAY_HAVE_MORE_HAZARDS;
 }
 
 const chipType = <T extends string>(chip: ChipInput<T>): T =>
@@ -410,12 +413,13 @@ export function groupShareFacts(
     const weather = conditionsWords(words.conditions);
     if (weather.length > 0) push({ label: 'Weather', value: weather.join(', ') });
   }
-  if (words.hazardTypes && words.hazardTypes.length > 0) {
-    const types = [...new Set(words.hazardTypes)].map(
-      (t) => HAZARD_TYPE_LABELS[t] ?? humanizeEnum(t),
-    );
-    push({ label: 'Hazards', value: types.join(', ') });
-  }
+  const types = [...new Set(words.hazardTypes)].map(
+    (t) => HAZARD_TYPE_LABELS[t] ?? humanizeEnum(t),
+  );
+  push({
+    label: 'Hazards',
+    value: [...types, ...(words.hazardsUnread ? [words.hazardsUnread] : [])].join(', '),
+  });
   if (words.putIn !== undefined) push({ label: 'Put-in', value: words.putIn });
   return rows;
 }

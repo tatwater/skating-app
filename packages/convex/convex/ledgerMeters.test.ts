@@ -188,6 +188,7 @@ describe('readR2Storage: inert without its token', () => {
 
 describe('readR2Storage: with its token', () => {
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: D0 + DAY / 2 }); // a reading is its UTC day's
     vi.stubEnv(R2_METER_ENV.accountId, ACCOUNT);
     vi.stubEnv(R2_METER_ENV.token, TOKEN);
   });

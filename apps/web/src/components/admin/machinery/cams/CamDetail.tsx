@@ -29,6 +29,7 @@ import {
   camState,
   checkedWords,
   healthMarks,
+  isNew,
   matterWords,
   noTroubleWords,
   opensRank,
@@ -319,7 +320,9 @@ function Seen({
       ? `In line, and starts at ${clockSeconds(check.startsAt)}`
       : held === null
         ? null
-        : 'We hold this one, and skaters don’t see it';
+        : isNew(shows)
+          ? 'We hold this one. Skaters see that it’s just been added'
+          : 'We hold this one, and skaters don’t see it';
   return (
     <div data-slot="cam-seen" className="flex min-w-0 flex-col gap-(--space-2)">
       <div className="relative grid aspect-video w-full place-items-center overflow-hidden bg-lift-05">

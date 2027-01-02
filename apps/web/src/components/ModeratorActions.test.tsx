@@ -181,6 +181,16 @@ describe('what a takedown says', () => {
     await act(async () => mocks.land());
     expect(mocks.toasts[0]).toMatchObject({ title: 'Report hidden', description: after });
   });
+
+  it('says they are closing when there were too many to close with it, and counts none', async () => {
+    mocks.answer = { ...mocks.answer, flagsClosed: 0, flagsClosing: true } as never;
+    await press(<ModeratorActions targetType="report" targetId="r1" />, 'Hide');
+    await act(async () => mocks.land());
+    expect(mocks.toasts[0]).toMatchObject({
+      title: 'Report hidden',
+      description: 'Skaters no longer see it, and the flags on it are closing now',
+    });
+  });
 });
 
 it('a post’s receipt counts the reports the server took down, whatever the box had loaded', async () => {

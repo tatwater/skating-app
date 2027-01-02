@@ -14,6 +14,7 @@ import { dayMonth } from '../../../shell/consoleTime';
 import { LinkChip } from '../../blocks/LinkChip';
 import { ListCutLine, listTotalOf } from '../../blocks/listCut';
 import { TimelineEventBody } from '../../blocks/TimelineEventBody';
+import { UnfinishedNote } from '../../blocks/UnfinishedNote';
 import {
   type AccessAct,
   type AccessItem,
@@ -142,6 +143,7 @@ export function AccessBody({
               </DisplayWord>
             </h2>
           </div>
+          <UnfinishedNote item={item} />
           <StatGrid columns={stats.length}>
             {stats.map((s) => (
               <StatTile

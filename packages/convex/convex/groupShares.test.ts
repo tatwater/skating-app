@@ -31,6 +31,7 @@ import {
   REPORT_MAP_SHARES,
   SHARE_REFUSAL_WORDS,
 } from './lib/groupShares';
+import { AUTHOR_PINS_READ } from './lib/reportMarks';
 import schema from './schema';
 
 const draw = vi.hoisted(() => ({ fails: false }));
@@ -1378,6 +1379,112 @@ describe('the send and its watch', () => {
 });
 
 // ── The worst case ──────────────────────────────────────────────────────────────────────────────
+
+describe('a report whose author marked thin ice on the map (D718)', () => {
+  const mark = (w: World, over: Partial<Doc<'hazards'>> = {}) =>
+    w.t.run((ctx) =>
+      ctx.db.insert('hazards', {
+        waterBodyId: w.crystal,
+        type: 'thin_ice' as const,
+        geometryKind: 'point_radius' as const,
+        geometry: { type: 'Point', coordinates: [-72.15, 43.625] },
+        radiusMeters: 30,
+        bbox: { minLat: 43.6, minLng: -72.2, maxLat: 43.64, maxLng: -72.1 },
+        createdByUserId: w.pat.id,
+        photoIds: [],
+        status: 'active' as const,
+        moderationStatus: 'visible' as const,
+        firstReportedAt: NOW,
+        lastConfirmedAt: NOW,
+        confirmCount: 1,
+        goneCount: 0,
+        createdAt: NOW,
+        ...over,
+      }),
+    );
+  /** A post on Crystal then Mascoma with these on the map, its author's page asked, and its one email. */
+  async function mailed(
+    marks: (w: World, reportIds: Id<'reports'>[]) => Promise<unknown>,
+    iceThickness?: Doc<'reports'>['iceThickness'],
+  ) {
+    const w = await world();
+    const { postId, reportIds } = await post(w, { share: true, bodies: [w.crystal, w.mascoma] });
+    await marks(w, reportIds as Id<'reports'>[]);
+    if (iceThickness)
+      await w.t.run((ctx) => ctx.db.patch(reportIds[0] as Id<'reports'>, { iceThickness }));
+    const told = (await w.pat.as.query(api.groupShares.forPost, { postId }))?.thinIce;
+    await runDue(w.t, NOW + GROUP_SHARE_WINDOW_MS + MIN);
+    expect(sent).toHaveLength(1);
+    const mail = sent[0] as Sent;
+    return { told, mail, all: `${mail.html}${mail.text}` };
+  }
+  const count = (text: string, bit: string) => text.split(bit).length - 1;
+  const filed = async (
+    w: World,
+    [crystal]: Id<'reports'>[],
+    over: Partial<Doc<'hazards'>> = {},
+  ) => {
+    const id = await mark(w, over);
+    await w.t.run((ctx) => ctx.db.patch(crystal as Id<'reports'>, { hazardIdsCreated: [id] }));
+  };
+
+  test('one filed with the report warns under its lake, and the author is told it will', async () => {
+    const { told, mail } = await mailed(filed);
+    expect(told).toBe(true);
+    expect(mail.html).toContain('Thin ice marked on Crystal Lake. Pat Lacasse was on');
+    for (const part of [mail.html, mail.text]) {
+      expect(count(part, 'Thin ice marked by Pat.')).toBe(1);
+      expect(count(part, 'If someone goes in, call 911 first.')).toBe(1);
+      expect(part).not.toContain('Thin ice reported');
+    }
+    expect(mail.text.indexOf('Thin ice marked by')).toBeLessThan(mail.text.indexOf('02 · MASCOMA'));
+  });
+
+  test('one put up from the ice that day, apart from the report, warns as the report’s page does', async () => {
+    const { told, all } = await mailed((w) => mark(w));
+    expect(told).toBe(true);
+    expect(count(all, 'Thin ice marked by Pat.')).toBe(2);
+  });
+
+  test('one that has healed since still warns, as on the report’s page', async () => {
+    const { told, all } = await mailed((w, ids) => filed(w, ids, { status: 'archived' }));
+    expect(told).toBe(true);
+    expect(count(all, 'Thin ice marked by Pat.')).toBe(2);
+  });
+
+  test('a thin reading is the one told where there is both', async () => {
+    const { told, all } = await mailed(filed, {
+      readings: [{ method: 'measured', valueCm: 3.81 }],
+    });
+    expect(told).toBe(true);
+    expect(count(all, 'Thin ice reported: 1.5″.')).toBe(2);
+    expect(all).not.toContain('Thin ice marked');
+  });
+
+  test('not for somebody else’s mark, another kind, or one that was hidden or taken back; and nothing is said of none', async () => {
+    const { told, all } = await mailed(async (w) => {
+      const other = await person(w.t, 'other');
+      await mark(w, { createdByUserId: other.id });
+      await mark(w, { type: 'open_water' });
+      await mark(w, { moderationStatus: 'hidden' });
+      await mark(w, { moderationStatus: 'removed', authorDeletedAt: NOW });
+    });
+    expect(told).toBe(false);
+    expect(all).not.toMatch(/thin ice|may have/i);
+  });
+
+  test('more marks than could be read, and none of those thin ice: it says there may be hazards', async () => {
+    const { told, mail } = await mailed(async (w) => {
+      for (let i = 0; i < AUTHOR_PINS_READ; i++) await mark(w, { type: 'pressure_ridge' });
+      await mark(w);
+    });
+    expect(told).toBe(false);
+    for (const part of [mail.html, mail.text]) {
+      expect(count(part, 'May have hazards')).toBe(1);
+      expect(part).not.toMatch(/thin ice/i);
+    }
+  });
+});
 
 describe('the claim at its edge', () => {
   test('as many reports as a post holds, on as many big lakes, each with the longest track: claimed and drawn inside the limits', async () => {

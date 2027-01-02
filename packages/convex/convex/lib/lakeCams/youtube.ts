@@ -1,6 +1,8 @@
 /**
- * **What the checker asks YouTube**, with our key and by two calls: `videos.list` about the streams we
- * hold, and `search.list` for a channel's live ones. Never its public feed, which its `robots.txt`
+ * **What the checker asks YouTube**, with our key and by three calls: `videos.list` about the streams we
+ * hold, and for a missing one `playlistItems.list`, a channel's own list of its videos, then
+ * `search.list`, which is dear and leaves live streams out. Neither list says a stream is live: only
+ * `videos.list` does. Never its public feed, which its `robots.txt`
  * rules out (B10 §11.7). Everything here is YouTube's data: kept 28 days at most, and never counted
  * into a figure of our own (§2.5).
  */
@@ -45,7 +47,7 @@ async function ask(
   call: YouTubeCall,
   what: string,
   params: Record<string, string>,
-): Promise<YouTubeAnswer<Item[]>> {
+): Promise<YouTubeAnswer<Item[]> & { next?: string }> {
   const base = call.standIn === null ? API : `${call.standIn}/www.googleapis.com/youtube/v3`;
   try {
     // The key goes in a header, so no address that could be logged holds it.
@@ -56,12 +58,13 @@ async function ask(
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!answer.ok) return { ok: false, failure: { status: answer.status } };
-    const { items } = (await answer.json()) as { items?: unknown };
+    const { items, nextPageToken } = (await answer.json()) as Record<string, unknown>;
     // An answer with no list isn't "no such stream": nothing goes dark on it.
     if (!Array.isArray(items)) return { ok: false, failure: { empty: true } };
     return {
       ok: true,
       found: items.filter((i): i is Item => typeof i === 'object' && i !== null),
+      ...(typeof nextPageToken === 'string' && nextPageToken !== '' ? { next: nextPageToken } : {}),
     };
   } catch (error) {
     return { ok: false, failure: { error } };
@@ -104,21 +107,55 @@ export async function liveAmong(
   return { ok: true, found };
 }
 
-/** The ids of a channel's live streams. Only ids: a search's titles come escaped, so they aren't read. */
+/** One page of a channel's videos or of a search: ids alone, and where the next page starts if there is one. */
+export type VideoPage = YouTubeAnswer<string[]> & { next?: string };
+
+const pageOf = (
+  got: YouTubeAnswer<Item[]> & { next?: string },
+  idOf: (item: Item) => unknown,
+): VideoPage => {
+  if (!got.ok) return got;
+  const ids = got.found.map(idOf).filter((id): id is string => isYouTubeVideoId(text(id) ?? ''));
+  return { ok: true, found: ids, ...(got.next !== undefined ? { next: got.next } : {}) };
+};
+
+/**
+ * A page of everything public on a channel, newest first, its running streams among the rest. The list's
+ * id is the channel's with `UU` for `UC`. A channel with nothing on it has no list, which is a 404.
+ */
+export async function channelVideos(
+  call: YouTubeCall,
+  channelId: string,
+  page?: string,
+): Promise<VideoPage> {
+  const got = await ask(call, 'playlistItems', {
+    part: 'contentDetails',
+    playlistId: `UU${channelId.slice(2)}`,
+    maxResults: String(YOUTUBE_PAGE),
+    ...(page !== undefined ? { pageToken: page } : {}),
+  });
+  if (!got.ok && got.failure.status === 404) return { ok: true, found: [] };
+  return pageOf(got, (item) => item.contentDetails?.videoId);
+}
+
+/**
+ * A page of a channel's live streams, **never to be taken for all of them**: on 2027-01-01 a search left
+ * out three that were live. Only ids: its titles come escaped, so they aren't read.
+ */
 export async function searchLive(
   call: YouTubeCall,
   channelId: string,
-): Promise<YouTubeAnswer<string[]>> {
+  page?: string,
+): Promise<VideoPage> {
   const got = await ask(call, 'search', {
     part: 'id',
     channelId,
     type: 'video',
     eventType: 'live',
     maxResults: String(YOUTUBE_PAGE),
+    ...(page !== undefined ? { pageToken: page } : {}),
   });
-  if (!got.ok) return got;
-  const ids = got.found.map((item) => (item.id as { videoId?: unknown } | undefined)?.videoId);
-  return { ok: true, found: ids.filter((id): id is string => isYouTubeVideoId(text(id) ?? '')) };
+  return pageOf(got, (item) => (item.id as { videoId?: unknown } | undefined)?.videoId);
 }
 
 /** What a look at a stream came to. Only `live` is shown. */

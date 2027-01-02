@@ -11,6 +11,7 @@ import type { LakeOutline } from './CamDrawing';
 import { CamList } from './CamList';
 import { type CamAskKind, CamsHead, CamViewer } from './CamViewer';
 import { camsEdit } from './camsNav';
+import type { LakeCamView } from './useLakeCams';
 import type { OpenCams } from './useOpenCams';
 
 export interface CamsPaneProps {
@@ -19,6 +20,9 @@ export interface CamsPaneProps {
   /** The lake's shape, for the drawing that stands in for a picture. */
   polygon: unknown;
   nav: PageNav;
+  /** The open one fills the screen: kept by the page through a turned phone and the next camera. */
+  large: boolean;
+  onLarge: (large: boolean) => void;
   /** What was last asked about the open one. */
   asked?: CamAskKind | undefined;
   onClose: () => void;
@@ -32,6 +36,10 @@ function outlineOf(geometry: unknown): LakeOutline | null {
 /**
  * A lake's cameras, opened as its imagery is: a plate floated over the map, or on a phone what the
  * lake's sheet holds, with the map above it.
+ *
+ * **Analytics hears nothing pressed in it** (`ph-no-capture`), nor on the map's marks and button that lead
+ * here: a tap is sent with the lake's page and the account, and which row it was, or a lake's only camera,
+ * would say who opened which. Opens are counted without anybody (`useCountOpen`).
  */
 export function CamsPane(props: CamsPaneProps) {
   const phone = useIsPhone();
@@ -67,7 +75,7 @@ export function CamsPane(props: CamsPaneProps) {
             tabIndex={-1}
             aria-label="Lake cams"
             data-sheet-first=""
-            className="flex flex-col outline-none"
+            className="ph-no-capture flex flex-col outline-none"
           >
             <Shown {...props} phone />
           </section>
@@ -83,7 +91,7 @@ export function CamsPane(props: CamsPaneProps) {
         aria-label="Lake cams"
         data-slot="cams-plate"
         // As tall as what it holds, and on a short window as tall as the map, less its margins.
-        className="flex max-h-[calc(100dvh-var(--overlay-top,3.5rem)-2*var(--space-4)-var(--map-foot-room,0px))] w-[33rem] max-w-full flex-col border border-solid border-line2 bg-plate-solid shadow-plate outline-none"
+        className="ph-no-capture flex max-h-[calc(100dvh-var(--overlay-top,3.5rem)-2*var(--space-4)-var(--map-foot-room,0px))] w-[33rem] max-w-full flex-col border border-solid border-line2 bg-plate-solid shadow-plate outline-none"
       >
         <Shown {...props} phone={false} />
       </section>
@@ -96,7 +104,8 @@ function Shown({
   lakeName,
   polygon,
   nav,
-  asked,
+  large,
+  onLarge,
   onClose,
   phone,
 }: CamsPaneProps & { phone: boolean }) {
@@ -119,9 +128,10 @@ function Shown({
   const { cams, now } = lake;
   if (cam !== undefined) {
     const index = cams.indexOf(cam);
+    const pick = ({ _id }: LakeCamView) => nav.replace(nav.with(camsEdit([_id])));
     const step = (by: -1 | 1) => {
       const next = cams[(index + by + cams.length) % cams.length];
-      if (next) nav.replace(nav.with(camsEdit([next._id])));
+      if (next) pick(next);
     };
     return (
       <CamViewer
@@ -130,9 +140,10 @@ function Shown({
         now={now}
         phone={phone}
         {...(cams.length > 1
-          ? { place: { index, total: cams.length, onStep: step, onList: toList } }
+          ? { place: { cams, index, onStep: step, onPick: pick, onList: toList } }
           : {})}
-        asked={asked}
+        large={large}
+        onLarge={onLarge}
         onAsk={(ask) => nav.push(nav.with({ cam: cam._id, ask }))}
         onClose={onClose}
       />

@@ -13,10 +13,12 @@ import { requestNameKeyFor } from '@skating/core';
 import { makeFunctionReference } from 'convex/server';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { fileMember, PAGE_SEAM, requestSource } from './lib/inboxItems';
+import { FLAGS_CLOSING_MS } from './lib/contentVerdicts';
+import { fileMember, flagSource, PAGE_SEAM, requestSource } from './lib/inboxItems';
 import { inboxDrift } from './lib/inboxRepair';
+import { FLAGS_CLOSING_REFUSAL } from './lib/inboxRules';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -50,6 +52,7 @@ afterEach(() => {
 const CONTINUATIONS = new Set([
   'corpusRequests:closeSiblings',
   'inboxWrites:closeFlagsRest',
+  'inboxWrites:closeTakedownFlags',
   'inboxWrites:reopenRequestsRest',
   'inboxWrites:closeRequestsRest',
   'inboxWrites:reopenFlagsRest',
@@ -58,9 +61,13 @@ const CONTINUATIONS = new Set([
 /** From here no page runs until `drain` runs it: on a real timer, one could be gone before `midway` looked. */
 const holdPages = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
+/** What `drain` has run in each world: the scheduler still has it waiting, and would run it once. */
+const ran = new WeakMap<T, Set<string>>();
+
 /** Every continuation still waiting, run to the end — each its own execution. */
 async function drain(t: T) {
-  const seen = new Set<string>();
+  const seen = ran.get(t) ?? new Set<string>();
+  ran.set(t, seen);
   for (let pages = 0; pages < 200; pages++) {
     const next = (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).find(
       (s) => !seen.has(s._id) && s.state.kind === 'pending' && CONTINUATIONS.has(s.name),
@@ -380,6 +387,434 @@ describe('a flag decision, paged (a takedown’s later flags)', () => {
     await undo(w.actor, takedown);
     await drain(w.t);
     expect(new Set(await statuses(w, ids))).toEqual(new Set(['open']));
+    await noDrift(w);
+  });
+});
+
+describe('a takedown with more flags than close with it', () => {
+  const on = (w: W) => ({ targetType: 'report' as const, targetId: w.report as string });
+  const hide = (w: W, who = w.actor) =>
+    who.as.mutation(api.moderation.setModerationStatus, {
+      ...on(w),
+      status: 'hidden',
+      reason: 'Checked',
+    });
+  const statusOf = (w: W) => w.t.run(async (ctx) => (await ctx.db.get(w.report))?.moderationStatus);
+  const rowOf = (w: W, id: string) => w.t.run((ctx) => ctx.db.get(id as Id<'moderationActions'>));
+  /** The first page alone: two flags of the five (the scheduler still has it, so `drain` walks it again). */
+  async function onePage(w: W) {
+    const next = (
+      await w.t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())
+    ).find((s) => s.state.kind === 'pending' && s.name === 'inboxWrites:closeTakedownFlags');
+    await w.t.mutation(internal.inboxWrites.closeTakedownFlags, next?.args[0] as never);
+  }
+  /** Who is told their flag was answered, once every queued word has come due. */
+  async function told(w: W) {
+    await w.t.run(async (ctx) => {
+      for (const row of await ctx.db.query('notificationQueue').collect()) {
+        await ctx.db.patch(row._id, { flushAfter: Date.now() - 1 });
+      }
+    });
+    await w.t.mutation(internal.notifications.flushNotificationQueue, {});
+    const rows = await w.t.run((ctx) => ctx.db.query('notifications').collect());
+    return rows.filter((n) => n.type === 'content_flag_resolved').map((n) => n.userId);
+  }
+  const canOf = async (w: W, id: Id<'contentFlags'>) =>
+    (await w.colleague.as.query(api.inbox.item, { ref: `flag:${id}` })).item;
+
+  test('the content goes at once, its flags still open; then each closes under its row, each sender told once', async () => {
+    const w = await world();
+    const ids = await flags(w);
+    const done = await hide(w);
+    expect(done).toMatchObject({ flagsClosed: 0, flagsClosing: true });
+    expect(await statusOf(w)).toBe('hidden');
+    expect(new Set(await statuses(w, ids))).toEqual(new Set(['open']));
+    expect((await rowOf(w, done.actionId))?.metadata).toMatchObject({ flagsClosing: true });
+    await drain(w.t);
+    expect(new Set(await statuses(w, ids))).toEqual(new Set(['actioned']));
+    const rows = await rowsOf(w, 'resolve_flag');
+    expect(rows.map((r) => r.metadata?.withActionId)).toEqual(Array(5).fill(done.actionId));
+    expect((await rowOf(w, done.actionId))?.metadata).not.toHaveProperty('flagsClosing');
+    expect((await told(w)).sort()).toEqual(
+      w.people
+        .slice(0, 5)
+        .map((p) => p.id)
+        .sort(),
+    );
+    await noDrift(w);
+  });
+
+  test('in between, its page says the flags are closing, and Restore is still there', async () => {
+    const w = await world();
+    const ids = await flags(w);
+    const { actionId } = await hide(w);
+    await onePage(w);
+    const last = ids[4] as Id<'contentFlags'>;
+    const item = await canOf(w, last);
+    expect(item).toMatchObject({
+      memberCount: 3,
+      can: { dismiss: FLAGS_CLOSING_REFUSAL, restore: null },
+    });
+    await expect(
+      w.colleague.as.mutation(api.inboxWrites.dismissFlags, { itemId: await itemOfFlag(w, last) }),
+    ).rejects.toThrow(FLAGS_CLOSING_REFUSAL);
+    // A job that died never holds the flags it left: after ten minutes they can be dismissed by hand.
+    await w.t.run((ctx) =>
+      ctx.db.patch(actionId, {
+        metadata: { flagsClosing: true, flagsAt: Date.now() - FLAGS_CLOSING_MS },
+      }),
+    );
+    expect((await canOf(w, last))?.can).toMatchObject({ dismiss: null, restore: null });
+    await expect(
+      w.colleague.as.mutation(api.inboxWrites.dismissFlags, { itemId: await itemOfFlag(w, last) }),
+    ).resolves.toMatchObject({ flagsClosed: 3 });
+  });
+
+  test('a flag that arrives while they close is a new question: it stays open, and can be dismissed after', async () => {
+    const w = await world();
+    const ids = await flags(w);
+    const { actionId } = await hide(w);
+    const late = await w.t.run(async (ctx) => {
+      const id = await ctx.db.insert('contentFlags', {
+        ...on(w),
+        flaggerId: w.colleague.id,
+        reason: 'harassment',
+        origin: 'user',
+        status: 'open',
+        createdAt: Date.now() + 1,
+      });
+      await fileMember(ctx, flagSource(id));
+      return id;
+    });
+    await drain(w.t);
+    expect(new Set(await statuses(w, ids))).toEqual(new Set(['actioned']));
+    expect(await statuses(w, [late])).toEqual(['open']);
+    expect((await rowOf(w, actionId))?.metadata).not.toHaveProperty('flagsClosing');
+    const item = (await w.actor.as.query(api.inbox.item, { ref: `flag:${late}` })).item;
+    expect(item?.can).toMatchObject({ dismiss: null, restore: null });
+    await noDrift(w);
+  });
+
+  test('the moderator’s own flag is left for somebody else', async () => {
+    const w = await world();
+    const ids = await flags(w);
+    vi.useRealTimers();
+    const own = await w.actor.as.mutation(api.contentFlags.flag, { ...on(w), reason: 'spam' });
+    holdPages();
+    await hide(w);
+    await drain(w.t);
+    expect(new Set(await statuses(w, ids))).toEqual(new Set(['actioned']));
+    expect(await statuses(w, [own])).toEqual(['open']);
+  });
+
+  test('undone part of the way: it is back at once, every flag opens again, and nobody hears of it', async () => {
+    const w = await world();
+    const ids = await flags(w);
+    const { actionId } = await hide(w);
+    await onePage(w);
+    expect((await statuses(w, ids)).filter((s) => s === 'actioned')).toHaveLength(2);
+    await undo(w.colleague, actionId);
+    expect(await statusOf(w)).toBe('visible');
+    await drain(w.t);
+    expect(new Set(await statuses(w, ids))).toEqual(new Set(['open']));
+    expect(await told(w)).toEqual([]);
+    await noDrift(w);
+  });
+
+  test('undone once they have all closed: back at once, and a flag not open again yet says nothing', async () => {
+    const w = await world();
+    const ids = await flags(w);
+    const { actionId } = await hide(w);
+    await drain(w.t);
+    await undo(w.actor, actionId);
+    expect(await statusOf(w)).toBe('visible');
+    // The first few open with it, so it is in the queue; the rest follow.
+    expect((await statuses(w, ids)).filter((s) => s === 'open')).toHaveLength(2);
+    expect(await told(w)).toEqual([]);
+    await drain(w.t);
+    expect(new Set(await statuses(w, ids))).toEqual(new Set(['open']));
+    await noDrift(w);
+  });
+
+  test('restored from the Inbox part of the way: the rest are dismissed by the restore, none as acted on', async () => {
+    const w = await world();
+    const ids = await flags(w);
+    const { actionId } = await hide(w);
+    await onePage(w);
+    const open = (await statuses(w, ids)).indexOf('open');
+    await w.colleague.as.mutation(api.inboxWrites.restoreAndDismiss, {
+      itemId: await itemOfFlag(w, ids[open] as Id<'contentFlags'>),
+    });
+    expect(await statusOf(w)).toBe('visible');
+    await drain(w.t);
+    const now = await statuses(w, ids);
+    expect(now.filter((s) => s === 'actioned')).toHaveLength(2);
+    expect(now.filter((s) => s === 'dismissed')).toHaveLength(3);
+    // Its row still says it never finished, which is what an undo of the restore goes by.
+    expect((await rowOf(w, actionId))?.metadata).toMatchObject({ flagsClosing: true });
+    await noDrift(w);
+  });
+
+  test('restored from its own page part of the way: the flags it hadn’t reached stay open', async () => {
+    const w = await world();
+    const ids = await flags(w);
+    await hide(w);
+    await onePage(w);
+    await w.colleague.as.mutation(api.moderation.setModerationStatus, {
+      ...on(w),
+      status: 'visible',
+    });
+    await drain(w.t);
+    expect((await statuses(w, ids)).filter((s) => s === 'open')).toHaveLength(3);
+    await noDrift(w);
+  });
+
+  test('a second moderator removes it part of the way: every flag closes once, under one or the other', async () => {
+    const w = await world();
+    const ids = await flags(w);
+    const first = await hide(w);
+    await onePage(w);
+    const second = await w.colleague.as.mutation(api.moderation.setModerationStatus, {
+      ...on(w),
+      status: 'removed',
+      reason: 'Worse',
+    });
+    await drain(w.t);
+    expect(new Set(await statuses(w, ids))).toEqual(new Set(['actioned']));
+    const rows = await rowsOf(w, 'resolve_flag');
+    expect(new Set(rows.map((r) => r.targetId)).size).toBe(rows.length);
+    const under = (id: string) => rows.filter((r) => r.metadata?.withActionId === id).length;
+    expect([under(first.actionId), under(second.actionId)]).toEqual([2, 3]);
+    expect(await told(w)).toHaveLength(5);
+    await noDrift(w);
+  });
+
+  /** The undo's own row, to undo in turn: the one it wrote on the report. */
+  const undoRowOn = (w: W, undone: string) =>
+    w.t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query('moderationActions')
+        .withIndex('by_undoes', (q) => q.eq('undoesActionId', undone as Id<'moderationActions'>))
+        .collect();
+      return rows.find((r) => r.targetType === 'report')?._id as Id<'moderationActions'>;
+    });
+  /** One page of whichever continuation is waiting, as the scheduler would run it. */
+  async function oneMore(w: W, name: string) {
+    const next = (await w.t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect()))
+      .filter((s) => s.state.kind === 'pending' && s.name === `inboxWrites:${name}`)
+      .at(-1);
+    await w.t.mutation(makeFunctionReference<'mutation'>(`inboxWrites:${name}`), next?.args[0]);
+  }
+  const everyone = (w: W) =>
+    w.people
+      .slice(0, 5)
+      .map((p) => p.id)
+      .sort();
+
+  test('hidden again while an undo is still opening its flags: none is left open, and the last undo finds them all', async () => {
+    const w = await world();
+    const ids = await flags(w);
+    const first = await hide(w);
+    await drain(w.t);
+    await undo(w.actor, first.actionId);
+    expect((await statuses(w, ids)).filter((s) => s === 'open')).toHaveLength(2);
+    // Few enough are open to close with it, and the undo's pages are yet to open the rest.
+    const second = await hide(w);
+    expect(second).toMatchObject({ flagsClosed: 2 });
+    await drain(w.t);
+    expect(new Set(await statuses(w, ids))).toEqual(new Set(['actioned']));
+    expect((await told(w)).sort()).toEqual(everyone(w));
+    await noDrift(w);
+    await undo(w.colleague, second.actionId);
+    await drain(w.t);
+    expect(await statusOf(w)).toBe('visible');
+    expect(new Set(await statuses(w, ids))).toEqual(new Set(['open']));
+    await noDrift(w);
+  });
+
+  test('hidden again and undone again before the first undo is through: all of them open', async () => {
+    const w = await world();
+    const ids = await flags(w);
+    const first = await hide(w);
+    await drain(w.t);
+    await undo(w.actor, first.actionId);
+    await oneMore(w, 'reopenFlagsRest');
+    const second = await hide(w);
+    await undo(w.actor, second.actionId);
+    await drain(w.t);
+    expect(new Set(await statuses(w, ids))).toEqual(new Set(['open']));
+    expect(await told(w)).toEqual([]);
+    await noDrift(w);
+  });
+
+  test.each([
+    ['part of the way', true],
+    ['once it was through', false],
+  ])(
+    'an undo undone %s is the whole hide again, and its own undo opens every flag',
+    async (_when, partWay) => {
+      const w = await world();
+      const ids = await flags(w);
+      const { actionId } = await hide(w);
+      await drain(w.t);
+      await undo(w.actor, actionId);
+      if (partWay) await oneMore(w, 'reopenFlagsRest');
+      else await drain(w.t);
+      const undid = await undoRowOn(w, actionId);
+      await undo(w.actor, undid);
+      expect(await statusOf(w)).toBe('hidden');
+      await drain(w.t);
+      expect(new Set(await statuses(w, ids))).toEqual(new Set(['actioned']));
+      expect((await told(w)).sort()).toEqual(everyone(w));
+      await noDrift(w);
+      await undo(w.actor, await undoRowOn(w, undid));
+      await drain(w.t);
+      expect(await statusOf(w)).toBe('visible');
+      expect(new Set(await statuses(w, ids))).toEqual(new Set(['open']));
+      await noDrift(w);
+    },
+  );
+
+  test('a removal made while a hide was closing them, and undone: hidden as before, and the rest close', async () => {
+    const w = await world();
+    const ids = await flags(w);
+    await hide(w);
+    await onePage(w);
+    const removal = await w.colleague.as.mutation(api.moderation.setModerationStatus, {
+      ...on(w),
+      status: 'removed',
+      reason: 'Worse',
+    });
+    await oneMore(w, 'closeTakedownFlags');
+    await undo(w.colleague, removal.actionId);
+    expect(await statusOf(w)).toBe('hidden');
+    await drain(w.t);
+    expect(new Set(await statuses(w, ids))).toEqual(new Set(['actioned']));
+    expect((await told(w)).sort()).toEqual(everyone(w));
+    await noDrift(w);
+  });
+
+  test('a removal made once the hide had closed them, and undone, opens what it closed itself', async () => {
+    const w = await world();
+    const ids = await flags(w);
+    await hide(w);
+    await drain(w.t);
+    // One sent by somebody on staff, who can still read it.
+    vi.useRealTimers();
+    const late = await w.colleague.as.mutation(api.contentFlags.flag, { ...on(w), reason: 'spam' });
+    holdPages();
+    const removal = await w.actor.as.mutation(api.moderation.setModerationStatus, {
+      ...on(w),
+      status: 'removed',
+      reason: 'Worse',
+    });
+    await drain(w.t);
+    expect(await statuses(w, [late])).toEqual(['actioned']);
+    await undo(w.actor, removal.actionId);
+    await drain(w.t);
+    expect(new Set(await statuses(w, ids))).toEqual(new Set(['actioned']));
+    expect(await statuses(w, [late])).toEqual(['open']);
+    await noDrift(w);
+  });
+
+  test.each(['dismissed', 'restored'] as const)(
+    'hidden while flags are still being %s: the rest close as acted on, under the hide',
+    async (by) => {
+      const w = await world();
+      const ids = await flags(w);
+      if (by === 'restored') {
+        await w.t.run((ctx) => ctx.db.patch(w.report, { moderationStatus: 'hidden' }));
+        await w.actor.as.mutation(api.inboxWrites.restoreAndDismiss, {
+          itemId: await itemOfFlag(w, ids[0] as Id<'contentFlags'>),
+        });
+      } else {
+        await w.actor.as.mutation(api.inboxWrites.dismissFlags, {
+          itemId: await itemOfFlag(w, ids[0] as Id<'contentFlags'>),
+        });
+      }
+      const { actionId } = await hide(w, w.colleague);
+      await oneMore(w, 'closeFlagsRest');
+      const then = await statuses(w, ids);
+      expect(then.filter((s) => s === 'dismissed')).toHaveLength(2);
+      expect(then.filter((s) => s === 'open')).toHaveLength(3);
+      await drain(w.t);
+      const now = await statuses(w, ids);
+      expect(now.filter((s) => s === 'dismissed')).toHaveLength(2);
+      expect(now.filter((s) => s === 'actioned')).toHaveLength(3);
+      await undo(w.colleague, actionId);
+      await drain(w.t);
+      expect((await statuses(w, ids)).filter((s) => s === 'open')).toHaveLength(3);
+      await noDrift(w);
+    },
+  );
+
+  test('a dismissal undone and the undo undone part of the way: the ones still dismissed hear so', async () => {
+    const w = await world();
+    const ids = await flags(w);
+    const { actionId } = await w.actor.as.mutation(api.inboxWrites.dismissFlags, {
+      itemId: await itemOfFlag(w, ids[0] as Id<'contentFlags'>),
+    });
+    await drain(w.t);
+    await undo(w.actor, actionId);
+    const undid = (await rowsOf(w, 'reopen_flag')).find((r) => r.metadata?.reopened !== undefined);
+    await undo(w.actor, undid?._id as Id<'moderationActions'>);
+    await drain(w.t);
+    expect(new Set(await statuses(w, ids))).toEqual(new Set(['dismissed']));
+    expect((await told(w)).sort()).toEqual(everyone(w));
+    await noDrift(w);
+  });
+
+  test('a ruling made while another is still closing the reports on the lake: the rest close under the new one', async () => {
+    const w = await world();
+    const ids: string[] = [];
+    for (const p of w.people.slice(0, 5)) {
+      ids.push(
+        await p.as.mutation(api.contentFlags.flag, {
+          targetType: 'waterbody',
+          targetId: w.lake,
+          reason: 'no_public_access',
+        }),
+      );
+    }
+    holdPages();
+    const rule = (verdict: 'none' | 'open') =>
+      w.actor.as.mutation(api.waterBodies.setPublicAccess, {
+        waterBodyId: w.lake,
+        verdict,
+        reason: 'Checked',
+      } as never);
+    await rule('none');
+    expect((await statuses(w, ids)).filter((s) => s === 'actioned')).toHaveLength(2);
+    const [earlier] = (
+      await w.t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())
+    ).filter((s) => s.name === 'inboxWrites:closeFlagsRest');
+    await rule('open');
+    // The first ruling's page, and whatever it leaves behind it, before the second's.
+    await w.t.mutation(internal.inboxWrites.closeFlagsRest, earlier?.args[0] as never);
+    await oneMore(w, 'closeFlagsRest');
+    await drain(w.t);
+    const now = await statuses(w, ids);
+    expect(now.filter((s) => s === 'actioned')).toHaveLength(2);
+    expect(now.filter((s) => s === 'dismissed')).toHaveLength(3);
+    await noDrift(w);
+  });
+
+  test('one person’s two flags close in the page that reached them, and are one piece of news', async () => {
+    const w = await world();
+    const ids = await flags(w);
+    vi.useRealTimers();
+    // The second of them in the walk's order, so a page of two would end between their flags.
+    const second = w.people[1] as W['actor'];
+    const other = await second.as.mutation(api.contentFlags.flag, {
+      ...on(w),
+      reason: 'harassment',
+    });
+    holdPages();
+    await hide(w);
+    await onePage(w);
+    expect(await statuses(w, [ids[1] as string, other])).toEqual(['actioned', 'actioned']);
+    await drain(w.t);
+    expect((await told(w)).filter((id) => id === second.id)).toHaveLength(1);
     await noDrift(w);
   });
 });

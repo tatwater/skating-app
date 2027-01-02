@@ -2,15 +2,19 @@ import { driveTimeZones, ISOCHRONE_METERS, ISOCHRONES, type IsochroneAsker } fro
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { aMinuteLater, inMidwinter } from './clock.testing';
 import { apiCallDayMs, ORS_PROVIDER } from './lib/apiMeter';
 import { failingWorkOf } from './lib/cronJobState';
 import { isochronesSpent } from './lib/limits';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
+
+// Seeded from the clock, then counted by the day.
+beforeEach(inMidwinter);
 
 function convexTestWithGeo() {
   const t = convexTest(schema, modules);
@@ -603,6 +607,7 @@ describe('a recompute that fails (D514)', () => {
     const asked = stubOrs(503);
     await recompute(t, userId);
     const [job] = await waiting(t);
+    aMinuteLater();
     await runWaiting(t);
     await t.action(internal.isochrones.recompute, job?.args[0] as never);
     expect(asked).toHaveBeenCalledTimes(2);
@@ -901,7 +906,8 @@ describe('isochrones.recomputeMissing', () => {
 
   /** Drive the by-hand run and the pages it schedules, past its pauses, short of any retry. */
   async function runAll(t: T, args: { pageSize?: number } = {}) {
-    vi.useFakeTimers();
+    // From the held clock on, not the real one: what the test seeded is dated by it.
+    vi.useFakeTimers({ now: Date.now() });
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     let first: unknown;
     const started = t.action(internal.isochrones.recomputeMissing, args).then((r) => {
@@ -947,7 +953,7 @@ describe('isochrones.recomputeMissing', () => {
     expect((await profileOf(t, away))?.cachedIsochronesOrigin).toEqual(AWAY);
     expect((await profileOf(t, ready))?.cachedIsochronesAt).toBeUndefined();
     expect((await profileOf(t, homeless))?.cachedIsochronesAt).toBeUndefined();
-    vi.useRealTimers();
+    inMidwinter();
     // Again, it has no one to ask for.
     expect(await t.action(internal.isochrones.countMissing, {})).toEqual({
       scanned: 5,

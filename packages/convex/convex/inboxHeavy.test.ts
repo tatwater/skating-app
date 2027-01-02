@@ -223,6 +223,7 @@ async function drainAll(t: T) {
 const CONTINUATIONS = new Set([
   'corpusRequests:closeSiblings',
   'inboxWrites:closeFlagsRest',
+  'inboxWrites:closeTakedownFlags',
   'inboxWrites:reopenRequestsRest',
   'inboxWrites:closeRequestsRest',
   'inboxWrites:reopenFlagsRest',

@@ -7,10 +7,10 @@ import {
   samePlaceAs,
   type Where,
 } from '@skating/core';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { useConsoleMode } from './ConsoleMode';
-import { QuestionBlock } from './SheetPanel';
+import { type ConsoleMode, useConsoleMode, useMapQuestion } from './ConsoleMode';
+import { QuestionBlock, useFolded } from './SheetPanel';
 import { useComesIntoView } from './useComesIntoView';
 import type { SheetBody } from './useSheetBody';
 import { WherePicker } from './WherePicker';
@@ -78,7 +78,7 @@ export function WhereCards({
   activeId: string | null;
   onActivate: (id: string) => void;
 }) {
-  const { setMode, disarm, instrument } = useConsoleMode();
+  const { setMode, instrument } = useConsoleMode();
   const [placing, setPlacing] = useState(false);
   /** The landmark this card's spot has just been marked too far from, for as long as that's the spot. */
   const [lost, setLost] = useState<{ card: string; letGo: LetGo } | null>(null);
@@ -134,39 +134,32 @@ export function WhereCards({
   };
   const handlers = useRef({ onChange: change, leave });
   handlers.current = { onChange: change, leave };
-  useEffect(() => {
-    // The map isn't beside the sheet (a phone): the picker's own chip opens it, one question at a time.
-    if (!instrument) return;
-    if (!open || activeCardId === undefined || !activeLabel || !activeQuestion) {
-      disarm('where');
-      return;
-    }
-    setMode({
-      kind: 'where',
-      label: activeLabel,
-      question: activeQuestion,
-      where: activeWhere,
-      ...(activeMarks ? { marksWater: true } : {}),
-      ...(letGo !== null ? { letGo } : {}),
-      onChange: (next) => {
-        handlers.current.onChange(next);
-        setPlacing(false);
-      },
-      onExit: () => handlers.current.leave(),
-    });
-    return () => disarm('where');
-  }, [
-    open,
-    activeCardId,
-    activeWhere,
-    activeLabel,
-    activeQuestion,
-    activeMarks,
-    letGo,
-    instrument,
-    setMode,
-    disarm,
-  ]);
+  // The map isn't beside the sheet (a phone): the picker's own chip opens it, one question at a time.
+  // Nor for a question in a folded section, which nobody could see being answered.
+  const folded = useFolded();
+  const asksMap = instrument && open && !folded && activeCardId !== undefined;
+  const mapQuestion = useMemo<ConsoleMode | null>(
+    () =>
+      asksMap && activeLabel && activeQuestion
+        ? {
+            kind: 'where',
+            label: activeLabel,
+            question: activeQuestion,
+            where: activeWhere,
+            ...(activeMarks ? { marksWater: true } : {}),
+            ...(letGo !== null ? { letGo } : {}),
+            onChange: (next) => {
+              handlers.current.onChange(next);
+              setPlacing(false);
+            },
+            onExit: () => handlers.current.leave(),
+          }
+        : null,
+    [asksMap, activeWhere, activeLabel, activeQuestion, activeMarks, letGo],
+  );
+  const { elsewhere: mapElsewhere, take } = useMapQuestion(mapQuestion);
+  // A click on the lake would answer the other one now, so this one stops asking for it.
+  if (placing && mapElsewhere) setPlacing(false);
 
   // Open below what can be seen, all that showed of it was its name. The next card starts at its start: it took
   // the place of one they had gone down to the end of.
@@ -207,7 +200,10 @@ export function WhereCards({
   return (
     <QuestionBlock
       ref={box}
-      onClickCapture={notYet}
+      onClickCapture={(e) => {
+        take();
+        notYet(e);
+      }}
       top={top}
       title={active.question}
       onDone={done}
