@@ -4,10 +4,10 @@ import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState 
 import { Button } from '@/components/kit/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { cn } from '@/lib/utils';
-import { CamShows, LiveDot, type OpenCam, Says } from './CamParts';
+import { CamAge, CamShows, LiveDot, type OpenCam, Says } from './CamParts';
 import { CAM_ROW, CamRow } from './CamRow';
-import { type CamPlace, COUNT, HeadButton } from './CamViewer';
-import { AGE_TONE, agoWords, ONE_VIEW, offWord, timeWords } from './camWords';
+import { CamDay, type CamPlace, COUNT, HeadButton } from './CamViewer';
+import { ONE_VIEW, offWord } from './camWords';
 
 /**
  * A camera as large as the window takes it, whatever it shows, with the way to the lake's others: a bar
@@ -169,7 +169,9 @@ export function CamFullScreen({
           )}
         </div>
 
-        <div className="flex shrink-0 flex-col gap-(--space-1) px-(--space-6) py-(--space-4) max-md:px-(--space-5)">
+        <CamAge {...open} className="mx-(--space-4) max-md:mx-0" />
+        <CamDay {...open} className="px-(--space-6)" />
+        <div className="flex shrink-0 flex-col gap-(--space-2) px-(--space-6) py-(--space-4) max-md:px-(--space-5)">
           <Says {...open} />
           {where !== null && <p className="m-0 text-assist leading-normal text-fg2">{where}</p>}
           {as !== 'off' && (
@@ -184,17 +186,12 @@ export function CamFullScreen({
   );
 }
 
-/** How old or how live it is, beside its name. Nothing beside a player: what's on in it may be hours old (`Says`). */
-function Standing({ cam: { shows }, picture, now, live }: OpenCam) {
+/**
+ * How live it is, beside its name. Nothing beside a player: what's on in it may be hours old (`Says`). A
+ * picture's time is on the bar under it (`CamAge`).
+ */
+function Standing({ cam: { shows }, live }: OpenCam) {
   const type = 'font-(family-name:--family-mono) text-mono-sm text-fg2';
-  if (picture !== null) {
-    return (
-      <span className={cn(type, AGE_TONE[picture.age])}>
-        {picture.age !== 'fresh' && 'Last picture, '}
-        {timeWords(picture.changedAt, now)} · {agoWords(picture.changedAt, now)}
-      </span>
-    );
-  }
   if (shows.as === 'video') {
     return live ? null : (
       <span className={type}>

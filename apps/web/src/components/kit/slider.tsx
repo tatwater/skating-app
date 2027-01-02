@@ -31,6 +31,15 @@ type SliderProps = Omit<SliderPrimitive.Root.Props<number>, 'children'> & {
   ends?: boolean;
 };
 
+/** The thumb as it's drawn, for a slider whose stops aren't evenly apart and so isn't Base UI's. */
+const THUMB = cn(
+  'flex h-btn-xs w-[calc(var(--type-kick)*1.4)] items-center justify-center gap-(--space-0_5) outline-none',
+  'border border-solid border-fg bg-raise',
+  'shadow-[0_0_0_3px_var(--lift-05),var(--box-shadow-glow-w)]',
+  'transition-[box-shadow,border-color,background-color] duration-(--duration-fast) ease-standard',
+  'has-focus-visible:shadow-focus',
+);
+
 /** More stops than this, and ticks would be a texture, not stops. */
 const MAX_TICKS = 40;
 
@@ -104,13 +113,8 @@ function Slider({
             <SliderPrimitive.Thumb
               data-slot="slider-thumb"
               className={cn(
-                'hit flex h-btn-xs w-[calc(var(--type-kick)*1.4)] items-center justify-center gap-(--space-0_5) outline-none',
-                'border border-solid border-fg bg-raise',
-                'shadow-[0_0_0_3px_var(--lift-05),var(--box-shadow-glow-w)]',
-                'transition-[box-shadow,border-color,background-color] duration-(--duration-fast) ease-standard',
-                'has-focus-visible:shadow-focus',
-                'data-dragging:bg-panel',
-                'data-disabled:border-line2 data-disabled:shadow-none',
+                THUMB,
+                'hit data-dragging:bg-panel data-disabled:border-line2 data-disabled:shadow-none',
               )}
             >
               <Grip />
@@ -177,4 +181,4 @@ function End({ children }: { children: ReactNode }) {
   );
 }
 
-export { Slider, type SliderProps };
+export { Grip as SliderGrip, Slider, type SliderProps, THUMB as SLIDER_THUMB };

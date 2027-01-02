@@ -12,11 +12,12 @@ import { CamList } from './CamList';
 import { type CamsAsk, CamsHead, CamViewer } from './CamViewer';
 import { camsEdit } from './camsNav';
 import { SuggestCamButton } from './suggest/SuggestCamButton';
+import type { DayBack } from './useDayBack';
 import type { LakeCamView } from './useLakeCams';
 import type { OpenCams } from './useOpenCams';
 
 export interface CamsPaneProps {
-  open: OpenCams;
+  open: OpenCams & { back?: DayBack | undefined };
   lakeName: string;
   /** The lake's shape, for the drawing that stands in for a picture. */
   polygon: unknown;
@@ -142,6 +143,7 @@ function Shown({
         cam={cam}
         outline={outline}
         now={now}
+        back={open.back}
         phone={phone}
         {...(cams.length > 1
           ? { place: { cams, index, onStep: step, onPick: pick, onList: toList } }

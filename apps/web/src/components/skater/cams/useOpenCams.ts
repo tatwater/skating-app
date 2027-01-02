@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { type DayBack, useDayBack } from './useDayBack';
 import { type LakeCams, type LakeCamView, useCountOpen, useLakeCams } from './useLakeCams';
 
 /** What the address asks of a lake's cameras. */
@@ -48,10 +49,13 @@ export function useOpenCams(
   search: CamsSearch,
   /** The form for another is in their place: nobody is looking, and coming back isn't a second look. */
   away = false,
-): OpenCams {
+  /** Where the lake is, for its sunset. */
+  lakeAt?: { lat: number; lng: number },
+): OpenCams & { back: DayBack | undefined } {
   const opened = openCams(useLakeCams(waterBodyId), open, search);
   const seen = useRef<LakeCamView['_id']>(undefined);
   if (!away) seen.current = opened.cam?._id;
   useCountOpen(seen.current);
-  return opened;
+  const back = useDayBack(opened.cam, lakeAt, opened.lake?.now ?? 0);
+  return { ...opened, back };
 }

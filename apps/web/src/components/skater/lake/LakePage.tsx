@@ -102,7 +102,7 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
   // Nobody can send one to a lake that's off the map, so its address is only the cameras'.
   const suggesting =
     camsOn && search.ask === 'suggest' && !leaving && !(body !== null && offTheMap(body));
-  const cams = useOpenCams(body?._id ?? null, camsOn, search, suggesting);
+  const cams = useOpenCams(body?._id ?? null, camsOn, search, suggesting, body?.centroid);
   // Asked of the camera that's open, so it goes when that one does. Sending in another needs none.
   const ask: CamsAsk | undefined = suggesting
     ? 'suggest'

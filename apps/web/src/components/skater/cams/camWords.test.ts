@@ -3,7 +3,9 @@ import { BOARD_NOON } from '@/test/boardNow';
 import { camera, DAY, HOUR, LINKED, LIVE, MINUTE, ROAD, STILL } from './camFixtures';
 import {
   agoWords,
+  backWhen,
   creditWords,
+  goingWords,
   ONE_VIEW,
   offWords,
   oldPictureWords,
@@ -41,6 +43,13 @@ describe('how old a picture is', () => {
 
   it('says a clock running ahead is now, not the future', () => {
     expect(agoWords(NOW + 5 * MINUTE, NOW)).toBe('just now');
+  });
+
+  it('an earlier picture’s day comes first, and one on its way is said to be', () => {
+    expect(backWhen(NOW - 3 * HOUR, NOW)).toBe('Earlier today, 9:00 AM');
+    expect(backWhen(NOW - 20 * HOUR, NOW)).toBe('Yesterday, 4:00 PM');
+    expect(goingWords(NOW - 20 * HOUR, NOW, true)).toBe('Getting yesterday 4:00 PM');
+    expect(goingWords(NOW - 3 * HOUR, NOW, false)).toBe('Go to 9:00 AM');
   });
 
   it('names the day once it isn’t today', () => {
