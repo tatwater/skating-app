@@ -821,7 +821,7 @@ describe('whose say a photo’s spot is (D746)', () => {
     }
   });
 
-  it('a press by the shore is for the one lake, and ends when the track places the photo', () => {
+  it('a press by the shore is for the one lake, and no track moves it there (D478)', () => {
     const p = photo('p', { ...asTaken(shore), takenAtMs: T + 20_000, takenAtExact: true });
     const pressed = putOnTheMap(p, crystal, undefined, 'c');
     expect(pressed).toMatchObject({ coord: shore, placeOnMap: true, pressedOn: 'c' });
@@ -829,8 +829,9 @@ describe('whose say a photo’s spot is (D746)', () => {
     expect(placeOnReportLake(pressed, noTrack)).toEqual(pressed);
     // By the shore of a lake across the road as well: nobody pressed it there.
     expect(placeOnReportLake(pressed, { ...noTrack, waterBodyId: 'm' }).placeOnMap).toBe(false);
-    // Once the track has had it, hiding the put-in doesn't put it back at its own spot by itself.
-    const on = placeOnReportLake(pressed, { ...noTrack, track });
+    expect(placeOnReportLake(pressed, { ...noTrack, track })).toEqual(pressed);
+    // One nobody pressed goes to the track's spot, and hiding the put-in doesn't put it at its own by itself.
+    const on = placeOnReportLake(p, { ...noTrack, track });
     expect(on).toMatchObject({ coord: trackAt(T + 20_000), placement: 'track' });
     const trimmed = { ...candidateFromKnown('r', all, true), waterBodyId: 'c' };
     const gone = hiddenPutInPlacement(on, true, trimmed) as DraftPhoto;

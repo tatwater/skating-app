@@ -18561,12 +18561,14 @@ track. Its photos go by the same rule.
   GPS coordinates shouldn't be able to be moved by the user at all"). It has one spot, and its author can take it off the map and
   put it back there:
   - **Taken on the water**, at least 50 m from any shore: where it was taken. The app puts it there.
+  - **Else, if they've pressed it onto the map by the shore: where it was taken.** A press is theirs, so a track that comes, changes or
+    goes later doesn't move it (D478). The press holds for that lake, until they take the photo off.
   - **Else, where the track was on the water at that minute: the track's spot**, and the app puts it there. D478's line stands:
     asked whether its own location should win instead, the founder chose to keep it. "They go on the map by themselves, at the spot
     where the track was at that minute. The skater still can't pick a spot, only take the photo off or put it back." (what he agreed to)
     That's for a photo taken less than 50 m out from shore, or off the lake.
   - **Else, taken within 50 m of a shore**, on the ice side or the land side, an island's included: where it was taken, and only
-    when the author presses for it. The press holds for that lake.
+    when the author presses for it.
   - **Else it stays in the report** and can't go on that lake's map.
   - The track gone or changed, or another report or lake, and it's judged again the same way. Until the lake's outline is there to
     tell, nothing is offered. Only a photo that doesn't say where it was taken has its spot picked and moved by hand.

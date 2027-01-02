@@ -3733,7 +3733,8 @@ before: `coord` is the file's unless the photo is marked `track`, `hand` or `spo
 taken as somebody's choice: it stays and can still be moved. Taken off the map, it goes back to that spot and can't be moved again.
 
 **A press by the shore is kept with its lake** (`pressedOn`), so a photo moved to another report and back, or whose lake is changed and
-changed back, is on the map again. It ends when the photo's taken off, or the track places it.
+changed back, is on the map again. A track added, changed or taken off later doesn't move it (D478). It ends when
+the photo's taken off.
 
 **Both apps read a location by one check** (`photoFix`): a camera with no fix writes 0, 0, which is no location.
 

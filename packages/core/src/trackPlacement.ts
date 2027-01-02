@@ -139,7 +139,7 @@ export const TAKEN_TOO_FAR = 'Taken too far from the lake';
  * a zone-less one read in the lake's own zone — never this device's.
  *
  * One with a location that's off the map still learns the spot it would go back to. One by the shore that
- * the author put on this lake's map (`pressedOn`) is on it again, unless the track places it.
+ * the author put on this lake's map (`pressedOn`) is theirs: on it where it was taken, whatever the track says.
  */
 export function placeOnReportLake(
   photo: DraftPhoto,
@@ -157,29 +157,28 @@ export function placeOnReportLake(
   }
   const { coord: _coord, placement: _placement, pressedOn, ...bare } = rest;
   const instant = placementInstant(photo, candidate?.timeZone);
+  const pressed =
+    own !== undefined &&
+    polygon !== undefined &&
+    pressedOn !== undefined &&
+    pressedOn === candidate?.waterBodyId &&
+    byTheLake(own, polygon);
   const placed = placeOnLake(
     {
       ...(instant !== undefined ? { takenAtMs: instant } : {}),
       ...(own !== undefined ? { coord: own } : {}),
     },
     polygon,
-    candidate?.track ?? [],
+    pressed ? [] : (candidate?.track ?? []),
   );
   const byTrack = placed.by === 'track';
-  const pressed =
-    !placed.placeOnMap &&
-    own !== undefined &&
-    polygon !== undefined &&
-    pressedOn !== undefined &&
-    pressedOn === candidate?.waterBodyId &&
-    byTheLake(own, polygon);
   const onMap = !off && (placed.placeOnMap || pressed);
   return {
     ...bare,
     ...(placed.coord !== undefined ? { coord: placed.coord } : {}),
     // The track's point stands where the file's did, which a draft from before has nowhere else.
     ...(byTrack && own !== undefined ? { fileCoord: own } : {}),
-    ...(pressedOn !== undefined && !byTrack ? { pressedOn } : {}),
+    ...(pressedOn !== undefined ? { pressedOn } : {}),
     placeOnMap: onMap,
     ...(off
       ? { placement: 'off' as const }

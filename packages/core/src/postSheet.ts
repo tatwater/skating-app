@@ -921,8 +921,9 @@ function ownReplaced(p: DraftPhoto, candidate: AssignCandidate): DraftPhoto | un
  * - A photo the app left unplaced is placed when the rule says so, and only then: by its own
  *   location on the water, or along the track — as when it was added, so one a lake change
  *   unplaced comes back on a return to the lake it was on.
- * - One with a location of its own has one spot, the rule's (D478, D746), and nobody picks it: a track that
- *   arrives takes it over from a spot by the shore, on the map, and off it too, for when it's put back.
+ * - One with a location of its own has one spot, the rule's (D478, D746), and nobody picks it: the track's,
+ *   for one by the shore nobody has put on the map. One off it learns that spot, for when it's put back. One
+ *   the author pressed onto the map by the shore stays where it was taken, whatever a track says since.
  * - An unplaced photo is placed again only when it carries the app's mark (`unplacedByApp`). One
  *   without it is the author's call (`heldOff`) — their take-off, or one from a draft saved before
  *   the mark existed, whose take-off left no `off` — and nothing here touches it.

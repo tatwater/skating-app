@@ -1030,20 +1030,23 @@ describe('photos placed along a track on a new Post (D478)', () => {
     expect(again).toBe(next);
   });
 
-  it('one that says where it was taken has the spot a track gives it from then on, on the map or off it (D746)', () => {
+  it('one by the shore has the spot a track gives it, unless its author put it on the map first (D478, D746)', () => {
     const post = sheet();
     const shore = { lat: 43.6302, lng: -72.13 };
     const timed = { takenAtMs: T + 30_000, takenAtExact: true as const, coord: shore };
     let next = addPostPhotos(
       post,
-      [photo('shown', timed), photo('kept off', timed), photo('later', { coord: shore })],
+      [photo('pressed', timed), photo('kept off', timed), photo('nobody’s', timed)],
       assignCandidates(post, { c: crystal }),
     );
-    for (const id of ['shown', 'kept off', 'later']) next = placePhotoOnLake(next, id, crystal);
+    for (const id of ['pressed', 'kept off']) next = placePhotoOnLake(next, id, crystal);
     next = unplacePhotoByHand(next, 'kept off');
+    const pressed = onReport(next, 'pressed');
+    expect(pressed).toMatchObject({ coord: shore, placeOnMap: true });
     next = placeAlongTracks(next, assignCandidates(next, { c: crystal }, { act: track }));
     const along = { lat: expect.closeTo(43.6452, 9), lng: -72.13 };
-    expect(onReport(next, 'shown')).toMatchObject({
+    expect(onReport(next, 'pressed')).toBe(pressed);
+    expect(onReport(next, 'nobody’s')).toMatchObject({
       coord: along,
       fileCoord: shore,
       placement: 'track',
@@ -1057,8 +1060,18 @@ describe('photos placed along a track on a new Post (D478)', () => {
     });
     next = placePhotoOnLake(next, 'kept off', crystal);
     expect(onReport(next, 'kept off')).toMatchObject({ coord: along, placeOnMap: true });
-    // With no time the track has nothing to say of it.
-    expect(onReport(next, 'later')).toMatchObject({ coord: shore, placeOnMap: true });
+    // Another track, and then none: the one they pressed is where it was all along.
+    const other = track.map((f) => ({ ...f, lat: f.lat - 0.005 }));
+    next = placeAlongTracks(next, assignCandidates(next, { c: crystal }, { act: other }));
+    expect(onReport(next, 'nobody’s')?.coord?.lat).toBeCloseTo(43.6402, 9);
+    expect(onReport(next, 'pressed')).toBe(pressed);
+    next = updateReport(next, post.reports[0]?.id as string, ({ activityId: _gone, ...r }) => ({
+      ...r,
+      photos: r.photos.map(offTheTrack),
+    }));
+    next = placeAlongTracks(next, assignCandidates(next, { c: crystal }));
+    expect(onReport(next, 'pressed')).toEqual(pressed);
+    expect(onReport(next, 'nobody’s')).toMatchObject({ coord: shore, placeOnMap: false });
   });
 
   it('one sent to a launch and back has the track’s spot again, or its own once the track is gone', () => {
@@ -1266,7 +1279,9 @@ describe('photos placed along a track on a new Post (D478)', () => {
             p = placePhotoOnLake(p, 'x', s.known ? outlines[lake()] : undefined, spot);
             const now = onReport(p, 'x') as DraftPhoto;
             if (own === undefined && s.at !== 'done' && home()) picked = s.at;
-            if (own && !was.placeOnMap && now.placeOnMap && same(now.coord, own)) pressed = lake();
+            if (own && !was.placeOnMap && now.placeOnMap)
+              pressed =
+                same(now.coord, own) && !onWater(own, outlines[lake()]) ? lake() : undefined;
             if (s.at === 'done' && was.placement === 'track' && home() && !own)
               expect(now).toBe(was);
           } else if (s.do === 'off') {
@@ -1299,9 +1314,17 @@ describe('photos placed along a track on a new Post (D478)', () => {
           expect(now.spotPicked === true).toBe(picked !== undefined && same(now.coord, picked));
           if (own) expect(same(now.coord, own) || same(now.coord, along)).toBe(true);
           if (!here) continue;
-          if (now.placement === 'track') pressed = undefined;
+          // Theirs once they've pressed it on: no track that comes, changes or goes moves it, on that lake.
+          if (
+            own &&
+            pressed === lake() &&
+            was?.placeOnMap &&
+            ['arrive', 'putIn', 'untrack'].includes(s.do)
+          )
+            expect(now).toMatchObject({ coord: own, placeOnMap: true });
           if (now.placeOnMap) {
             if (now.placement === 'track') {
+              expect(pressed).not.toBe(lake());
               expect(same(now.coord, along)).toBe(true);
               expect(own !== undefined && onWater(own, here)).toBe(false);
             } else if (own) {
@@ -1316,8 +1339,8 @@ describe('photos placed along a track on a new Post (D478)', () => {
           // All of it here, and its one spot is the rule's: on the map there, or off it and knowing it.
           const held = cands(true, true).find((c) => c.reportId === home()?.id)?.track ?? [];
           const then = trackPositionAt(ms, held);
-          const track = !onWater(own, here) && then !== null && onWater(then, here);
           const byShore = pressed === lake() && byTheLake(own, here);
+          const track = !byShore && !onWater(own, here) && then !== null && onWater(then, here);
           expect(now.coord).toEqual(track ? then : own);
           if (now.placement === 'off') expect(now.placeOnMap).toBe(false);
           else expect(now.placeOnMap).toBe(onWater(own, here) || track || byShore);
