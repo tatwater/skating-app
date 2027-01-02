@@ -289,7 +289,8 @@ export function nextToAnswer<
 /**
  * Where *Skip* goes (D766): on as *Done* does, from the card as its question found it, which is how *Skip* leaves
  * it. So it never goes round to one that's been answered, and pressing it over and over always ends. `opened` is
- * the cards as they were then: all of the lake set the others aside (D695), and they're back with it taken back.
+ * the cards as they were then: all of the lake sets the others aside (D695), so they're back where it's taken back, and gone
+ * again where it's what's put back.
  */
 export function nextAfterSkip<
   C extends { id: string; where: Where | undefined; unanswered?: boolean },
@@ -297,7 +298,7 @@ export function nextAfterSkip<
   const found = opened.find((c) => c.id === id);
   const now = cards.find((c) => c.id === id);
   if (found === undefined) return nextToAnswer(cards, id);
-  return saysExtent(now?.where, 'whole')
+  return saysExtent(now?.where, 'whole') || saysExtent(found.where, 'whole')
     ? nextToAnswer(opened, id)
     : nextToAnswer(
         cards.map((c) => (c.id === id ? found : c)),

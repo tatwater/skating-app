@@ -1007,6 +1007,9 @@ describe('the card Done goes on to', () => {
     const at = (c: ReturnType<typeof card>, where?: Where) => ({ ...c, where });
     const whole = at(card('a', false), { extent: 'whole' });
     expect(nextAfterSkip([whole], 'a', [at(card('a', true)), at(card('b', true))])?.id).toBe('b');
+    // And the other way: put back to all of the lake, it takes the other one with it again.
+    const north = at(card('a', false), { sector: 'N' });
+    expect(nextAfterSkip([north, at(card('b', true))], 'a', [whole])).toBeNull();
     // One that wasn't there when its question opened is the one in the list.
     expect(nextAfterSkip([card('a', true), card('b', true)], 'a', [])?.id).toBe('b');
   });
