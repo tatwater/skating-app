@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import { DOC_URLS, SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/links';
 
+import { NeverSafe } from '../kit/sentences';
 import { TermsText } from '../skater/onboarding/TermsText';
 import { MailLinked } from './MailLinked';
 import { MarkdownDocument } from './MarkdownDocument';
@@ -129,7 +130,9 @@ export function AboutBody({
   return (
     <Prose>
       <p className={s.lead}>{ABOUT.what}</p>
-      <p>{ABOUT.reports}</p>
+      <p>
+        <NeverSafe>{ABOUT.reports}</NeverSafe>
+      </p>
       {counts !== undefined && counts.length > 0 && (
         <>
           <h2>{ABOUT.mapHeading}</h2>

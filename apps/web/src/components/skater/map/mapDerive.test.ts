@@ -8,6 +8,7 @@ import {
   HAZARD_KEY_KIND,
   hazardMarksFrom,
   hazardRowTone,
+  hazardsInView,
   hitProperty,
   isUnlistedWater,
   type LabelableBody,
@@ -328,6 +329,68 @@ describe('hazardMarksFrom', () => {
 
   it('boxes a mark with its halo and brackets', () => {
     expect(markObstacle(100, 50)).toEqual({ left: 84, top: 34, right: 116, bottom: 66 });
+  });
+});
+
+describe('hazardsInView', () => {
+  const square = (west: number, south: number, across: number): GeoJSON.Polygon => ({
+    type: 'Polygon',
+    coordinates: [
+      [
+        [west, south],
+        [west + across, south],
+        [west + across, south + across],
+        [west, south + across],
+        [west, south],
+      ],
+    ],
+  });
+  const shape = (hazardId: string, geometry: GeoJSON.Geometry): GeoJSON.Feature => ({
+    type: 'Feature',
+    properties: { hazardId },
+    geometry,
+  });
+  const shapes = (...features: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({
+    type: 'FeatureCollection',
+    features,
+  });
+  const mark = { id: 'h1', lng: 0.5, lat: 0.5 };
+  const view = (minLng: number, minLat: number, across = 1) => ({
+    minLng,
+    minLat,
+    maxLng: minLng + across,
+    maxLat: minLat + across,
+  });
+
+  it('has one by its mark, or by any of the ice it was drawn over', () => {
+    const drawn = shapes(shape('h1', square(0, 0, 1)));
+    expect(hazardsInView([mark], shapes(), view(0, 0))).toBe(true);
+    expect(hazardsInView([mark], drawn, view(0.9, 0.9))).toBe(true);
+    expect(hazardsInView([mark], drawn, view(1.1, 1.1))).toBe(false);
+    expect(hazardsInView([], drawn, view(0, 0))).toBe(false);
+  });
+
+  it('takes no other lake’s shape, nor the empty corner of a shape’s box', () => {
+    expect(hazardsInView([mark], shapes(shape('h2', square(2, 2, 1))), view(2, 2))).toBe(false);
+    const ell: GeoJSON.Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [0, 0],
+          [3, 0],
+          [3, 0.4],
+          [0.4, 0.4],
+          [0.4, 3],
+          [0, 3],
+          [0, 0],
+        ],
+      ],
+    };
+    const at = { id: 'h1', lng: 0.2, lat: 0.2 };
+    expect(hazardsInView([at], shapes(shape('h1', ell)), view(1.5, 1.5))).toBe(false);
+    expect(hazardsInView([at], shapes(shape('h1', ell)), view(1.5, 0.2))).toBe(true);
+    const line = { type: 'LineString' as const, coordinates: [[1.5, 1.5]] };
+    expect(hazardsInView([at], shapes(shape('h1', line)), view(1.5, 1.5))).toBe(false);
   });
 });
 

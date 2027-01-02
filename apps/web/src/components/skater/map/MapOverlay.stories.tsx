@@ -36,6 +36,7 @@ import { fitPaddingFor, middleOver } from './mapCover';
 import type { HazardMarkModel } from './mapDerive';
 import { pressOpened } from './openedPress';
 import type { PhotoPinModel } from './photoPins';
+import type { ReadingModel } from './readingSpots';
 import { MARK_FACE } from './showOnMap';
 
 /**
@@ -146,11 +147,13 @@ const TheKey = () => (
 const OverARealMap = ({
   hazards = HAZARDS,
   photos = [],
+  readings = [],
   covers,
   still = false,
 }: {
   hazards?: readonly HazardMarkModel[];
   photos?: readonly PhotoPinModel[];
+  readings?: readonly ReadingModel[];
   covers?: () => readonly Rect[];
   still?: boolean;
 }) => (
@@ -165,6 +168,7 @@ const OverARealMap = ({
             putIns={PUT_INS}
             hazards={hazards}
             photos={photos}
+            readings={readings}
             onOpenPhoto={openPhoto}
             {...(covers ? { covers } : {})}
             onOpenHazard={openHazard}
@@ -462,6 +466,77 @@ const PHOTOS: readonly PhotoPinModel[] = [
   // 16 px along from the third, and under it where they overlap.
   { id: 'f5', n: 5, lng: -71.624, lat: 43, also: [] },
 ];
+
+const read = (letter: string, text: string, lng: number, lat: number, thin = false) => ({
+  letter,
+  text,
+  said: `${text} (measured)`,
+  thin,
+  inches: null,
+  lng,
+  lat,
+});
+const READINGS: readonly ReadingModel[] = [
+  read('A', '4″', -72.9, 43.5),
+  // Two at one hole.
+  read('B', '1.5″', -71.2, 43.5, true),
+  read('C', '3″', -71.2, 43.5),
+  // At the very spot of a hazard, and under another with its plate.
+  read('D', '2–4″', -72.6, 44),
+  read('E', '1″', -71.4, 43.85, true),
+];
+
+/**
+ * A report's readings: each plate is out from under the hazards, and stays on its spot as the map moves. A
+ * press on one is no mark's, and a hazard has every press on it, a reading's own spot under it or not (D3).
+ */
+function readingsOnARealMap(phone: boolean): Story {
+  return {
+    render: () => <OverARealMap readings={READINGS} photos={PHOTOS.slice(2, 3)} />,
+    play: async ({ canvasElement }) => {
+      if (phone) await phoneScreen(390, 844);
+      const { map, pin } = await ready(canvasElement);
+      const tags = () => [
+        ...canvasElement.querySelectorAll<HTMLElement>('[data-slot="reading-tag"]'),
+      ];
+      await expect(tags()).toHaveLength(4);
+      const onTheirSpots = async () => {
+        const frame = map.getContainer().getBoundingClientRect();
+        for (const tag of tags()) {
+          const { lng, lat } = must(READINGS.find((r) => r.letter === tag.dataset.reading));
+          const at = map.project([lng, lat]);
+          const box = tag.getBoundingClientRect();
+          await expect(
+            Math.hypot(box.left - frame.left - at.x, box.top - frame.top - at.y),
+          ).toBeLessThan(1);
+        }
+      };
+      await onTheirSpots();
+      for (const tag of tags()) {
+        const plate = must(tag.querySelector('span')).getBoundingClientRect();
+        for (const id of ['a', 'b']) {
+          const face = must(pin(id).querySelector('.fill-bad')).getBoundingClientRect();
+          await expect(
+            plate.left < face.right &&
+              face.left < plate.right &&
+              plate.top < face.bottom &&
+              face.top < plate.bottom,
+          ).toBe(false);
+        }
+        // Nothing of it is there for a press: what's under it is.
+        const { x, y } = middle(must(tag.querySelector('span')));
+        await expect(tag.contains(document.elementFromPoint(x, y))).toBe(false);
+      }
+      // The hazard on the same spot as a reading.
+      const a = middle(pin('a'));
+      await expect(pin('a')).toContainElement(document.elementFromPoint(a.x, a.y) as HTMLElement);
+      map.panBy([40, 30], { animate: false });
+      await onTheirSpots();
+    },
+  };
+}
+export const AReportsReadings: Story = readingsOnARealMap(false);
+export const AReportsReadingsOnAPhone: Story = readingsOnARealMap(true);
 
 /** A report's photos open from their pins, and a hazard beside one is still the hazard's to press (D3). */
 export const AReportsPhotos: Story = {

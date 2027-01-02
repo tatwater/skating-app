@@ -167,12 +167,65 @@ export const IceWordsOnAPhone: Story = {
   },
 };
 
+const ASKED = 'Where this weather came from';
+/** The heading, its (i) and the rows, in what shows, with the plate open over them. */
+async function asked(root: HTMLElement) {
+  const info = await within(root).findByRole('button', { name: ASKED });
+  info.scrollIntoView({ block: 'center' });
+  await expect(root).not.toHaveTextContent('Open-Meteo');
+  // No room of its own: the rows are as far under the heading as in any other section.
+  const section = must(info.closest('section'));
+  const gap =
+    must(section.querySelector('dl')).getBoundingClientRect().top -
+    must(section.querySelector('h3')).getBoundingClientRect().bottom;
+  await expect(gap).toBeCloseTo(8, 0);
+  await expect(section.lastElementChild?.tagName).toBe('DL');
+  return info;
+}
+
+/** Whose weather that is, behind the (i) by its heading: on hover, on a press, or from the keyboard. */
+export const WhereWeatherIsFrom: Story = {
+  render: () => <SkaterPair height="48rem">{() => <Card data={REPORT_PAT} />}</SkaterPair>,
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const info = await asked(quad);
+      info.focus();
+      await userEvent.keyboard('{Enter}');
+      await waitFor(() => expect(must(plate())).toHaveTextContent('Weather from Open-Meteo'));
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(plate()).toBeNull());
+    }
+    const last = must(pairQuads(canvasElement).at(0));
+    await userEvent.click(within(last).getByRole('button', { name: ASKED }));
+    await waitFor(() => expect(must(plate())).toHaveTextContent('Weather from Open-Meteo'));
+  },
+};
+
+/** A finger on a small phone gets the kit's 44 px to press. */
+export const WhereWeatherIsFromOnAPhone: Story = {
+  ...ConflictingOnAPhone,
+  render: () => (
+    <div className="relative h-dvh w-full overflow-hidden">
+      <Card data={REPORT_PAT} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 800);
+    const info = await asked(canvasElement.ownerDocument.body);
+    const box = info.getBoundingClientRect();
+    const before = getComputedStyle(info, '::before');
+    await expect(box.height - 2 * Number.parseFloat(before.top)).toBeGreaterThanOrEqual(43.5);
+    await expect(box.width - 2 * Number.parseFloat(before.left)).toBeGreaterThanOrEqual(43.5);
+    await tap(ASKED, /^Weather from Open-Meteo/, false);
+  },
+};
+
 /**
  * A finger on a report's word: what it says fits the screen, and a tap elsewhere puts it away. Tapped until
  * it answers: the page redraws as it becomes a phone's, and a card still rising takes no press
- * (`settled-presses`).
+ * (`settled-presses`). `shut` is false to leave it open.
  */
-async function tap(name: string, says: RegExp) {
+async function tap(name: string, says: RegExp, shut = true) {
   const word = () => within(document.body).getByRole('button', { name });
   await waitFor(
     async () => {
@@ -192,6 +245,7 @@ async function tap(name: string, says: RegExp) {
     expect(box.right).toBeLessThanOrEqual(window.innerWidth);
     expect(box.top).toBeGreaterThanOrEqual(0);
   });
+  if (!shut) return;
   await userEvent.click(must(document.querySelector<HTMLElement>('[data-slot="report-byline"]')));
   await waitFor(() => expect(plate()).toBeNull());
   await expect(word()).toBeVisible();

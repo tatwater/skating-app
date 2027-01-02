@@ -16,6 +16,8 @@ export const fakes = {
   paginated: { results: [] as unknown[], status: 'LoadingFirstPage', loadMore: vi.fn() },
   paginatedArgs: [] as unknown[],
   isAuthenticated: true,
+  /** Whether the socket to the server is up. */
+  connected: true,
   push: vi.fn(),
   /** `history.replace` and `history.back`, for whoever navigates from over an overlay. */
   replace: vi.fn(),
@@ -42,6 +44,7 @@ export function resetFakes(): void {
   fakes.paginated = { results: [], status: 'LoadingFirstPage', loadMore: vi.fn() };
   fakes.paginatedArgs = [];
   fakes.isAuthenticated = true;
+  fakes.connected = true;
   fakes.push = vi.fn();
   fakes.replace = vi.fn();
   fakes.back = vi.fn();
@@ -109,6 +112,11 @@ export const convexReact = {
   },
   /** What the console's Undo calls, behind a moderator's receipt; nothing here presses it. */
   useConvex: () => ({ query: async () => null, mutation: async () => null }),
+  useConvexConnectionState: () => ({
+    isWebSocketConnected: fakes.connected,
+    hasEverConnected: true,
+    connectionRetries: 0,
+  }),
   useConvexAuth: () => ({ isAuthenticated: fakes.isAuthenticated, isLoading: false }),
 };
 

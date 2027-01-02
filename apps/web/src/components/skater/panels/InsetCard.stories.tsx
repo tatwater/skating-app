@@ -13,6 +13,7 @@ import {
   PlaceGlyph,
 } from './InsetCard';
 import { panelTriggerProps } from './panelNavigation';
+import { StoryRouter } from './storyRouter';
 
 /**
  * The inset card (B03 §1.8): the frame every panel opens in, over the lake's sidebar. Its states are
@@ -24,6 +25,14 @@ const meta = {
   component: InsetCard,
   globals: { surface: 'skater', mode: 'light' },
   parameters: { layout: 'fullscreen' },
+  // A card asks the router where it's going as it's taken down.
+  decorators: [
+    (Story) => (
+      <StoryRouter>
+        <Story />
+      </StoryRouter>
+    ),
+  ],
 } satisfies Meta<typeof InsetCard>;
 
 export default meta;
