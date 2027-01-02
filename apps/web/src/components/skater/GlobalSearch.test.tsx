@@ -58,6 +58,9 @@ afterEach(() => useChromeStore.setState({ overlay: null }));
 
 pinBoardClock();
 
+/** A lake picked by name says so, for its map to go to it even from its own page. */
+const CHOSEN = { lakeChosen: expect.any(Number) };
+
 describe('useSearchOwnerBinding', () => {
   it('binds the recents to the signed-in account once Clerk has loaded', () => {
     fakes.auth = { isLoaded: false, isSignedIn: false, userId: null };
@@ -145,7 +148,7 @@ describe('GlobalSearch', () => {
     const { unmount } = render(<GlobalSearch />);
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'ma' } });
     fireEvent.click(await screen.findByRole('option', { name: /Mascoma Lake/ }));
-    expect(fakes.push).toHaveBeenLastCalledWith('/water/w1');
+    expect(fakes.push).toHaveBeenLastCalledWith('/water/w1', CHOSEN);
     expect(takeWaterBodyOpenSource('/water/w1', { entryPath: null })).toBe('search');
     unmount();
 
@@ -362,7 +365,7 @@ describe('GlobalSearch', () => {
       rerender(<GlobalSearch layout={layout} />);
       await waitFor(() => expect(highlighted()).toHaveTextContent('Lake Sunapee'));
       enter();
-      expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w2');
+      expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w2', CHOSEN);
     },
   );
 
@@ -401,7 +404,7 @@ describe('GlobalSearch', () => {
       rerender(<GlobalSearch layout={layout} />);
       await waitFor(() => expect(highlighted()).toHaveTextContent('Mascot Pond'));
       press('Enter');
-      expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w3');
+      expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w3', CHOSEN);
     },
   );
 
@@ -528,7 +531,7 @@ describe('GlobalSearch', () => {
     });
     expect(fakes.calls.some((c) => c.name === 'waterBodies:get')).toBe(false);
     fireEvent.click(screen.getByText('Mascoma North'));
-    expect(fakes.push).toHaveBeenCalledWith('/water/w1?sub=s1');
+    expect(fakes.push).toHaveBeenCalledWith('/water/w1?sub=s1', CHOSEN);
     // A Recent pick is not a search: it reports no query length.
     expect(fakes.capture).toHaveBeenLastCalledWith('search_result_opened', {
       result_kind: 'sub_area',
@@ -611,7 +614,7 @@ describe('GlobalSearch', () => {
       const { box } = await open();
       await typeOne(box);
       fireEvent.click(screen.getByRole('option', { name: /Sunapee/ }));
-      expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w2');
+      expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w2', CHOSEN);
     });
 
     it('one opened while two letters are being asked about is still a recent, not a result', async () => {
@@ -632,7 +635,7 @@ describe('GlobalSearch', () => {
       press('ArrowDown');
       await waitFor(() => expect(highlighted()).toHaveTextContent('Lake Sunapee'));
       press('Enter');
-      expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w2');
+      expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w2', CHOSEN);
     });
   });
 

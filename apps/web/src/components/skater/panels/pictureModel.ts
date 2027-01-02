@@ -1,9 +1,8 @@
 import {
   type BBox,
-  BODY_FEATURE_TYPE_LABELS,
-  type BodyFeatureType,
   bboxIntersects,
   clipFootprintToBody,
+  featuresLine,
   type HazardFreshness,
   knownHere,
   type LatLng,
@@ -396,20 +395,6 @@ export const LOADING_MAP = 'Loading the map and its hazards…';
 
 /** Under a picture with no hazard on it, where the report has one: none is never what's known then. */
 export const NOT_ON_THE_MAP = 'This report has hazards that aren’t on the map.';
-
-/** What a lake is known for, where no hazard is up: "Weak every season: spring / current, gas hole". */
-export function featuresLine(types: readonly string[]): string | null {
-  if (types.length === 0) return null;
-  const kinds = [...new Set(types)].flatMap((type) =>
-    type !== 'other' && type in BODY_FEATURE_TYPE_LABELS
-      ? [BODY_FEATURE_TYPE_LABELS[type as BodyFeatureType].toLowerCase()]
-      : [],
-  );
-  const spots = counted(types.length, 'spot', 'spots');
-  // Three kinds or more, or one with no name, are on the lake's page.
-  const named = kinds.length > 0 && kinds.length <= 2 && !types.includes('other');
-  return `Weak every season: ${named ? kinds.join(', ') : `${spots} on this lake`}`;
-}
 
 /**
  * Under a picture with no hazard on it: an empty one under *Good* would look like a clear lake. Never where some

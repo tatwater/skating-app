@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   BAND_SOURCE_LAYER,
+  CONTOUR_FULL_ZOOM,
   CONTOUR_MIN_ZOOM,
   CONTOUR_SOURCE_LAYER,
   CONTOUR_SOURCE_TERMS,
@@ -85,6 +86,14 @@ describe('contourColorExpression', () => {
 });
 
 describe('contourWidthExpression', () => {
+  it('starts where the archive does, and thins on the way out to it', () => {
+    // The biggest lakes open between the two, and had no contours at all when this was 11 (D781).
+    expect(CONTOUR_MIN_ZOOM).toBe(9);
+    const [floor, atFloor, full, atFull] = contourWidthExpression().slice(3) as number[];
+    expect([floor, full]).toEqual([CONTOUR_MIN_ZOOM, CONTOUR_FULL_ZOOM]);
+    expect(atFloor).toBeLessThan(atFull as number);
+  });
+
   it('starts at the zoom floor and stays a hairline', () => {
     const expression = contourWidthExpression();
     expect(expression[3]).toBe(CONTOUR_MIN_ZOOM);

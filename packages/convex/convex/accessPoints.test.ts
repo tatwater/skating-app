@@ -1517,7 +1517,7 @@ describe('per-body read caps (the listInViewport lesson)', () => {
     const body = await seedSquareBody(t);
     await t.run((ctx) => ctx.db.delete(body));
     const access = await t.query(api.accessPoints.accessForBody, { waterBodyId: body });
-    expect(access).toEqual({ putIns: [], parking: [], blockedIds: [], alerts: [] });
+    expect(access).toEqual({ putIns: [], leftOut: 0, parking: [], blockedIds: [], alerts: [] });
   });
 });
 

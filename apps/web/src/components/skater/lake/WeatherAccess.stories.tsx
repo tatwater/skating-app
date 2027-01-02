@@ -1,5 +1,6 @@
+import type { AccessAlertVerdict } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Section } from '../../kit/section-slug';
 import { must, phoneScreen } from '../../kit/storyKit';
@@ -532,40 +533,59 @@ export const YourOwnFindingOnAPhone: Story = {
   },
 };
 
+/** A finding of one's own, in the lake's panel at a desk's width, and the answer that was pressed. */
+function YourOwnFinding({ container }: { container: HTMLElement | null }) {
+  const [said, setSaid] = useState<AccessAlertVerdict>();
+  const alert = must(
+    putInCards(MASCOMA_ACCESS, 'web', ACCESS_NOW, new Set(['alert-snow'])).flatMap(
+      (card) => card.alerts,
+    )[0],
+  );
+  return (
+    <Frame tab="access">
+      <TabStack>
+        <AccessAlertBox
+          alert={alert}
+          busy={false}
+          error={null}
+          said={said}
+          onVote={setSaid}
+          onRetract={null}
+          takeBack={
+            <TakeBackAccess
+              reason="Snowed in"
+              over="It’s open"
+              onTakeBack={() => Promise.resolve(true)}
+              container={container}
+            />
+          }
+        />
+      </TabStack>
+    </Frame>
+  );
+}
+
 /** On what they said themselves, its author can take it back without saying it's open. */
 export const TakeBackWhatYouSaid: Story = {
   render: () => (
-    <SkaterPair height="24rem">
-      {(_, c) => (
-        <Frame tab="access">
-          <TabStack>
-            <AccessAlertBox
-              alert={must(
-                putInCards(MASCOMA_ACCESS, 'web', ACCESS_NOW, new Set(['alert-snow'])).flatMap(
-                  (card) => card.alerts,
-                )[0],
-              )}
-              busy={false}
-              error={null}
-              onVote={vote}
-              onRetract={null}
-              takeBack={
-                <TakeBackAccess
-                  reason="Snowed in"
-                  over="It’s open"
-                  onTakeBack={() => Promise.resolve(true)}
-                  container={c}
-                />
-              }
-            />
-          </TabStack>
-        </Frame>
-      )}
-    </SkaterPair>
+    <SkaterPair height="24rem">{(_, c) => <YourOwnFinding container={c} />}</SkaterPair>
   ),
   play: async ({ canvasElement }) => {
     const q = within(darkQuad(canvasElement));
     await expect(q.getByRole('button', { name: 'It’s open' })).toBeVisible();
+    const box = must(q.getByText('Snowed in').closest<HTMLElement>('[data-slot="access-alert"]'));
+    const answers = within(box).getAllByRole('button');
+    await expect(answers).toHaveLength(3);
+    await expect(new Set(answers.map((b) => b.getBoundingClientRect().top)).size).toBe(1);
+    // The one that was pressed reads as pressed with the mouse still on it.
+    const holds = q.getByRole('button', { name: 'Still blocked' });
+    await userEvent.click(holds);
+    await expect(holds).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(holds.getAnimations()).toHaveLength(0));
+    const outline = getComputedStyle(holds).boxShadow;
+    await userEvent.unhover(holds);
+    await waitFor(() => expect(holds.getAnimations()).toHaveLength(0));
+    await expect(getComputedStyle(holds).boxShadow).toBe(outline);
     await userEvent.click(q.getByRole('button', { name: 'Take it back: Snowed in' }));
     const dialog = await q.findByRole('alertdialog');
     await waitFor(() => expect(getComputedStyle(dialog).opacity).toBe('1'));

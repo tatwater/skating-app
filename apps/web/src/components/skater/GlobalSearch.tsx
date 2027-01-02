@@ -13,6 +13,7 @@ import { type RecentPick, useSearchStore } from '@/stores/searchStore';
 import { useSignedInArgs } from '../../lib/signedInArgs';
 import { useChromeKeys, useChromeOverlay } from './chrome';
 import { GlobalSearchView } from './GlobalSearchView';
+import { chosenState } from './lake/lakeNav';
 import { markWaterBodyOpenSource } from './lake/openSource';
 import { PhoneSearchView } from './phone/PhoneSearchView';
 import {
@@ -264,7 +265,8 @@ export function GlobalSearch({
     addRecent(row.pick);
     onOpenChange(false);
     markWaterBodyOpenSource('search', row.href);
-    router.history.push(row.href);
+    if (row.kind === 'skater') router.history.push(row.href);
+    else router.history.push(row.href, chosenState());
   };
 
   const View = layout === 'phone' ? PhoneSearchView : GlobalSearchView;

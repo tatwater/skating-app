@@ -13,8 +13,10 @@ import {
   directionsUrl,
   isHikeIn,
   type LatLng,
+  launchesHereWords,
   launchesToList,
   lotSaidAs,
+  midSentence,
   ONE_LOT,
   orderAccessPutIns,
   type PostedAccess,
@@ -229,10 +231,12 @@ export function putInCards(
     return {
       id: p.id,
       name,
-      sub: lot ? `Put-in with a lot${lotName ? ` · ${lotName}` : ''}` : 'Shore put-in',
+      sub: [lot ? 'Put-in with a lot' : 'Shore put-in', lotName, launchesHereWords(p)]
+        .filter(Boolean)
+        .join(' · '),
       recommended: bestId === p.id,
       lede: lot
-        ? `Park at ${lotName ?? 'the lot'}, then put in at ${p.name ?? 'the shore'}.`
+        ? `Park at ${lotName ? midSentence(lotName) : 'the lot'}, then put in at ${p.name ? midSentence(p.name) : 'the shore'}.`
         : null,
       hikeIn: isHikeIn(target.approachKind),
       approach: describeApproach(target, units),

@@ -98,6 +98,8 @@ export interface PutInMarkModel {
   opens?: boolean;
   /** Nobody's listed it as a launch: it's where skaters' reports say they got on. */
   fromReports?: boolean;
+  /** How many launches a few steps apart it stands for, in words. */
+  together?: string;
 }
 
 export interface MapMarksLayerProps {
@@ -174,9 +176,12 @@ interface Plate {
   held?: string;
 }
 
-/** Said of a put-in that's only where skaters say they got on, under a mouse and a finger alike. */
-const foundBy = (m: PutInMarkModel): string | undefined =>
-  m.fromReports === true ? 'From skaters’ reports' : undefined;
+/**
+ * What else there is to say of a put-in, under a mouse and a finger alike: that it's only where skaters say
+ * they got on, or that it stands for more than one launch.
+ */
+const besides = (m: PutInMarkModel): string | undefined =>
+  m.fromReports === true ? 'From skaters’ reports' : m.together;
 
 /** Where a place on the map is in the window now, the map's own box having moved or not. */
 export function inWindow(
@@ -606,7 +611,10 @@ export function MapMarksLayer({
       open(m);
       return;
     }
-    const caption = open !== undefined ? 'Tap again for getting there' : foundBy(m);
+    const caption =
+      open !== undefined
+        ? [besides(m), 'Tap again for getting there'].filter(Boolean).join(' · ')
+        : besides(m);
     showPlate(key, 'Put-in', m.name ?? 'Unnamed', {
       held: m.id,
       ...(caption !== undefined ? { caption } : {}),
@@ -839,7 +847,7 @@ export function MapMarksLayer({
       {putIns.map((m) => {
         const key = putInKey(m.id);
         const point = () => {
-          const caption = foundBy(m);
+          const caption = besides(m);
           showPlate(key, 'Put-in', m.name ?? 'Unnamed', caption !== undefined ? { caption } : {});
         };
         const mark = {
@@ -864,10 +872,11 @@ export function MapMarksLayer({
             <span
               key={m.id}
               role="img"
-              className="pointer-events-auto absolute top-0 left-0"
+              className="pointer-events-none absolute top-0 left-0"
               {...mark}
             >
-              <PutInMark />
+              {/* What's drawn is what's pointed at. The box around it is wider, and lay over the next one's middle. */}
+              <PutInMark className="[&_rect]:pointer-events-auto" />
             </span>
           );
         }

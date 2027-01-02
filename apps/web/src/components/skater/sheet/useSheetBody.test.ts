@@ -134,6 +134,18 @@ describe('useSheetBody', () => {
     expect(loading()).toBeUndefined();
   });
 
+  it('says when its hazards haven’t been read, on their way or not, so an empty list isn’t none', () => {
+    const unread = () => renderHook(() => useSheetBody('b1')).result.current?.hazardsUnread;
+    answerAll();
+    expect(unread()).toBeUndefined();
+    const had = fakes.queries.get('hazards:listForBody');
+    fakes.queries.set('hazards:listForBody', undefined);
+    expect(unread()).toBe(true);
+    fakes.queries.set('hazards:listForBody', had);
+    fakes.queries.set('waterBodies:get', new Error('no'));
+    expect(unread()).toBe(true);
+  });
+
   it('keeps the dock a report says it got on at, and never offers its author’s own spot as a launch', () => {
     answerAll();
     const dock = {
@@ -155,6 +167,30 @@ describe('useSheetBody', () => {
     expect(body({ own: { lat: 43.7, lng: -72.15 } })?.spots?.map((p) => p.name)).not.toContain(
       NORTH,
     );
+  });
+
+  it('carries how many launches the answer left out', () => {
+    answerAll();
+    const leftOut = () => renderHook(() => useSheetBody('b1')).result.current?.leftOut;
+    expect(leftOut()).toBe(0);
+    const access = fakes.queries.get('accessPoints:accessForBody') as object;
+    fakes.queries.set('accessPoints:accessForBody', { ...access, leftOut: 75 });
+    expect(leftOut()).toBe(75);
+  });
+
+  it('keeps the launch a report says it got on at where the answer had no room for it, as the map calls it', () => {
+    answerAll();
+    const access = fakes.queries.get('accessPoints:accessForBody') as object;
+    fakes.queries.set('accessPoints:accessForBody', { ...access, leftOut: 75 });
+    fakes.queries.set('putIns:listForBody', [
+      { id: 'far', coord: { lat: 43.69, lng: -72.11 }, source: 'osm', called: 'East side launch' },
+    ]);
+    const body = (putInId?: string) =>
+      renderHook(() => useSheetBody('b1', undefined, { putInId })).result.current;
+    expect(body('far')?.putIns.at(-1)).toMatchObject({ id: 'far', name: 'East side launch' });
+    expect(body('far')?.leftOut).toBe(74);
+    expect(body('p1')?.putIns).toHaveLength(2);
+    expect(body()?.leftOut).toBe(75);
   });
 
   it('is null for a sheet with no lake yet, and asks nothing', () => {

@@ -50,7 +50,7 @@ import { type FavoriteState, LakeHeader, type LakeHeaderProps } from './LakeHead
 import { LakeSidebar, LakeTabs } from './LakeSidebar';
 import { LakeSidebarSkeleton, LakeUnavailable, StandingNoticeView } from './LakeStates';
 import { areaFact, depthFact, elevationFact, lakeFacts, lakeKicker } from './lakeModel';
-import { type PageNav, useEscapeToClose, usePageNav } from './lakeNav';
+import { type PageNav, useEscapeToClose, useLakeChosen, usePageNav } from './lakeNav';
 import type { LakeSearch, LakeTab } from './lakeSearch';
 import { takeWaterBodyOpenSource } from './openSource';
 import { ReportsTab } from './ReportsTab';
@@ -141,10 +141,11 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
     opened.current = suggesting;
     nav.push(nav.with(camsEdit(ids)));
   };
+  const chosen = useLakeChosen();
   useMapSpec(
     useMemo(
-      () => lakeMapSpec(mapId, mapSub, samples, askedSub),
-      [mapId, mapSub, samples, askedSub],
+      () => lakeMapSpec(mapId, mapSub, samples, askedSub, chosen),
+      [mapId, mapSub, samples, askedSub, chosen],
     ),
     { onOpenImagery: () => nav.push(nav.with({ act: 'imagery' })), onOpenCams },
   );
