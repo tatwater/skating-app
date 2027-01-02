@@ -145,13 +145,20 @@ export function Says({ cam: { shows, ownerName, kind }, now, picture, live }: Op
       return old === null ? null : <p className={cn(line, AGE_TONE[shows.age])}>{old}</p>;
     }
     case 'video':
+      // The player can be dragged hours back and never tells us: beside it we say how it starts, not what's on.
+      if (live) {
+        return (
+          <p className={cn(line, 'text-fg1')}>
+            <span className="text-fg">It starts live.</span>{' '}
+            {ownerName === null ? 'Plays from YouTube.' : `From ${ownerName}, on YouTube.`}
+          </p>
+        );
+      }
       return (
         <p className={cn(line, 'text-fg1')}>
           <LiveDot />
           <span className="text-fg">Live</span>
-          {live
-            ? `${ownerName === null ? '' : ` from ${ownerName}`}, on YouTube`
-            : ` when we checked at ${clockLabel(shows.confirmedAt)}. Plays from YouTube.`}
+          {` when we checked at ${clockLabel(shows.confirmedAt)}. Plays from YouTube.`}
         </p>
       );
     case 'link':

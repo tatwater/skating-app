@@ -16,10 +16,13 @@ export function CamRow({
   cam,
   outline,
   now,
+  playing = false,
 }: {
   cam: LakeCamView;
   outline: LakeOutline | null;
   now: number;
+  /** Its player is open beside this row: what's on in it may be hours old. */
+  playing?: boolean;
 }) {
   return (
     <>
@@ -39,7 +42,7 @@ export function CamRow({
           </span>
         )}
       </span>
-      <Corner shows={cam.shows} now={now} />
+      <Corner shows={cam.shows} now={now} playing={playing} />
     </>
   );
 }
@@ -65,7 +68,15 @@ function Thumb({ cam, outline }: { cam: LakeCamView; outline: LakeOutline | null
   );
 }
 
-function Corner({ shows, now }: { shows: LakeCamView['shows']; now: number }) {
+function Corner({
+  shows,
+  now,
+  playing,
+}: {
+  shows: LakeCamView['shows'];
+  now: number;
+  playing: boolean;
+}) {
   const type = 'shrink-0 font-(family-name:--family-mono) text-mono-sm whitespace-nowrap text-fg2';
   switch (shows.as) {
     case 'picture':
@@ -75,6 +86,7 @@ function Corner({ shows, now }: { shows: LakeCamView['shows']; now: number }) {
         </span>
       );
     case 'video':
+      if (playing) return <span className={cn(type, 'text-fg')}>Starts live</span>;
       return (
         <span className={cn(type, 'text-fg')}>
           <LiveDot />

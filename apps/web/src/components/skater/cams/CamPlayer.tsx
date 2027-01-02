@@ -18,7 +18,7 @@ export function CamPlayer({ videoId, name }: { videoId: string; name: string }) 
     <div data-slot="cam-player" className="size-full bg-black">
       <iframe
         src={`https://www.youtube-nocookie.com/embed/${videoId}?${STARTS_SILENT}&playsinline=1&rel=0`}
-        title={`${name}, live on YouTube`}
+        title={`${name}, on YouTube`}
         referrerPolicy="strict-origin-when-cross-origin"
         allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
         allowFullScreen

@@ -151,7 +151,7 @@ reliable says which lake a camera is on. Every camera we show has an owner we ca
 
 | Kind | In the viewer | What the skater is told |
 | --- | --- | --- |
-| **Live video** (YouTube) | YouTube's own player, which starts by itself without sound (§3.1) | "Live" and the channel's name; when we last checked, while it waits for a press |
+| **Live video** (YouTube) | YouTube's own player, which starts by itself without sound (§3.1) | "It starts live." and the channel's name. Never "Live" beside an open player, which can be dragged hours back without telling us: the list and the menu say that. While it waits for a press, that it was live when we last checked |
 | **Still picture** (USGS, roads, any owner who hasn't said no) | Our viewer, refreshed while open | How old the picture is, always |
 | **Link** (an owner who says no, or a player we can't use) | A card with the name and place, and a button that opens the owner's page in a new tab | That it only plays on the owner's site |
 

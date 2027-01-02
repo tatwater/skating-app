@@ -160,7 +160,7 @@ export function CamFullScreen({
                         here && 'bg-raise',
                       )}
                     >
-                      <CamRow cam={other} outline={outline} now={now} />
+                      <CamRow cam={other} outline={outline} now={now} playing={here && open.live} />
                     </button>
                   </li>
                 );
@@ -184,8 +184,8 @@ export function CamFullScreen({
   );
 }
 
-/** How old or how live it is, beside its name. */
-function Standing({ cam: { shows }, picture, now }: OpenCam) {
+/** How old or how live it is, beside its name. Nothing beside a player: what's on in it may be hours old (`Says`). */
+function Standing({ cam: { shows }, picture, now, live }: OpenCam) {
   const type = 'font-(family-name:--family-mono) text-mono-sm text-fg2';
   if (picture !== null) {
     return (
@@ -196,7 +196,7 @@ function Standing({ cam: { shows }, picture, now }: OpenCam) {
     );
   }
   if (shows.as === 'video') {
-    return (
+    return live ? null : (
       <span className={type}>
         <LiveDot />
         Live

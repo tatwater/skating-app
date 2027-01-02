@@ -186,14 +186,42 @@ describe('a live camera', () => {
     open([LIVE]);
     expect(within(pane()).queryByRole('button', { name: 'Watch live' })).toBeNull();
     // What's said of it doesn't change as it starts.
-    expect(pane()).toHaveTextContent('Live from North Dock Marina, on YouTube');
+    expect(pane()).toHaveTextContent('It starts live. From North Dock Marina, on YouTube.');
     wait(BEAT_MS - 1);
     expect(reaches()).toEqual([]);
     // Nor the picture YouTube keeps for it.
     expect(within(pane()).queryByRole('img')).toBeNull();
     wait(1);
     expect(reaches()).toHaveLength(1);
-    expect(pane()).toHaveTextContent('Live from North Dock Marina, on YouTube');
+    expect(pane()).toHaveTextContent('It starts live. From North Dock Marina, on YouTube.');
+  });
+
+  it('beside its player we say how it starts, and never that what’s on is live', () => {
+    /** All we write, and all a screen reader hears that isn't written. */
+    const said = () =>
+      [
+        document.body.textContent,
+        ...[...document.querySelectorAll('[aria-label], [title], [alt]')].flatMap((el) =>
+          ['aria-label', 'title', 'alt'].map((name) => el.getAttribute(name)),
+        ),
+      ]
+        .join(' | ')
+        .replace(/starts live/gi, '');
+    open([STILL, LIVE], 'act=cams&cam=cam2');
+    beat();
+    expect(player()).not.toBeNull();
+    expect(said()).not.toMatch(/\blive\b/i);
+    press('Full screen');
+    beat();
+    const full = screen.getByRole('dialog');
+    expect(full).toContainElement(player());
+    expect(full).toHaveTextContent('It starts live.');
+    fireEvent.click(within(full).getByRole('button', { name: /Choose a camera/ }));
+    expect(said()).not.toMatch(/\blive\b/i);
+    // Its row in the menu says *Live* again once another camera is open.
+    fireEvent.click(within(full).getByRole('button', { name: 'Previous camera' }));
+    expect(player()).toBeNull();
+    expect(within(full).getByRole('button', { name: /^Sunset Cam.*Live$/ })).toBeInTheDocument();
   });
 
   it('sends nothing while no more than half of it is in view, or while it’s on its way', () => {
@@ -285,7 +313,7 @@ describe('a live camera', () => {
       rel: '0',
     });
     expect(player()).toHaveAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-    expect(player()).toHaveAccessibleName('Sunset Cam, live on YouTube');
+    expect(player()).toHaveAccessibleName('Sunset Cam, on YouTube');
   });
 
   it('has nothing of ours in the player’s box', () => {
@@ -369,7 +397,7 @@ describe('a live camera', () => {
       expect(reaches()).toEqual([]);
       press('Watch live');
       expect(reaches()).toHaveLength(1);
-      expect(pane()).toHaveTextContent('Live from North Dock Marina, on YouTube');
+      expect(pane()).toHaveTextContent('It starts live. From North Dock Marina, on YouTube.');
       press('Next camera');
       press('Previous camera');
       wait(MINUTE);
@@ -565,7 +593,7 @@ describe('full screen', () => {
     expect(within(large() as HTMLElement).getByRole('img')).toHaveAccessibleName(/^The view/);
     pressLarge('Next camera');
     expect(large()).toHaveAccessibleName('Sunset Cam');
-    expect(large()).toHaveTextContent('Live from North Dock Marina, on YouTube');
+    expect(large()).toHaveTextContent('It starts live. From North Dock Marina, on YouTube.');
     beat();
     expect(large()).toContainElement(player());
     pressLarge('Next camera');
@@ -594,7 +622,7 @@ describe('full screen', () => {
     const rows = within(large() as HTMLElement).getAllByRole('listitem');
     expect(rows.map((row) => row.textContent)).toEqual([
       'Shaker LandingEnfield, NH4 min ago',
-      'Sunset CamEnfield, NHLive',
+      'Sunset CamEnfield, NHStarts live',
       'The Trading PostEnfield, NHOn the owner’s site',
       'Route 4 bridge, looking east over the narrowsEnfield, NH12 min ago',
       'Town BeachEnfield, NHOff',
