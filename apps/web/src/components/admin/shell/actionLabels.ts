@@ -125,6 +125,7 @@ const VERB: Record<AuditAction, string> = {
   // B06 (D458): a legal hold placed and lifted. The row never carries the note.
   hold_support_conversation: 'Kept {t} for a legal reason',
   lift_support_hold: 'Lifted the legal hold on {t}',
+  set_ticket_camera: 'Said which camera {t} is about',
   // An accident report's two staff levers (D503).
   clear_rescue_words: 'Cleared who helped on {t}',
   hide_from_strip: 'Took {t} out of the strip above Latest',

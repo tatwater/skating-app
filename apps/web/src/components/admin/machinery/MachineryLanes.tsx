@@ -18,6 +18,7 @@ import {
   ENRICHMENT,
   GEOMETRY_LANE,
   HEALTH_LANE,
+  LAKE_CAMS_LANE,
   LANES_LABEL,
   LEDGER_LANE,
   LISTS_LANE,
@@ -70,6 +71,8 @@ import {
  * - **Privacy**, **Lists**, **People**, **Geometry** (B01-8i), *Convex*: the four last families on
  *   the scaffold, each tail as Retention's.
  *
+ * - **Lake cams**, *Convex*, after Weather: a page of cameras, its tail its two crons' as Retention's.
+ *
  * - **Cost ledger** (B01-8f-2), in the *Machinery* group under Health: its tail the season's dollars
  *   so far from the tab's one `ledger.totals` read (`frame/ledgerFrame`'s words), quiet; nothing
  *   while that read isn't held, and no dollar for anyone without `machinery.read` (the mode isn't
@@ -95,6 +98,7 @@ export const MACHINERY_LANES = [
   // Summer aerial (B05-3, D365): a build orchestrated from the laptop, so Local; beside Imagery.
   { id: 'aerial', label: SUMMER_AERIAL, where: LOCAL_TAG },
   { id: 'weather', label: WEATHER, where: CONVEX_TAG },
+  { id: 'lakeCams', label: LAKE_CAMS_LANE, where: CONVEX_TAG },
   // The cron families (B01-8g, D375), after the pipelines, in Health's family order:
   // Notifications (B01-8g-2, its own page), Rollovers (B01-8h-2, its own page), Analytics
   // (B01-8h-1, its own list on the scaffold's pieces), Retention (B01-8g-1, on the scaffold).
@@ -122,6 +126,7 @@ export const MACHINERY_FAMILY_LANES = [
   'lists',
   'people',
   'geometry',
+  'lakeCams',
 ] as const satisfies readonly MachineryLaneId[];
 export type MachineryFamilyLaneId = (typeof MACHINERY_FAMILY_LANES)[number];
 
@@ -157,6 +162,7 @@ export type MachineryLanesProps = {
     lists?: FamilyLaneTail;
     people?: FamilyLaneTail;
     geometry?: FamilyLaneTail;
+    lakeCams?: FamilyLaneTail;
   }>;
   selected: MachineryLaneId;
   /** The tails' clock (an *ok* lane says how long ago). */

@@ -25,6 +25,7 @@ import {
 
 const fakeServer = (answer: () => Promise<typeof LANDED>): FlagServer => ({
   dismissFlags: vi.fn(answer),
+  fixedFlags: vi.fn(answer),
   takeDown: vi.fn(answer),
   alertVerdict: vi.fn(answer),
   restoreAndDismiss: vi.fn(answer),
@@ -55,6 +56,8 @@ describe('the write path', () => {
       itemId: SAFETY_ITEM.itemId,
       reason: 'a joke',
     });
+    await write({ kind: 'fixed' });
+    expect(server.fixedFlags).toHaveBeenCalledWith({ itemId: SAFETY_ITEM.itemId });
     await write({ kind: 'takeDown', status: 'hidden', reason: ' why ' });
     expect(server.takeDown).toHaveBeenCalledWith({
       itemId: SAFETY_ITEM.itemId,

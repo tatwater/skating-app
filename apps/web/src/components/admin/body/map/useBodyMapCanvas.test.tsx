@@ -1,5 +1,5 @@
 import { quarterQuadAt } from '@skating/core';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import fc from 'fast-check';
 import { useMemo } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -148,6 +148,8 @@ class FakeMap {
       getNorth: () => b.maxLat,
       getWest: () => b.minLng,
       getEast: () => b.maxLng,
+      contains: ([lng, lat]: [number, number]) =>
+        lng >= b.minLng && lng <= b.maxLng && lat >= b.minLat && lat <= b.maxLat,
     };
   }
   project([lng, lat]: [number, number]) {
@@ -156,6 +158,7 @@ class FakeMap {
   unproject([x, y]: [number, number]) {
     return { lng: x, lat: y };
   }
+  easeTo = vi.fn();
   zoomIn = vi.fn();
   zoomOut = vi.fn();
   on(ev: string, fn: () => void) {
@@ -242,6 +245,7 @@ function Harness({
   stretch,
   aerial,
   maxZoom,
+  zoomAbout,
 }: {
   mode: 'dark' | 'light';
   bbox?: typeof MASCOMA_BOUNDS;
@@ -251,6 +255,7 @@ function Harness({
   stretch?: BBoxLike | null;
   aerial?: boolean;
   maxZoom?: number;
+  zoomAbout?: readonly [number, number] | null;
 }) {
   const drawn = useMemo(() => ({ ...drawScene(MASCOMA_SCENE, DEFAULT_LAYERS), raster }), [raster]);
   const canvas = useBodyMapCanvas({
@@ -262,24 +267,33 @@ function Harness({
     stretch,
     aerial,
     maxZoom,
+    zoomAbout,
   });
   return (
-    <div
-      data-testid="zoom"
-      data-credit={canvas.aerialCredit ?? undefined}
-      data-aerial-load={canvas.aerialLoad?.load}
-      data-aerial-pending={canvas.aerialLoad?.pending ? '' : undefined}
-      data-available={canvas.aerialAvailable ? 'yes' : 'no'}
-      data-aerial-on={canvas.aerialOn ? 'yes' : 'no'}
-      data-inks={canvas.inks}
-    >
-      {canvas.surface ? 'live' : 'waiting'}
-      {canvas.aerialLoad?.onRetry && (
-        <button type="button" onClick={canvas.aerialLoad.onRetry}>
-          retry
-        </button>
-      )}
-    </div>
+    <>
+      <div
+        data-testid="zoom"
+        data-credit={canvas.aerialCredit ?? undefined}
+        data-aerial-load={canvas.aerialLoad?.load}
+        data-aerial-pending={canvas.aerialLoad?.pending ? '' : undefined}
+        data-available={canvas.aerialAvailable ? 'yes' : 'no'}
+        data-aerial-on={canvas.aerialOn ? 'yes' : 'no'}
+        data-inks={canvas.inks}
+      >
+        {canvas.surface ? 'live' : 'waiting'}
+        {canvas.aerialLoad?.onRetry && (
+          <button type="button" onClick={canvas.aerialLoad.onRetry}>
+            retry
+          </button>
+        )}
+      </div>
+      <button type="button" onClick={canvas.zoomIn}>
+        in
+      </button>
+      <button type="button" onClick={canvas.zoomOut}>
+        out
+      </button>
+    </>
   );
 }
 
@@ -700,6 +714,44 @@ describe('an embed’s own room and reach (the Inbox)', () => {
       [b.minLng - dx, b.minLat - dy],
       [b.maxLng + dx, b.maxLat + dy],
     ]);
+  });
+});
+
+describe('the zoom buttons', () => {
+  const press = (name: string) => screen.getByRole('button', { name }).click();
+  const middle = {
+    lng: (MASCOMA_BOUNDS.minLng + MASCOMA_BOUNDS.maxLng) / 2,
+    lat: (MASCOMA_BOUNDS.minLat + MASCOMA_BOUNDS.maxLat) / 2,
+  };
+
+  it('zoom on what they’re given, and no further than the map goes', () => {
+    const map = loadLive({ mode: 'dark', zoomAbout: [middle.lng, middle.lat] });
+    map.zoom = map.maxZoom - 0.5;
+    press('in');
+    expect(map.easeTo).toHaveBeenLastCalledWith({ zoom: map.maxZoom, around: middle });
+    map.zoom = map.minZoom + 1.5;
+    press('out');
+    expect(map.easeTo).toHaveBeenLastCalledWith({ zoom: map.minZoom + 0.5, around: middle });
+    expect(map.zoomIn).not.toHaveBeenCalled();
+  });
+
+  it('zoom on the middle with nothing given, or with it out of view', () => {
+    for (const zoomAbout of [null, [0, 0]] as const) {
+      shell.map = new FakeMap();
+      const map = loadLive({ mode: 'dark', zoomAbout });
+      press('in');
+      press('out');
+      expect(map.zoomIn).toHaveBeenCalledOnce();
+      expect(map.zoomOut).toHaveBeenCalledOnce();
+      expect(map.easeTo).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it('do nothing on a map that isn’t up', () => {
+    render(<Harness mode="dark" />);
+    press('in');
+    expect(shell.map?.zoomIn).not.toHaveBeenCalled();
   });
 });
 

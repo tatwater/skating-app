@@ -5,6 +5,7 @@ import { useRole } from '@/lib/useRole';
 
 import { laneStart, searchFor } from '../bodies/bodiesSearch';
 import { BODY_LANES, laneById } from '../bodies/bodyLanes';
+import { CAMERA_PLACES_LANE, placingSearchFor } from '../cams/placing/placingSearch';
 import type { Count } from '../overview/overviewModel';
 import type { Loadable } from '../reads/consoleReads';
 import { ReadNote } from '../reads/ReadNote';
@@ -17,7 +18,7 @@ import { usePassGroup } from './pass/passGroup';
 import { PASS_DECIDED_TAB, type PassGroupView, passGroupView } from './pass/passModel';
 import { TASK_LANE_LIST, type TaskLaneEntry, taskLaneById } from './taskLanes';
 import { taskSearchFor } from './taskSearch';
-import { COUNTS_FAILED } from './words/corpusWords';
+import { COUNTS_FAILED, TASKS_GROUP } from './words/corpusWords';
 
 /**
  * **The one Corpus sidebar, wired** — mounted by both views: the library's (`BodiesView`, through
@@ -64,22 +65,24 @@ export function useCorpusSidebar({
       to: '/admin/corpus',
       search: (id === HAZARD_MERGES_LANE
         ? mergesSearchFor({ season: null, tab: null, item: null })
-        : task !== null
-          ? taskSearchFor({
-              lane: task,
-              tab: laneTab(task, pass.view),
-              item: null,
-              q: '',
-              order: 'desc',
-            })
-          : searchFor(laneStart(laneById(id)))) as never,
+        : id === CAMERA_PLACES_LANE
+          ? placingSearchFor({ item: null, from: null })
+          : task !== null
+            ? taskSearchFor({
+                lane: task,
+                tab: laneTab(task, pass.view),
+                item: null,
+                q: '',
+                order: 'desc',
+              })
+            : searchFor(laneStart(laneById(id)))) as never,
     });
   };
   return {
     tasks,
     sidebar: (
       <CorpusLanes
-        lanes={sidebarLanes(tasks.shown, library, can('corpus.read'))}
+        lanes={sidebarLanes(tasks.shown, library, can('corpus.read'), can('body.read'))}
         groupShapes={{ ...groupShapes, ...pass.shapes }}
         selected={selected}
         onSelect={openLane}
@@ -121,6 +124,8 @@ export function sidebarLanes(
   library: Readonly<Partial<Record<string, Count | null>>>,
   /** The season's hazard merges (*All season*), for a viewer who reads the corpus: uncounted. */
   merges = false,
+  /** Lake cams' places to check (*Tasks*), for a viewer who reads bodies: uncounted. */
+  cameras = false,
 ): SidebarLane[] {
   const view = passGroupView(tasks?.pass);
   const taskCount = (figures: { open: number; capped?: boolean } | undefined): Count | null =>
@@ -143,8 +148,12 @@ export function sidebarLanes(
   const mergesLane: SidebarLane[] = merges
     ? [{ id: HAZARD_MERGES_LANE, group: MERGES_WORDS.group, label: MERGES_WORDS.lane, count: null }]
     : [];
+  const camerasLane: SidebarLane[] = cameras
+    ? [{ id: CAMERA_PLACES_LANE, group: TASKS_GROUP, label: 'Camera places', count: null }]
+    : [];
   return [
     ...taskLanes.slice(0, at),
+    ...camerasLane,
     ...mergesLane,
     ...taskLanes.slice(at),
     ...BODY_LANES.map((l) => ({

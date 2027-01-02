@@ -26,6 +26,7 @@ import { mergeScenes } from '../map/bodyScene';
 import type { BodyMapScene } from '../map/mapDescriptors';
 import { TabBoundary } from '../TabBoundary';
 import { ACCESS_TAB } from '../tabs/access';
+import { CAMS_TAB } from '../tabs/cams/CamsTab';
 import { HAZARDS_TAB } from '../tabs/hazards/HazardsTab';
 import { IMAGERY_TAB } from '../tabs/imagery/ImageryTab';
 import { LINKS_TAB } from '../tabs/links/LinksTab';
@@ -68,7 +69,7 @@ import { useBodyHistoryControls } from './useBodyHistoryControls';
  *
  *   createFileRoute('/admin/body/$id')({ validateSearch: validateBodySearch, component: BodyConsoleRoute })
  *
- * All nine tabs are registered in {@link BODY_TAB_REGISTRY}; a slot with no tab in it (a registry
+ * All ten tabs are registered in {@link BODY_TAB_REGISTRY}; a slot with no tab in it (a registry
  * a test or a story builds) draws *Not built yet* with a link to the old editor.
  */
 export const BODY_TAB_REGISTRY: BodyTabRegistry = registerBodyTabs({
@@ -81,6 +82,7 @@ export const BODY_TAB_REGISTRY: BodyTabRegistry = registerBodyTabs({
   hazards: HAZARDS_TAB,
   standing: STANDING_TAB,
   links: LINKS_TAB,
+  cams: CAMS_TAB,
 });
 
 export function BodyConsoleRoute({ registry = BODY_TAB_REGISTRY }: { registry?: BodyTabRegistry }) {

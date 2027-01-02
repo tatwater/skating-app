@@ -18,7 +18,7 @@ import { TabKeysProvider } from './tabKeys';
 
 /**
  * The Body console (`/admin/body/$id`, §5.4), drawn from props: the left column (the body), the map
- * (the instrument, full height), the inspector (the nine tabs). `BodyConsoleRoute` wires it to the
+ * (the instrument, full height), the inspector (the ten tabs). `BodyConsoleRoute` wires it to the
  * URL and Convex; this half takes no hook of either, so a story draws it as a board.
  *
  * - **Keys** (Round 3): Tab moves between the three panes; ↑↓ move within one (the asks list),

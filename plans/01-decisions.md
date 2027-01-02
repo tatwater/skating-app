@@ -17136,9 +17136,10 @@ brings the warning as well. The founder expects to trim it if it becomes too muc
 reports, its weather or how to get there.
 
 - **The name in the head is a link** to the lake's page.
-- **One quiet row under the head** leads to the page's own tabs: *More reports · Weather · Getting there*.
+- **One quiet row** leads to the page's own tabs: *More reports · Weather · Getting there*. It was under the head, and is at
+  the report's foot since D693 (the founder, the next day).
 - **A report about one bay opens that bay**, and a skate through several opens the whole lake.
-- **The row is there over the lake as well as over Latest**: the open report covers the lake's own tabs.
+- **It's there over the lake as well as over Latest**: the open report covers the lake's own tabs.
 - Each step is an entry of its own, so Back comes to the report again, and then to the feed where it was left.
 
 `water_body_opened` counts these as `report`.
@@ -17672,7 +17673,126 @@ or nothing at all.
 
 ---
 
-*D690 to D694 are held for §8.48 of [`phase-B03`](./phases/B03-skater-web.md), a report's own map: built and in review.*
+## D690 — A report open over Latest has its map, as a picture (B03; extends D651)
+
+**Decided (2027-01-01, the founder):** opened from Latest, a report said where things were in words alone. It now has its
+map under its head: the lake, **every hazard known there**, what the report mentions and what it doesn't, the
+report's track with its credit, and its photos by number.
+
+- **It's a picture, and all of it is one link** to the report's full page, where each thing can be pressed. A wheel or a
+  finger over it scrolls the report. Back, by the browser or by the card's own button, comes to the report over Latest again.
+- **It's drawn from the outline and the rows already read**, with no tiles and no WebGL, so ten reports in a row leave
+  nothing behind. A second live map was the other way, and a phone has room for few.
+- **Hazards are the lake's own map's, by its rules**: the same read, fading, marks for a crowd, and the one someone went
+  through picked out. One outside the picture is counted on it.
+- **It frames what the report drew, or the lake** when it drew nothing, or when the lake would still be at least a third as big.
+  It always has some of the lake in it: where a photo was taken too far off for that, it's the whole lake. What's farther from
+  the lake than the lake is long, like a photo taken at home, is in neither map's frame, and its number isn't on the photo.
+- **The thin-ice warning comes before it**, a little apart, so the two don't read as one thing.
+- **It says *Hazards known now***, since they aren't the report's day's.
+- **No line of our own words says the ice is safe** because its *not* was left on the line before. The two are never broken apart
+  (core's `unbroken`), on the web or in the phone app, and on both maps the second sentence has a line of its own where both
+  don't fit on one.
+- **With none known, it says what the lake's page does**: *No known hazards on this lake. That does not mean the ice is safe.* An empty map
+  under *Good* could look clear (D3). Where some are outside the picture, or there may be more, it says that instead, never both.
+- **It never says so under a report that tells of one itself.** Open water on the whole lake makes no mark (D695), and a hazard it
+  lists may have gone. Then it's *This report has hazards that aren't on the map.* A plate in the warning's color says it by itself.
+- **Nor on a lake with something it's known for** (D53), which is known, though nobody reported it. It's drawn, quietly, as the
+  lake's map has it, and the line is *Weak every season: spring / current, gas hole*, or how many spots where there are three kinds or
+  more. Where those can't be read it's *There may be known hazards*.
+- **It says *Part of the lake* where it is**, or its edge could pass for the lake's.
+- **Its room is kept from the start, and it's drawn once all of it is known**: a lake drawn before its hazards would look clear.
+  Until then it says *Loading the map and its hazards…* there and in its name.
+  What can't be drawn, or isn't read in ten seconds, is the link alone, and then no photo or reading is said to be on a map.
+- **With no signal, one that's drawn stays, and one that isn't says so in its room**: *No connection. The map will be here when
+  you're back online.* It's drawn there once the signal is back, and nothing being read under it moves. Until then nothing of the
+  lake is shown, and no photo or reading is said to be on a map.
+- **The report doesn't wait on it, or fall with it.** What's around the report (D655) and the lake's landmarks are reads the
+  page is whole without: refused, or not on the server yet, the picture is still drawn, since its hazards are the lake's own
+  read. Where what's around it is the one missing, the page says there may be more known hazards, and the picture says so
+  along its foot, so neither looks complete. Without the lake's own read there's the link alone.
+- **The watch is named once, beside whoever skated it** (*by Pat Lacasse via Garmin fēnix 8*), in view together with the picture.
+  Where nobody is named, it's there on its own, over when they skated (*Recorded on Garmin fēnix 8*). A phone's full map has no key
+  with the watch in it, so the card is all that names it there. A wider one's key names it too, as before. Who may see a track is the
+  server's to say.
+- **A track whose put-in was kept back says *ends hidden* beside its name**, or it would pass for the whole skate (D58). So does the full
+  map's key, which on a phone is the one along its foot.
+- **The full map goes to the same part of a big lake**, where it used to fit the whole of it at a desktop's width and hide the
+  report under put-ins. On a lake the picture shows whole, it's framed as the lake's own page is, and opening a report from there
+  doesn't move it. On a phone it always goes to what the report drew, and to the hazards it lists. Beside a column, a hazard opened
+  from it keeps that frame, and closing the report goes back to the view its lake was left at.
+- **The full map says the same words on hazards**, in its key, and over the report's sheet on a phone: with none known, or with some
+  that only the report tells of. One rule words both (`noneLine`), from everything the report lists under *Hazards*, whatever has
+  become of it since. Gone in to a part with none of the lake's hazards in view, it counts them: *4 known hazards are outside this
+  view*, until one is. Until the lake is drawn it says *Loading the map and its hazards…*, and nothing of any hazard.
+- **Back from the full map**, the report is where it was read to, and a key goes on from the picture.
+- **Not on it:** put-ins, depth and place names. The full map has them.
+
+**Related:** D3, D6, D651, D655, D656, [`phase-B03`](./phases/B03-skater-web.md) §8.48.
+
+## D691 — A report's map has where the ice was measured (B03; extends D651, D690)
+
+**Decided (2027-01-01, the founder):** a mark with the figure for each reading that has a spot, and *not placed* for one
+that hasn't. It's on the report's map over its lake, and on the picture over Latest.
+
+- **A small plate on a stem from a dot on the spot**: it can't be taken for a hazard's square or a photo's round number. It has a
+  letter, and the reading's line in the report has the same one. The lines without a spot end *not placed on the map*, where
+  there's a map.
+- **What it says**: *4″*, *2–4″*, *3″+* for at least, *~3″* for a guess, *3″ told* for somebody else's, and a poke test's pokes
+  without the inches guessed beside them. A spot that gave way says *didn't hold* beside any figure. *At most* is the warning's
+  *up to ½″*, and a guess that converts to words of its own is *just over 2″, guessed*. Beside a filter's figure it agrees with its line.
+- **That it held is never on a plate**: that was one person on one day (D659), and *held* alone, on a map, would read as ice
+  that holds (D3). The line says whom and when. With nothing else to say, the plate has *No figure*.
+- **The warning's color is the thin-ice warning's own rule** (D502), so the two never disagree: 2″ or less, one or two pokes,
+  or a spot that gave way.
+- **A landmark picked by name is a place in words**, and isn't drawn: nobody drilled at its label. Nor is a bay, a side, or the
+  author's own words.
+- **Several at one spot share a plate**, a row each, from the lowest figure up. Past four rows the rest have their letters, and it says
+  how many of those are thin.
+- **A plate is never nearer another reading's spot than its own**, where its figure would be read as that one's. With no clear place
+  that keeps to it, or only one far off, a reading has its letter and no figure, and the report's list explains it: a
+  figure at the wrong spot is worse than none. Only the thinnest always has its plate. Where it can't help being nearer another's
+  spot, that one has a letter and no figure.
+- **Every letter in the list can be read on the map.** None is under a hazard, a launch, a camera, a plate or another letter. Those
+  that would cover one another share a mark, *A B*, between their spots, and one whose spot is under something is on a short stem.
+- **From off the ice, a spot that only *held* has no mark, no letter, and isn't counted** (D728): the list and both maps are all
+  of `shownThickness`.
+- **It takes no press.** A hazard has every press on it. Anywhere else a press on a plate does nothing, like one beside a
+  photo's pin, so that the report isn't put away by it.
+- **No plate goes under a hazard, and no hazard under a plate.** Each is as near its spot as there's a clear place for it, on a
+  stem as long as that takes, and off the photos' numbers where there's room. The stems run under the plates, so none goes
+  through a figure.
+- **One near a launch its author hid is drawn like any other**: D58 keeps a reading's spot, whatever becomes of the put-in.
+
+**Related:** D3, D502, D659, D728, [`phase-B03`](./phases/B03-skater-web.md) §8.48.
+
+## D692 — A photo says what it was taken near (B03; extends D651)
+
+**Decided (2027-01-01, the founder):** in the viewer, a photo with a spot says the nearest place with a name: *near Shaker
+Bridge*. The names are the lake's landmarks, and it's near one where a hazard on that spot would be "by" it (D680), about 500 ft. With
+none that near it says nothing, and one the author gave no spot never guesses. The names are read once a photo is
+opened, so a report that's only read never asks for them.
+
+**Related:** [`phase-B03`](./phases/B03-skater-web.md) §8.48.
+
+## D693 — A report reads from the person down, and the ways on to its lake are at its foot (B03; amends D502, D656, D690)
+
+**Decided (2027-01-01, the founder, on seeing the picture):** the map and the warnings are what people need to see at once, but
+who wrote it, their title and their words had sunk under them, and *More reports · Weather · Getting there* stood over them all.
+
+- **The order:** the lake; who and when; their title; the warnings; the map; their words; then their claims and what they saw.
+  It's the same over the lake, where the map is beside the report.
+- **On a 390 by 844 phone**, with a lake's name and a title of two lines each and the thin ice warning, the whole map and the first
+  two lines of their words show before anybody scrolls. A story holds that (*First Look*).
+- **What warns stays over the map:** thin ice, somebody having gone through on the lake, and the claims of a report that says
+  *Don't go* or tells of an accident. What happened in one is still told before its author's words.
+- **The lake's other hazards**, counted, are under the report's own, in a place of their own (D655).
+- **What it says of getting on is after all of its author's own words**, their notes too, a line of theirs about a spot placed by hand
+  with it (D742). It's the same in the phone app.
+- **At the foot, after the comments:** *Open lake detail*, and under it the row of D656.
+- **The map has no *Full map* beside it.** Pressing it, by hand or by key, opens that, and its name says so to a screen reader.
+
+**Related:** D3, D499, D502, D503, D655, D656, D690, [`phase-B03`](./phases/B03-skater-web.md) §8.48.
 
 ---
 
@@ -18450,10 +18570,12 @@ until it's cut again.
 pass being looked at. Moderators and admins alike.
 
 **The rest is the builder's calls, which the founder can change:**
-- **Two numbers:** the lake's average, and how much of it reads as snow (0.4 and up). When the pass saw only part of
-  the lake, the card says how much, and that both are of that part.
-- **It says what it can't tell.** Open water and clear ice can land anywhere on the scale, so a low number says
-  nothing about ice.
+- **Two numbers:** the lake's average, and how much of it reads as snow. When the pass saw only part of the lake,
+  the card says how much, and that both are of that part.
+- **Snow has to be bright as well as score 0.4.** The score alone isn't enough: open Champlain averaged 0.93 on
+  2026-12-17, because both of its bands are near zero over dark water. The card says to go by the snow share.
+- **It says what it can't tell.** Dark water and clear ice can land anywhere on the scale, so neither number says
+  anything about ice. Cloud can throw the snow share off: most of it reads as not snow.
 - **A pass measured before D750's fix shows no number,** only that it's waiting to be processed again.
 - **It's under the picture, not on About,** because the number belongs to one pass. Radar has none, so no card.
 - **Web only for now.** The phone app can get it if staff want it there.

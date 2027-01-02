@@ -325,12 +325,8 @@ describe('the track’s geometry', () => {
 });
 
 describe('the snow index, for staff only (D751)', () => {
-  const manifest = (
-    ndsiMean: number | null,
-    bands = ['visual', 'scl', 'falsecolor', 'shortwave'],
-  ) => ({
+  const manifest = (ndsiMean: number | null, ndsiSnowPixels: number | undefined = 50) => ({
     granuleId: 'g12',
-    bands,
     bodies: [
       {
         waterBodyId: 'mascoma',
@@ -338,7 +334,7 @@ describe('the snow index, for staff only (D751)', () => {
         pixels: 200,
         ndsiMean,
         ndsiPixels: 200,
-        ndsiHist: Array.from({ length: 40 }, (_, i) => (i === 5 ? 150 : i === 35 ? 50 : 0)),
+        ndsiSnowPixels,
       },
     ],
   });
@@ -352,7 +348,8 @@ describe('the snow index, for staff only (D751)', () => {
     mount();
     expect(card()).toHaveTextContent('−0.38');
     expect(card()).toHaveTextContent('25% of the lake reads as snow');
-    expect(card()).toHaveTextContent('a low number says nothing about ice');
+    expect(card()).toHaveTextContent('neither number says anything about ice');
+    expect(card()).toHaveTextContent('cloud can throw it off');
   });
 
   it.each(['member', null])('⚠ a skater (%s) never does', (role) => {
@@ -365,7 +362,10 @@ describe('the snow index, for staff only (D751)', () => {
 
   it('⚠ a pass cut before the fix shows no number', () => {
     as('admin');
-    hooks.manifests = { g12: manifest(0.99, ['visual', 'scl']) };
+    const old = manifest(0.99);
+    hooks.manifests = {
+      g12: { ...old, bodies: [{ ...old.bodies[0], ndsiSnowPixels: undefined }] },
+    };
     mount();
     expect(card()).toHaveTextContent('before a mistake in the index was fixed');
     expect(card()).not.toHaveTextContent('0.99');
@@ -380,6 +380,30 @@ describe('the snow index, for staff only (D751)', () => {
       'This pass saw only 55% of the lake. 25% of that part reads as snow',
     );
     expect(card()).not.toHaveTextContent('25% of the lake');
+  });
+
+  it('⚠ open dark water isn’t called snow, however high its average', () => {
+    as('admin');
+    hooks.manifests = { g12: manifest(0.93, 0) };
+    mount();
+    expect(card()).toHaveTextContent('0.93');
+    expect(card()).toHaveTextContent('0% of the lake reads as snow');
+  });
+
+  it('a share that’s whole in the file isn’t shown a point low', () => {
+    as('admin');
+    const part = manifest(0.6);
+    hooks.manifests = { g12: { ...part, bodies: [{ ...part.bodies[0], coveragePct: 0.29 }] } };
+    mount();
+    expect(card()).toHaveTextContent('saw only 29% of the lake');
+  });
+
+  it('a sliver of the lake isn’t called 0% of it', () => {
+    as('admin');
+    const part = manifest(0.6);
+    hooks.manifests = { g12: { ...part, bodies: [{ ...part.bodies[0], coveragePct: 0.004 }] } };
+    mount();
+    expect(card()).toHaveTextContent('This pass saw less than 1% of the lake');
   });
 
   it('a lake with no reading says so', () => {

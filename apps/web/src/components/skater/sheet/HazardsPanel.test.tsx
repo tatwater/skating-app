@@ -445,7 +445,11 @@ describe('the hazards it has put on the map', () => {
 describe('HazardsPanel', () => {
   it('says what an empty list means and does not mean — never an all-clear (D3)', () => {
     renderPanel(bodyWith([]));
-    expect(screen.getByText(NO_KNOWN_HAZARDS)).toBeInTheDocument();
+    const words = screen.getByText(NO_KNOWN_HAZARDS);
+    // No line of it can have the "safe" without the "not".
+    expect(words.textContent?.split(' ')).toContain(
+      'not\u00A0mean\u00A0the\u00A0ice\u00A0is\u00A0safe',
+    );
     expect(document.body.textContent).not.toMatch(/all clear|no open hazards/i);
   });
 

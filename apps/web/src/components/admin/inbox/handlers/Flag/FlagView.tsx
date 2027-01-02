@@ -1,3 +1,4 @@
+import type { Id } from '@skating/convex/dataModel';
 import type { ReactElement, ReactNode, RefObject } from 'react';
 
 import { Badge } from '@/components/kit/badge';
@@ -71,6 +72,8 @@ export type FlagViewProps = {
   accidentOf?: (reportId: string) => ReactNode;
   /** The hazards a report marked (`ReportHazards`). */
   hazardsOf?: (reportId: string) => ReactNode;
+  /** A flagged lake cam's picture and its fixes (`FlagCamera`). */
+  cameraOf?: (cameraId: Id<'lakeCams'>) => ReactNode;
   onWrite: (write: FlagWrite) => Promise<boolean>;
   /** The inspector pane the bar's keys act in. */
   pane?: RefObject<HTMLElement | null>;
@@ -170,6 +173,7 @@ export function FlagBodyView({
   map,
   accidentOf,
   hazardsOf,
+  cameraOf,
   pane,
 }: FlagViewProps) {
   const { target } = item;
@@ -384,7 +388,12 @@ export function FlagBodyView({
         under = <div className="px-gutter pt-(--space-5)">{flags()}</div>;
         break;
       case 'lakeCam':
-        subject = <CameraSubject camera={target.camera} />;
+        subject = (
+          <>
+            <CameraSubject camera={target.camera} />
+            {cameraOf?.(target.camera.cameraId)}
+          </>
+        );
         under = <div className="px-gutter pt-(--space-5)">{flags()}</div>;
         break;
       default: {

@@ -43,7 +43,7 @@ function AdminDashboard() {
         <StatTile
           label="Safety flags"
           value={flags ? flags.priority.length : '—'}
-          hint="unsafe_false_report — priority lane"
+          hint="False safety claims, and cameras on somebody’s home"
           tone={flags && flags.priority.length > 0 ? 'danger' : 'default'}
         />
         <StatTile

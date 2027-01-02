@@ -69,7 +69,7 @@ export interface OwnerAsk {
   linkToo: string | null;
 }
 
-export function ownerAsk(cam: Pick<LakeCamView, 'kind' | 'pageUrl' | 'shows'>): OwnerAsk {
+export function ownerAsk(cam: Pick<LakeCamView, 'kind' | 'pageUrl' | 'onlyALink'>): OwnerAsk {
   const shown = cam.kind === 'youtube' ? 'video' : 'picture';
   // Nowhere to send anybody, so without its picture there's no camera left to list.
   if (cam.pageUrl === null) {
@@ -78,7 +78,7 @@ export function ownerAsk(cam: Pick<LakeCamView, 'kind' | 'pageUrl' | 'shows'>): 
       linkToo: null,
     };
   }
-  if (cam.kind === 'link' || cam.shows.as === 'link') {
+  if (cam.onlyALink) {
     return {
       offer:
         'All we show is a link to your site. If you’d rather not have that here either, tell us and we’ll take it off Gli.',

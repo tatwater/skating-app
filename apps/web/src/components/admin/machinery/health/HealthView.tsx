@@ -99,7 +99,7 @@ export function HealthView({
       >
         {page.kind === 'view' ? (
           <>
-            <HealthHead view={page.view} />
+            <HealthHead view={page.view} narrow={narrow} />
             <div className="flex min-w-0 flex-col gap-(--space-8) px-gutter pt-(--space-5) pb-(--space-8)">
               {page.view.sharedData !== null && (
                 <Note data-slot="health-shared-data" tone={page.view.sharedData.tone}>
@@ -161,7 +161,7 @@ export function HealthView({
 }
 
 /** The head: the page word, its kicker, and the two callouts. */
-function HealthHead({ view }: { view: HealthPageView }) {
+function HealthHead({ view, narrow }: { view: HealthPageView; narrow: boolean }) {
   return (
     <header
       data-slot="health-head"
@@ -180,7 +180,12 @@ function HealthHead({ view }: { view: HealthPageView }) {
         {H.headKicker(view.cronCount, view.byHand)}
       </span>
       <ZoneNote className="shrink-0 overflow-visible pb-(--space-0_5)">{view.zone}</ZoneNote>
-      <span className="ms-auto flex items-end gap-(--space-6)">
+      <span
+        className={cn(
+          'flex items-end gap-x-(--space-6) gap-y-(--space-3)',
+          narrow ? 'flex-wrap' : 'ms-auto',
+        )}
+      >
         <Callout
           slot="health-needs-hand"
           kicker={H.NEEDS_A_HAND}

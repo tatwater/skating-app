@@ -59,6 +59,7 @@ import { Route as AdminMachineryEnrichmentRouteImport } from './routes/admin.mac
 import { Route as AdminMachineryGeometryRouteImport } from './routes/admin.machinery.geometry'
 import { Route as AdminMachineryHealthRouteImport } from './routes/admin.machinery.health'
 import { Route as AdminMachineryImageryRouteImport } from './routes/admin.machinery.imagery'
+import { Route as AdminMachineryLakeCamsRouteImport } from './routes/admin.machinery.lake-cams'
 import { Route as AdminMachineryLedgerRouteImport } from './routes/admin.machinery.ledger'
 import { Route as AdminMachineryListsRouteImport } from './routes/admin.machinery.lists'
 import { Route as AdminMachineryNotificationsRouteImport } from './routes/admin.machinery.notifications'
@@ -325,6 +326,11 @@ const AdminMachineryImageryRoute = AdminMachineryImageryRouteImport.update({
   path: '/imagery',
   getParentRoute: () => AdminMachineryRoute,
 } as any)
+const AdminMachineryLakeCamsRoute = AdminMachineryLakeCamsRouteImport.update({
+  id: '/lake-cams',
+  path: '/lake-cams',
+  getParentRoute: () => AdminMachineryRoute,
+} as any)
 const AdminMachineryLedgerRoute = AdminMachineryLedgerRouteImport.update({
   id: '/ledger',
   path: '/ledger',
@@ -450,6 +456,7 @@ export interface FileRoutesByFullPath {
   '/admin/machinery/geometry': typeof AdminMachineryGeometryRoute
   '/admin/machinery/health': typeof AdminMachineryHealthRoute
   '/admin/machinery/imagery': typeof AdminMachineryImageryRoute
+  '/admin/machinery/lake-cams': typeof AdminMachineryLakeCamsRoute
   '/admin/machinery/ledger': typeof AdminMachineryLedgerRoute
   '/admin/machinery/lists': typeof AdminMachineryListsRoute
   '/admin/machinery/notifications': typeof AdminMachineryNotificationsRoute
@@ -513,6 +520,7 @@ export interface FileRoutesByTo {
   '/admin/machinery/geometry': typeof AdminMachineryGeometryRoute
   '/admin/machinery/health': typeof AdminMachineryHealthRoute
   '/admin/machinery/imagery': typeof AdminMachineryImageryRoute
+  '/admin/machinery/lake-cams': typeof AdminMachineryLakeCamsRoute
   '/admin/machinery/ledger': typeof AdminMachineryLedgerRoute
   '/admin/machinery/lists': typeof AdminMachineryListsRoute
   '/admin/machinery/notifications': typeof AdminMachineryNotificationsRoute
@@ -581,6 +589,7 @@ export interface FileRoutesById {
   '/admin/machinery/geometry': typeof AdminMachineryGeometryRoute
   '/admin/machinery/health': typeof AdminMachineryHealthRoute
   '/admin/machinery/imagery': typeof AdminMachineryImageryRoute
+  '/admin/machinery/lake-cams': typeof AdminMachineryLakeCamsRoute
   '/admin/machinery/ledger': typeof AdminMachineryLedgerRoute
   '/admin/machinery/lists': typeof AdminMachineryListsRoute
   '/admin/machinery/notifications': typeof AdminMachineryNotificationsRoute
@@ -649,6 +658,7 @@ export interface FileRouteTypes {
     | '/admin/machinery/geometry'
     | '/admin/machinery/health'
     | '/admin/machinery/imagery'
+    | '/admin/machinery/lake-cams'
     | '/admin/machinery/ledger'
     | '/admin/machinery/lists'
     | '/admin/machinery/notifications'
@@ -712,6 +722,7 @@ export interface FileRouteTypes {
     | '/admin/machinery/geometry'
     | '/admin/machinery/health'
     | '/admin/machinery/imagery'
+    | '/admin/machinery/lake-cams'
     | '/admin/machinery/ledger'
     | '/admin/machinery/lists'
     | '/admin/machinery/notifications'
@@ -779,6 +790,7 @@ export interface FileRouteTypes {
     | '/admin/machinery/geometry'
     | '/admin/machinery/health'
     | '/admin/machinery/imagery'
+    | '/admin/machinery/lake-cams'
     | '/admin/machinery/ledger'
     | '/admin/machinery/lists'
     | '/admin/machinery/notifications'
@@ -1171,6 +1183,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMachineryImageryRouteImport
       parentRoute: typeof AdminMachineryRoute
     }
+    '/admin/machinery/lake-cams': {
+      id: '/admin/machinery/lake-cams'
+      path: '/lake-cams'
+      fullPath: '/admin/machinery/lake-cams'
+      preLoaderRoute: typeof AdminMachineryLakeCamsRouteImport
+      parentRoute: typeof AdminMachineryRoute
+    }
     '/admin/machinery/ledger': {
       id: '/admin/machinery/ledger'
       path: '/ledger'
@@ -1326,6 +1345,7 @@ interface AdminMachineryRouteChildren {
   AdminMachineryGeometryRoute: typeof AdminMachineryGeometryRoute
   AdminMachineryHealthRoute: typeof AdminMachineryHealthRoute
   AdminMachineryImageryRoute: typeof AdminMachineryImageryRoute
+  AdminMachineryLakeCamsRoute: typeof AdminMachineryLakeCamsRoute
   AdminMachineryLedgerRoute: typeof AdminMachineryLedgerRoute
   AdminMachineryListsRoute: typeof AdminMachineryListsRoute
   AdminMachineryNotificationsRoute: typeof AdminMachineryNotificationsRoute
@@ -1345,6 +1365,7 @@ const AdminMachineryRouteChildren: AdminMachineryRouteChildren = {
   AdminMachineryGeometryRoute: AdminMachineryGeometryRoute,
   AdminMachineryHealthRoute: AdminMachineryHealthRoute,
   AdminMachineryImageryRoute: AdminMachineryImageryRoute,
+  AdminMachineryLakeCamsRoute: AdminMachineryLakeCamsRoute,
   AdminMachineryLedgerRoute: AdminMachineryLedgerRoute,
   AdminMachineryListsRoute: AdminMachineryListsRoute,
   AdminMachineryNotificationsRoute: AdminMachineryNotificationsRoute,

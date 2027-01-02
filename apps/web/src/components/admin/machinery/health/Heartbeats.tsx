@@ -9,7 +9,7 @@ import { TONE_TEXT } from './healthParts';
 import * as H from './healthWords';
 
 /**
- * ***Heartbeats*** (board 6.0; the founder's ruling 9): thirteen cells, two rows, seven to a row — *On your
+ * ***Heartbeats*** (board 6.0; the founder's ruling 9): thirteen cells, two rows, seven to a row (two to a row on a phone) — *On your
  * machine*, then each cron family — each the time since its newest tick, red or amber by the
  * family's worst, its trouble and its fastest cron's schedule under it (*Within the hour* for a
  * family recorded hourly). The kit's stat on its ruled grid; the cell with a tone and a sub-line is
@@ -36,13 +36,18 @@ export function Heartbeats({
     <Section
       data-slot="health-heartbeats"
       title={H.HEALTH_SECTIONS.heartbeats}
-      end={
-        <span className="font-(family-name:--family-mono) text-kick leading-none tracking-micro text-fg3 uppercase">
-          {H.HEARTBEATS_SUB}
-        </span>
-      }
+      {...(!narrow && {
+        end: (
+          <span className="font-(family-name:--family-mono) text-kick leading-none tracking-micro text-fg3 uppercase">
+            {H.HEARTBEATS_SUB}
+          </span>
+        ),
+      })}
     >
-      <StatGrid columns={narrow ? 3 : 7} data-slot="health-cells">
+      {narrow && (
+        <p className="m-0 pb-(--space-3) text-assist leading-snug text-fg2">{H.HEARTBEATS_SUB}</p>
+      )}
+      <StatGrid columns={narrow ? 2 : 7} data-slot="health-cells">
         {cells.map((cell) => (
           <HeartbeatCell key={cell.cell} cell={cell} />
         ))}

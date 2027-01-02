@@ -2030,8 +2030,8 @@ export const postRestoreChoices = query({
 
 /**
  * The moderator flag queue (D37/D3). Open flags off `by_status`, oldest-first (a queue
- * drains front-to-back so nothing rots), split into a **priority lane** — `unsafe_false_report` is a
- * *safety* incident, not FIFO spam (D3) — a standard lane, and the A06f **access lane**, which is
+ * drains front-to-back so nothing rots), split into a **priority lane** — what `flagLane` calls safety, an
+ * `unsafe_false_report` or a camera that `shows_a_home`, is an incident and not FIFO spam (D3) — a standard lane, and the A06f **access lane**, which is
  * grouped by lake and ranked by how many people agree rather than by age. Each row carries its
  * resolved subject so a moderator can triage without opening every item. Bounded to `QUEUE_LIMIT` per
  * status.

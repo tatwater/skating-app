@@ -26,7 +26,8 @@ import { useChromeStore } from '@/stores/chromeStore';
  *   one the bar names. A card still loading goes back to the lake it opened over.
  * - **Where focus goes after.** The card's opener unmounted when the route changed, so focus is put
  *   back by hand on the row that opened it (`data-panel-trigger`), or on the lake's sidebar, or on
- *   the page.
+ *   the page. A card left for another page, by its author's name say, was never closed: that page may
+ *   list the same card, and isn't scrolled down to it.
  */
 
 /** The navigation state a door into a card passes. Read back with {@link panelSourceOf}. */
@@ -34,6 +35,8 @@ interface PanelLinkState {
   panelSource?: unknown;
   panelLake?: unknown;
   panelSteps?: unknown;
+  panelOver?: unknown;
+  panelListBehind?: unknown;
 }
 
 const SOURCES: ReadonlySet<string> = new Set(ANALYTICS_ENUMS.panel_view_source);
@@ -68,6 +71,54 @@ export function panelLakeOf(state: unknown): PanelLake | null {
   const { bodyId, subAreaId } = lake as Record<string, unknown>;
   if (typeof bodyId !== 'string') return null;
   return { bodyId, ...(typeof subAreaId === 'string' ? { subAreaId } : {}) };
+}
+
+/**
+ * The state the picture of a report's map passes (`ReportPicture`): its full page was opened from the same
+ * report over `page`, and goes back there. It names no door, since the report was counted as it opened there.
+ */
+export function pictureLinkState(page: string, listBehind = false): HistoryState {
+  return { panelOver: page, ...(listBehind ? { panelListBehind: true } : {}) } as HistoryState;
+}
+
+/** The same, from where the picture is now: `listBehind` says the report over `page` was opened from its list. */
+export function usePictureLinkState(page: string): HistoryState {
+  return pictureLinkState(
+    page,
+    useRouterState({ select: (s) => panelSourceOf(s.location.state) === 'latest' }),
+  );
+}
+
+/**
+ * From the full map of a report that's just been deleted, to Latest. A step back would be to the same report over
+ * it: where that was opened from the list, the list is the page before, and no step from there leads to either.
+ */
+export function useLeaveForList(): () => void {
+  const navigate = useNavigate();
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
+  const state = useRouterState({ select: (s) => s.location.state });
+  const behind = canGoBack && (state as PanelLinkState | null)?.panelListBehind === true;
+  return useCallback(() => {
+    if (behind) router.history.go(-2);
+    else void navigate({ to: '/latest', replace: true });
+  }, [behind, navigate, router]);
+}
+
+/** The page a card's picture was pressed over, read once as it opens, like its door. */
+export function usePanelOver(): string | null {
+  const state = useRouterState({ select: (s) => s.location.state });
+  const canGoBack = useCanGoBack();
+  const [over] = useState(() => {
+    const page = (state as PanelLinkState | null)?.panelOver;
+    return canGoBack && typeof page === 'string' ? page : null;
+  });
+  return over;
+}
+
+/** The history entry we're at: the router's own name for it, the same again on Back, and new for every step on. */
+export function useEntryKey(): string {
+  return useRouterState({ select: ({ location }) => location.state.__TSR_key ?? location.href });
 }
 
 /** How many steps back the lake's page is, or 0 if the door wasn't on it. */
@@ -164,11 +215,13 @@ function sameLake(a: PanelLake, b: PanelLake | null): boolean {
  * there, with history to pop; otherwise a `replace` navigation there.
  *
  * `lake` is the card's own: `undefined` while it loads, which means `behind`, the lake it was opened
- * over; `null` when it has none (it resolved to nothing), which means Explore, as the bar says.
+ * over; `null` when it has none (it resolved to nothing), which means Explore, as the bar says. With `over`,
+ * it's a step back to that page, whatever the lake.
  */
 export function useClosePanel(
   lake: PanelLake | null | undefined,
   behind: PanelLake | null = null,
+  over: string | null = null,
 ): () => void {
   const navigate = useNavigate();
   const router = useRouter();
@@ -183,6 +236,10 @@ export function useClosePanel(
     if (now - closedAt.current < CLOSING_MS) return;
     closedAt.current = now;
     cardClosedAt = now;
+    if (over !== null && canGoBack) {
+      router.history.back();
+      return;
+    }
     const to = lake === undefined ? behind : lake;
     if (to === null) {
       void navigate({ to: '/', replace: true });
@@ -198,7 +255,7 @@ export function useClosePanel(
       search: to.subAreaId !== undefined ? { sub: to.subAreaId } : {},
       replace: true,
     });
-  }, [lake, behind, steps, canGoBack, navigate, router]);
+  }, [lake, behind, over, steps, canGoBack, navigate, router]);
 }
 
 /**
@@ -237,8 +294,24 @@ export function escBelongsElsewhere(): boolean {
 export interface FocusReturn {
   /** What held focus when the card opened, if it was outside the card. Usually gone by close. */
   opener: HTMLElement | null;
-  /** The `data-panel-trigger` key of the row that opens this card. */
-  key: string;
+  /** The `data-panel-trigger` key of the row that opens this card; `null` for none, on a page stepped on to. */
+  key: string | null;
+}
+
+/** An entry's place in the history, as the router counts it. */
+const placeOf = (state: { __TSR_index?: number } | undefined) => state?.__TSR_index;
+
+/**
+ * Whether the page is being left for a later one in the history, rather than gone back from or replaced. Asked
+ * as it's taken down: the router's last page drawn is still this one, and its history is where it's going.
+ */
+export function useSteppedOn(): () => boolean {
+  const router = useRouter();
+  return useCallback(() => {
+    const from = placeOf(router.state.resolvedLocation?.state);
+    const to = placeOf(router.history.location.state);
+    return from !== undefined && to !== undefined && to > from;
+  }, [router]);
 }
 
 /** The lake sidebar's root, the fallback when the row that opened the card isn't on the page. */
@@ -276,7 +349,8 @@ export function focusReturnTarget(
   root: ParentNode = document,
 ): HTMLElement | null {
   if (focusable(ret.opener)) return ret.opener;
-  const row = root.querySelector(`[data-panel-trigger="${CSS.escape(ret.key)}"]`);
+  const row =
+    ret.key === null ? null : root.querySelector(`[data-panel-trigger="${CSS.escape(ret.key)}"]`);
   if (focusable(row)) return row;
   const sidebar = root.querySelector(LAKE_SIDEBAR_SELECTOR);
   return focusable(sidebar) ? sidebar : null;

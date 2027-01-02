@@ -127,9 +127,25 @@ export const BusyDay: Story = {
       'Lists→',
       'People→',
       'Geometry→',
+      'Lake cams→',
     ]);
     // Nothing on the page says anything about the ice (D3).
     await expect(canvasElement).not.toHaveTextContent(/\b(ice|frozen|safe|skateable)\b/i);
+    expectNoSidewaysScroll(canvasElement);
+  },
+};
+/** The busy day on a phone: one column, the heartbeats two to a row. */
+export const BusyDayAtPhone: Story = {
+  args: { className: 'h-[52.75rem] w-[24.375rem]' },
+  play: async ({ canvasElement }) => {
+    const cells = slots(canvasElement, 'health-cell');
+    await expect(cells).toHaveLength(13);
+    // Every name has its room, and nothing in the head runs off the side.
+    for (const cell of cells) await expect(cell.scrollWidth).toBeLessThanOrEqual(cell.clientWidth);
+    const edge = slot(canvasElement, 'health-page').getBoundingClientRect().right;
+    for (const name of ['health-needs-hand', 'health-retrying'])
+      await expect(slot(canvasElement, name).getBoundingClientRect().right).toBeLessThan(edge);
+    await expect(slot(canvasElement, 'health-heartbeats')).toHaveTextContent('Heartbeats');
     expectNoSidewaysScroll(canvasElement);
   },
 };

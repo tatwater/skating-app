@@ -32,7 +32,7 @@ vi.mock('@/lib/analytics', async (load) => ({
   useAnalytics: () => ({ capture: fakes.capture }),
 }));
 
-import { lakeMapSpec, PANEL_LOADING_SPEC } from '../map/mapSpec';
+import { lakeMapSpec, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
 import { WAITING_FOR_SIGNAL } from '../StillWaiting';
 import { HazardPanel, VERDICT_EVENT } from './HazardPanel';
 import { HazardPanelView, healedConfirmLabel, VERDICTS } from './HazardPanelView';
@@ -472,6 +472,40 @@ describe('HazardPanel', () => {
         if (from === undefined) expect(shown()?.fit).toBeNull();
       },
     );
+  });
+
+  describe('opened over a report that went in to its part of the lake', () => {
+    const near = {
+      kind: 'bounds' as const,
+      key: 'card:report:r1',
+      bounds: [
+        [-72.16, 43.63],
+        [-72.15, 43.64],
+      ] as [[number, number], [number, number]],
+    };
+    const over = async (spec: ReturnType<typeof panelMapSpec>, panelSource?: string) => {
+      seed();
+      if (panelSource !== undefined) panelFakes.state = { panelSource };
+      const drawn = openOverLake(<HazardPanel hazardId="h1" />, 'w1', undefined, spec);
+      await screen.findByRole('dialog', { name: 'Open water / lead' });
+      expect(drawn.at(-1)?.focus?.hazardId).toBe('h1');
+      return drawn.map(({ fit }) => fit);
+    };
+
+    it.each([undefined, 'map'])(
+      'keeps that frame beside a column, by a row or a pin: %s',
+      async (from) => {
+        for (const fit of await over(panelMapSpec('w1', { fit: near }), from))
+          expect(fit).toEqual(near);
+      },
+    );
+
+    it('has the lake’s over one that didn’t, and over another lake', async () => {
+      const lake = { kind: 'body', bodyId: 'w1' };
+      expect((await over(panelMapSpec('w1', {}))).at(-1)).toEqual(lake);
+      cleanup();
+      expect((await over(panelMapSpec('w2', { fit: near }))).at(-1)).toEqual(lake);
+    });
   });
 
   it('takes a verdict, and counts it by the taxonomy’s name', async () => {

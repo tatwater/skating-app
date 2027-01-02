@@ -23,7 +23,9 @@ describe('where a family page is', () => {
   });
   test('every path is under Machinery and named for its family', () => {
     for (const [family, path] of Object.entries(HEALTH_FAMILY_PATH)) {
-      expect(path).toBe(`/admin/machinery/${family}`);
+      // A family of two words has its path's in lower case, as every path of ours is.
+      const name = family.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+      expect(path).toBe(`/admin/machinery/${name}`);
     }
   });
 });

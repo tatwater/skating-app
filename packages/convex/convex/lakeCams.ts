@@ -46,6 +46,8 @@ export interface LakeCamView {
   pin: LatLng | null;
   /** Which way it looks, the same way; `null` with a pin is a mark without a wedge. */
   facing: CameraFacing | null;
+  /** All it can ever show is its owner's page: its picture or video was taken down, or never allowed. */
+  onlyALink: boolean;
   /** What may be drawn. Aged on an open page with core's `cameraShowsNow`. */
   shows: Exclude<CameraShows, { as: 'hidden' }>;
 }
@@ -79,7 +81,8 @@ async function viewOf(
   camera: Doc<'lakeCams'>,
   now: number,
 ): Promise<LakeCamView | null> {
-  const shows = cameraShows(await factsOf(ctx, camera, now), now);
+  const facts = await factsOf(ctx, camera, now);
+  const shows = cameraShows(facts, now);
   if (shows.as === 'hidden' || camera.waterBodyId === undefined) return null;
   return {
     _id: camera._id,
@@ -91,6 +94,7 @@ async function viewOf(
     credit: camera.credit ?? null,
     pageUrl: cameraLink(camera),
     ...shownPlacement(camera),
+    onlyALink: cameraStanding(facts) === 'link',
     shows,
   };
 }

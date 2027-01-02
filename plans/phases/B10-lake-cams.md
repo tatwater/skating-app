@@ -68,6 +68,8 @@ requests (§12), the tests (§13), and what is still open (§14).
     the forms, the switch and the console pages.
 18. **YouTube's line goes in our terms with this launch,** knowing that everyone is asked to accept them
     once more. The founder read the exact wording and approved it as written (§14.1).
+19. **A flag that a camera shows somebody's home emails nobody.** It goes to the Inbox only, at the top, in the
+    Safety lane (§5).
 
 ## What the scoping checked (2027-01-01, late morning)
 
@@ -214,6 +216,7 @@ to write. A name or shape that has to change, changes here in the same commit.
   so nothing we keep says which camera somebody opened.
 - An open page ages what it was given: `cameraShowsNow(cam.shows, cameraClock(Date.now(), servedAt, receivedAt))`,
   where `receivedAt` is the page's own clock when the answer came.
+- `onlyALink` says all it can ever show is its owner's page, whether or not it's off: what an owner is offered depends on it.
 - `pin` and `facing` are `null` while they're a guess (D739). A wedge needs the direction and the width both
   vouched for. A `privateHome` camera never has a mark, whoever placed it.
 
@@ -288,8 +291,7 @@ to write. A name or shape that has to change, changes here in the same commit.
 - **Files owed:** retry `lakeCamStates.filesOwed` at each look.
 - **YouTube's units** are in `externalApiCalls` under the provider `youtube` (`YOUTUBE_PROVIDER`), one a
   `videos.list`. Searches aren't in it: count them from `lakeCamChannels.searches`.
-- **In Health** both jobs are the family `lakeCams`, whose page is `mocked`. Whoever builds the page marks it
-  `built` and gives it a path in `HEALTH_FAMILY_PATH`.
+- **In Health** both jobs are the family `lakeCams`, whose page is `/admin/machinery/lake-cams` (§6).
 
 #### `lakeCamsStaff.ts`
 
@@ -324,7 +326,9 @@ the new target type `lakeCam`, and is undone through `undo.run`. A refusal is a 
 - A new `source` starts over: picture, checks and open trouble go. `visitedAt` stays, so the owner isn't visited early,
   and so does `storing`.
 - `StaffCamRow`: `_id`, `waterBodyId`, `waterBodyName`, `name`, `kind`, `shows: CameraShows`, `pace: CameraPace`,
-  `opensThisWeek`, `openTroubles`, `openFlags`, `notCheckedYet`, `needsALook`. On no lake, both lake fields are `null`.
+  `opensThisWeek`, `openTroubles`, `openFlags`, `notCheckedYet`, `needsALook`, `stands: { point, bearingDeg, widthDeg } | null` (its
+  place as the row has it, guessed or not) and `unseen` (we may check it, and hold no picture or stream yet). On no lake,
+  both lake fields are `null`.
 - `StaffCam`: that, `camera` (the whole row with each part's `placed`), `people` (the staff it names), `recent`,
   `troubles`, `usualIntervalMs`, `lastSeenAt`, `visitedAt`, `checking`, `noAnswerAt`,
   `movedTo` and `certificateEndsAt` (what *address moved* and *certificate* are about), `canCheck`, the `nextAt` it may be checked (`null` is now,
@@ -350,6 +354,12 @@ changes.
 - `itsMyCamera`'s `replyTo` is where an owner wants the answer, kept on the ticket as `replyToEmail` only when it
   isn't the account's own, and never on the camera. It goes with the ticket, by any door that erases one, and
   an address's own erase finds it: support's, and that of an account that had the address.
+- The ticket keeps what they asked for as `lakeCamWants`. It's absent on one staff picked a camera for.
+- **`support.setCamera({ ticketId, cameraId })`** → `null`: staff say which camera an emailed conversation is about, or
+  `null` for none. Whoever may add a note may. Refused where the owner asked from the camera itself.
+- **`inboxWrites.fixedFlags({ itemId })`**: *Fixed*. The flag was right and the camera has been put right, so the item's
+  open flags close as `actioned` and each flagger hears. One undo reopens them. For a camera's flags only.
+- **`openFlag({ cameraId })`** → a flag's id or `null`, for staff: the open flag to read first, a home before the rest.
 - **A `shows_a_home` flag goes to the Safety lane,** above everything else. A camera's other flags go to Content.
 - `flag` answers the flag's id and `itsMyCamera` the ticket's. Both refuse a camera deleted or hidden. One
   already down to its link still takes an ask.
@@ -630,11 +640,21 @@ A *Lake cams* page in the console's Machinery (D736), one row for each camera, t
   off; open flags. The tiny file stands in for a blank or black picture, since our cleaner never decodes one (D449).
 - **No uptime figure for a YouTube camera.** YouTube doesn't allow new metrics made from its data, and "up
   for 27 of the last 30 days" may be one. Its row shows when we last saw it live and our own failed checks.
-- **Across the top:** how many are showing, live, fresh and off, and the day's YouTube units.
+- **Across the top:** how many are showing, live, fresh and off, and the day's YouTube searches.
 - **"Usually" is learned from each camera,** so one that changes every two minutes and one that changes
   hourly are each late by their own clock. What skaters see keeps to six hours, a day and three days.
 - **Opens are counts by day, never who.** They come from our own table, so the page needs no analytics tool.
 - **Actions:** check now, edit, take it down.
+
+**As built:**
+
+- **The YouTube figure is searches over any 24 hours,** out of our budget of 80 (§2.1). Searches run out; units don't.
+- **The figures are out of the cameras we may show,** those that are off included. Links are counted apart.
+- **A YouTube camera has no uptime and no usual pace,** and lists only what's wrong with it now (§14.1).
+- **A link has no health but its flags,** since we never check one.
+- *Edit* opens the camera on its lake's console page. A camera on no lake has no such page, so no *Edit*.
+- *Hide it completely* is beside *Take it down*, from the same `TakeDownCam` the Inbox uses.
+- **The two jobs' runs** open from the page's head, because Health's rows for them now lead here.
 
 ## §7 — Suggestions
 
