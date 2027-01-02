@@ -10,13 +10,13 @@
  */
 
 import type { AssignCandidate, DraftPhoto } from '@skating/core';
-import { placeOnReportLake } from '@skating/core';
+import { asTaken, placeOnReportLake } from '@skating/core';
 import { randomUUID } from 'expo-crypto';
 import { type PhotoAssetLike, processPhoto } from '../components/photoPipeline';
 
 /**
  * Read one photo and place it on its Report's lake by core's rule (`placeOnReportLake`): its own
- * location on the water, else where the track was at its capture instant — an exact time, or a
+ * location on the water, or else where the track was at its capture instant — an exact time, or a
  * zone-less one read in the lake's own zone, never the phone's (D478) — else unplaced. `candidate`
  * is the Report's (`reportCandidate`), the track already clipped when the put-in is hidden.
  */
@@ -30,7 +30,7 @@ export async function toDraftPhoto(
     id: randomUUID(),
     fullUri,
     thumbUri,
-    ...(coord !== undefined ? { coord } : {}),
+    ...asTaken(coord),
     ...time,
     placeOnMap: false,
   };

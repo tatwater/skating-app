@@ -77,6 +77,13 @@ import { refreshPostSearchText } from './postSync';
 /** Rows of any one kind touched per pass. Small: every caller re-runs until `more` is false. */
 export const REDACT_PAGE = 100;
 
+/**
+ * Tracks read per page, wherever a departing account's are gone through: here, and in the finalize chain's
+ * `tracks` stage. Fewer than the rows of any other kind: one can hold 8,192 points, and a transaction reads
+ * 16 MiB at most.
+ */
+export const TRACK_PAGE = 25;
+
 /** The cutoff: free text written before this is cleared, and private leftovers before it are erased. */
 export function redactCutoff(now: number): number {
   return now - DEPARTED_CONTENT_MAX_AGE_MS;
@@ -535,7 +542,7 @@ export async function redactAgedContent(
     const page = await ctx.db
       .query('gpsActivities')
       .withIndex('by_user', (q) => q.eq('userId', userId))
-      .paginate({ cursor, numItems: pageSize });
+      .paginate({ cursor, numItems: Math.min(pageSize, TRACK_PAGE) });
     for (const activity of page.page) {
       if (activity.linkedReportId !== undefined) continue; // published — its report owns its lifetime
       if (!isDue(activity.endTime ?? activity.startTime)) continue;

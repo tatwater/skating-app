@@ -306,12 +306,14 @@ function webEffects(
       thumbStorageId: string;
       placeOnMap: boolean;
       coord?: { lat: number; lng: number };
+      placedByHand?: true;
     }) =>
       convex.mutation(api.photos.create, {
         storageId: input.storageId as Id<'_storage'>,
         thumbStorageId: input.thumbStorageId as Id<'_storage'>,
         placeOnMap: input.placeOnMap,
         ...(input.coord !== undefined ? { coord: input.coord } : {}),
+        ...(input.placedByHand ? { placedByHand: true } : {}),
       }),
     // A Post that failed inside the server (B07, D3): each Report's sighting pins go on their own.
     fileSightingPins: async ({
@@ -353,6 +355,7 @@ function webEffects(
           : {}),
         reason: input.reason as AccessReason,
         ...(input.note !== undefined ? { note: input.note } : {}),
+        ...(input.noteAbout !== undefined ? { noteAbout: input.noteAbout } : {}),
         ...(input.observedAt !== undefined ? { observedAt: input.observedAt } : {}),
         reportId: input.reportId as Id<'reports'>,
         idempotencyKey: input.idempotencyKey,
@@ -505,6 +508,7 @@ export async function saveSheetEditOnWeb(
           thumbStorageId: thumbStorageId as Id<'_storage'>,
           placeOnMap: row.placeOnMap,
           ...(row.coord !== undefined ? { coord: row.coord } : {}),
+          ...(row.placedByHand ? { placedByHand: true } : {}),
         }),
       );
     }

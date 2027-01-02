@@ -62,7 +62,14 @@ export function withoutLake(report: SheetReport, idempotencyKey: string): SheetR
     sentPinIds: _pinIds,
     ...rest
   } = withSpot(report, undefined);
-  const { waterBodyId: _id, typedThickness = {}, ...sheet } = report.sheet;
+  const {
+    waterBodyId: _id,
+    lineFor: _for,
+    spotLine: _spotLine,
+    placeLine: _placeLine,
+    typedThickness = {},
+    ...sheet
+  } = report.sheet;
   const {
     point: _point,
     putInId: _putIn,
@@ -216,7 +223,7 @@ function placeAnswers(report: SheetReport): string[] {
   return only([
     ['where you got on', scalars.putInId !== undefined || scalars.point !== undefined],
     ['where you parked', scalars.parkingAreaId !== undefined],
-    ['what you said about getting on', conditions || Boolean(scalars.accessNote)],
+    ['what you said about getting on', conditions || Boolean(scalars.accessNote || sheet.spotLine)],
     ['which part of the lake you saw things on', parts],
     ['the place of a spot you hadn’t finished', placedUnsaid(sheet) !== null],
     ['the spot where someone went through', spotOf(report) !== undefined],

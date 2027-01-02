@@ -16,6 +16,7 @@ import {
   reportEndMs,
   type SheetReport,
   sheetReducer,
+  spotRule,
   updateReport,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
@@ -193,8 +194,8 @@ function PhotoStrip({
   );
 
   const many = post.reports.length > 1;
-  const alongTrack = post.reports.some((r) =>
-    r.photos.some((p) => p.placeOnMap && p.placement === 'track'),
+  const alongTrack = post.reports.flatMap((r) =>
+    r.photos.filter((p) => p.placeOnMap && p.placement === 'track'),
   );
   const tiles: Tile[] = [
     ...ordered.flatMap((r, i) => [
@@ -296,9 +297,9 @@ function PhotoStrip({
       {phone && editing && tiles.some((t) => t.kept && !t.withheld) ? (
         <p className="m-0 text-assist text-fg3">{REMOVE_PHOTO_HINT}</p>
       ) : null}
-      {alongTrack ? (
+      {alongTrack.length > 0 ? (
         <p data-slot="photo-track-hint" className="m-0 text-assist text-fg3">
-          {TRACK_PLACED_HINT}
+          {trackPlacedHint(alongTrack)}
         </p>
       ) : null}
     </div>
@@ -309,8 +310,11 @@ function PhotoStrip({
  * Said under the photos when the track placed one (D478): where it went, that it is worth a look,
  * and how to change it. A draft for the founder's copy pass (2026-12-19).
  */
-export const TRACK_PLACED_HINT =
-  'Some photos were placed where your track was when you took them. Check they’re in the right spot. Open a photo’s menu to move one or take it off the map.';
+export const trackPlacedHint = (placed: readonly DraftPhoto[]): string => {
+  // One that says where it was taken can only be taken off (D746).
+  const moves = placed.some((photo) => spotRule(photo, null) === 'pick');
+  return `Some photos were placed where your track was when you took them. Check they’re in the right spot. Open a photo’s menu to ${moves ? 'move one or take it' : 'take it'} off the map.`;
+};
 
 /**
  * The Remove control's hint, true from the author's side whichever photo it is: an ordinary photo

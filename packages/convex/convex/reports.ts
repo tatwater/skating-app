@@ -26,6 +26,7 @@ import {
   locatedSubAreaIds,
   memberSubAreaIds,
   namedSpotsAreSamePlace,
+  noteIsOfSpot,
   RECOMMENDED_MIN_PHOTOS,
   RECOMMENDED_RECENCY_HOURS,
   type RecommendableReport,
@@ -35,6 +36,7 @@ import {
   type Season,
   type Sighting,
   type SurfaceTag,
+  sameLine,
   seasonEndMs,
   seasonOf,
   seasonStartMs,
@@ -47,6 +49,7 @@ import {
   validateAccident,
   validateReportInput,
   weatherHourOf,
+  withoutSpotLine,
 } from '@skating/core';
 import { type PaginationResult, paginationOptsValidator } from 'convex/server';
 import { ConvexError, type ObjectType, v } from 'convex/values';
@@ -82,7 +85,13 @@ import {
 } from './lib/photoAccess';
 import { keepAndWithdrawHeld } from './lib/photoWithdraw';
 import { refreshPostLatestSkateEnd, refreshPostSearchText, syncPostPhotos } from './lib/postSync';
-import { followReportAccess, reportAccessArgs } from './lib/reportAccess';
+import {
+  accessNoteOf,
+  alertsOfReport,
+  followReportAccess,
+  gotOnByHand,
+  reportAccessArgs,
+} from './lib/reportAccess';
 import { marksCache, type RowMarks, rowMarks } from './lib/reportMarks';
 import { followReport } from './lib/reportPins';
 import { syncReportSubAreas } from './lib/reportSubAreas';
@@ -687,7 +696,7 @@ export async function selectOnVisiblePhotos(
 /**
  * Author-only edit (D25): last-write-wins over the content fields + a fresh `updatedAt`. Re-runs the
  * full `@skating/core` contract. The target water body isn't editable here; an unprovided put-in pin
- * preserves the existing `point` rather than silently clearing it.
+ * preserves the existing `point` rather than silently clearing it, and `null` clears it.
  */
 export const update = mutation({
   args: {
@@ -771,23 +780,63 @@ export const update = mutation({
         : n.parkingAreaId === undefined
           ? undefined
           : await lotOfBody(ctx, n.parkingAreaId, existing.waterBodyId);
-    // Their line goes up with what they found as soon as there's a launch or lot to file it against, so it
-    // isn't kept here as well. An edit that says nothing of the one or the other loses nobody's words.
-    const filedNow =
-      args.access !== undefined && (putInId !== undefined || parkingAreaId !== undefined);
-    const gettingOnNote = filedNow
-      ? undefined
-      : args.gettingOnNote === undefined
-        ? existing.gettingOnNote
-        : n.gettingOnNote;
-    // A sheet sends back the point it was given, the lake's default included (the phone's still is), so
+    // A sheet sends back the point it was given, the lake's default included (an older phone's still is), so
     // a point is newly placed only when it moved; a placed one stays placed.
     const moved =
       n.point !== undefined &&
       (n.point.lat !== existing.point.lat || n.point.lng !== existing.point.lng);
     const placed = moved && body !== null ? placedPutIn(n.point, putInId, body) : undefined;
-    const point = placed ?? existing.point;
-    const pointPlaced = existing.pointPlaced === true || placed !== undefined;
+    // Taken off, the report is as one that never said where they got on: nothing may go by the old spot, its
+    // marker and its photos included (D746). An app from before `null` leaves the point out, and has said so
+    // only if the listed launch it was at went with it.
+    const cleared =
+      args.point === null ||
+      (args.point === undefined && existing.putInId !== undefined && putInId === undefined);
+    // Their line goes up with what they found as soon as there's a launch or lot to file it against, so it
+    // isn't kept here as well. An edit that says nothing of the one or the other loses nobody's words. But
+    // it's about the spot, so it goes when that does: a lot chosen or not, whatever the app says of the line.
+    // While the launch is hidden it never goes up, whatever app sends it, so it's kept (D746).
+    const hides = args.showPutIn === false;
+    const point = placed ?? (cleared && body !== null ? body.centroid : existing.point);
+    const pointPlaced = placed !== undefined || (existing.pointPlaced === true && !cleared);
+    const sent = args.access;
+    const standing =
+      sent?.note === undefined && !hides ? [] : await alertsOfReport(ctx, args.reportId);
+    const filedOfSpot = standing.flatMap((alert) =>
+      alert.noteOfSpot && alert.note ? [alert.note] : [],
+    );
+    const lines = [existing.gettingOnNote, n.gettingOnNote, ...filedOfSpot];
+    // An app from before they said opens its one box on what was filed at the launch or lot, so what it sends is
+    // about that. With nothing of theirs there, and a spot placed by hand, it may be about the spot.
+    const noteOfSpot = noteIsOfSpot(sent?.note, sent?.noteAbout, {
+      lines,
+      unsaid:
+        (gotOnByHand(existing) || gotOnByHand({ pointPlaced, putInId })) &&
+        accessNoteOf(standing.filter((alert) => !alert.noteOfSpot)) === undefined,
+    });
+    const knownAsSpots =
+      noteOfSpot && noteIsOfSpot(sent?.note, sent?.noteAbout, { lines, unsaid: false });
+    const line = noteOfSpot ? sent?.note?.trim() : undefined;
+    const filedNow =
+      !hides &&
+      line !== undefined &&
+      (putInId !== undefined || parkingAreaId !== undefined) &&
+      (args.gettingOnNote === undefined || line === n.gettingOnNote);
+    const gettingOnNote =
+      filedNow || cleared
+        ? undefined
+        : args.gettingOnNote !== undefined
+          ? n.gettingOnNote
+          : hides && line !== undefined && !sameLine(line, existing.gettingOnNote)
+            ? line
+            : // Filed while the launch was shown, it comes back here now that it isn't.
+              (existing.gettingOnNote ?? (hides ? filedOfSpot[0] : undefined));
+    const access = sent && {
+      ...(noteOfSpot && (hides || (cleared && knownAsSpots))
+        ? withoutSpotLine(sent, [sent.note])
+        : sent),
+      noteOfSpot,
+    };
     const place = await resolvePlaceForCoord(ctx, point);
     // Moving the put-in pin can move the report into (or out of) a bay, so the membership is
     // re-resolved alongside `place` — through the same rule as create, so an activity-sourced
@@ -971,7 +1020,7 @@ export const update = mutation({
       // So do its answers about hazards that aren't its own.
       await followAnswers(ctx, edited, existing, now);
       // And what it found at the launch, by the same day, on the launch and lot it names now.
-      await followReportAccess(ctx, profile, edited, existing, args.access, now);
+      await followReportAccess(ctx, profile, edited, existing, access, now);
     }
     // A section the edit adds is told like one posted with the Report. Nothing else an edit does tells
     // anyone.

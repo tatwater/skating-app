@@ -7,6 +7,7 @@ import {
   GETTING_ON_NOTE_HINT,
   GETTING_ON_NOTE_KEPT_BACK,
   SHOW_PUT_IN_LABEL,
+  SHOW_PUT_IN_OFF_LINE,
   SHOW_PUT_IN_OFF_NOTE,
   type SheetAction,
   type SheetReport,
@@ -103,6 +104,7 @@ function renderPanel(
     instrument?: boolean;
     body?: SheetBody;
     point?: typeof LAUNCH;
+    keptLine?: string;
   } = {},
 ) {
   const dispatched: SheetAction[] = [];
@@ -136,6 +138,7 @@ function renderPanel(
         gaps={new Set()}
         editing={opts.editing ?? false}
         accessKept={opts.accessKept ?? false}
+        keptLine={opts.keptLine}
         timeZone="America/New_York"
       />
     );
@@ -603,6 +606,70 @@ describe('a spot they placed by hand (D742)', () => {
     expect(toReportInput(get().sheet).gettingOnNote).toBeUndefined();
   });
 
+  it('says before saving that the line goes with the spot, a lot picked or not, and how to keep it', () => {
+    const kept = 'I parked at the bend.';
+    const { get } = renderPanel({ editing: true, accessKept: true, point: SHORE, keptLine: kept });
+    fireEvent.change(line(), { target: { value: kept } });
+    expect(screen.queryByText(/off this report/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Somewhere else' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Somewhere else · set' }));
+    expect(screen.getByText(/^Nothing says where you got on/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+    expect(
+      screen.getByText(
+        'You took off the spot you placed, so saving leaves your line about it off this report. Mark the spot again to keep it.',
+      ),
+    ).toBeInTheDocument();
+    expect(toReportInput(get().sheet)).toMatchObject({ point: null, gettingOnNote: null });
+  });
+
+  it.each([
+    [true, 'saving'],
+    [false, 'posting'],
+  ])('takes the line out of the box with the spot, and says so (editing: %s)', (editing, doing) => {
+    const kept = 'I parked at the bend.';
+    const { get } = renderPanel({ editing, point: SHORE });
+    fireEvent.change(line(), { target: { value: kept } });
+    fireEvent.click(screen.getByRole('button', { name: 'Somewhere else' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Somewhere else · set' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+    expect(screen.getByLabelText('A line about what you found at the launch')).toHaveValue('');
+    expect(
+      screen.getByText(
+        `You took off the spot you placed, so ${doing} leaves your line about it off this report. Mark the spot again to keep it.`,
+      ),
+    ).toBeInTheDocument();
+    expect(accessConditionFilings(get().sheet)).toEqual([]);
+  });
+
+  it.each([
+    [true, 'stays on the report'],
+    [false, 'goes on your report'],
+  ])(
+    'beside a lot with the put-in hidden, keeps the box for the lot (editing: %s)',
+    (editing, where) => {
+      const kept = 'I parked at the bend.';
+      const { get } = renderPanel({ editing, point: SHORE });
+      fireEvent.change(line(), { target: { value: kept } });
+      fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+      // Shown, it's what they say of the lot.
+      expect(screen.getByLabelText('A line about what you found at the launch')).toHaveValue(kept);
+      fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));
+      const box = screen.getByLabelText('A line about what you found at the launch');
+      expect(box).toHaveValue('');
+      expect(
+        screen.getByText(
+          `Your line about the spot you placed ${where}, and only you and our moderators see it.`,
+        ),
+      ).toBeInTheDocument();
+      fireEvent.change(box, { target: { value: 'Two cars fit.' } });
+      expect(accessConditionFilings(get().sheet).map(({ note }) => note)).toEqual([
+        'Two cars fit.',
+      ]);
+      expect(toReportInput(get().sheet).gettingOnNote).toBe(kept);
+    },
+  );
+
   it('says it’s kept back with the put-in', () => {
     renderPanel({ point: SHORE });
     fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));
@@ -708,6 +775,22 @@ describe('the put-in opt-out (Phase 04 #7)', () => {
     renderPanel();
     act(() => screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }).focus());
     expect(await screen.findByText(showPutInExplainer(false))).toBeInTheDocument();
+  });
+
+  it('prints one line of it while it’s off, where the rest is only a tip', () => {
+    renderPanel();
+    expect(screen.queryByText(SHOW_PUT_IN_OFF_LINE)).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));
+    expect(screen.getByText(SHOW_PUT_IN_OFF_LINE)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));
+    expect(screen.queryByText(SHOW_PUT_IN_OFF_LINE)).toBeNull();
+  });
+
+  it('says it once on a phone, where all of it is printed', () => {
+    renderPanel({ instrument: false });
+    fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));
+    expect(screen.getByText(showPutInExplainer(false))).toBeInTheDocument();
+    expect(screen.queryByText(SHOW_PUT_IN_OFF_LINE)).toBeNull();
   });
 });
 
