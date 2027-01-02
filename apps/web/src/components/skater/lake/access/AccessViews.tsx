@@ -16,6 +16,7 @@ import {
   describePostedAccess,
   describePostedAccessNow,
   groupFindings,
+  launchesOnMapWords,
   MAX_ACCESS_PHOTOS,
   POSTED_ACCESS_TIMEZONE,
   postedAccessStateAt,
@@ -258,6 +259,16 @@ export function AccessAlertBox({
 const AccessNote = ({ children }: { children: ReactNode }) => (
   <p className="m-0 text-assist text-fg2 [text-wrap:pretty]">{children}</p>
 );
+
+/** Over the cards, where the lake has more launches than one answer holds: the count above is of these. */
+export function PutInsOnMap({ leftOut }: { leftOut: number | undefined }) {
+  const words = launchesOnMapWords(leftOut);
+  return words === undefined ? null : (
+    <p data-slot="put-ins-on-map" className="m-0 text-assist text-fg2">
+      {words}
+    </p>
+  );
+}
 
 /**
  * What's been found at one launch and its lot, or at a lot by itself. What one report found together stands

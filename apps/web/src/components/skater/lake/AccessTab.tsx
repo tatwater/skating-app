@@ -3,7 +3,6 @@ import type { Id } from '@skating/convex/dataModel';
 import {
   type AccessAlertReason,
   type AccessAlertVerdict,
-  launchesOnMapWords,
   launchesToList,
   MAX_ACCESS_PHOTOS,
 } from '@skating/core';
@@ -27,6 +26,7 @@ import {
   DerivedPutInCard,
   ParkingRow,
   PutInCard,
+  PutInsOnMap,
   TakeBackAccess,
 } from './access/AccessViews';
 import {
@@ -166,8 +166,6 @@ export function AccessTab({ waterBodyId, subAreaId, onReportProblem }: AccessTab
       </AccessFindings>
     );
 
-  // A big lake has more than one answer holds, and the count above is of these.
-  const more = launchesOnMapWords(access.leftOut);
   const nothing = cards.length === 0 && derived.length === 0 && lots.length === 0;
   const pending = cards.length === 0 && markers === undefined;
 
@@ -175,11 +173,7 @@ export function AccessTab({ waterBodyId, subAreaId, onReportProblem }: AccessTab
     <TabStack>
       {cards.length > 0 && (
         <Section title="Put-ins" level={2} count={cards.length} data-slot="put-ins">
-          {more !== undefined && (
-            <p data-slot="put-ins-on-map" className="m-0 text-assist text-fg2">
-              {more}
-            </p>
-          )}
+          <PutInsOnMap leftOut={access.leftOut} />
           {cards.slice(0, shown).map((card, i) => (
             <div
               key={card.id}

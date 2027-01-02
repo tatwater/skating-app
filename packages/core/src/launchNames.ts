@@ -523,4 +523,6 @@ export const launchesOnMapWords = (leftOut: number | undefined): string | undefi
 export const launchesNotOfferedWords = (leftOut: number | undefined): string | undefined =>
   !leftOut
     ? undefined
-    : `This lake has ${leftOut} more ${leftOut === 1 ? 'launch' : 'launches'} than this list does. If you got on at ${leftOut === 1 ? 'that one' : 'one of those'}, choose “Somewhere else”, then its spot on the map.`;
+    : leftOut === 1
+      ? '1 more launch isn’t in this list. If you got on there, choose “Somewhere else”, then its spot on the map.'
+      : `${leftOut} more launches aren’t in this list. If you got on at one, choose “Somewhere else”, then its spot on the map.`;

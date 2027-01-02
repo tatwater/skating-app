@@ -516,7 +516,7 @@ describe('what’s said where there’s more than one, or more than are listed',
     }
     expect(launchesOnMapWords(1)).toBe('1 more launch is on the map.');
     expect(launchesOnMapWords(75)).toBe('75 more launches are on the map.');
-    expect(launchesNotOfferedWords(1)).toContain('has 1 more launch than this list does');
-    expect(launchesNotOfferedWords(75)).toContain('has 75 more launches than this list does');
+    expect(launchesNotOfferedWords(1)).toMatch(/^1 more launch isn’t in this list/);
+    expect(launchesNotOfferedWords(75)).toMatch(/^75 more launches aren’t in this list/);
   });
 });

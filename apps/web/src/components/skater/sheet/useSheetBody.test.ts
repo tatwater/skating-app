@@ -157,6 +157,15 @@ describe('useSheetBody', () => {
     );
   });
 
+  it('carries how many launches the answer left out', () => {
+    answerAll();
+    const leftOut = () => renderHook(() => useSheetBody('b1')).result.current?.leftOut;
+    expect(leftOut()).toBe(0);
+    const access = fakes.queries.get('accessPoints:accessForBody') as object;
+    fakes.queries.set('accessPoints:accessForBody', { ...access, leftOut: 75 });
+    expect(leftOut()).toBe(75);
+  });
+
   it('is null for a sheet with no lake yet, and asks nothing', () => {
     const { result } = renderHook(() => useSheetBody(undefined));
     expect(result.current).toBeNull();
