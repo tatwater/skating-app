@@ -217,10 +217,11 @@ export function HazardList({
     [landmarks, frame],
   );
   const accident = useAccidentHere(waterBodyId);
-  // With none up, not before the rest is known either: it would say that none is, and then take it back.
+  // With nothing to list, not before the rest is known: it would say that none is, and then take it back.
   if (
     hazards === undefined ||
-    (hazards.length === 0 && (features === undefined || accident === undefined))
+    (hazards.length === 0 &&
+      (features === undefined || (features.length === 0 && accident === undefined)))
   )
     return <HazardListSkeleton />;
   return (

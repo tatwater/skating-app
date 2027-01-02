@@ -3253,7 +3253,9 @@ a made-up lake with a 12,000-point outline, 70 islands and 120 hazards. It opens
   this report tells of an accident, and never whether another one does. None of the three places says it now. Nor does the lake's own
   page, which said it under the same notice, nor a report form with an accident in it.
 - **The lake's page said that none is known before it had read what's weak there every season**, and then took it back. With no hazard
-  up, its list keeps its place until that and the accident are read.
+  up, its list keeps its place until that is read and, with nothing there either, until the accident is.
+- **A bay's page said that nobody has reported a hazard on the lake**, though its list is only the bay's. It says so of the bay now:
+  *No known hazards in this bay. That does not mean the ice is safe — only that nobody has reported one here.*
 - **Left: the report form doesn't know of an accident that another report tells of**, nor of the lake's spots that are weak every
   season, so its hazards step can still say that none is known. Both would be new reads, on the web and the phone.
 - **Left: where a desktop's map can't start, there's no key, so nothing says that none is known**, or what that doesn't mean.

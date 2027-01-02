@@ -1,4 +1,4 @@
-import { NO_KNOWN_HAZARDS } from './hazardCopy';
+import { NO_KNOWN_HAZARDS, NO_KNOWN_HAZARDS_IN_BAY } from './hazardCopy';
 
 /** What's known of a lake, or of one of its bays, as far as the place that says so has it. */
 export interface KnownOfLake {
@@ -39,7 +39,7 @@ export function emptyHazardList(
 ): string | null {
   const here = knownHere(known);
   if (here === 'marked') return null;
-  if (here === 'none') return NO_KNOWN_HAZARDS;
+  if (here === 'none') return bay ? NO_KNOWN_HAZARDS_IN_BAY : NO_KNOWN_HAZARDS;
   const said = bay
     ? 'No hazards are marked in this bay now, but someone went through the ice on this lake.'
     : 'No hazards are marked on this lake now, but someone went through the ice.';

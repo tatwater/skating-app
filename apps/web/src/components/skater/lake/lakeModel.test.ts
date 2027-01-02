@@ -2,6 +2,7 @@ import {
   HAZARD_TYPES,
   type HazardFreshness,
   NO_KNOWN_HAZARDS,
+  NO_KNOWN_HAZARDS_IN_BAY,
   UNREPORTED_HAZARDS_POSSIBLE,
 } from '@skating/core';
 import fc from 'fast-check';
@@ -171,7 +172,10 @@ describe('the hazard list copy rule (D237)', () => {
         if (hazards > 0) {
           expect(copy).toEqual({ tooltip: UNREPORTED_HAZARDS_POSSIBLE, empty: null });
         } else {
-          expect(copy).toEqual({ tooltip: null, empty: NO_KNOWN_HAZARDS });
+          expect(copy).toEqual({
+            tooltip: null,
+            empty: bay ? NO_KNOWN_HAZARDS_IN_BAY : NO_KNOWN_HAZARDS,
+          });
         }
       }),
     );

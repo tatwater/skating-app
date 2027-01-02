@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_KNOWN_HAZARDS } from './hazardCopy';
+import { NO_KNOWN_HAZARDS, NO_KNOWN_HAZARDS_IN_BAY } from './hazardCopy';
 import { emptyHazardList, knownHere } from './knownHere';
 
 /** Every combination of hazards up, spots weak every season, and someone having gone through. */
@@ -21,8 +21,10 @@ describe('what’s known of a lake', () => {
           const said = emptyHazardList(known, { bay, noticeAbove });
           // A list with something on it has no words for an empty one, and an empty one is never silent.
           expect(said === null).toBe(marked);
-          // None known is said only where nothing is.
-          expect(said === NO_KNOWN_HAZARDS).toBe(!marked && !wentThrough);
+          // None known is said only where nothing is, and a bay's words are never the whole lake's.
+          const none = !marked && !wentThrough;
+          expect(said === NO_KNOWN_HAZARDS).toBe(none && !bay);
+          expect(said === NO_KNOWN_HAZARDS_IN_BAY).toBe(none && bay);
           if (wentThrough && said !== null) {
             expect(said).not.toMatch(/no known|safe|clear/i);
             expect(said).toContain('someone went through the ice');
@@ -32,6 +34,12 @@ describe('what’s known of a lake', () => {
         }
     },
   );
+
+  it('says none is known in a bay, and nothing of the rest of its lake', () => {
+    expect(emptyHazardList({ hazards: 0, features: 0, wentThrough: false }, { bay: true })).toBe(
+      'No known hazards in this bay. That does not mean the ice is safe — only that nobody has reported one here.',
+    );
+  });
 
   it('says it of the lake, or of a bay without speaking for the rest of the lake', () => {
     const known = { hazards: 0, features: 0, wentThrough: true };

@@ -513,6 +513,18 @@ describe('the Reports tab', () => {
     expect(screen.queryByText(/open bount/)).toBeNull();
   });
 
+  it('says a bay has none known, and nothing of the rest of the lake', () => {
+    answer({ 'hazards:listForBody': [] });
+    renderLake({ sub: 'bay1' });
+    const list = document.querySelector('[data-slot="hazard-list"]') as HTMLElement;
+    expect(list).toHaveTextContent(
+      'No known hazards in this bay. That does not mean the ice is safe — only that nobody has reported one here.',
+    );
+    // The "safe" keeps its "not" on its line here too.
+    expect(list.textContent).toContain('not\u00A0mean\u00A0the\u00A0ice\u00A0is\u00A0safe');
+    expect(list).not.toHaveTextContent('on this lake');
+  });
+
   describe('with no hazard up, where someone went through the ice', () => {
     const none = { 'hazards:listForBody': [] };
     const ACCIDENT = {
@@ -563,6 +575,19 @@ describe('the Reports tab', () => {
         expect(screen.getAllByRole('region', { busy: true })).toHaveLength(1);
       },
     );
+
+    it('lists what’s weak there every season without waiting for the accident', () => {
+      answer({
+        ...none,
+        'accidents:forBody': undefined,
+        'bodyFeatures:listForBody': [{ _id: 'f1', type: 'spring', name: 'Cold spring' }],
+      });
+      renderLake();
+      expect(list()).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'About known hazards' })).toBeInTheDocument();
+      expect(screen.queryAllByRole('region', { busy: true })).toHaveLength(0);
+      expect(document.body).not.toHaveTextContent('No known hazards');
+    });
 
     it('waits for none of it with a hazard to show', () => {
       answer({ 'accidents:forBody': undefined, 'bodyFeatures:listForBody': undefined });
