@@ -30,6 +30,7 @@ export function seesWords(cam: Pick<StaffCamRow, 'shows'>, at: number): string {
     case 'link':
       return 'A link to the owner’s page';
     case 'off':
+      if (shows.newUntil !== undefined) return 'That it’s just been added';
       return shows.lastSeenAt === null
         ? 'Off'
         : `Off, last seen ${ageInWords(shows.lastSeenAt, at).toLowerCase()}`;

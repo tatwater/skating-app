@@ -18269,6 +18269,9 @@ terms that forbid it. Silence doesn't.
 - **The lawyer isn't a gate.** Legal advice comes later, in one batch with the other open questions.
 - **A camera we may not show is still listed,** as a link that opens its owner's site in a new tab. That
   covers a "no" we found and one that comes later.
+- **When a server won't give us its picture, we find out why first** (the founder, later the same day). An
+  intentional block is a "no", and the camera becomes a link. A fault on the owner's side we try hard to get past. A
+  host's general filter is neither, and comes to the founder. We always say truthfully who we are.
 - **The way to ask ships with the first cameras:** a *Camera owners* section on the support page, and *It's my
   camera* on the flag in the app. Both reach the Inbox's Support lane.
 - **The picture comes down first, and staff check who asked after.** A wrong takedown costs one picture for a
@@ -18582,3 +18585,25 @@ pass being looked at. Moderators and admins alike.
 - **Hidden, not secret.** The number is in the archive's public file for the pass, as it always was.
 
 **Related:** D3, D147, D750, [`phase-A06e`](./phases/A06e-satellite-imagery.md).
+
+---
+
+## D752 — A live lake camera starts by itself, without sound, when it's opened (B10)
+
+**Decided (2027-01-01, founder; the governor picked how).** The first build waited for a press each time. Opening
+a live camera is asking to see it, so its YouTube player now starts on its own, silent.
+
+- **Only for the camera that's open,** after half a second with more than half of its place in view and nothing over
+  it. The lake's page, the list and cameras gone past with the arrows load nothing from YouTube.
+- **A browser that asks for less motion or less data gets a *Watch live* button,** and so does a player resting half
+  out of view.
+- **The silent start is `mute=1` in the player's address,** which YouTube honors and doesn't document. YouTube's player
+  API is the documented way. It was turned down because its script would run in our page and have to be allowed on
+  every page, and it sets youtube.com cookies, which the address alone doesn't.
+- **The same in the console:** a camera staff open plays, and one an Inbox item or the Machinery page brings up by
+  itself waits for a press.
+- **If YouTube drops it,** the browser refuses a start with sound and YouTube's own play button waits there. Nothing of
+  ours covers it or tries again.
+- **The lawyer looks at the parameter** with the *Made for Kids* question (the plan's §14.1).
+
+**Related:** D29, D736, [`phase-B10`](./phases/B10-lake-cams.md) §3.1, §14.1.

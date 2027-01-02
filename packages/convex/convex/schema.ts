@@ -187,6 +187,7 @@ import {
   cameraHidden,
   cameraPlacement,
   cameraVideo,
+  channelRead,
   ownerNo,
 } from './lib/lakeCams/validators';
 import {
@@ -4761,6 +4762,8 @@ export default defineSchema({
     usualIntervalMs: v.optional(v.number()),
     /** When it was last seen working, where neither time above says. */
     lastSeenAt: v.optional(v.number()),
+    /** When we first kept a picture from it, only while none has had an age (`changedAt`). */
+    firstPictureAt: v.optional(v.number()),
     /** Pictures storage wouldn't delete. No reader serves one; the checker tries again. */
     filesOwed: v.optional(v.array(v.id('_storage'))),
   }).index('by_camera', ['cameraId']),
@@ -4841,6 +4844,13 @@ export default defineSchema({
     /** Searches in a row that left a camera unfound, and when the next may go. */
     unsettled: v.number(),
     nextSearchAt: v.optional(v.number()),
+    /** When its list of videos was last read for a missing camera (`claimList`). */
+    listedAt: v.optional(v.number()),
+    /** The cameras that reading was for. */
+    listedFor: v.optional(v.array(v.id('lakeCams'))),
+    /** What its list, and its last search, came back with: YouTube's data too, so erased with the title. */
+    lastList: v.optional(channelRead),
+    lastSearch: v.optional(channelRead),
   }).index('by_channel', ['channelId']),
 
   /**

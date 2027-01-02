@@ -1,5 +1,5 @@
 import { cameraLink, cameraShowsNow } from '@skating/core';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { Button } from '@/components/kit/button';
 import { ageInWords } from '@/lib/ages';
@@ -23,6 +23,22 @@ export function CamPlayer({ videoId, name }: { videoId: string; name: string }) 
       referrerPolicy="strict-origin-when-cross-origin"
       className="size-full border-0"
     />
+  );
+}
+
+/**
+ * The player where nobody asked for the camera itself: an Inbox item that's about one, or the camera
+ * Machinery opens on. It may be the next item along, so YouTube hears nothing until it's pressed.
+ */
+export function PressToPlay({ videoId, name }: { videoId: string; name: string }) {
+  const [pressed, setPressed] = useState<string | null>(null);
+  if (pressed === videoId) return <CamPlayer videoId={videoId} name={name} />;
+  return (
+    <div className="grid size-full place-items-center">
+      <Button size="sm" onClick={() => setPressed(videoId)}>
+        Watch live
+      </Button>
+    </div>
   );
 }
 
