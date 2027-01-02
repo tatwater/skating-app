@@ -1960,7 +1960,10 @@ describe('PhotoTileMenu', () => {
   it('moves a photo the track placed by hand, and it is the author’s from then on', async () => {
     mount(trackPlaced());
     await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Place it on the lake' }));
+    // It has a spot, so it's moved from it.
+    const item = await screen.findByRole('menuitem', { name: 'Move it on the map' });
+    expect(screen.queryByRole('menuitem', { name: 'Place it on the lake' })).toBeNull();
+    await userEvent.click(item);
     const mode = lastMode;
     if (mode?.kind !== 'place') throw new Error('expected the place mode');
     act(() => mode.onPlace({ lat: 43.61, lng: -72.16 }));

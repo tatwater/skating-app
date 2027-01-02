@@ -3636,7 +3636,7 @@ of a report can take a posted photo off but not move one, so an edit marks only 
 | Carries one, and the outline isn't here yet | *Put it on the map*, which can't be pressed; the menu loads the lake | nothing |
 | Carries none | *Place it on the lake*, as before | *Place*, as before |
 
-On the map, each has the way off, and only the last can be moved. The track has a spot for a photo taken off the water when it was on the
+On the map, each has the way off, and only the last can be moved (*Move it on the map* on the website). The track has a spot for a photo taken off the water when it was on the
 water at that minute (D478); the app puts the photo there itself, as it does one taken on the water. "Within 50 m" is the distance the app already keeps from a shore when
 it places a photo itself (`PHOTO_PLACE_SHORE_SETBACK_M`).
 

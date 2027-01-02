@@ -74,7 +74,7 @@ function OnTheMapItem({
         icon={<FontAwesomeIcon icon={faLocationCrosshairs} />}
         onClick={onPick}
       >
-        Place it on the lake
+        {photo.placeOnMap ? 'Move it on the map' : 'Place it on the lake'}
       </DropdownMenuItem>
     );
   if (photo.placeOnMap) return null;
@@ -106,8 +106,9 @@ function OnTheMapItem({
 /**
  * The `photoTileMenu` slot (5.19/5.20): a photo tile's corner mark opens *This photo is from* — a
  * row per Report, numbered as its tab, with its times — then *Place it on the lake* (the instrument
- * takes the click, or on a phone the map opened over the sheet; a placed photo moves the same way), *Take it off the map* for a placed one (it
- * stays on the Report, unplaced, and nothing automatic places it again). One that says where it
+ * takes the click, or on a phone the map opened over the sheet; for a placed one it's *Move it on the
+ * map*), *Take it off the map* for a placed one (it stays on the Report, unplaced, and nothing
+ * automatic places it again). One that says where it
  * was taken can't be moved (`spotRule`, D746): off the map it has *Put it on the map* instead, which opens
  * none, or, taken too far from this lake, a line that says so. Then *This is a hazard…* (the
  * hazard sheet stacks over the report with this photo in it; filed, the photo goes with the hazard
