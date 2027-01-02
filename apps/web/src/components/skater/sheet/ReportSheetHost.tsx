@@ -239,8 +239,6 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       // It landed with the leave question up over a Back: the browser has made that step already, and the
       // router is holding it, so what's in front of it is the page under the sheet.
       const steppedBack = status === 'blocked' && action !== 'PUSH' && action !== 'REPLACE';
-      // Let through, as a second would be a page further.
-      if (editing && overPage) return steppedBack ? proceed?.() : stepBack(true);
       const toReport = (replace: boolean) =>
         void navigate({
           to: '/report/$id',
@@ -248,6 +246,11 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
           replace,
           ignoreBlocker: true,
         });
+      // Closed while it was on its way: the entry they're on is a page's, and none of the sheet's to take.
+      const at = skaterRootSearchSchema.parse(router.latestLocation.search);
+      if (sheetDoorOf(at).kind === 'none') return toReport(false);
+      // Let through, as a second would be a page further.
+      if (editing && overPage) return steppedBack ? proceed?.() : stepBack(true);
       // The sheet's entry doesn't stay behind the report: Back from it would open an empty New report.
       if (steppedBack) return toReport(false);
       if (overPage) return toReport(true);
