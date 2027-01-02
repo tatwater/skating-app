@@ -18766,6 +18766,30 @@ like a newcomer's first visit. Somebody who agreed to an earlier version now rea
 
 ---
 
+## D754 — Back from a card is to what it was opened from, as it was left (B03; amends D242, extends D641, D690)
+
+**Decided (2027-01-01, the builder's call, with the founder to confirm):** a report's card forgot where it was read to once
+a hazard had been opened from it, the hazard's own button skipped the report for the lake, and editing a report from Latest
+lost both places.
+
+- **A report's card over the map keeps its place** while something opened from it is looked at, as the report over Latest
+  does. On a phone it keeps its height too. Opened afresh, it starts at its top, and at half. The report over Latest and its card
+  over the map are two places, each kept: however far it was read over Latest, its small map opens the card with the map in view.
+- **A hazard opened from a report goes back to that report,** and its button says "Back to the report". That's by its line in
+  the report or by a pin pressed while the report was open, and past any other pin pressed on the way. Opened from the lake,
+  it's the lake. Until now a pin pressed over a report opened from a lake went to the lake.
+- **The focus comes back to the line that was pressed,** as it does to the small map.
+- **Closing or saving an edit is the step back to the page it was opened on,** and so is closing *New report*. From Latest that's
+  the same report over the same list. A sheet opened by its address still closes by taking its words out of it (D242), since an
+  address that was pasted or emailed has nothing behind it.
+- **A Latest card's small map shades only what the card's words name.** Where something was seen and not skated ("Frozen over,
+  north end"), that's what is shaded, and where those words name no part, nothing is. A bay shaded for a sighting is named
+  ("north end of Malletts Bay").
+
+**Related:** D242, D615, D641, D656, D690, [`phase-B03`](./phases/B03-skater-web.md) §8.66.
+
+---
+
 ## D756 — One name for a launch, the same everywhere, by the bay it's in (B03; amends D744)
 
 **Decided (2027-01-01, from the scouts' *R382*, *R383* and *R387*; the order of names is for the founder to look over).** 53 of

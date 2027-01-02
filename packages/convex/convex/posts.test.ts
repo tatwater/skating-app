@@ -1,5 +1,6 @@
 import {
   askLeftOut,
+  buildFeedCardView,
   FAVORITE_LIFT_PER_SECTION,
   type PostCardData,
   splitLeftOut,
@@ -1513,33 +1514,7 @@ describe('posts.getForReport (A10 §12.1) — the words a Report was posted with
     const t = convexTest(schema, modules);
     const author = await seedUser(t, 'clerk_author');
     const bodyId = await seedBody(t);
-    const bayId = await t.run((ctx) =>
-      ctx.db.insert('waterBodySubAreas', {
-        waterBodyId: bodyId,
-        name: 'North Bay',
-        searchText: 'north bay',
-        polygon: {
-          type: 'Polygon',
-          coordinates: [
-            [
-              [0, 0.5],
-              [0, 1],
-              [1, 1],
-              [1, 0.5],
-              [0, 0.5],
-            ],
-          ],
-        },
-        bbox: { minLat: 0.5, minLng: 0, maxLat: 1, maxLng: 1 },
-        centroid: { lat: 0.75, lng: 0.5 },
-        surfaceAreaSqM: 100_000,
-        displayScore: 1,
-        minVisibleZoom: 10,
-        createdByUserId: author.id,
-        createdAt: T0,
-        updatedAt: T0,
-      }),
-    );
+    const bayId = await seedBay(t, bodyId, author.id, 'North Bay');
     const reportId = await author.as.mutation(api.reports.create, {
       ...FRESH,
       waterBodyId: bodyId,
@@ -1550,6 +1525,42 @@ describe('posts.getForReport (A10 §12.1) — the words a Report was posted with
     expect(report?.bayNames).toEqual({ [bayId]: 'North Bay' });
   });
 });
+
+/** A named bay: the north half of `seedBody`'s square. */
+function seedBay(
+  t: ReturnType<typeof convexTest>,
+  bodyId: Id<'waterBodies'>,
+  by: Id<'profiles'>,
+  name: string,
+) {
+  return t.run((ctx) =>
+    ctx.db.insert('waterBodySubAreas', {
+      waterBodyId: bodyId,
+      name,
+      searchText: name.toLowerCase(),
+      polygon: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [0, 0.5],
+            [0, 1],
+            [1, 1],
+            [1, 0.5],
+            [0, 0.5],
+          ],
+        ],
+      },
+      bbox: { minLat: 0.5, minLng: 0, maxLat: 1, maxLng: 1 },
+      centroid: { lat: 0.75, lng: 0.5 },
+      surfaceAreaSqM: 100_000,
+      displayScore: 1,
+      minVisibleZoom: 10,
+      createdByUserId: by,
+      createdAt: T0,
+      updatedAt: T0,
+    }),
+  );
+}
 
 describe('the silhouette on a card (A10 §12.3)', () => {
   const FRESH = { suitability: 'experienced_only' as const, surfaceTags: ['glass' as const] };
@@ -1564,33 +1575,7 @@ describe('the silhouette on a card (A10 §12.3)', () => {
     const t = convexTest(schema, modules);
     const author = await seedUser(t, 'clerk_author');
     const bodyId = await seedBody(t);
-    const bayId = await t.run((ctx) =>
-      ctx.db.insert('waterBodySubAreas', {
-        waterBodyId: bodyId,
-        name: 'North Bay',
-        searchText: 'north bay',
-        polygon: {
-          type: 'Polygon',
-          coordinates: [
-            [
-              [0, 0.5],
-              [0, 1],
-              [1, 1],
-              [1, 0.5],
-              [0, 0.5],
-            ],
-          ],
-        },
-        bbox: { minLat: 0.5, minLng: 0, maxLat: 1, maxLng: 1 },
-        centroid: { lat: 0.75, lng: 0.5 },
-        surfaceAreaSqM: 100_000,
-        displayScore: 1,
-        minVisibleZoom: 10,
-        createdByUserId: author.id,
-        createdAt: T0,
-        updatedAt: T0,
-      }),
-    );
+    const bayId = await seedBay(t, bodyId, author.id, 'North Bay');
     const activityId = await author.as.mutation(api.gpsActivities.ingestTrack, {
       idempotencyKey: 'session-1',
       path: track,
@@ -1621,6 +1606,83 @@ describe('the silhouette on a card (A10 §12.3)', () => {
     expect(s?.path?.[0]).toEqual([0.2, 0.5]); // whole: the author sees their own put-in
     expect(s?.sector).toBe('N');
     expect(s?.bayRing?.length).toBe(5);
+  });
+
+  test('seen from shore, the part it shades is the one the card says, not a reading’s', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'clerk_author');
+    const bodyId = await seedBody(t);
+    await author.as.mutation(api.posts.create, {
+      reports: [
+        {
+          waterBodyId: bodyId,
+          skateEndTime: T0,
+          observedFrom: 'shore',
+          surfaceTags: [],
+          iceTypes: [],
+          sightings: [{ type: 'frozen', where: { sector: 'N' } }],
+          iceThickness: {
+            readings: [{ method: 'measured', valueCm: 12.7, where: { sector: 'S' } }],
+          },
+        },
+      ],
+    });
+    const card = (await author.as.query(api.posts.listFeed, ALL)).page[0]?.reports[0];
+    expect(card?.sightings).toMatchObject([{ type: 'frozen', where: { sector: 'N' } }]);
+    expect(card?.silhouette?.sector).toBe('N');
+  });
+
+  test('a bay it shades for a sighting is the bay its words name', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'clerk_author');
+    const bodyId = await seedBody(t);
+    const bayId = await seedBay(t, bodyId, author.id, 'North Bay');
+    const other = await seedBay(t, bodyId, author.id, 'Far Bay');
+    await author.as.mutation(api.posts.create, {
+      reports: [
+        {
+          waterBodyId: bodyId,
+          skateEndTime: T0,
+          observedFrom: 'shore',
+          surfaceTags: [],
+          iceTypes: [],
+          sightings: [
+            { type: 'frozen', where: { sector: 'N', subAreaId: bayId } },
+            { type: 'open', where: { subAreaId: other } },
+          ],
+        },
+      ],
+    });
+    const read = async () => {
+      const card = (await author.as.query(api.posts.listFeed, ALL)).page[0]?.reports[0];
+      if (card === undefined) throw new Error('no card');
+      return { card, labels: buildFeedCardView(card, T0).sightingLabels };
+    };
+    const { card, labels } = await read();
+    expect(card.silhouette?.bayRing?.length).toBe(5);
+    // The other isn't shaded, and its name would be another read.
+    expect(card.bayNames).toEqual({ [bayId]: 'North Bay' });
+    expect(labels).toEqual(['Frozen over, north end of North Bay', 'Open water, part of the lake']);
+
+    // One the report is stamped with has its name on the report.
+    await t.run(async (ctx) => {
+      const report = await ctx.db.query('reports').first();
+      if (report) await ctx.db.patch(report._id, { subAreaId: other, subAreaName: 'Far Bay' });
+    });
+    expect((await read()).labels).toEqual([
+      'Frozen over, north end of North Bay',
+      'Open water, Far Bay',
+    ]);
+
+    // Taken down since, a bay is neither shaded nor named, whatever a stamp still says.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(bayId, { removedAt: T0 });
+      const report = await ctx.db.query('reports').first();
+      if (report) await ctx.db.patch(report._id, { subAreaId: bayId, subAreaName: 'North Bay' });
+    });
+    const gone = await read();
+    expect(gone.card.silhouette?.bayRing).toBeUndefined();
+    expect(gone.card.bayNames).toBeUndefined();
   });
 
   test('a withheld put-in drops the pin and trims the skate for a stranger, not for the author', async () => {

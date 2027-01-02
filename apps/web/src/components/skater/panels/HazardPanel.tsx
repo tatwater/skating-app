@@ -48,7 +48,13 @@ import { FlagDialog, flagPhoto } from './FlagDialog';
 import { HazardGone } from './HazardGone';
 import { type HazardPanelData, HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelLoading } from './InsetCard';
-import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
+import {
+  panelTriggerKey,
+  useClosePanel,
+  usePanelDoor,
+  usePanelViewed,
+  useReportBehind,
+} from './panelNavigation';
 import { hazardCardFit } from './panelPhoneFit';
 import { agoInSentence, dayInSentence, dayLabel, hazardSentence, hazardWhen } from './panelTime';
 import { RatingsRow } from './RatingsRow';
@@ -177,6 +183,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     [loaded, bodyId, subAreaId],
   );
   const close = useClosePanel(lake, behind);
+  const report = useReportBehind();
   const frame = useLakeSides(body?.available ? body.body : null);
   const lakeName = body?.available ? waterBodyDisplayName(body.body.name) : null;
 
@@ -188,14 +195,14 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
 
   if (hazard === undefined || (hazard === null && takingBack)) {
     return (
-      <InsetCard {...common} backTo={null}>
+      <InsetCard {...common} backTo={report}>
         <PanelLoading />
       </InsetCard>
     );
   }
   if (hazard === null) {
     return (
-      <InsetCard {...common} backTo="Explore">
+      <InsetCard {...common} backTo={report ?? 'Explore'}>
         <HazardGone hazardId={hazardId} />
       </InsetCard>
     );
@@ -338,7 +345,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   return (
     <InsetCard
       {...common}
-      backTo={bayName === null ? lakeName : (bayName ?? null)}
+      backTo={report ?? (bayName === null ? lakeName : (bayName ?? null))}
       foot={
         <>
           <RatingsRow
