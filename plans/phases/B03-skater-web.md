@@ -3995,6 +3995,39 @@ Jumping two entries at once in the history, between two openings of one report, 
 A lake's own card, raised on a phone, comes back at half height after a report is opened from it.
 **Not tried:** a real phone.
 
+### 8.68 What an answer is about (2027-01-01)
+
+What the browser check of §8.63 found, on both screens. Web, core and the phone app; the server drops one thing more, nothing stored changes
+shape, and there's nothing to run. Decisions: D765, D766.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A measurement, *Everywhere I tested*, *Remove*, then a range, *Post*** | "1 estimate, everywhere they tested" | "Estimated" |
+| **The same, then pokes** | "1 poke test, everywhere they tested" | "One poke test" |
+| **Only a figure they were told, or a spot with no figure** | *Everywhere I tested* could be pressed, and no reader saw it | not offered |
+| **A measurement with a place and no number** | nothing in its card; *Post* stopped for it | the card says it isn't on the report yet |
+| **Told of a spot, its place given and the answer taken off** | "Now say if it held them", over *Didn't hold them* alone | "If it didn't hold them, say so. Otherwise give it a number, or remove it." |
+| **A spot that held, kept back once they say they were only told** | *At this spot* by itself under *Thickness* | nothing |
+| **"+ A spot…", on a phone** | the new card with its start above the screen | its start in view |
+| **A part of the lake pressed with the question's start off the screen** | "Moved from…" and *Keep both* above it | in view |
+| ***Done*, far down a long question** | the sheet among the questions after it | the sheet at what was answered |
+| ***Skip* on the last word, the first one answered** | the first one again | closed |
+
+**What the build found.**
+- **The answer that wasn't said is as old as the field.** The web and the phone app sent it alike, the server kept it, and reports have
+  printed it since D715's line. Reports already posted keep what they say: nothing tells one that was meant from one that wasn't.
+- **The sheet has to remember what an answer was of** (`thicknessScopeOf`, the readings' keys). Clearing it when no reading is left wasn't
+  enough: with a second one given before the first is removed, there's always one left. And it would have lost the answer each time a number
+  was cleared to be typed again.
+- **The server took the answer with a figure somebody was told, or a spot with no figure.** The line on the report never said it there, but
+  an edit brought it back. `shownThickness` drops it now, for the server and every reader.
+- **The sheet stayed down the page because it holds still.** What's pressed is kept where it is, and when it has gone, so is what it was in. The
+  head a question's *Done* is in stays at the top of the column, so its card's start was a screen or more above, and was kept there.
+
+**Left for the founder:** the words, whether the answer stays while some of its readings are left, and how *Skip* goes; all in the pull request.
+
+**Not tried:** a signed-in app, or a real phone. The phone app has no tests that draw a screen; the rules it shares with the web are core's.
+
 ### 8.69 What's known, in a bay and in the report form (2027-01-02)
 
 From the testers' *L224* and *L226*. Web, phone app and server. Nothing stored changes, and there's nothing to run. Decision: D760.
@@ -4019,6 +4052,22 @@ places that goes right round a bay of 8,000. A test holds it to the clipper's an
 up makes no new read.
 
 **Not tried:** a real phone.
+
+### 8.70 What's found at a hidden launch (2027-01-01)
+
+From the founder's ruling on findings at a launch a moderator has hidden, and the scouts' *R400*. Web, phone and server. Nothing stored
+changes, and there's nothing to run. Decision: D770.
+
+- **Findings are computed from what a reader may see.** One function on the server (`toldOf`, in `accessAlerts.ts`) says which findings
+  whoever is asking is told of, and the lake's page, a bay's and a report's all ask it. A launch or lot is read once an answer.
+- **The cap on a lake's findings counts the ones a reader is shown.** A full page with some at a hidden launch reads on, to four times the cap.
+- **The lake's answer is still one copy for everybody.** It asks who is reading only where something was found at a hidden launch.
+- **The property test over names and groups takes in findings**, with what people wrote, who wrote it in which report, and the phone's list:
+  for any lake, everybody is told what they would be if the hidden launches had never been there.
+- **The box that asks before a finding is taken back** says what becomes of the line written with it.
+
+**Not built:** on the web, the lake's page has no place for a finding whose launch isn't on it, so its author reads it on their report and
+staff in the console; the phone lists it on the lake's page, and not on a bay's. **Not tried:** a real phone, or a signed-in app.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

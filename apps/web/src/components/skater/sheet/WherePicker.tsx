@@ -129,6 +129,9 @@ export function WherePicker({
   const spotted = point !== undefined && point.byName !== true;
   const [hadSpot] = useState(spotted);
   useComesIntoView(howMuch, spotted && !hadSpot && !measures ? 'spot' : null, { stays: true });
+  // The line that a press has moved it, and *Keep both*, are at the start, and what was pressed may be far under it.
+  const moved = useRef<HTMLDivElement>(null);
+  useComesIntoView(moved, took === null ? null : JSON.stringify(took.where), { stays: true });
 
   const extentChip = (extent: WhereExtent) => (
     <SheetChip
@@ -271,8 +274,10 @@ export function WherePicker({
       className="m-0 flex min-w-0 flex-col gap-(--space-2) border-0 p-0"
     >
       <div
+        ref={moved}
         className={cn(
-          'flex flex-col gap-(--space-1)',
+          // Clear of the question's own head, which stays up over the top of the column.
+          'flex scroll-mt-13 flex-col gap-(--space-1)',
           // A measurement is in one place, so there's never *Keep both* to have room for.
           measures ? 'min-h-15' : 'min-h-18 in-data-phone:min-h-19 pointer-coarse:min-h-19',
         )}
