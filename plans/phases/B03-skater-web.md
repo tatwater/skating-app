@@ -4044,6 +4044,49 @@ changes, and there's nothing to run. Decision: D770.
 **Not built:** on the web, the lake's page has no place for a finding whose launch isn't on it, so its author reads it on their report and
 staff in the console; the phone lists it on the lake's page, and not on a bay's. **Not tried:** a real phone, or a signed-in app.
 
+### 8.73 Every launch has a name of its own (2027-01-02)
+
+From the scouts' *R382*, *R385*, *R401* to *R407*. Web, phone, server and the staff console's map. Nothing stored changes, and there's nothing to run.
+Decisions: D775 to D777.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Eight launches on one shore of Bow Lake** | all "Southeast side launch" | "First launch west of Inisfree Island", "Second launch southwest of Treasure Island" |
+| **A launch on Champlain** | "Grand Isle launch, far east" | "First launch west of Van Everest Fishing Access" |
+| **One on Memphremagog** | "North side launch", as another was | "First launch north of Les Trois Soeurs" |
+| **Lots** | two or more with one name | each its own |
+| **A spot beside a lot, in the form** | "Bay Point parking, by Surfside Burger Bar" | "By the Bay Point parking, near Surfside Burger Bar" |
+| **A list that's short** | said nothing | says how many more there are, and where |
+| **A name for several docks** | said nothing | "3 launches here" |
+| **The third answer on your own finding, at a desk** | a line by itself | beside the other two |
+| **The answer you pressed, with the mouse still on it** | looked unpressed | outlined |
+| **The put-in picked in the form's map** | its name was see-through | on solid ground |
+| **Two put-ins that overlap** | pointing at the lower one named the upper | each is named by its own square |
+| **The console's map, a launch with no name** | an empty plate | its name, as skaters read it |
+
+**The measure**, on August's import, with launches standing together counted once: 2,751 on 1,412 lakes, 1,988 of them with no name.
+
+| | Launches that share a name with another on their lake | Lakes |
+| --- | --- | --- |
+| **Before D756** | 598 | 101 |
+| **D756** | 30 | 8 |
+| **Now** | 0 | 0 |
+
+207 names changed. 206 are counted from a place: 115 are the first from it, 59 the second, 28 the third and 4 the fourth. A property test
+holds it for any lake: no two launches have one name, no two lots do, and the count is right.
+
+**What others are sent doesn't depend on hidden launches.** The property test over names and groups takes in the new ones, the count of what's left out
+and the count of what stands together.
+
+**What it costs.** The lake with the most launches, 139 of them among 300 places, takes about 25 ms to name. Nothing more is read.
+
+**Left as it was.** **Which side of the lake one is on (*R407*)** is worked out from one point inside it, and of the 1,988, 103 are a quarter turn or more
+off what the shore would say. Working from the lake's box would put most of those right and move 73 others the wrong way. The
+right answer needs the lake's outline, which a page of cards would read for every lake on it. Fewer names turn on a side now.
+**A mark past the 64** can't say how many launches it stands for, since that count comes with the page's own list.
+**Two cards still have one name** where a dock has a photo or a rule of its own. Each says it's one of several.
+**Map data's own names show as they're written**: "Kooakee Island Boat Launch - Beach". **Not tried:** a real phone, or a signed-in app.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
