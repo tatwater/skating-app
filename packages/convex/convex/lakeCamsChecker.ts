@@ -36,6 +36,7 @@ import {
 } from './_generated/server';
 import { recordApiCall } from './lib/apiMeter';
 import { requireCapability } from './lib/auth';
+import { eraseGoneBy } from './lib/lakeCams/day';
 import { clearGone, GONE_TABLES } from './lib/lakeCams/gone';
 import {
   CAMS_A_PASS,
@@ -807,6 +808,21 @@ export const eraseOldYouTube = internalMutation({
       await ctx.scheduler.runAfter(0, internal.lakeCamsChecker.eraseOldYouTube, { from: next });
     } else {
       await ctx.scheduler.runAfter(0, internal.lakeCamsChecker.eraseGone, {});
+    }
+    return null;
+  },
+});
+
+/**
+ * {@link eraseGoneBy}, hourly and on every deployment: dev keeps pictures too, from a staff press. No
+ * reader waits for it, since each asks what hasn't gone by now.
+ */
+export const eraseOldPictures = internalMutation({
+  args: { cursor: v.optional(v.string()) },
+  handler: async (ctx, { cursor }): Promise<null> => {
+    const next = await eraseGoneBy(ctx, Date.now(), cursor ?? null);
+    if (next !== null) {
+      await ctx.scheduler.runAfter(0, internal.lakeCamsChecker.eraseOldPictures, { cursor: next });
     }
     return null;
   },

@@ -6,11 +6,13 @@
 
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
+import { erase } from './day';
 import { deleteLeftBehind } from './files';
 import { deleteFiles } from './rows';
 
 export const GONE_TABLES = [
   'lakeCamStates',
+  'lakeCamDay',
   'lakeCamChecks',
   'lakeCamTroubles',
   'lakeCamOpens',
@@ -30,11 +32,12 @@ function rowsOf(
 ): Promise<GoneRow[]> {
   const index = {
     lakeCamStates: 'by_camera',
+    lakeCamDay: 'by_camera_goes',
     lakeCamChecks: 'by_camera',
     lakeCamTroubles: 'by_camera_started',
     lakeCamOpens: 'by_camera_day',
   } as const;
-  // The four indexes differ in name alone: each begins with the camera.
+  // The five indexes differ in name alone: each begins with the camera.
   return ctx.db
     .query(table as 'lakeCamStates')
     .withIndex(index[table] as 'by_camera', (q) => {
@@ -61,6 +64,7 @@ async function clearRow(
       return false;
     }
   }
+  if (table === 'lakeCamDay') return erase(ctx, row as Doc<'lakeCamDay'>);
   if (table === 'lakeCamChecks' && (row as Doc<'lakeCamChecks'>).storing !== undefined) {
     await deleteLeftBehind(ctx, row as Doc<'lakeCamChecks'>, now);
     const left = (await ctx.db.get(row._id)) as Doc<'lakeCamChecks'> | null;

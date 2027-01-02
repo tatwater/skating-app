@@ -20,11 +20,12 @@ import {
   LIMITS,
   shownPlacement,
 } from '@skating/core';
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { mutation, type QueryCtx, query } from './_generated/server';
 import { getCurrentProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
+import { heldDay, isServed } from './lib/lakeCams/day';
 import { allCams, camsOfBody, factsOf, mayVisit, rightsOf, showsCams } from './lib/lakeCams/rows';
 import { tryTakeLimit } from './lib/limits';
 import { mapRowFor } from './lib/mapRows';
@@ -144,6 +145,77 @@ export const listMarks = query({
   },
 });
 
+/** An earlier picture there is to go back to. */
+export interface EarlierPicture {
+  _id: Id<'lakeCamDay'>;
+  /** When it changed, as the newest one's time was said while it was up. */
+  changedAt: number;
+}
+
+/** Whether skaters have a day back of this camera: a picture we may show, on a lake they see. */
+async function hasADay(ctx: QueryCtx, camera: Doc<'lakeCams'> | null): Promise<boolean> {
+  return (
+    camera !== null &&
+    camera.source.kind === 'still' &&
+    camera.newestOnly !== true &&
+    cameraStanding(rightsOf(camera)) === 'play' &&
+    camera.waterBodyId !== undefined &&
+    (await showsCams(ctx, camera.waterBodyId))
+  );
+}
+
+/**
+ * **The last day of one camera's pictures, by their times alone**, oldest first and without the newest.
+ * Asked for the camera that's open and never with the lake's list, so a lake's page doesn't re-run for
+ * it. Nothing for a signed-out caller. An open page drops each at 24 hours itself (core's
+ * `earlierPictures`); one that's taken down leaves this answer at once, and the page with it.
+ */
+export const listEarlier = query({
+  args: { cameraId: v.id('lakeCams') },
+  handler: async (ctx, { cameraId }): Promise<EarlierPicture[]> => {
+    if ((await getCurrentProfile(ctx)) === null) return [];
+    if (!(await hasADay(ctx, await ctx.db.get(cameraId)))) return [];
+    const now = Date.now();
+    const held = await heldDay(ctx, cameraId, now);
+    return held
+      .filter((row) => isServed(row, now))
+      .map(({ _id, changedAt }) => ({ _id, changedAt }));
+  },
+});
+
+/**
+ * **One earlier picture's address**, with the time that belongs to it, or `null` once it's gone. A
+ * mutation for the limit alone: it's how many a person looks at, over all cameras, counted by the clock's
+ * ten minutes as {@link countOpen}'s are, so nothing kept says which camera, which picture or when.
+ */
+export const openEarlier = mutation({
+  args: { pictureId: v.id('lakeCamDay') },
+  handler: async (ctx, { pictureId }): Promise<{ url: string; changedAt: number } | null> => {
+    const profile = await getCurrentProfile(ctx);
+    if (profile === null) return null;
+    const row = await ctx.db.get(pictureId);
+    const now = Date.now();
+    if (row === null || !isServed(row, now)) return null;
+    if (!(await hasADay(ctx, await ctx.db.get(row.cameraId)))) return null;
+    const refusal = await tryTakeLimit(
+      ctx,
+      profile,
+      'cameraEarlier',
+      1,
+      clockWindow('cameraEarlier', now),
+    );
+    if (refusal !== null) throw new ConvexError(refusal);
+    const url = await ctx.storage.getUrl(row.fileId);
+    return url === null ? null : { url, changedAt: row.changedAt };
+  },
+});
+
+/** The start of the clock's window `now` is in: what a limit keeps in place of the moment. */
+function clockWindow(action: 'cameraOpen' | 'cameraEarlier', now: number): number {
+  const { windowMs } = LIMITS[action];
+  return Math.floor(now / windowMs) * windowMs;
+}
+
 const DAY_MS = 86_400_000;
 
 /**
@@ -175,8 +247,7 @@ export const countOpen = mutation({
       await ctx.db.insert('lakeCamOpens', { cameraId, day, count: 1 });
       return null;
     }
-    const { windowMs } = LIMITS.cameraOpen;
-    const window = Math.floor(now / windowMs) * windowMs;
+    const window = clockWindow('cameraOpen', now);
     if ((await tryTakeLimit(ctx, profile, 'cameraOpen', 1, window)) !== null) return null;
     await ctx.db.patch(today._id, { count: today.count + 1 });
     return null;

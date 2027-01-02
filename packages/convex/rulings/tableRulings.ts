@@ -426,6 +426,9 @@ export const TABLE_RULINGS = {
     profileFields: ['byUserId'],
   }),
   lakeCamStates: leave('this deployment’s own pictures; a refresh brings no files'),
+  lakeCamDay: leave(
+    'this deployment’s own earlier pictures, a day of them; a refresh brings no files',
+  ),
   lakeCamChecks: leave('this deployment’s own visits to each camera'),
   lakeCamTroubles: leave('what this deployment’s own checks found'),
   lakeCamChannels: leave('this deployment’s own YouTube searches, on its own key'),

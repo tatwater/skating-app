@@ -371,6 +371,13 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'daily', hourUTC: 10, minuteUTC: 35 },
     {},
   ],
+  // B10 §15: a camera's earlier pictures, each at 24 hours.
+  [
+    'erase old camera pictures',
+    'lakeCamsChecker:eraseOldPictures',
+    { type: 'interval', hours: 1 },
+    {},
+  ],
   // New with the backbone (D347): its retention sweep.
   ['prune cron records', 'cronRunJobs:prune', { type: 'daily', hourUTC: 10, minuteUTC: 50 }, {}],
 ];
@@ -390,8 +397,8 @@ const FREQUENT = [
 ];
 
 describe('the registry is the crons as they were', () => {
-  test('the same 62 names, in the same order, and the backbone’s prune after them', () => {
-    expect(BEFORE).toHaveLength(62);
+  test('the same 63 names, in the same order, and the backbone’s prune after them', () => {
+    expect(BEFORE).toHaveLength(63);
     expect(Object.keys(registered)).toEqual(BEFORE.map(([name]) => name));
     expect(CRON_JOBS.map((j) => j.name)).toEqual(BEFORE.map(([name]) => name));
   });

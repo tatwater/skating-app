@@ -34,6 +34,7 @@ import { apiCallDayMs } from '../apiMeter';
 import { closeFlagsUnder, openFlagsOn } from '../inboxFlags';
 import { mapRowFor } from '../mapRows';
 import { deleteStoredBlob } from '../storageBlobs';
+import { dropDay, keepForTheDay } from './day';
 
 /** The units spent on YouTube, in `externalApiCalls`. Searches are counted on their channels. */
 export const YOUTUBE_PROVIDER = 'youtube';
@@ -487,7 +488,7 @@ export async function deleteFiles(
 }
 
 /**
- * **Put up a new picture**, in place of the last, which is deleted. Asks the camera's rights again in
+ * **Put up a new picture**, in place of the last, which joins the day back or is deleted. Asks the camera's rights again in
  * this transaction: one taken down while its picture was being fetched keeps nothing, and the new file
  * goes too. Returns whether it was kept.
  */
@@ -506,9 +507,12 @@ export async function keepPicture(
   }
   const state = await stateOf(ctx, cameraId);
   const old = state?.pictureFileId;
+  const replaced = old !== undefined && old !== picture.fileId;
+  const stays =
+    replaced && (await keepForTheDay(ctx, camera, { ...state, fileId: old }, picture.changedAt));
   const owed = await deleteFiles(ctx, [
     ...(state?.filesOwed ?? []),
-    ...(old !== undefined && old !== picture.fileId ? [old] : []),
+    ...(replaced && !stays ? [old] : []),
   ]);
   const next = {
     pictureFileId: picture.fileId,
@@ -523,9 +527,9 @@ export async function keepPicture(
 }
 
 /**
- * **Take a camera's picture and video down.** The file is deleted in this transaction; its address
- * then answers nothing, for anyone who has it. One that storage won't delete leaves every reader at
- * once all the same, and is owed (`filesOwed`) until the checker's retry. What YouTube told us goes
+ * **Take a camera's pictures and video down**, its day back with the newest. Every file is deleted in this
+ * transaction; its address then answers nothing, for anyone who has it. One that storage won't delete
+ * leaves every reader at once all the same, and is owed (`filesOwed`, {@link dropDay}) until a retry. What YouTube told us goes
  * too, and the map's word that it's on (`onSince`). Keeps when it was last seen.
  * Returns whether every file is gone.
  */
@@ -533,7 +537,8 @@ export async function dropPicture(ctx: MutationCtx, cameraId: Id<'lakeCams'>): P
   const camera = await ctx.db.get(cameraId);
   if (camera?.onSince !== undefined) await ctx.db.patch(cameraId, { onSince: undefined });
   const state = await stateOf(ctx, cameraId);
-  if (state === null) return true;
+  const dayGone = await dropDay(ctx, cameraId);
+  if (state === null) return dayGone;
   const owed = await deleteFiles(ctx, [
     ...(state.filesOwed ?? []),
     ...(state.pictureFileId !== undefined ? [state.pictureFileId] : []),
@@ -546,15 +551,16 @@ export async function dropPicture(ctx: MutationCtx, cameraId: Id<'lakeCams'>): P
     ...(seen.length > 0 ? { lastSeenAt: Math.max(...seen) } : {}),
     ...(owed.length > 0 ? { filesOwed: owed } : {}),
   });
-  return owed.length === 0;
+  return owed.length === 0 && dayGone;
 }
 
-/** Why {@link deleteCamera} kept a camera, in words for whoever asked. */
+/** Why {@link deleteCamera} kept a camera, in words for whoever asked: it’s being fetched. */
 export class PictureInTheWay extends Error {}
 
 /**
  * **Delete a camera for good**, and remember that it was (`lakeCamsGone`), so a later load
- * can't bring it back. Its picture goes first: one that storage won't delete stops the whole thing.
+ * can't bring it back. Its pictures go with it. One that storage won't delete is never served again, and
+ * its row stays behind to find it by: the day's for the hourly cleanup, the newest's for `gone.ts`.
  * For a row that should never have been here; an owner's "no" or a hidden camera keeps its row.
  *
  * **Every open flag on it closes as handled**, so nobody is left with one that points at nothing: the
@@ -576,12 +582,9 @@ export async function deleteCamera(
       'Its picture is being fetched right now, so the camera is still here. Try again in a minute.',
     );
   }
-  if (!(await dropPicture(ctx, cameraId))) {
-    throw new PictureInTheWay(
-      'Its picture couldn’t be deleted just now, so the camera is still here. Try again.',
-    );
-  }
-  const state = await stateOf(ctx, cameraId);
+  await dropPicture(ctx, cameraId);
+  const left = await stateOf(ctx, cameraId);
+  const state = left?.filesOwed === undefined ? left : null;
   // The day counts and old spells past these bounds are left: they name nobody, and no read finds them.
   const troubles = await ctx.db
     .query('lakeCamTroubles')

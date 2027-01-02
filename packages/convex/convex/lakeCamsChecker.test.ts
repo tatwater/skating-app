@@ -366,9 +366,9 @@ describe('a picture camera', () => {
     expect(await files(t)).toHaveLength(1);
   });
 
-  test('keeps one file: each new picture deletes the last', async () => {
+  test('of its newest only keeps one file: each new picture deletes the last', async () => {
     const t = harness();
-    const id = await showing(t);
+    const id = await showing(t, still('resort'), { newestOnly: true });
     const first = (await files(t))[0]?._id;
     askFor.mockResolvedValue(sends(png(3)));
     await run(t, EVERY);
@@ -612,7 +612,8 @@ describe('a picture camera', () => {
             expect(now.changedAt).toBe(before?.at);
             expect(now.age).toBe(pictureAge(before?.at, Date.now()));
           }
-          expect((await files(t)).length).toBe(got.length > 0 ? 1 : 0);
+          const earlier = await t.run((ctx) => ctx.db.query('lakeCamDay').collect());
+          expect((await files(t)).length).toBe(got.length > 0 ? 1 + earlier.length : 0);
         }
       }),
       { numRuns: 15 },
@@ -808,7 +809,7 @@ describe('a run cut off halfway', () => {
 
   test('a picture storage won’t delete is owed, and tried again at the next look', async () => {
     const t = harness();
-    const id = await showing(t);
+    const id = await showing(t, still('resort'), { newestOnly: true });
     storage.refuses = true;
     askFor.mockResolvedValue(sends(png(3)));
     await run(t, EVERY);

@@ -4759,7 +4759,7 @@ export default defineSchema({
     /** When our check last saw the stream live: ours, so it outlives the one above. Written at most
      *  hourly while it stays live. */
     confirmedAt: v.optional(v.number()),
-    /** The newest picture, cleaned. The last one is deleted as this is written: never an archive. */
+    /** The newest picture, cleaned. The last one joins the day back (`lakeCamDay`) or is deleted as this is written. */
     pictureFileId: v.optional(v.id('_storage')),
     /** When the picture last changed (core's `pictureChangedAt`): never simply when we fetched it. */
     changedAt: v.optional(v.number()),
@@ -4775,6 +4775,22 @@ export default defineSchema({
     /** Pictures storage wouldn't delete. No reader serves one; the checker tries again. */
     filesOwed: v.optional(v.array(v.id('_storage'))),
   }).index('by_camera', ['cameraId']),
+
+  /**
+   * **A picture camera's day back** (B10 §15): its earlier pictures, one row each, at most a day of them
+   * (core's `joinsTheDay`). Apart from `lakeCamStates`, so a lake's open page doesn't re-run for one.
+   * Deleting a row's file is part of every takedown (`dropPicture`).
+   */
+  lakeCamDay: defineTable({
+    cameraId: v.id('lakeCams'),
+    fileId: v.id('_storage'),
+    /** When it changed, as `lakeCamStates.changedAt` said while it was the newest. */
+    changedAt: v.number(),
+    /** When it's erased, and from when no reader serves it. `0`: storage wouldn't delete it, and it's owed. */
+    goesAt: v.number(),
+  })
+    .index('by_camera_goes', ['cameraId', 'goesAt'])
+    .index('by_goes', ['goesAt']),
 
   /**
    * The checker's own notes on a camera, one row each, rewritten at every look. Staff read it; no

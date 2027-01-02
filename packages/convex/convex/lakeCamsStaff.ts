@@ -33,6 +33,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { mutation, type QueryCtx, query } from './_generated/server';
 import { cronJobRunsHere } from './cronJobs';
 import { requireCapability } from './lib/auth';
+import { heldDay } from './lib/lakeCams/day';
 import {
   allCams,
   camsOfBody,
@@ -427,6 +428,8 @@ export interface StaffCam extends StaffCamRow {
    * isn't known (`ageKnown: false`) or it's too old. Never one we may not show: those are deleted.
    */
   storedPicture: { url: string; ageKnown: boolean } | null;
+  /** Earlier pictures skaters can go back to now. Always 0 where it's its newest only. */
+  earlierPictures: number;
   /** The newest looks, newest last. Empty for YouTube, which keeps no history. */
   recent: Doc<'lakeCamChecks'>['recent'];
   /** Its spells of trouble, newest first. */
@@ -488,6 +491,7 @@ export const get = query({
       ...row,
       camera,
       storedPicture: await storedPicture(ctx, camera, state),
+      earlierPictures: canCheck ? (await heldDay(ctx, cameraId, now)).length : 0,
       recent: youTube ? [] : (checks?.recent ?? []),
       troubles: spells
         .filter((s) => !youTube || s.endedAt === undefined)

@@ -12,6 +12,7 @@ import {
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { deleteStoredBlob } from '../storageBlobs';
+import { dayRows } from './day';
 import { stateOf } from './rows';
 
 const TAG = 'gli-lake-cam';
@@ -62,11 +63,13 @@ export async function deleteLeftBehind(
         .lt('_creationTime', at + CONVEX_NODE_ACTION_LIMIT_MS + CLOCK_MARGIN_MS),
     )
     .take(SCAN);
-  const kept = (await stateOf(ctx, checks.cameraId))?.pictureFileId;
+  const newest = (await stateOf(ctx, checks.cameraId))?.pictureFileId;
+  const day = await dayRows(ctx, checks.cameraId);
+  const kept = new Set<string | undefined>([newest, ...day.map((row) => row.fileId)]);
   const tag = tagOf(checks.cameraId, at);
   let gone = 0;
   for (const file of files) {
-    if (!isTagged(file.contentType, tag) || file._id === kept) continue;
+    if (!isTagged(file.contentType, tag) || kept.has(file._id)) continue;
     // Not deleted: `storing` keeps its entry, and the next call tries again.
     if ((await deleteStoredBlob(ctx, file._id)) !== null) return gone;
     gone++;

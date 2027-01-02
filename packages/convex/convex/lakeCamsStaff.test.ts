@@ -16,7 +16,7 @@ import { ConvexError } from 'convex/values';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { patchBody } from '../test/bodyFixtures';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { QueryCtx } from './_generated/server';
 import { type StaffCamList, list as staffList } from './lakeCamsStaff';
@@ -1110,24 +1110,25 @@ describe('remove', () => {
     await expect(undo(t, as, id)).rejects.toThrow();
   });
 
-  test('a picture storage won’t delete keeps the camera, in plain words', async () => {
+  test('a picture storage won’t delete goes with the camera all the same, and is found again', async () => {
     const { t, body, mod } = await start();
     const id = await put(t, camera(body));
-    await picture(t, id);
-    await expect(
-      t.run((ctx) =>
-        removeCamera(
-          {
-            ...ctx,
-            storage: { ...ctx.storage, delete: () => Promise.reject(new Error('down')) },
-          } as never,
-          { _id: mod },
-          id,
-        ),
+    const file = await picture(t, id);
+    await t.run((ctx) =>
+      removeCamera(
+        {
+          ...ctx,
+          storage: { ...ctx.storage, delete: () => Promise.reject(new Error('down')) },
+        } as never,
+        { _id: mod },
+        id,
       ),
-    ).rejects.toThrow(/the camera is still here. Try again/);
-    expect(await read(t, id)).not.toBeNull();
-    expect(await audit(t, id)).toEqual([]);
+    );
+    expect(await read(t, id)).toBeNull();
+    expect(await state(t, id)).toMatchObject({ filesOwed: [file] });
+    await t.mutation(internal.lakeCamsChecker.eraseGone, {});
+    expect(await state(t, id)).toBeNull();
+    expect(await fileIsThere(t, file)).toBe(false);
   });
 
   test('one whose picture is on its way says so, and any other failure says what it is', async () => {

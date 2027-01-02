@@ -473,9 +473,9 @@ describe('opens', () => {
 });
 
 describe('the kept picture', () => {
-  test('a new one replaces the last, whose file is deleted', async () => {
+  test('a new one replaces the last, whose file is deleted where no day is kept', async () => {
     const t = harness();
-    const id = await add(t, camera(await lake(t)));
+    const id = await add(t, camera(await lake(t), { newestOnly: true }));
     const first = await put(t, id);
     const second = await put(t, id, NOW);
     expect(await fileIsThere(t, first)).toBe(false);
