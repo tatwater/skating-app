@@ -601,6 +601,22 @@ export const MASCOMA_HAZARDS: readonly StoryHazard[] = [
   },
 ];
 
+/** A pressure ridge across the Narrows, as the open report of it drew it. */
+export const MASCOMA_RIDGE: StoryHazard = {
+  id: 'ridge',
+  hazardType: 'pressure_ridge',
+  ring: [
+    [-72.1592, 43.6346],
+    [-72.1549, 43.6354],
+    [-72.1548, 43.6351],
+    [-72.1591, 43.6343],
+  ],
+  at: { lng: -72.157, lat: 43.6349 },
+  tone: 'danger',
+  provisional: false,
+  freshness: 'fresh',
+};
+
 /** The walk in from the lot to the Lakeside Park ramp, and its label. */
 export const MASCOMA_APPROACH = {
   path: [

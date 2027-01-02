@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 
 import { buttonVariants } from '../../kit/button';
 import { Section } from '../../kit/section-slug';
+import { NeverSafe } from '../../kit/sentences';
 import { ABOUT, CREDITS } from '../../public/publicWords';
 import { navLinkProps } from '../chrome';
 
@@ -49,7 +50,7 @@ export function AboutView({
             Gli
           </h1>
           <p className="m-0 text-pretty text-[1.1875rem] text-fg1 leading-body">
-            {ABOUT.what} {ABOUT.reports}
+            {ABOUT.what} <NeverSafe>{ABOUT.reports}</NeverSafe>
           </p>
         </div>
         {counts !== undefined && counts.length > 0 && (

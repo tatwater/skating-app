@@ -1,6 +1,8 @@
+import { FontAwesomeIcon } from '@fortawesome/react-native-fontawesome';
+import { faCircleInfo } from '@fortawesome/sharp-light-svg-icons';
 import type { WordChip } from '@skating/core';
 import { type ReactNode, useState } from 'react';
-import { H4, Paragraph, Spinner, Text, XStack, YStack } from 'tamagui';
+import { H4, Paragraph, Spinner, Text, useTheme, XStack, YStack } from 'tamagui';
 
 /**
  * Small shared Tamagui pieces for the map detail drawers (§6) — the mobile analog of web's
@@ -27,14 +29,59 @@ export function Unavailable({ title, message }: { title: string; message: string
 }
 
 /** A labeled section block. */
-export function Section({ label, children }: { label: string; children: ReactNode }) {
+export function Section({
+  label,
+  about,
+  children,
+}: {
+  label: string;
+  /** An (i) beside the label: a tap puts its words under it, and a second takes them away, as a chip's does. */
+  about?: { label: string; words: string };
+  children: ReactNode;
+}) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  const heading = (
+    <Text color="foregroundMuted" fontSize={11} letterSpacing={1.5} textTransform="uppercase">
+      {label}
+    </Text>
+  );
   return (
     <YStack gap="1-5">
-      <Text color="foregroundMuted" fontSize={11} letterSpacing={1.5} textTransform="uppercase">
-        {label}
-      </Text>
+      {about === undefined ? (
+        heading
+      ) : (
+        <XStack gap="1-5" alignItems="center">
+          {heading}
+          <YStack
+            onPress={() => setOpen(!open)}
+            hitSlop={16}
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={about.label}
+            accessibilityState={{ expanded: open }}
+          >
+            <FontAwesomeIcon
+              icon={faCircleInfo}
+              size={12}
+              // An SVG knows nothing of theme tokens.
+              {...(theme.foregroundMuted?.val ? { color: theme.foregroundMuted.val } : {})}
+            />
+          </YStack>
+        </XStack>
+      )}
+      {about !== undefined && open ? <Meaning>{about.words}</Meaning> : null}
       {children}
     </YStack>
+  );
+}
+
+/** What a tap asked about, said aloud as it comes up. */
+function Meaning({ children }: { children: string }) {
+  return (
+    <Paragraph color="foreground" fontSize={14} lineHeight="20px" accessibilityLiveRegion="polite">
+      {children}
+    </Paragraph>
   );
 }
 
@@ -119,16 +166,7 @@ export function ExplainedChips({
           ),
         )}
       </XStack>
-      {meaning !== undefined ? (
-        <Paragraph
-          color="foreground"
-          fontSize={14}
-          lineHeight="20px"
-          accessibilityLiveRegion="polite"
-        >
-          {meaning}
-        </Paragraph>
-      ) : null}
+      {meaning !== undefined ? <Meaning>{meaning}</Meaning> : null}
     </YStack>
   );
 }

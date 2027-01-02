@@ -1,8 +1,10 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { CamMarkModel } from './camMarks';
 import { MapMarksLayer, type ProjectingMap } from './MapMarksLayer';
 import type { HazardMarkModel, LakeLabelModel } from './mapDerive';
 import { forgetPress } from './openedPress';
+import { boxAround, type PlacedTag } from './readingSpots';
 
 /** A map 1000 × 800 whose projection is a plain scale: lng/lat × 100. */
 function fakeMap(width = 1000, height = 800) {
@@ -811,6 +813,119 @@ describe('MapMarksLayer', () => {
     expect(faded()).toEqual([]);
     fireEvent.pointerEnter(a, { pointerType: 'touch' });
     expect(faded()).toEqual([]);
+  });
+
+  describe('a report’s thickness readings', () => {
+    const readings = [
+      { letter: 'A', text: '4″', said: '4″ (measured)', thin: false, inches: 4, lng: 5, lat: 5 },
+      {
+        letter: 'B',
+        text: '1.5″',
+        said: '1.5″ (estimated)',
+        thin: true,
+        inches: 1.5,
+        lng: 7,
+        lat: 5,
+      },
+    ];
+    const draw = (over: Partial<Parameters<typeof MapMarksLayer>[0]> = {}) => {
+      const { map, handlers } = fakeMap();
+      const view = render(
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={[]}
+          hazards={[]}
+          readings={readings}
+          onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
+          {...over}
+        />,
+      );
+      return { map, handlers, ...view };
+    };
+    const tag = (name: string) => screen.getByRole('img', { name });
+
+    it('are plates on their spots, in full to whoever hears them, and nothing to press', () => {
+      const { map } = draw();
+      const a = tag('Thickness reading A: 4″ (measured)');
+      expect(a.style.transform).toBe('translate(500px, 500px)');
+      expect(a).toHaveTextContent('A4″');
+      expect(
+        tag('Thickness reading B: 1.5″ (estimated)').querySelector('[data-thin]'),
+      ).not.toBeNull();
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(a.closest('.pointer-events-auto')).toBeNull();
+      act(() => map.pan(50));
+      expect(a.style.transform).toBe('translate(550px, 500px)');
+    });
+
+    it('lie under every hazard and put-in', () => {
+      draw({ hazards: [hazard({ id: 'h1' })], putIns: [{ id: 'p', lng: 5, lat: 5 }] });
+      const plates = document.querySelector('[data-slot="reading-tags"]') as HTMLElement;
+      for (const slot of ['hazard', 'put-in'])
+        expect(
+          plates.compareDocumentPosition(
+            document.querySelector(`[data-slot="${slot}"]`) as HTMLElement,
+          ),
+        ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it('are out from under a hazard or a camera, wherever the map is moved to', () => {
+      const clear = (hazards: HazardMarkModel[], cams: CamMarkModel[] = []) => {
+        const placedReadings = { current: [] as readonly PlacedTag[] };
+        const { map, unmount } = draw({ hazards, cams, placedReadings });
+        act(() => map.pan(40));
+        const { box } = placedReadings.current.find(({ id }) => id === 'A') as PlacedTag;
+        unmount();
+        return box;
+      };
+      // Straight over its spot, where its plate goes with nothing in the way.
+      const alone = clear([]);
+      const middle = { x: (alone.left + alone.right) / 2, y: (alone.top + alone.bottom) / 2 };
+      expect(middle.x).toBe(540);
+      const mark = boxAround(middle, 10);
+      const there = { lng: 5, lat: middle.y / 100 };
+      for (const over of [
+        clear([hazard({ id: 'h1', ...there })]),
+        clear([], [{ id: 'c1', ...there, off: false, cams: [] }]),
+      ]) {
+        const meets =
+          over.left < mark.right &&
+          mark.left < over.right &&
+          over.top < mark.bottom &&
+          mark.top < over.bottom;
+        expect(meets).toBe(false);
+      }
+    });
+
+    it('are no longer there to press once the report closes', () => {
+      const placedReadings = { current: [] as readonly PlacedTag[] };
+      const { rerender, map } = draw({ placedReadings });
+      expect(placedReadings.current).toHaveLength(2);
+      rerender(
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={[]}
+          hazards={[]}
+          readings={[]}
+          placedReadings={placedReadings}
+          onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
+        />,
+      );
+      expect(placedReadings.current).toEqual([]);
+    });
+
+    it('keep a lake’s name off them, and leave nothing listening', () => {
+      const { handlers, unmount } = draw({
+        labels: [label({ id: 'Covering', anchor: { lng: 5, lat: 4.8 } })],
+      });
+      expect(node('Covering').style.visibility).toBe('hidden');
+      unmount();
+      expect([...handlers.values()].every((heard) => heard.size === 0)).toBe(true);
+    });
   });
 
   describe('a report’s photos', () => {

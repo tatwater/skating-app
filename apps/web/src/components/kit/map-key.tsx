@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 
+import { personNameClass } from '@/components/PersonName';
 import { cn } from '@/lib/utils';
 
 import {
@@ -147,10 +148,13 @@ const MAP_KEY_ORDER = Object.keys(ENTRIES) as MapKeyKind[];
 
 function MapKey({
   kinds,
+  track,
   className,
   children,
 }: {
   kinds: readonly MapKeyKind[];
+  /** What to call the one report's track, in place of *Track*. */
+  track?: string | undefined;
   className?: string;
   /** What a map explains beyond its marks, after them: a `MapKeyEntry` each. */
   children?: ReactNode;
@@ -175,7 +179,12 @@ function MapKey({
       {shown.map((kind) => (
         <MapKeyEntry key={kind} name={kind}>
           {ENTRIES[kind].glyph()}
-          {ENTRIES[kind].label}
+          {kind === 'track' && track !== undefined ? (
+            // It names a person: kept out of analytics like every name.
+            <span className={personNameClass}>{track}</span>
+          ) : (
+            ENTRIES[kind].label
+          )}
         </MapKeyEntry>
       ))}
       {children}

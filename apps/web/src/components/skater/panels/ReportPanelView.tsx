@@ -1,3 +1,5 @@
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faCircleInfo } from '@fortawesome/sharp-light-svg-icons';
 import {
   ACCESS_KEPT_BACK,
   MOVED_THEN_TAKEN_BACK,
@@ -10,6 +12,8 @@ import type { ReactNode, Ref } from 'react';
 import { cn } from '@/lib/utils';
 import { Avatar } from '../../kit/avatar';
 import { Badge } from '../../kit/badge';
+import { InfoTip } from '../../kit/info-tip';
+import { ReadingLetter, type ReadingRow } from '../../kit/reading-tag';
 import { PersonName } from '../../PersonName';
 import { AccessFoundList } from '../AccessFoundList';
 import type { AccessFound } from '../accessFound';
@@ -21,14 +25,20 @@ import { type CardPhoto, CardPhotos, type OpenCardPhoto } from './CardPhotos';
 import type { FlagPhoto } from './FlagDialog';
 import { CardHead, CardRule, CardSection } from './InsetCard';
 import { panelTriggerProps } from './panelNavigation';
-import { ReportLake, type ReportLakeData, ToReportLake } from './ReportLake';
+import {
+  ReportLakeAccident,
+  type ReportLakeData,
+  ReportLakeFoot,
+  ReportLakeHazards,
+  ToReportLake,
+} from './ReportLake';
 import type { ReportHazardLine } from './reportHazards';
 
 /**
- * The open report (boards 2.4/2.5), props only: who, when and where; their claims; the thin-ice
- * warning when its readings carry one (D502), this lake's and no other's; what happened, when
- * someone went through (D503); their words; what they saw, section by section; the weather since; the other lakes of the same post; the photos;
- * then the comments. Every value is already in words (imperial, D25) — the container formats them
+ * The open report (boards 2.4/2.5), props only, in the order a person reads one (D693): where, who and when,
+ * and their title; the warnings (D502), this lake's and no other's; its map, over Latest; what happened, when
+ * someone went through (D503); their words; their claims; what they saw, section by section; the weather since;
+ * the other lakes of the same post; the photos; the comments; then the ways on to its lake. Every value is already in words (imperial, D25) — the container formats them
  * with core's `reportDisplay` helpers so this stays a fixture-renderable view.
  */
 export interface ReportPanelData {
@@ -65,15 +75,15 @@ export interface ReportPanelData {
   takenBack: readonly { key: string; label: string }[];
   iceTypes: readonly WordChip[];
   surfaceTags: readonly WordChip[];
-  /** "5″ (measured), north end", one line per reading. */
-  thickness: readonly string[];
+  /** One line per reading. */
+  thickness: readonly ReadingLine[];
   /** How few readings that is: "Measured once", "1 measurement, 1 estimate" (`thicknessCountLine`). */
   thicknessTested: string | null;
   /** How the author was out there, when they said (D502): "Stayed near shore · with others". */
   thinIceContext: string | null;
   snow: string | null;
   conditions: ReadonlyArray<{ label: string; value: string }>;
-  /** Whose weather that is: looked up, or the skater's. */
+  /** Whose weather that is, behind the (i) by its heading: the service's it came from, or the skater's. */
   conditionsSource?: string;
   /** Where they got on, what they found at the launch or the lot, and where they parked; `null` with none. */
   access: {
@@ -97,16 +107,30 @@ export interface ReportPanelData {
   bountiesAnswered: number;
 }
 
+/** A reading with no spot of its own, said only beside a map that shows the others'. */
+export const NOT_PLACED = 'not placed on the map';
+
+/** A thickness reading in words: "5″ (measured), north end". */
+export interface ReadingLine {
+  words: string;
+  /** Its mark on the report's map, and `null` for one with no spot there. Left out where there's no map. */
+  mark?: Pick<ReadingRow, 'letter' | 'thin'> | null;
+}
+
 export function ReportPanelView({
   data,
+  picture,
   weather,
   flagPhoto,
   share,
   comments,
   onSaveRescue,
   photoOpener,
+  onPhotoOpened,
 }: {
   data: ReportPanelData;
+  /** Its map as a picture, where it's open over no map (`ReportPicture`). */
+  picture?: ReactNode;
   /** The weather-since strip; the container builds it so the view stays Convex-free. */
   weather?: ReactNode;
   /** Flags one of its photos; absent on their own report, and signed out. */
@@ -118,9 +142,14 @@ export function ReportPanelView({
   onSaveRescue?: (rescue: string | null) => Promise<boolean>;
   /** Filled with the way to open one of its photos from its pin on the map. */
   photoOpener?: Ref<OpenCardPhoto>;
+  /** One of its photos is being opened. */
+  onPhotoOpened?: () => void;
 }) {
   const filed = data.hazards.filter((hazard) => !hazard.also);
   const also = data.hazards.filter((hazard) => hazard.also);
+  const claims = <ClaimBadges claims={data.claims} explain />;
+  // Anything that says to stay off is over the map, with the other warnings.
+  const claimsWarn = data.claims.isDontGo || data.claims.accidentLabel != null;
   return (
     <>
       <CardHead
@@ -138,55 +167,64 @@ export function ReportPanelView({
             </ToReportLake>
           )
         }
-        where={<span>{data.when}</span>}
-      />
-      {data.lake != null && <ReportLake lake={data.lake} />}
-      {data.author !== null && (
-        <div
-          data-slot="report-byline"
-          data-blocked={data.authorBlocked ? '' : undefined}
-          className="flex items-center gap-(--space-2_5) text-assist text-fg2"
-        >
-          <Avatar
-            name={data.author.displayName}
-            size="sm"
-            {...(data.author.profileImageUrl !== undefined
-              ? { src: data.author.profileImageUrl }
-              : {})}
+        where={
+          data.author === null ? (
+            // The watch is named in the head either way: on a phone it's all that says it of the line on the map.
+            <span className="flex min-w-0 flex-col">
+              {data.credit !== undefined && (
+                <span>
+                  <DeviceCredit credit={data.credit} lead="recordedOn" />
+                </span>
+              )}
+              <span>{data.when}</span>
+            </span>
+          ) : (
+            <Byline author={data.author} blocked={data.authorBlocked} credit={data.credit}>
+              {data.when}
+            </Byline>
+          )
+        }
+      >
+        {data.postTitle !== undefined && (
+          <p
+            data-slot="report-title"
+            className="m-0 text-[1.0625rem] leading-snug font-semibold text-fg [text-wrap:pretty]"
+          >
+            {data.postTitle}
+          </p>
+        )}
+        {claimsWarn && claims}
+      </CardHead>
+      {/* Against the head's rule, edge to edge of the card, and a little apart from each other. */}
+      <div
+        data-slot="report-top"
+        className="-mx-(--card-pad) -mt-(--space-5_5) flex flex-col gap-(--space-2) empty:hidden"
+      >
+        {data.lake != null && <ReportLakeAccident accident={data.lake.accident} />}
+        {data.thinIce !== null && (
+          <ThinIceBanner
+            thin={data.thinIce}
+            // Its text in line with the rest: every bit of width it can have.
+            className="ps-[calc(var(--card-pad)-var(--stroke-note))] pe-(--card-pad)"
           />
-          <span>
-            by <Author author={data.author} blocked={data.authorBlocked} />{' '}
-            <DeviceCredit credit={data.credit} />
-          </span>
-          {data.authorBlocked && <Badge variant="outline">Blocked</Badge>}
-        </div>
-      )}
-      <ClaimBadges claims={data.claims} explain />
-      {data.thinIce !== null && (
-        <ThinIceBanner
-          thin={data.thinIce}
-          // Edge to edge of the card, its text in line with the rest: every bit of width it can have.
-          className="-mx-(--card-pad) ps-[calc(var(--card-pad)-var(--stroke-note))] pe-(--card-pad)"
-        />
-      )}
+        )}
+        {picture}
+      </div>
       {data.accident != null && (
         <AccidentStory
           story={data.accident}
           {...(onSaveRescue !== undefined ? { onSaveRescue } : {})}
         />
       )}
-      {(data.postTitle !== undefined || data.postBody !== undefined) && (
-        <div className="flex flex-col gap-(--space-2)">
-          {data.postTitle !== undefined && (
-            <p className="m-0 text-[1.0625rem] font-semibold text-fg">{data.postTitle}</p>
-          )}
-          {data.postBody !== undefined && (
-            <p className="m-0 text-body leading-body whitespace-pre-wrap text-fg1 [text-wrap:pretty]">
-              {data.postBody}
-            </p>
-          )}
-        </div>
+      {data.postBody !== undefined && (
+        <p
+          data-slot="report-words"
+          className="m-0 text-body leading-body whitespace-pre-wrap text-fg1 [text-wrap:pretty]"
+        >
+          {data.postBody}
+        </p>
       )}
+      {!claimsWarn && claims}
       <div className="flex flex-col gap-(--space-4_5)">
         {data.hazards.length + data.takenBack.length > 0 && (
           <CardSection label="Hazards">
@@ -215,6 +253,7 @@ export function ReportPanelView({
             )}
           </CardSection>
         )}
+        {data.lake != null && <ReportLakeHazards lake={data.lake} />}
         {data.iceTypes.length > 0 && (
           <CardSection label="Ice types">
             <ExplainedChips chips={data.iceTypes} />
@@ -235,7 +274,9 @@ export function ReportPanelView({
                   key={i}
                   className="border-0 border-b border-dotted border-line py-(--space-1_5) text-assist text-fg1 last:border-b-0"
                 >
-                  {line}
+                  {line.mark && <ReadingLetter {...line.mark} />}
+                  {line.words}
+                  {line.mark === null && <span className="text-fg2"> · {NOT_PLACED}</span>}
                 </li>
               ))}
             </ul>
@@ -257,7 +298,24 @@ export function ReportPanelView({
           </CardSection>
         )}
         {data.conditions.length > 0 && (
-          <CardSection label="Conditions">
+          <CardSection
+            label="Conditions"
+            {...(data.conditionsSource !== undefined
+              ? {
+                  about: (
+                    <InfoTip
+                      label="Where this weather came from"
+                      content={data.conditionsSource}
+                      data-attr="conditions-source"
+                      // Room for a press all around the icon, and none taken from what's beside it.
+                      className="-mx-(--space-1_5) inline-flex size-6 shrink-0 items-center justify-center"
+                    >
+                      <FontAwesomeIcon icon={faCircleInfo} className="h-3 text-fg2" />
+                    </InfoTip>
+                  ),
+                }
+              : {})}
+          >
             <dl className="m-0 grid grid-cols-2 gap-x-(--space-4) gap-y-(--space-2_5)">
               {data.conditions.map((row) => (
                 <div key={row.label} className="flex flex-col gap-[0.1875rem]">
@@ -266,11 +324,12 @@ export function ReportPanelView({
                 </div>
               ))}
             </dl>
-            {data.conditionsSource !== undefined && (
-              <p data-slot="conditions-source" className="m-0 text-assist text-fg2">
-                {data.conditionsSource}
-              </p>
-            )}
+          </CardSection>
+        )}
+        {weather}
+        {data.notes !== undefined && data.notes !== '' && (
+          <CardSection label="Notes">
+            <p className="m-0 text-row whitespace-pre-wrap text-fg1">{data.notes}</p>
           </CardSection>
         )}
         {(data.access !== null || data.accessKeptBack) && (
@@ -279,12 +338,6 @@ export function ReportPanelView({
             {data.accessKeptBack && (
               <p className="m-0 text-assist leading-body text-fg2">{ACCESS_KEPT_BACK}</p>
             )}
-          </CardSection>
-        )}
-        {weather}
-        {data.notes !== undefined && data.notes !== '' && (
-          <CardSection label="Notes">
-            <p className="m-0 text-row whitespace-pre-wrap text-fg1">{data.notes}</p>
           </CardSection>
         )}
         {data.siblings.length > 0 && (
@@ -310,6 +363,7 @@ export function ReportPanelView({
           photos={data.photos}
           by={data.author?.displayName}
           opener={photoOpener}
+          onOpened={onPhotoOpened}
           flag={flagPhoto}
           data-attr="report-photo"
         />
@@ -335,6 +389,7 @@ export function ReportPanelView({
           {comments}
         </>
       )}
+      {data.lake != null && <ReportLakeFoot lake={data.lake} />}
     </>
   );
 }
@@ -382,6 +437,40 @@ function HazardList({
       ))}
       {children}
     </ul>
+  );
+}
+
+/** Who, with the watch they posted from, over when. It's in view with the map, whose line that watch drew (D693). */
+function Byline({
+  author,
+  blocked,
+  credit,
+  children,
+}: {
+  author: NonNullable<ReportPanelData['author']>;
+  blocked: boolean;
+  credit: string | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      data-slot="report-byline"
+      data-blocked={blocked ? '' : undefined}
+      className="flex items-center gap-(--space-2_5) leading-snug"
+    >
+      <Avatar
+        name={author.displayName}
+        size="sm"
+        {...(author.profileImageUrl !== undefined ? { src: author.profileImageUrl } : {})}
+      />
+      <span className="flex min-w-0 flex-col">
+        <span>
+          by <Author author={author} blocked={blocked} /> <DeviceCredit credit={credit} />
+        </span>
+        <span>{children}</span>
+      </span>
+      {blocked && <Badge variant="outline">Blocked</Badge>}
+    </div>
   );
 }
 

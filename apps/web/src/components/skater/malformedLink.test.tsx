@@ -41,7 +41,10 @@ vi.mock('convex/react', () => ({
 }));
 vi.mock('@tanstack/react-router', () => ({
   ...panelRouter,
-  useRouter: () => ({ history: { push: fakes.push, replace: vi.fn(), back: vi.fn() } }),
+  useRouter: () => ({
+    state: {},
+    history: { location: { state: {} }, push: fakes.push, replace: vi.fn(), back: vi.fn() },
+  }),
 }));
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),

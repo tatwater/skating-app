@@ -145,7 +145,7 @@ describe('formatConditions', () => {
   });
 
   it('says whose it is, and a row from before the source was kept is the skater’s', () => {
-    expect(conditionsSourceLine('openmeteo')).toMatch(/^Looked up/);
+    expect(conditionsSourceLine('openmeteo')).toBe('Weather from Open-Meteo');
     expect(conditionsSourceLine('user')).toBe('Given by the skater.');
     expect(conditionsSourceLine(undefined)).toBe('Given by the skater.');
   });
