@@ -313,7 +313,7 @@ export const PhoneSheet: Story = {
       }
     });
     const picture = within(canvasElement.ownerDocument.body).getByRole('img', { name: /Shaker/ });
-    await expect(picture.getBoundingClientRect().top).toBeLessThan(600);
+    await waitFor(() => expect(picture.getBoundingClientRect().top).toBeLessThan(600));
   },
 };
 
@@ -452,6 +452,8 @@ export const FormBesideTheCamera: Story = {
     const large = await page.findByRole('dialog', { name: 'Shaker Landing' });
     await settled(large);
     await waitFor(() => onTop(within(large).getByRole('img')));
+    // Wherever the focus is, even on nothing.
+    (document.activeElement as HTMLElement).blur();
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(page.queryByRole('dialog', { name: 'Shaker Landing' })).toBeNull());
     await expect(form).toBeVisible();
