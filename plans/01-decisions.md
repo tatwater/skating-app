@@ -16596,9 +16596,10 @@ so it could say 130 ft where the map showed 200.
 
 - **"Past" is past the drawing and its own margin**, by more than half a meter: under that is how an outline is rounded.
   The 10 m older drawings were grown by is part of what the map already showed, so what stays inside it changes nothing.
-- **In any direction**, not only out from the shore: farther along at the same depth is a longer stretch than was drawn.
+- **In any direction**, not only out from the shore: farther along at the same depth is a longer stretch than was drawn,
+  and so is a cove it went round that's been filled in.
 - **A spot and an area the same.** "A spot about 20 ft across" with a bigger one folded in said 20.
-- **A line stays a line, as long as they come to**, while what's folded in lies along it or carries it on: two people's
+- **A line stays a line, as long as they come to along it**, while what's folded in lies along it or carries it on: two people's
   ridges are never in just the same place. With something off to its side it's an area.
 - **A crossing says no size**, as before.
 - **Worked out as it's read** (`saidSize`), and nothing is stored, so taking one out brings the first words back.

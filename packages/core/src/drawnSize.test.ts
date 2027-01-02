@@ -3,7 +3,13 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
 
 import { drawnExtent, drawnShore, pathMeters, saidSize, widestMeters } from './drawnSize';
-import { distanceToShorelineMeters, haversineMeters, type LatLng } from './geometry';
+import {
+  distanceToPolygonMeters,
+  distanceToShorelineMeters,
+  haversineMeters,
+  type LatLng,
+  pointInPolygon,
+} from './geometry';
 import { hazardSize } from './hazardApart';
 import { HAZARD_BUFFER_STEPS_M } from './hazardDraft';
 import { type HazardShape, hazardFootprint } from './hazardGeometry';
@@ -423,6 +429,68 @@ describe('a hazard with others folded into it', () => {
     expect(barred.extentMeters).toBeCloseTo(said(horseshoe).extentMeters ?? 0, 2);
   });
 
+  it('sees a cove it went round, or the middle of a loop, that has been filled in', () => {
+    // The ice round a cove 54 m wide at its mouth, which the drawing all but closes: 87 m from shore inside.
+    const pot = area(
+      [-1000, 0],
+      [0, 0],
+      [0, -20],
+      [-60, -20],
+      [-60, -200],
+      [114, -200],
+      [114, -20],
+      [54, -20],
+      [54, 0],
+      [1000, 0],
+      [1000, 900],
+      [-1000, 900],
+    ).geometry as Polygon;
+    const round = deriveShoreBand(pot, at(-300, 0), at(354, 0), {
+      halfWidthMeters: 25,
+      theOtherWay: false,
+    });
+    if (!round.ok) throw new Error('a cove makes a band');
+    const kept: HazardShape = {
+      geometryKind: 'polygon',
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [...round.band.vertices, round.band.vertices[0] as LatLng].map((p) => [p.lng, p.lat]),
+        ],
+      },
+    };
+    const filled = mergedOutline(
+      [kept, area([-60, -200], [114, -200], [114, -20], [-60, -20])],
+      pot,
+    );
+    if (filled === null) throw new Error('these can be drawn as one');
+    expect(
+      saidSize(kept, heldByLake(kept, pot)?.clippedFootprint ?? undefined).shore?.outMeters,
+    ).toBe(25);
+    expect(saidSize(kept, filled).shore).toBeUndefined();
+    const loop = line(
+      15,
+      ...Array.from({ length: 37 }, (_, i): [number, number] => {
+        const a = (i * Math.PI) / 18;
+        return [60 * Math.cos(a), 500 + 60 * Math.sin(a)];
+      }),
+    );
+    expect(said(loop).geometryKind).toBe('line');
+    expect(said(loop, spot(0, 500, 58))).toEqual({
+      geometryKind: 'polygon',
+      extentMeters: expect.closeTo(150, -1),
+    });
+  });
+
+  it('is no wider than the map shows, when half of what was drawn is on land', () => {
+    const both = said(shore(0, 10, 40), spot(12, 10, 5));
+    expect(both).toEqual({ geometryKind: 'polygon', extentMeters: expect.closeTo(43, -1) });
+  });
+
+  it('a margin too thin to draw is a meter, as the map has it', () => {
+    expect(said(shore(0, 268, 40, 0.3)).shore?.outMeters).toBe(40);
+  });
+
   it('a spot or an area is as wide as it is with the others', () => {
     expect(said(spot(0, 500, 10))).toEqual({ geometryKind: 'point_radius', extentMeters: 20 });
     expect(said(spot(0, 500, 10), spot(2, 500, 5))).toEqual(said(spot(0, 500, 10)));
@@ -443,7 +511,27 @@ describe('a hazard with others folded into it', () => {
     expect(said(ridge, line(15, [0, 510], [1000, 510])).geometryKind).toBe('line');
     const longer = said(ridge, line(15, [0, 505], [1500, 505]));
     expect(longer.geometryKind).toBe('line');
-    expect(longer.extentMeters).toBeGreaterThanOrEqual(1500);
+    expect(longer.extentMeters).toBeCloseTo(1500, -1);
+    // No longer for being drawn twice, and by the way along it where it bends.
+    expect(said(line(15, [0, 500], [20, 500]), line(15, [0, 505], [20, 505]))).toEqual({
+      geometryKind: 'line',
+      extentMeters: expect.closeTo(20, -1),
+    });
+    const bent = line(15, [0, 200], [0, 800], [600, 800]);
+    expect(said(bent, line(15, [600, 800], [1200, 800]))).toEqual({
+      geometryKind: 'line',
+      extentMeters: expect.closeTo(1800, -2),
+    });
+    // A hook where the finger came up, or the last place twice, is no change of direction.
+    for (const last of [
+      [1000, 501],
+      [1000, 500],
+    ] as [number, number][])
+      expect(
+        said(line(15, [0, 500], [1000, 500], last), line(15, [900, 500], [1500, 500])),
+      ).toEqual({ geometryKind: 'line', extentMeters: expect.closeTo(1500, -1) });
+    // One in line with it and nowhere near it isn't any of it.
+    expect(said(line(4, [0, 500], [20, 500]), spot(820, 500, 7)).geometryKind).toBe('polygon');
     expect(said(ridge, line(15, [500, 500], [500, 900])).geometryKind).toBe('polygon');
     const hole = said(ridge, spot(500, 600, 120));
     expect(hole).toEqual({ geometryKind: 'polygon', extentMeters: expect.closeTo(1030, -2) });
@@ -500,6 +588,15 @@ describe('a hazard with others folded into it', () => {
         const outline = stored(kept, ...folded) ?? hazardFootprint(kept);
         const size = said(kept, ...folded);
         const margin = kept.bufferMeters ?? 0;
+        // By places in the middle of it and not its edge: with any of them off what was drawn, the words aren't its own.
+        const all = cornersOf(outline);
+        const drawn = hazardFootprint(kept);
+        const more = all.some((a, i) => {
+          const b = all[(i * 7 + 3) % all.length] as LatLng;
+          const middle = { lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 };
+          return pointInPolygon(middle, outline) && distanceToPolygonMeters(middle, drawn) > 1.5;
+        });
+        if (more && kept.geometryKind !== 'line') expect(size).not.toEqual(said(kept));
         if (size.shore !== undefined) {
           deep++;
           // How far out on the ice it's drawn, by the lake's own shore.
@@ -509,17 +606,18 @@ describe('a hazard with others folded into it', () => {
           expect(size.shore.outMeters + margin).toBeGreaterThanOrEqual(out - 0.7);
           return;
         }
-        // One that's still as it was drawn has its own margin round it, as it always had.
         const before = said(kept);
         const same = size.extentMeters === before.extentMeters;
-        const round = same ? 2 * (margin + 1) : 0;
         if (!same) size.geometryKind === 'line' ? lines++ : areas++;
+        // One that's still as it was drawn has its own margin round it, as it always had, and a line the margin
+        // of what lies along it.
+        const round = size.geometryKind === 'line' ? 4 * margin + 4 : same ? 2 * margin + 4 : 0;
         expect((size.extentMeters ?? 0) + round).toBeGreaterThanOrEqual(
           shownAcross(outline) * 0.999,
         );
-        // And never less than it was said to be by itself, but for a winding line that's an area now.
-        if (kept.geometryKind !== 'line' || size.geometryKind === 'line')
+        if (size.geometryKind === 'line')
           expect(size.extentMeters).toBeGreaterThanOrEqual((before.extentMeters ?? 0) - 1e-6);
+        else if (!same) expect(size.extentMeters).toBeLessThanOrEqual(shownAcross(outline) * 1.001);
       }),
       { numRuns: 300 },
     );

@@ -49,6 +49,25 @@ const spot = (east: number, north = 0, radiusMeters = 40) => ({
   radiusMeters,
 });
 
+/** A stretch of the east shore, `out` meters deep. */
+const shore = (from: number, to: number, out: number) => ({
+  type: 'thin_ice' as const,
+  geometryKind: 'polygon' as const,
+  geometry: {
+    type: 'Polygon' as const,
+    coordinates: [
+      [
+        pos(5000 - out, from),
+        pos(5000 + out, from),
+        pos(5000 + out, to),
+        pos(5000 - out, to),
+        pos(5000 - out, from),
+      ],
+    ],
+  },
+  bufferMeters: 0,
+});
+
 const pond = (maxEast: number): Polygon => ({
   type: 'Polygon',
   coordinates: [
@@ -102,7 +121,7 @@ async function world() {
   const sam = await person('sam');
   const row = async (id: Id<'hazards'>) => (await t.run((ctx) => ctx.db.get(id))) as Doc<'hazards'>;
   const draw = (
-    drawing: ReturnType<typeof line> | ReturnType<typeof spot>,
+    drawing: ReturnType<typeof line> | ReturnType<typeof spot> | ReturnType<typeof shore>,
     more: Partial<{ crossesHazardId: Id<'hazards'>; type: 'ridge_crossing' }> = {},
   ) => {
     vi.setSystemTime(Date.now() + 60_000);
@@ -163,25 +182,6 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('how big a hazard is said to be', () => {
-  /** A stretch of the east shore, `out` meters deep. */
-  const shore = (from: number, to: number, out: number) => ({
-    type: 'thin_ice' as const,
-    geometryKind: 'polygon' as const,
-    geometry: {
-      type: 'Polygon' as const,
-      coordinates: [
-        [
-          pos(5000 - out, from),
-          pos(5000 + out, from),
-          pos(5000 + out, to),
-          pos(5000 - out, to),
-          pos(5000 - out, from),
-        ],
-      ],
-    },
-    bufferMeters: 0,
-  });
-
   test('with a deeper one folded in, every list says an area as wide as both, until it’s taken out', async () => {
     const w = await world();
     const kept = await w.draw(shore(0, 268, 40));
@@ -208,10 +208,9 @@ describe('how big a hazard is said to be', () => {
     expect(await said()).toBe(alone);
     await w.fold(kept, inside);
     expect(await said()).toBe(alone);
-    // 268 m along and 60 out from the shore, which is 901 ft corner to corner: it's the drawing's own, half on
-    // land, that was wider.
+    // 268 m along and 60 out from the shore, corner to corner.
     await w.fold(kept, deeper);
-    expect(await said()).toBe('An area about 915 ft across');
+    expect(await said()).toBe('An area about 900 ft across');
     await w.fold(kept, longer);
     expect(await said()).toBe('An area about 1,650 ft across');
     // In the order nobody would take them out in.

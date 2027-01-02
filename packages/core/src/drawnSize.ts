@@ -2,7 +2,7 @@ import type { LineString, MultiPolygon, Polygon, Position } from 'geojson';
 import { insideRings, toSegment, type XY } from './flatShape';
 import { haversineMeters, type LatLng } from './geometry';
 import { HAZARD_BUFFER_STEPS_M } from './hazardDraft';
-import type { HazardShape } from './hazardGeometry';
+import { type HazardShape, hazardFootprint } from './hazardGeometry';
 
 /**
  * How big a drawing is: a line's length, an area's widest. Said the way a person says one they've eyed
@@ -205,88 +205,161 @@ const LOOKED_AT_MOST = 1_000;
 const ringsOf = (shape: Polygon | MultiPolygon): readonly (readonly number[][])[] =>
   shape.type === 'Polygon' ? shape.coordinates : shape.coordinates.flat();
 
-/** How far round a drawing the map draws (`hazardFootprint`): never thinner than a meter, with no width of its own. */
-const marginOf = ({ geometryKind, geometry, radiusMeters, bufferMeters }: HazardShape): number =>
-  Math.max(
-    geometry.type === 'Point' || geometry.type === 'LineString' ? 1 : 0,
-    (geometryKind === 'point_radius' ? radiusMeters : bufferMeters) ?? 0,
+/** How far round a drawing the map draws (`hazardFootprint`): never thinner than a meter, but for an area with none. */
+function marginOf({ geometryKind, geometry, radiusMeters, bufferMeters }: HazardShape): number {
+  const given = (geometryKind === 'point_radius' ? radiusMeters : bufferMeters) ?? 0;
+  const isArea = geometry.type === 'Polygon' || geometry.type === 'MultiPolygon';
+  return isArea && given <= 0 ? 0 : Math.max(1, given);
+}
+
+type Side = readonly [from: XY, to: XY];
+
+/** Ways and rings as the sides they're made of: a place by itself is one that goes nowhere. */
+const sidesOf = (ways: readonly (readonly XY[])[]): Side[] =>
+  ways.flatMap((way) =>
+    way.length === 1
+      ? way.map((p): Side => [p, p])
+      : way.slice(1).map((to, i): Side => [way[i] as XY, to]),
   );
 
-/** Whether any of this outline is more than `meters` from a drawing. Inside an area it isn't any way from it. */
-function goesPast(
-  geometry: HazardShape['geometry'],
-  outline: Polygon | MultiPolygon,
-  meters: number,
-): boolean {
-  const isArea = geometry.type === 'Polygon' || geometry.type === 'MultiPolygon';
-  const drawn: readonly (readonly number[][])[] = isArea
-    ? ringsOf(geometry)
-    : [geometry.type === 'Point' ? [geometry.coordinates] : geometry.coordinates];
-  const [lng0 = 0, lat0 = 0] = drawn[0]?.[0] ?? [];
-  const M = 111_195;
-  const cos = Math.cos((lat0 * Math.PI) / 180);
-  const flat = (rings: readonly (readonly number[][])[]): XY[][] =>
-    rings.map((ring) =>
-      ring.map(([lng = 0, lat = 0]) => [(lng - lng0) * cos * M, (lat - lat0) * M]),
-    );
-  const own = flat(drawn);
-  const sides = own.flatMap((path) =>
-    path.length === 1
-      ? path.map((p) => [p, p] as const)
-      : path.slice(1).map((to, i) => [path[i] as XY, to] as const),
-  );
-  const rings = flat(ringsOf(outline));
-  // The side the last place was by. The next is nearly always by it too, or by the one after, and an outline can have
-  // 8,000 corners beside a drawing of 500: looked at from the start each time, that's a second's work.
+/**
+ * Whether a place is within so many meters of any of these sides. It looks first by the side the last place was by:
+ * the next is nearly always by that one too, or the one after, and an outline can have 8,000 corners beside a
+ * drawing of 500. Looked at from the start each time, that's a second's work.
+ */
+function nearSides(sides: readonly Side[], meters: number) {
   let by = 0;
-  const near = (p: XY, from: number, to: number): boolean => {
+  const look = (p: XY, from: number, to: number): boolean => {
     for (let k = from; k < to; k++) {
       const side = (by + k) % sides.length;
-      const [a, b] = sides[side] as readonly [XY, XY];
+      const [a, b] = sides[side] as Side;
       if (toSegment(p, a, b) > meters) continue;
       by = side;
       return true;
     }
     return false;
   };
-  const isPast = (p: XY): boolean =>
-    !near(p, 0, Math.min(3, sides.length)) &&
-    !(isArea && insideRings(p, own)) &&
-    !near(p, 3, sides.length);
-  let round = 0;
-  for (const ring of rings)
-    for (const [i, [x, y]] of ring.entries()) {
-      const [nx, ny] = ring[i + 1] ?? [x, y];
-      round += Math.hypot(nx - x, ny - y);
-    }
+  const first = Math.min(3, sides.length);
+  return { first: (p: XY) => look(p, 0, first), rest: (p: XY) => look(p, first, sides.length) };
+}
+
+/** Whether any place along these rings is one: their corners, and every few meters between. */
+function someAlong(rings: readonly (readonly XY[])[], is: (p: XY) => boolean): boolean {
+  const sides = sidesOf(rings);
+  const round = sides.reduce((sum, [[ax, ay], [bx, by]]) => sum + Math.hypot(bx - ax, by - ay), 0);
   const apart = Math.max(LOOKED_AT_M, round / LOOKED_AT_MOST);
-  return rings.some((ring) =>
-    ring.some(([x, y], i) => {
-      if (isPast([x, y])) return true;
-      // Between its corners too: one that closes the mouth of a cove has every corner on the drawing.
-      const [nx, ny] = ring[i + 1] ?? [x, y];
-      const steps = Math.ceil(Math.hypot(nx - x, ny - y) / apart);
-      for (let k = 1; k < steps; k++)
-        if (isPast([x + ((nx - x) * k) / steps, y + ((ny - y) * k) / steps])) return true;
-      return false;
-    }),
+  return sides.some(([[ax, ay], [bx, by]]) => {
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / apart));
+    for (let k = 0; k < steps; k++)
+      if (is([ax + ((bx - ax) * k) / steps, ay + ((by - ay) * k) / steps])) return true;
+    return false;
+  });
+}
+
+/** A flat map round the first place of a drawing, and the way back from it. */
+function flatMapOf(geometry: HazardShape['geometry']) {
+  const [lng0 = 0, lat0 = 0] = waysOf(geometry)[0]?.[0] ?? [];
+  const M = 111_195;
+  const cos = Math.cos((lat0 * Math.PI) / 180);
+  return {
+    flat: (rings: readonly (readonly number[][])[]): XY[][] =>
+      rings.map((ring) =>
+        ring.map(([lng = 0, lat = 0]) => [(lng - lng0) * cos * M, (lat - lat0) * M]),
+      ),
+    back: ([x, y]: XY): Position => [lng0 + x / (cos * M), lat0 + y / M],
+  };
+}
+
+const waysOf = (geometry: HazardShape['geometry']): readonly (readonly number[][])[] =>
+  geometry.type === 'Point'
+    ? [[geometry.coordinates]]
+    : geometry.type === 'LineString'
+      ? [geometry.coordinates]
+      : ringsOf(geometry);
+
+/**
+ * Whether an outline covers anything a drawing and its margin don't, by more than it could be from rounding.
+ * Either some of the outline's edge is out past the drawing, or some of the drawing's own edge is inside the
+ * outline, as where a cove it went round, or the middle of a loop, has been filled in.
+ */
+function goesPast(shape: HazardShape, outline: Polygon | MultiPolygon, rounded: number): boolean {
+  const { geometry } = shape;
+  const { flat } = flatMapOf(geometry);
+  const isArea = geometry.type === 'Polygon' || geometry.type === 'MultiPolygon';
+  const own = flat(waysOf(geometry));
+  const rings = flat(ringsOf(outline));
+  const byOwn = nearSides(sidesOf(own), marginOf(shape) + rounded);
+  if (
+    someAlong(rings, (p) => !byOwn.first(p) && !(isArea && insideRings(p, own)) && !byOwn.rest(p))
+  )
+    return true;
+  // A circle has nowhere to fill in.
+  if (geometry.type === 'Point') return false;
+  const byEdge = nearSides(sidesOf(rings), rounded);
+  return someAlong(
+    flat(ringsOf(hazardFootprint(shape))),
+    (p) => !byEdge.first(p) && insideRings(p, rings) && !byEdge.rest(p),
   );
 }
 
-/** A line carried straight on past both its ends, this many meters. */
-function carriedOn(line: LineString, meters: number): LineString {
-  const past = (end: Position | undefined, before: Position | undefined): Position[] => {
-    const [[lng = 0, lat = 0], [lngB = 0, latB = 0]] = [end ?? [], before ?? []];
-    const long = haversineMeters({ lat, lng }, { lat: latB, lng: lngB });
-    return long > 0
-      ? [[lng + ((lng - lngB) * meters) / long, lat + ((lat - latB) * meters) / long]]
-      : [];
+/** The way a line is going where it stops, as a unit: over its last `meters`, and not by a hook at the end of it. */
+function headingAt(way: readonly XY[], meters: number): XY | undefined {
+  const [x, y] = way.at(-1) as XY;
+  const far = ([px, py]: XY) => Math.hypot(x - px, y - py);
+  const back = [...way].reverse().find((p) => far(p) >= meters) ?? way.find((p) => far(p) > 0);
+  return back && [(x - back[0]) / far(back), (y - back[1]) / far(back)];
+}
+
+/**
+ * How long a line is with what's been folded into it, where that all lies along it or carries it on: its own length,
+ * and how far the outline goes on past each end. `undefined` with anything off to a side, or in a piece of its own.
+ */
+function lineWithOthers(
+  shape: HazardShape & { geometry: LineString },
+  outline: Polygon | MultiPolygon,
+  rounded: number,
+): number | undefined {
+  const { geometry } = shape;
+  const margin = marginOf(shape);
+  const { flat, back } = flatMapOf(geometry);
+  const [way = []] = flat([geometry.coordinates]);
+  const pieces = (outline.type === 'Polygon' ? [outline.coordinates] : outline.coordinates).map(
+    (piece) => flat(piece).flat(),
+  );
+  const byWay = nearSides(sidesOf([way]), 2 * margin + rounded);
+  if (!pieces.every((piece) => piece.some((p) => byWay.first(p) || byWay.rest(p))))
+    return undefined;
+  const places = pieces.flat();
+  const byOwn = nearSides(sidesOf([way]), margin + rounded);
+  const beyond = places.filter((p) => !byOwn.first(p) && !byOwn.rest(p));
+  const ends = [way, [...way].reverse()].map((to) => {
+    const heading = headingAt(to, 2 * margin);
+    const [ex, ey] = to.at(-1) as XY;
+    if (heading === undefined) return { more: 0, on: [] };
+    const [hx, hy] = heading;
+    const past = beyond.reduce((most, [x, y]) => {
+      const [dx, dy] = [x - ex, y - ey];
+      const beside = Math.abs(dx * hy - dy * hx) <= 2 * margin + rounded;
+      return beside ? Math.max(most, dx * hx + dy * hy) : most;
+    }, 0);
+    return { more: Math.max(0, past - margin), on: [[ex + hx * past, ey + hy * past] as const] };
+  });
+  // The line itself, carried straight on as far as that, and as wide again each side.
+  const [last, first] = ends;
+  const along: HazardShape = {
+    geometryKind: 'line',
+    geometry: {
+      type: 'LineString',
+      coordinates: [
+        ...(first?.on ?? []).map(back),
+        ...geometry.coordinates,
+        ...(last?.on ?? []).map(back),
+      ],
+    },
+    bufferMeters: 2 * margin,
   };
-  const way = line.coordinates;
-  return {
-    type: 'LineString',
-    coordinates: [...past(way[0], way[1]), ...way, ...past(way.at(-1), way.at(-2))],
-  };
+  if (goesPast(along, outline, rounded)) return undefined;
+  return ends.reduce((sum, { more }) => sum + more, drawnExtent(shape) ?? 0);
 }
 
 /**
@@ -294,9 +367,9 @@ function carriedOn(line: LineString, meters: number): LineString {
  *
  * With nobody else's folded into it, the outline is the drawing's own, or what the lake left of it, and the words
  * are the drawing's. Folded into it, one that stays inside changes nothing. One that goes past it in any direction
- * makes the hazard more than was drawn, so it's "An area", as wide as the two together are: a depth read off the
- * first drawing would be less than the map shows (D616). A line stays one, as long as they come to, while what's
- * in it lies along it or carries it on: two people's ridges are never drawn in just the same place.
+ * makes the hazard more than was drawn, so it's "An area", as wide as the map shows the two together: a depth read
+ * off the first drawing would be less than that (D616). A line stays one, as long as they come to, while what's in
+ * it lies along it or carries it on: two people's ridges are never drawn in just the same place.
  *
  * Worked out as it's read and never stored, so a fold that's undone has the first drawing's words again.
  */
@@ -304,33 +377,21 @@ export function saidSize(
   shape: HazardShape,
   outline: Polygon | MultiPolygon | undefined,
 ): SaidSize {
-  const extentMeters = drawnExtent(shape);
   const { geometryKind, geometry } = shape;
-  const size = (kind: SaidSize['geometryKind'], meters: number | undefined): SaidSize => ({
-    geometryKind: kind,
-    ...(meters !== undefined ? { extentMeters: meters } : {}),
-  });
-  if (outline === undefined) return size(geometryKind, extentMeters);
-  const margin = marginOf(shape);
-  const rounded = FARTHER_M + margin * FARTHER_SHARE;
-  if (!goesPast(geometry, outline, margin + rounded)) {
+  const drawn = drawnExtent(shape);
+  const alone: SaidSize = { geometryKind, ...(drawn !== undefined ? { extentMeters: drawn } : {}) };
+  if (outline === undefined) return alone;
+  const rounded = FARTHER_M + marginOf(shape) * FARTHER_SHARE;
+  if (!goesPast(shape, outline, rounded)) {
     const shore = drawnShore(shape, outline);
-    return { ...size(geometryKind, extentMeters), ...(shore !== undefined ? { shore } : {}) };
+    return { ...alone, ...(shore !== undefined ? { shore } : {}) };
   }
-  const widest = widestMeters(
-    ringsOf(outline)
-      .flat()
-      .map(([lng = 0, lat = 0]) => ({ lat, lng })),
-  );
-  if (
-    geometry.type === 'LineString' &&
-    !goesPast(carriedOn(geometry, widest), outline, 2 * margin + rounded)
-  )
-    return size('line', Math.max(extentMeters ?? 0, widest));
-  // Never narrower than it was said to be before: some of its own drawing can be on land, and off the outline.
-  const before =
-    geometry.type === 'LineString'
-      ? widestMeters(geometry.coordinates.map(([lng = 0, lat = 0]) => ({ lat, lng })))
-      : (extentMeters ?? 0);
-  return size('polygon', Math.max(before, widest));
+  if (geometry.type === 'LineString') {
+    const long = lineWithOthers({ ...shape, geometry }, outline, rounded);
+    if (long !== undefined) return { geometryKind, extentMeters: long };
+  }
+  const corners = ringsOf(outline)
+    .flat()
+    .map(([lng = 0, lat = 0]) => ({ lat, lng }));
+  return { geometryKind: 'polygon', extentMeters: widestMeters(corners) };
 }
