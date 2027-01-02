@@ -3753,6 +3753,35 @@ chips it had (`offers`), and one that doesn't say only changes the ones there we
 **Not done.** *R85*'s other half, the pole test. ***Getting there* still doesn't list the spots from reports** where a lake has a launch:
 they'd need cards with no photos, problems or answers. **Not tried:** a real phone.
 
+### 8.66 Back keeps your place (2027-01-01)
+
+From the scouts' *R361* and four fix checks. Web, and one read on the server. Nothing stored changes, and there's nothing to run.
+Decision: D754.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Back from a hazard to a report's card** | the card at its top, and on a phone at half height | where it was read to, as high as it was |
+| **The hazard's own button** | "Back to Newfound Lake", and there | "Back to the report", and there |
+| ***Edit report* over Latest, then Close or Save** | the report's own page over the map, with Latest gone | the report over Latest, both where they were |
+| **Back from a report after an edit** | the edit's sheet again | the page before the report |
+| **"Frozen over, north end" with a reading in the south** | the small map shaded in the south | shaded in the north |
+
+**Why the card forgot.** The router keeps a scroller's place by its name, and `pageScroll` holds it there while the page fills. The
+drawer over Latest had a name for each opening (`useOpeningName`), and the card over a lake had none. A phone's sheet went to half
+whenever one was drawn; it keeps its height by the same name now.
+
+**How a hazard knows its report.** The history entry says how many steps back the report is (`panelReport`), beside the steps to the
+lake. It's written by the line in the report and by a pin pressed over one.
+
+**How an edit knows its page.** *Edit report* marks the entry it makes as being over the page just behind it (`overPageState`), and only
+that mark makes closing a step back. The question about losing an edit is asked as it is for the browser's Back.
+
+**The small map.** `reportWhereSummary` left sightings out. It sits beside `describeSightings` now. A sighting whose hazard was moved
+since has no part shaded, as its words name none (D615).
+
+**Not done.** *New report* opened over a report on Latest, then closed, still leaves an entry of its own, so *Back to Latest* there is a
+page more in the history. **Not tried:** a signed-in app, or a real phone.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
