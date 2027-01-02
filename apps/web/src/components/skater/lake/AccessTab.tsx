@@ -1,6 +1,11 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { type AccessAlertReason, launchesToList, MAX_ACCESS_PHOTOS } from '@skating/core';
+import {
+  type AccessAlertReason,
+  type AccessAlertVerdict,
+  launchesToList,
+  MAX_ACCESS_PHOTOS,
+} from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
@@ -25,6 +30,7 @@ import {
 } from './access/AccessViews';
 import {
   type AccessAlertModel,
+  type AccessData,
   derivedPutIns,
   detectPlatform,
   lotAlerts,
@@ -37,6 +43,7 @@ import {
 } from './access/accessModel';
 import { holdInView, putInAt, usePutInAsked } from './access/putInAsked';
 import { TabStack } from './ReportsTab';
+import { useShownOrder } from './useShownOrder';
 
 /**
  * **The Getting there tab (board 1.8).** One card per put-in — core's recommended way in first —
@@ -59,10 +66,17 @@ export interface AccessTabProps {
 export function AccessTab({ waterBodyId, subAreaId, onReportProblem }: AccessTabProps) {
   const { capture } = useAnalytics();
   const lakeId = waterBodyId as Id<'waterBodies'>;
-  const access = useQuery(api.accessPoints.accessForBody, {
+  const place = `${waterBodyId}|${subAreaId ?? ''}`;
+  const onFile = useQuery(api.accessPoints.accessForBody, {
     waterBodyId: lakeId,
     ...(subAreaId !== undefined ? { subAreaId: subAreaId as Id<'waterBodySubAreas'> } : {}),
   });
+  // What's been found, and the cards under it, stay where they are while this is open.
+  const alerts = useShownOrder(onFile?.alerts ?? NO_ALERTS, idOf, place);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `alerts` is new each time, and `onFile` with it.
+  const access = useMemo(() => (onFile ? { ...onFile, alerts } : undefined), [onFile, place]);
+  /** What they've answered since this was opened, so the button they pressed reads as pressed. */
+  const [said, setSaid] = useState<Readonly<Record<string, AccessAlertVerdict>>>({});
   // The report-derived spots, only asked for when the lake has no stored launch.
   const markers = useQuery(
     api.putIns.listForBody,
@@ -80,10 +94,12 @@ export function AccessTab({ waterBodyId, subAreaId, onReportProblem }: AccessTab
 
   const platform = detectPlatform();
   const units = useUnits();
-  const cards = useMemo(
+  const ranked = useMemo(
     () => (access ? putInCards(access, platform, Date.now(), new Set(mine ?? []), units) : []),
     [access, platform, mine, units],
   );
+  // Which way in is best can change with an answer, and its card says so from where it is.
+  const cards = useShownOrder(ranked, idOf, place);
   const derived = useMemo(
     () => (markers ? derivedPutIns(markers, platform, Date.now()) : []),
     [markers, platform],
@@ -142,6 +158,8 @@ export function AccessTab({ waterBodyId, subAreaId, onReportProblem }: AccessTab
             alert={alert}
             moderator={moderator}
             noteBelow={noteBelow}
+            said={said[alert.id]}
+            onSaid={(verdict) => setSaid((was) => ({ ...was, [alert.id]: verdict }))}
           />
         )}
       </AccessFindings>
@@ -232,6 +250,9 @@ export function AccessTab({ waterBodyId, subAreaId, onReportProblem }: AccessTab
   );
 }
 
+const NO_ALERTS: AccessData['alerts'] = [];
+const idOf = ({ id }: { id: string }) => id;
+
 /** Reveals the next page of cards when the list's foot scrolls into view (no button, per the board). */
 function MoreOnScroll({ onReach }: { onReach: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -257,10 +278,15 @@ function ConnectedAlert({
   alert,
   moderator,
   noteBelow,
+  said,
+  onSaid,
 }: {
   alert: AccessAlertModel;
   moderator: boolean;
   noteBelow: boolean;
+  /** Their answer, this time of looking. */
+  said: AccessAlertVerdict | undefined;
+  onSaid: (verdict: AccessAlertVerdict) => void;
 }) {
   const vote = useMutation(api.accessAlerts.vote);
   const retract = useMutation(api.accessAlerts.retract);
@@ -285,7 +311,16 @@ function ConnectedAlert({
       noteBelow={noteBelow}
       busy={busy}
       error={error}
-      onVote={(verdict) => run(() => vote({ accessAlertId: id, verdict }))}
+      said={said}
+      onVote={(verdict) =>
+        run(async () => {
+          const after = await vote({ accessAlertId: id, verdict });
+          onSaid(verdict);
+          // Enough people have said so, or its author has: the box goes, and this is why.
+          if (after.status === 'resolved')
+            toast({ title: 'Thanks. That’s off the lake’s page now.' });
+        })
+      }
       onRetract={moderator && !alert.isOwn ? () => run(() => retract({ accessAlertId: id })) : null}
       takeBack={
         mayTakeBack === true ? (

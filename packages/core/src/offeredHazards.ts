@@ -20,6 +20,16 @@ export function keepOrder(shown: readonly string[], wanted: readonly string[]): 
   return [...new Set([...shown, ...wanted])];
 }
 
+/** `items` in the order `shown` has them, and whatever it hasn't at the end, as they're given. */
+export function inShownOrder<T>(
+  items: readonly T[],
+  shown: readonly string[],
+  idOf: (item: T) => string,
+): T[] {
+  const byId = new Map(items.map((item) => [idOf(item), item]));
+  return keepOrder(shown, [...byId.keys()]).flatMap((id) => byId.get(id) ?? []);
+}
+
 /** The nearest to `near` first, a handful; as the lake lists them where there's nowhere to go by. */
 export function nearestHazards(
   hazards: readonly { id: string; bbox: BBox }[],

@@ -75,6 +75,8 @@ beforeEach(() => {
   fakes.queries.set('accessPoints:accessForBody', MASCOMA_ACCESS);
   fakes.queries.set('accessPoints:listPhotos', []);
   fakes.queries.set('profiles:current', { role: 'user' });
+  fakes.mutations.set('accessAlerts:vote', vi.fn().mockResolvedValue({ status: 'active' }));
+  toast.mockClear();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -261,6 +263,68 @@ describe('AccessTab', () => {
       'textContent',
       'Could not send that. Try again.',
     );
+  });
+
+  /** Two things one report found at the beach, at one moment, in the order the lake has them. */
+  const twoFound = (order: readonly ['alert-snow' | 'alert-mud', 'alert-snow' | 'alert-mud']) => {
+    const snow = MASCOMA_ACCESS.alerts.find((a) => a.id === 'alert-snow');
+    if (!snow) throw new Error('the fixture has it');
+    const both = {
+      'alert-snow': snow,
+      'alert-mud': { ...snow, id: 'alert-mud' as typeof snow.id, reason: 'mud_at_launch' as const },
+    };
+    fakes.queries.set('accessPoints:accessForBody', {
+      ...MASCOMA_ACCESS,
+      alerts: order.map((id) => both[id]),
+    });
+  };
+  const heads = () =>
+    [...card('Shakoma Beach').querySelectorAll('[data-slot="access-alert"] p .font-semibold')].map(
+      (el) => el.textContent,
+    );
+
+  it('leaves what was answered where it is, and the answer reads as pressed', async () => {
+    twoFound(['alert-snow', 'alert-mud']);
+    fakes.mutations.set('accessAlerts:vote', vi.fn().mockResolvedValue({ status: 'active' }));
+    const { rerender } = tab();
+    expect(heads()).toEqual(['Snowed in', 'Mud at the launch']);
+    const button = (name: string) => within(card('Shakoma Beach')).getByRole('button', { name });
+    expect(button('Still true').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(button('Still true'));
+    await act(async () => {});
+    // What the lake says next has the one answered first.
+    twoFound(['alert-mud', 'alert-snow']);
+    rerender(<AccessTab waterBodyId="mascoma" onReportProblem={report} />);
+    expect(heads()).toEqual(['Snowed in', 'Mud at the launch']);
+    expect(button('Still true').getAttribute('aria-pressed')).toBe('true');
+    expect(button('Still blocked').getAttribute('aria-pressed')).toBe('false');
+    // The other answer changes it.
+    fireEvent.click(button('Not any more'));
+    await act(async () => {});
+    expect(button('Still true').getAttribute('aria-pressed')).toBe('false');
+    expect(button('Not any more').getAttribute('aria-pressed')).toBe('true');
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('keeps a card in its place when an answer changes which way in is best', async () => {
+    const { rerender } = tab();
+    const names = () =>
+      [...document.querySelectorAll('[data-put-in]')].map((el) => el.getAttribute('data-put-in'));
+    const before = names();
+    fakes.queries.set('accessPoints:accessForBody', {
+      ...MASCOMA_ACCESS,
+      blockedIds: [before[0]],
+    });
+    rerender(<AccessTab waterBodyId="mascoma" onReportProblem={report} />);
+    expect(names()).toEqual(before);
+  });
+
+  it('says why a box goes when an answer takes it off the lake’s page', async () => {
+    fakes.mutations.set('accessAlerts:vote', vi.fn().mockResolvedValue({ status: 'resolved' }));
+    tab();
+    fireEvent.click(within(card('Shakoma Beach')).getByRole('button', { name: 'It’s open' }));
+    await act(async () => {});
+    expect(toast).toHaveBeenCalledWith({ title: 'Thanks. That’s off the lake’s page now.' });
   });
 
   it('offers a pinned alert\'s author "It\'s open", and nobody else any vote', () => {

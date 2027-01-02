@@ -12,7 +12,6 @@ import {
   humanizeEnum,
   iceTypeKeys,
   isActive,
-  type LatLng,
   profileRevealEnabled,
   resolveWeatherSubArea,
   revealEmptySections,

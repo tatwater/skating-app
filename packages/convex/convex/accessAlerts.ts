@@ -1030,8 +1030,14 @@ export async function loadLiveAlertsForBody(
 
   const live = [...byId.values()]
     .filter((r) => accessAlertIsLive(r, now))
+    // What one report found was all seen at one moment, so those go by when each was filed. Left as they
+    // were read, they went by their expiry, which an answer moves: the one pressed jumped to the top (D757).
     .sort((a, b) =>
-      a.status === b.status ? b.createdAt - a.createdAt : a.status === 'official' ? -1 : 1,
+      a.status !== b.status
+        ? a.status === 'official'
+          ? -1
+          : 1
+        : b.createdAt - a.createdAt || a._creationTime - b._creationTime,
     );
   return viewsOf(ctx, live, waterBodyId);
 }

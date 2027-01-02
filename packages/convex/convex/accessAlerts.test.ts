@@ -568,6 +568,34 @@ describe('accessAlerts.listForBody', () => {
   });
 });
 
+describe('the order findings are listed in (D757)', () => {
+  test('an answer to one of several seen at the same moment leaves them where they were', async () => {
+    const { t, waterBodyId, putInId, author } = await setup();
+    const skater = await seedUser(t, 'skater');
+    const observedAt = Date.now() - DAY_MS;
+    const ids: Id<'accessAlerts'>[] = [];
+    for (const reason of ['gate_locked', 'not_plowed', 'icy_lot'] as const)
+      ids.push(
+        await author.as.mutation(api.accessAlerts.create, {
+          targetType: 'put_in',
+          putInId,
+          reason,
+          observedAt,
+        }),
+      );
+    const order = async () =>
+      (await t.query(api.accessAlerts.listForBody, { waterBodyId })).map((alert) => alert.id);
+    expect(await order()).toEqual(ids);
+    for (const id of [...ids].reverse()) {
+      await skater.as.mutation(api.accessAlerts.vote, {
+        accessAlertId: id,
+        verdict: 'still_blocked',
+      });
+      expect(await order()).toEqual(ids);
+    }
+  });
+});
+
 describe('an alert on a shared lot (D72 amendment)', () => {
   /**
    * A trailhead serving three ponds is the normal case here, and a gate is locked for everybody who

@@ -304,8 +304,8 @@ export function hazardRowModel(
 const DAY_MS = 86_400_000;
 
 /**
- * When a report was skated, short: "Today · 11:40 AM", "Thu · 3:15 PM" within the week, then
- * "Jan 5" ("Jan 5, 2026" once it's old): the season's reports, but a put-in's last use too.
+ * When something was seen, short, and read mid-sentence ("reported today · 11:40 AM", "last used Jan 5"):
+ * "today · 11:40 AM", "Thu · 3:15 PM" within the week, then "Jan 5" ("Jan 5, 2026" once it's old).
  */
 export function reportWhen(ms: number, now: number, timeZone?: string): string {
   const tz = timeZone ? { timeZone } : {};
@@ -314,7 +314,7 @@ export function reportWhen(ms: number, now: number, timeZone?: string): string {
     minute: '2-digit',
     ...tz,
   });
-  if (dayKey(ms, timeZone) === dayKey(now, timeZone)) return `Today · ${time}`;
+  if (dayKey(ms, timeZone) === dayKey(now, timeZone)) return `today · ${time}`;
   if (now - ms < 6 * DAY_MS) {
     const day = new Date(ms).toLocaleDateString('en-US', { weekday: 'short', ...tz });
     return `${day} · ${time}`;
