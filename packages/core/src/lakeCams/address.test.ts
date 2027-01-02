@@ -4,6 +4,7 @@ import {
   addressKey,
   cameraSourceKey,
   isCamerasStream,
+  isOldPicture,
   isWebAddress,
   isYouTubeChannelId,
   mayBeSameStream,
@@ -121,6 +122,33 @@ describe('addressKey', () => {
   });
 });
 
+describe('isOldPicture', () => {
+  const link = (pictureWas: string) => ({
+    pictureWas,
+    sourceKey: cameraSourceKey({ kind: 'link' }, pictureWas) as string,
+  });
+  it('knows a link’s old picture whatever time its page put after it, on either side', () => {
+    for (const was of ['https://a.com/b.jpg', 'https://a.com/b.jpg?1735800000']) {
+      for (const now of ['', '?1735900000', '?t=1735900000123', '?_=1735900000', '?0.8234']) {
+        expect(isOldPicture(link(was), addressKey(`http://www.a.com/b.jpg${now}`))).toBe(true);
+      }
+      for (const now of ['a.com/c.jpg', 'a.com/b.jpg?id=2', 'a.com/b.jpg?2', 'a.com/b.jpg?t=2']) {
+        expect(isOldPicture(link(was), addressKey(now))).toBe(false);
+      }
+      expect(isOldPicture(link(was), null)).toBe(false);
+    }
+  });
+  it('tells cameras apart by the rest of what’s after it', () => {
+    const one = link('https://a.com/get?cam=1&t=1735800000');
+    expect(isOldPicture(one, addressKey('a.com/get?t=1735900000&cam=1'))).toBe(true);
+    expect(isOldPicture(one, addressKey('a.com/get?cam=2'))).toBe(false);
+    expect(isOldPicture(one, addressKey('a.com/get'))).toBe(false);
+  });
+  it('is only for a link that had one', () => {
+    expect(isOldPicture({ sourceKey: 'a.com/b.jpg' }, 'a.com/b.jpg')).toBe(false);
+  });
+});
+
 describe('cameraSourceKey', () => {
   const channel = { kind: 'youtube', channelId: CHANNEL } as const;
   it('tells a channel’s cameras apart by our words, in any order', () => {
@@ -134,6 +162,12 @@ describe('cameraSourceKey', () => {
   it('is none where the source doesn’t single a camera out', () => {
     expect(cameraSourceKey({ ...channel, matchWords: [' '] })).toBeNull();
     expect(cameraSourceKey({ kind: 'link' })).toBeNull();
+    expect(cameraSourceKey({ kind: 'link' }, 'http://www.a.com/b.jpg?utm_source=x')).toBe(
+      'a.com/b.jpg',
+    );
+    expect(cameraSourceKey({ kind: 'still', from: 'usgs', cameraId: 'x' }, 'a.com/b.jpg')).toBe(
+      'usgs:x',
+    );
   });
   it('names a still by its address, or by the feed’s own id', () => {
     for (const url of ['http://a.com/b.jpg', 'https://www.a.com/b.jpg']) {

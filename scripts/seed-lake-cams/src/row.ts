@@ -81,6 +81,9 @@ export function rowOf(camera: Camera, waterBodyId: string) {
     name: camera.name,
     place: camera.place,
     source: sourceOf(source),
+    ...(source.type === 'page' && source.pictureWas !== undefined
+      ? { pictureWas: source.pictureWas }
+      : {}),
     pageUrl: camera.owner.page,
     ownerName: camera.owner.name,
     credit: camera.credit,

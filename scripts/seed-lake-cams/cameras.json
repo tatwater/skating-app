@@ -1396,7 +1396,8 @@
       "kind": "link",
       "source": {
         "type": "page",
-        "url": "https://www.lakemoreyresort.com/the-resort/webcam/"
+        "url": "https://www.lakemoreyresort.com/the-resort/webcam/",
+        "pictureWas": "https://www.lakemoreyresort.com/upload/webcam/image.jpg"
       },
       "owner": {
         "name": "Lake Morey Resort",
@@ -1592,7 +1593,8 @@
       "kind": "link",
       "source": {
         "type": "page",
-        "url": "https://trcwebcams.org/camera29/"
+        "url": "https://trcwebcams.org/camera29/",
+        "pictureWas": "https://trcwebcams.org/camera29/camera29.jpg"
       },
       "owner": {
         "name": "Three Rivers Community Webcams",
@@ -1641,7 +1643,8 @@
       "kind": "link",
       "source": {
         "type": "page",
-        "url": "https://trcwebcams.org/camera25/"
+        "url": "https://trcwebcams.org/camera25/",
+        "pictureWas": "https://trcwebcams.org/camera25/camera25.jpg"
       },
       "owner": {
         "name": "Three Rivers Community Webcams",
@@ -2161,7 +2164,8 @@
       "kind": "link",
       "source": {
         "type": "page",
-        "url": "https://trcwebcams.org/camera28/"
+        "url": "https://trcwebcams.org/camera28/",
+        "pictureWas": "https://trcwebcams.org/camera28/camera28.jpg"
       },
       "owner": {
         "name": "Three Rivers Community Webcams",
@@ -2197,7 +2201,8 @@
       "kind": "link",
       "source": {
         "type": "page",
-        "url": "https://trcwebcams.org/camera27/"
+        "url": "https://trcwebcams.org/camera27/",
+        "pictureWas": "https://trcwebcams.org/camera27/camera27.jpg"
       },
       "owner": {
         "name": "Three Rivers Community Webcams",

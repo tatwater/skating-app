@@ -4730,7 +4730,7 @@ export default defineSchema({
     saidOff: v.optional(v.object({ at: v.number(), byUserId: v.optional(v.id('profiles')) })),
     /** Since when it has shown a picture or a video; absent while it shows neither. The checker's. */
     onSince: v.optional(v.number()),
-    /** Core's `cameraSourceKey`: two rows with one key are one camera. */
+    /** Core's `cameraSourceKey`: two rows with one key are one camera. A link's is its old picture's. */
     sourceKey: v.optional(v.string()),
     /** Core's `addressKey` of `pageUrl`. Several cameras may share a page. */
     pageKey: v.optional(v.string()),

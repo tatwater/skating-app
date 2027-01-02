@@ -81,15 +81,16 @@ export function planLoad(
   const recognizer = (rows: readonly KnownCamera[]) => {
     const keys = new Set(rows.flatMap((r) => r.key ?? []));
     const sources = new Set(rows.flatMap((r) => r.sourceKey ?? []));
-    return ({ key, source }: Pick<CameraRow, 'key' | 'source'>) => {
-      const sourceKey = cameraSourceKey(source);
+    return (row: CameraRow) => {
+      const { key, source } = row;
+      const sourceKey = cameraSourceKey(source, 'pictureWas' in row ? row.pictureWas : undefined);
       return keys.has(key) || (sourceKey !== null && sources.has(sourceKey));
     };
   };
   const isHere = recognizer(known.here);
   const isGone = recognizer(known.gone);
   /** Whether the deployment knows this camera already, which settles it. */
-  const settled = (row: Pick<CameraRow, 'key' | 'source'>) => {
+  const settled = (row: CameraRow) => {
     if (isHere(row)) plan.there.push(row.key);
     else if (isGone(row)) plan.gone.push(row.key);
     else return false;

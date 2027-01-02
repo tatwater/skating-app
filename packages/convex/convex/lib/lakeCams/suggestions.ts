@@ -9,6 +9,8 @@ import {
   cameraShows,
   cameraStanding,
   isCamerasStream,
+  isOldPicture,
+  keyWithoutTime,
   parseYouTubeAddress,
   youTubeDataIsDue,
 } from '@skating/core';
@@ -59,7 +61,7 @@ async function matches(ctx: QueryCtx, clue: Clue, here: Id<'waterBodies'>): Prom
   }
   const key = addressKey(clue.address);
   const named = parseYouTubeAddress(clue.address);
-  const sure = cams.filter((c) => c.sourceKey === key);
+  const sure = cams.filter((c) => c.sourceKey === key || isOldPicture(c, key));
   if (named?.names === 'video') {
     const youTube = cams.filter((c) => c.source.kind === 'youtube');
     const states = await Promise.all(youTube.map((c) => stateOf(ctx, c._id)));
@@ -135,6 +137,17 @@ export async function onFile(
     .query('lakeCams')
     .withIndex('by_source_key', (q) => q.eq('sourceKey', key))
     .take(ON_FILE_READ);
+  // An old picture's address with the time after it is that picture's.
+  const bare = keyWithoutTime(key);
+  const byOld =
+    bare === key
+      ? []
+      : (
+          await ctx.db
+            .query('lakeCams')
+            .withIndex('by_source_key', (q) => q.eq('sourceKey', bare))
+            .take(ON_FILE_READ)
+        ).filter((c) => isOldPicture(c, key));
   const byPage = await ctx.db
     .query('lakeCams')
     .withIndex('by_page_key', (q) => q.eq('pageKey', key))
@@ -157,7 +170,9 @@ export async function onFile(
           .query('lakeCams')
           .withIndex('by_page_key', (q) => q.eq('pageKey', channel))
           .take(ON_FILE_READ);
-  const all = new Map([...byKey, ...byChannel, ...byPage, ...byChannelPage].map((c) => [c._id, c]));
+  const all = new Map(
+    [...byKey, ...byOld, ...byChannel, ...byPage, ...byChannelPage].map((c) => [c._id, c]),
+  );
   return [...all.values()].map((c) => ({
     cameraId: c._id,
     name: c.name,

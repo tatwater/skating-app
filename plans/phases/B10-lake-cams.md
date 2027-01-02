@@ -421,6 +421,7 @@ changes.
 | `source.expectedMinutes`, `source.checkEveryMinutes` | `expectedEveryMs`, `checkEveryMs` |
 | `owner.name`, `owner.page` | `ownerName`, `pageUrl` |
 | `permission` | `written_terms`, `none_found_against`, `link_only`, each with `evidence` and `lookedAt`. `ownerForbids` is `ownerNo { how: 'terms', at, note }` and no permission |
+| `pictureWas` | the same name, on a link: its old picture's address, which gives its `sourceKey` (§2.6) |
 | `position`, `direction`, `width` | `pin`, `direction`, `width`. `check` and `reason` are `placed.note` |
 | `confirm` | `toConfirm` |
 | `standing` | not stored: it follows from the rest. An `off` link is sent `off: true` |
@@ -619,8 +620,10 @@ owners for work. Nothing of ours asks their servers for anything, and that goes 
 View Landing's server as well (§11.5). Their permission stays *nothing found against it*, because that's the truth. If a host or an owner lets
 our server in, each picture's address and pace are in its `notes`, and its pin and direction are still on its row.
 
-**What that leaves open:** a link isn't recognized by its picture's address. Suggested that way, it reads as new, and a
-camera added at that address would be asked for again. Until the checker's next change, staff look for the lake's own links first.
+**A link is still known by the picture it showed before** (`lakeCams.pictureWas`, which gives it its `sourceKey`). A time
+the page put after its address doesn't count (`keyWithoutTime`), and anything else there does. Somebody who
+pastes that address is told we have it, and staff can't add a camera there, which would start the requests again. The launch list gives it for
+these three and for the two marked off on the same server. Staff who turn a picture camera into a link don't have to: it keeps its address by itself.
 
 **A channel's list through the API has its running streams.** Boston and Maine Live's gave 426 videos, 80 of them live, and a
 camera that had lost its stream found it there without a search, for about 20 units. How soon a restarted stream joins the list isn't known.

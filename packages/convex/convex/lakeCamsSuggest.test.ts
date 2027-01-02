@@ -362,6 +362,25 @@ describe('one we have', () => {
     expect(await both(w, channel)).toMatchObject({ cameraId, off: 'comes_back' });
   });
 
+  test('a link, by the picture it showed before, on whichever lake it is', async () => {
+    const w = await world();
+    const cameraId = await camera(w.t, {
+      waterBodyId: w.other,
+      pageUrl: PAGE,
+      pageKey: 'library.example/webcam',
+      pictureWas: 'https://library.example/cam.jpg',
+      sourceKey: 'library.example/cam.jpg',
+    });
+    expect(await both(w, 'https://library.example/cam.jpg?1735800000')).toMatchObject({ cameraId });
+    expect(await both(w, 'http://www.library.example/cam.jpg')).toEqual({
+      did: 'have_it',
+      cameraId,
+      waterBodyId: w.other,
+      otherLake: 'Lake Placid',
+      off: null,
+    });
+  });
+
   test('by its page or channel on this lake only, since either can hold several cameras', async () => {
     const w = await world();
     const page = { pageUrl: PAGE, pageKey: 'library.example/webcam' };
@@ -722,6 +741,25 @@ describe('staff’s answer', () => {
     await mod.as.mutation(api.undo.run, { actionId: got.actionId, reason: 'Wrong lake' });
     expect(await cams()).toEqual([]);
     expect((await requests()).map((r) => r.status)).toEqual(['open', 'open']);
+  });
+
+  test('can’t be yes to the picture of a camera that’s a link now, and says which it is', async () => {
+    const url = 'https://library.example/cam.jpg';
+    const { t, other, mod, approve, requestId } = await sent(`${url}?1735800000`);
+    // It was sent in before staff made the camera a link.
+    const cameraId = await camera(t, {
+      name: 'The reading room',
+      waterBodyId: other,
+      pictureWas: url,
+      sourceKey: 'library.example/cam.jpg',
+    });
+    for (const typed of [url, `${url}?1735800000`]) {
+      await expect(
+        approve({ source: { kind: 'still', from: 'address', url: typed } }),
+      ).rejects.toThrow('We already have that camera: The reading room.');
+    }
+    const seen = await mod.as.query(api.lakeCamsAsks.suggestion, { requestId });
+    expect(seen?.onFile).toMatchObject([{ cameraId }]);
   });
 
   test('yes makes it a contribution of everyone who sent it, on the day they did', async () => {

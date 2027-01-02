@@ -46,7 +46,12 @@ export type CameraSource =
       /** The site's robots.txt rules out the picture's address, so no machine may fetch it. */
       robotsDisallowed?: boolean;
     }
-  | { type: 'page'; url: string };
+  | {
+      type: 'page';
+      url: string;
+      /** The picture it would show if its server let ours in: a suggestion of it is this camera. */
+      pictureWas?: string;
+    };
 
 /**
  * - `writtenTerms`: terms that allow it.

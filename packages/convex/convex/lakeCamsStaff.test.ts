@@ -462,6 +462,64 @@ describe('edit', () => {
       as.mutation(api.lakeCamsStaff.edit, { cameraId: id, source: STILL }),
     ).rejects.toThrow(/already have that camera/);
   });
+
+  test('one made a link is still known by its picture, till it shows that again', async () => {
+    const { t, body, as } = await start();
+    await as.mutation(api.lakeCamsStaff.add, fresh(body));
+    const [row] = await t.run((ctx) => ctx.db.query('lakeCams').collect());
+    const id = row?._id as Cam;
+    const key = row?.sourceKey as string;
+    expect(key).toEqual(expect.any(String));
+    const edit = (args: Omit<FunctionArgs<typeof api.lakeCamsStaff.edit>, 'cameraId'>) =>
+      as.mutation(api.lakeCamsStaff.edit, { cameraId: id, ...args });
+    await edit({ source: LINK });
+    expect(await read(t, id)).toMatchObject({
+      source: LINK,
+      pictureWas: 'http://raw.example/cam.jpg',
+      sourceKey: key,
+    });
+    await expect(
+      as.mutation(api.lakeCamsStaff.add, fresh(body, { name: 'Again', pageUrl: undefined })),
+    ).rejects.toThrow('It’s a link, and we don’t ask for its picture.');
+    // Another edit leaves it, and its undo takes the picture's address back as its source.
+    await edit({ name: 'The old marina' });
+    expect((await read(t, id)).sourceKey).toBe(key);
+    await undo(t, as, id);
+    await edit({ source: STILL });
+    const again = await read(t, id);
+    expect(again).toMatchObject({ source: STILL, sourceKey: key });
+    expect(again.pictureWas).toBeUndefined();
+    await undo(t, as, id);
+    expect(await read(t, id)).toMatchObject({
+      source: LINK,
+      pictureWas: 'http://raw.example/cam.jpg',
+      sourceKey: key,
+    });
+    await expect(edit({ pictureWas: 'not an address' })).rejects.toThrow(/isn’t a web address/);
+    await edit({ pictureWas: null });
+    expect((await read(t, id)).sourceKey).toBeUndefined();
+  });
+
+  test('another camera’s picture put on a link by mistake is gone once that’s undone', async () => {
+    const { t, body, as } = await start();
+    const id = await put(t, camera(body, { source: LINK, sourceKey: undefined }));
+    await as.mutation(api.lakeCamsStaff.edit, { cameraId: id, source: STILL });
+    await undo(t, as, id);
+    const back = await read(t, id);
+    expect([back.source, back.pictureWas, back.sourceKey]).toEqual([LINK, undefined, undefined]);
+  });
+
+  test('one old picture is never two links’', async () => {
+    const { t, body, as } = await start();
+    const link = { source: LINK, sourceKey: undefined };
+    const a = await put(t, camera(body, link));
+    const b = await put(t, camera(body, { ...link, name: 'B', pageUrl: undefined }));
+    const pictureWas = 'http://raw.example/img/cam@2x.jpg';
+    await as.mutation(api.lakeCamsStaff.edit, { cameraId: a, pictureWas });
+    await expect(as.mutation(api.lakeCamsStaff.edit, { cameraId: b, pictureWas })).rejects.toThrow(
+      /already have that camera/,
+    );
+  });
 });
 
 describe('place', () => {

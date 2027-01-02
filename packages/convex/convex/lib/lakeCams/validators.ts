@@ -80,6 +80,8 @@ export const cameraFields = {
   name: v.string(),
   place: v.optional(v.string()),
   source: cameraSource,
+  /** A link's alone: the picture it showed before, so that address is known for this camera. Never asked for. */
+  pictureWas: v.optional(v.string()),
   pageUrl: v.optional(v.string()),
   /** Why the page must not be linked. Staff still see it. */
   noLink: v.optional(v.string()),

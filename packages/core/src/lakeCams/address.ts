@@ -107,6 +107,30 @@ export function addressKey(text: string): string | null {
   return `${host}${port}${path}${params.length > 0 ? `?${query}` : ''}`;
 }
 
+/** A time, or a number made up, that a page puts after a picture so that a browser asks again. */
+const TIME_NAME = /^(_|cb|nocache|rand|random|t|time|timestamp|ts|v)$/i;
+const TIME = /^(\d{9,}|0?\.\d+)$/;
+
+/** A picture's key without the time its page put after it. Anything else there may say which camera it is. */
+export function keyWithoutTime(key: string): string {
+  const [path = key, query] = key.split('?');
+  if (query === undefined) return key;
+  const params = [...new URLSearchParams(query)].filter(
+    ([name, value]) => !(value === '' ? TIME.test(name) : TIME_NAME.test(name) && TIME.test(value)),
+  );
+  return params.length === 0 ? path : `${path}?${new URLSearchParams(params)}`;
+}
+
+/** Whether an address, by its key, is the picture this link showed before. */
+export function isOldPicture(
+  camera: { pictureWas?: string; sourceKey?: string },
+  key: string | null | undefined,
+): boolean {
+  const { pictureWas, sourceKey } = camera;
+  if (pictureWas === undefined || sourceKey === undefined || key == null) return false;
+  return keyWithoutTime(key) === sourceKey;
+}
+
 /** Where a camera's picture or video comes from, as stored on its row. */
 export type CameraSource =
   | {
@@ -162,10 +186,14 @@ export function mayBeSameStream(a: CameraSource, b: CameraSource): boolean {
 
 /**
  * The key that says two rows are the same camera. `null` when the source doesn't single one out: a page
- * can hold several, and so can a channel whose stream we have no words for.
+ * can hold several, and so can a channel whose stream we have no words for. A link that used to show a
+ * picture (`pictureWas`) is still known by that, whatever time its page put after it.
  */
-export function cameraSourceKey(source: CameraSource): string | null {
-  if (source.kind === 'link') return null;
+export function cameraSourceKey(source: CameraSource, pictureWas?: string): string | null {
+  if (source.kind === 'link') {
+    const key = pictureWas === undefined ? null : addressKey(pictureWas);
+    return key === null ? null : keyWithoutTime(key);
+  }
   if (source.kind === 'youtube') {
     const channel = `youtube:channel/${source.channelId}`;
     if (source.onlyStream === true) return channel;

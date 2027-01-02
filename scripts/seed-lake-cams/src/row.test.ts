@@ -64,6 +64,10 @@ test.each(['morey-resort', 'west-pond-ebeemee', 'schoodic-lake-view-landing'])(
     // Its page, never the bare picture; and its picture's address is kept, to show it again.
     expect(sent.pageUrl).not.toMatch(/\.jpg$/);
     expect(sent.notes).toMatch(/https:\S+\.jpg/);
+    // And it's known by it, so nobody who sends that in starts us asking again.
+    const was = 'pictureWas' in sent ? sent.pictureWas : undefined;
+    expect(sent.notes).toContain(was);
+    expect(cameraSourceKey(source, was)).toMatch(/\.jpg$/);
   },
 );
 

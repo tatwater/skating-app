@@ -55,6 +55,27 @@ describe('planLoad', () => {
     expect(plan.there).toEqual(['stillwater-reservoir']);
   });
 
+  test('knows a link by the picture it showed before', () => {
+    const was = structuredClone(list);
+    const inlet = was.cameras.find(
+      (c) => c.source.type === 'page' && c.waterBody !== null,
+    ) as Camera;
+    Object.assign(inlet.source, { pictureWas: 'https://owner.example/cam.jpg' });
+    const plan = planLoad(was, everyLake, {
+      ...nothing,
+      here: [{ sourceKey: 'owner.example/cam.jpg' }],
+    });
+    expect(plan.there).toEqual([inlet.key]);
+    expect(planLoad(was, everyLake, nothing).create).toContainEqual({
+      standing: inlet.standing,
+      row: expect.objectContaining({
+        key: inlet.key,
+        source: { kind: 'link' },
+        pictureWas: 'https://owner.example/cam.jpg',
+      }),
+    });
+  });
+
   test('knows a camera whose lake is gone, and holds one whose lake was never there', () => {
     const noLake = (): FoundLake => ({ why: 'no lake' });
     const plan = planLoad(list, noLake, { ...nothing, here: [{ key: 'morey-resort' }] });

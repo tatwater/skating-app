@@ -13,6 +13,7 @@ import {
   agoMs,
   type CameraHiddenReason,
   cameraStanding,
+  isOldPicture,
   MAX_CAMERA_NOTE_CHARS,
   MAX_CHECK_EVERY_MS,
   MIN_CHECK_EVERY_MS,
@@ -62,6 +63,7 @@ export const cameraEdits = {
   source: v.optional(cameraFields.source),
   waterBodyId: orNull(v.id('waterBodies')),
   place: orNull(v.string()),
+  pictureWas: orNull(v.string()),
   pageUrl: orNull(v.string()),
   noLink: orNull(v.string()),
   ownerName: orNull(v.string()),
@@ -159,6 +161,7 @@ async function clashRefusal(
   const twin = others.find(
     (c) =>
       (camera.sourceKey !== undefined && c.sourceKey === camera.sourceKey) ||
+      isOldPicture(c, camera.sourceKey) ||
       // A page can hold several cameras, so a link is the same one only by its name too.
       (camera.source.kind === 'link' &&
         camera.pageKey !== undefined &&
@@ -171,7 +174,9 @@ async function clashRefusal(
         ? ' It’s hidden from skaters.'
         : twin.ownerNo !== undefined
           ? ' Its owner said no, so it’s shown as a link.'
-          : '';
+          : twin.pictureWas !== undefined
+            ? ' It’s a link, and we don’t ask for its picture.'
+            : '';
     return `We already have that camera: ${twin.name}.${but}`;
   }
   // One that showed the same thing already isn't asked again: its name can be put right.
@@ -380,6 +385,12 @@ export async function editCamera(
       return value === null || value === undefined ? [] : [[key, value]];
     }),
   ) as CameraFields;
+  // One made a link is still known by its picture, or somebody could send that in and we'd ask for it again.
+  // An undo doesn't come by here: it puts back what was there, so an address pasted by mistake isn't kept.
+  const { source } = camera;
+  if (edits.pictureWas === undefined && source.kind === 'still' && source.from === 'address') {
+    typed.pictureWas = source.url;
+  }
   await change(ctx, actor, camera, await readEdit(ctx, camera, typed), {
     action: 'edit_lake_cam',
     reason: composed`Edited ${camera.name}`,
@@ -414,7 +425,7 @@ async function readEdit(ctx: MutationCtx, camera: Camera, typed: CameraFields): 
     }
   }
   const after: Camera = { ...camera, ...patch };
-  if (changed('source', 'pageUrl', 'permission', 'name')) {
+  if (changed('source', 'pictureWas', 'pageUrl', 'permission', 'name')) {
     const clash = await clashRefusal(ctx, after, camera);
     if (clash !== null) refuse(clash);
   }
