@@ -65,6 +65,8 @@ export interface SheetBody {
   leftOut: number;
   parking: SheetAccessPoint[];
   hazards: SheetHazard[];
+  /** Its hazards haven't been read, as with no signal: an empty list of them is no list. */
+  hazardsUnread?: true;
   /** The body's recent cards — the peer lines' input (§4.4). The offline cache when the query is not back. */
   recentCards: FeedCardData[];
   /** Civil sunrise/sunset at the body for `atMs`, for the end-time row's daylight gate (D192). */
@@ -241,6 +243,7 @@ export function useSheetBody(report: SheetReport | undefined): SheetBody | null 
         kind: 'parking' as const,
       })),
       hazards,
+      ...(hazardRows === undefined ? { hazardsUnread: true as const } : {}),
       recentCards: recent ?? loadCachedReportsForBody(waterBodyId),
       sunAt: (atMs) => (anchor ? sunTimes(atMs, anchor.lat, anchor.lng, timeZone) : null),
       timeZone,

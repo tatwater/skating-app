@@ -1,7 +1,14 @@
 import fc from 'fast-check';
 import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { describe, expect, it } from 'vitest';
-import { bboxIntersects, type LatLng, polygonBBox, surfaceAreaSqM } from './geometry';
+import {
+  bboxIntersects,
+  destinationPoint,
+  type LatLng,
+  polygonBBox,
+  polygonUnion,
+  surfaceAreaSqM,
+} from './geometry';
 import {
   clipFootprintToBody,
   defaultShapeForType,
@@ -12,15 +19,18 @@ import {
   HAZARD_MAX_SIZE_M,
   HAZARD_MAX_VERTICES,
   HAZARD_MIN_AREA_SQ_M,
+  type HazardShape,
   hazardBbox,
   hazardFootprint,
   isFlatArea,
   isValidHazardShape,
   lineShape,
+  meetsBody,
   pointRadiusShape,
   polygonShape,
   spotBBox,
   storableShape,
+  touchesBay,
 } from './hazardGeometry';
 import { HAZARD_TYPES } from './types';
 
@@ -803,5 +813,126 @@ describe('polygonShape + the hardened polygon gate (A05b)', () => {
   it('draws the ring itself when the halo is zero', () => {
     const shape = polygonShape(SQUARE, 0);
     expect(hazardFootprint(shape)).toBe(shape.geometry);
+  });
+});
+
+describe('touchesBay', () => {
+  /** A bay north of a straight mouth at 44.5, with an island in it. */
+  const BAY: Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [-73.02, 44.5],
+        [-72.98, 44.5],
+        [-72.985, 44.52],
+        [-73, 44.53],
+        [-73.015, 44.52],
+        [-73.02, 44.5],
+      ],
+      [
+        [-73.002, 44.509],
+        [-73.002, 44.511],
+        [-72.998, 44.511],
+        [-72.998, 44.509],
+        [-73.002, 44.509],
+      ],
+    ],
+  };
+  const bay = { polygon: BAY, bbox: polygonBBox(BAY) };
+  const asked = (shape: HazardShape, clippedFootprint?: Polygon | MultiPolygon) =>
+    touchesBay(
+      {
+        shape,
+        bbox: hazardBbox(shape, clippedFootprint),
+        ...(clippedFootprint ? { clippedFootprint } : {}),
+      },
+      bay,
+    );
+  const at = (lat: number, lng: number): LatLng => ({ lat, lng });
+
+  it('has a ridge across the mouth, whichever side of it most of the ridge is on', () => {
+    expect(asked(lineShape([at(44.48, -73), at(44.501, -73)], 15))).toBe(true);
+    expect(asked(lineShape([at(44.499, -73), at(44.52, -73.01)], 15))).toBe(true);
+  });
+
+  it('has one that only crosses a corner, with no place somebody put down inside', () => {
+    expect(asked(lineShape([at(44.499, -72.983), at(44.506, -72.979)], 5))).toBe(true);
+  });
+
+  it('has a spot whose edge comes over the mouth, and not one that stops short of it', () => {
+    const south = destinationPoint(at(44.5, -73), 180, 50);
+    expect(asked(pointRadiusShape(south, 60))).toBe(true);
+    expect(asked(pointRadiusShape(south, 40))).toBe(false);
+  });
+
+  it('has a line whose width alone comes over the mouth', () => {
+    const along = [200, 100].map((m) =>
+      destinationPoint(destinationPoint(at(44.5, -73), 180, 20), 90, m),
+    );
+    expect(asked(lineShape(along, 30))).toBe(true);
+    expect(asked(lineShape(along, 10))).toBe(false);
+  });
+
+  it('has an area drawn right round the bay, and not one drawn on its island', () => {
+    const round = [at(44.49, -73.03), at(44.49, -72.97), at(44.54, -72.97), at(44.54, -73.03)];
+    expect(asked(polygonShape(round, 0))).toBe(true);
+    const ashore = [at(44.5095, -73.001), at(44.5095, -72.999), at(44.5105, -73)];
+    expect(asked(polygonShape(ashore, 0))).toBe(false);
+  });
+
+  it('leaves out a hazard past the bay’s shore, whose box is over the bay’s', () => {
+    const past = lineShape([at(44.505, -72.96), at(44.525, -72.975), at(44.535, -72.995)], 15);
+    expect(bboxIntersects(hazardBbox(past), bay.bbox)).toBe(true);
+    expect(asked(past)).toBe(false);
+  });
+
+  it('has a pin that another’s drawing was folded into, when that one is in the bay', () => {
+    const own = pointRadiusShape(at(44.498, -73), 30);
+    const folded = pointRadiusShape(at(44.502, -73), 30);
+    const both = polygonUnion([hazardFootprint(own), hazardFootprint(folded)]);
+    expect(asked(own)).toBe(false);
+    expect(asked(own, both as MultiPolygon)).toBe(true);
+  });
+
+  it('has a hazard that can’t be measured, and never throws (D3)', () => {
+    const broken = { type: 'Polygon', coordinates: [[null]] } as unknown as Polygon;
+    const spot = pointRadiusShape(at(44.51, -73.01), 30);
+    expect(
+      touchesBay({ shape: spot, bbox: hazardBbox(spot) }, { polygon: broken, bbox: bay.bbox }),
+    ).toBe(true);
+  });
+
+  it('agrees with laying what’s drawn of it over the bay (property)', () => {
+    const near: fc.Arbitrary<LatLng> = fc.record({
+      lat: fc.double({ min: 44.49, max: 44.54, noNaN: true }),
+      lng: fc.double({ min: -73.03, max: -72.97, noNaN: true }),
+    });
+    const width = fc.integer({ min: 2, max: 400 });
+    const drawn = fc.oneof(
+      fc.tuple(near, width).map(([spot, radius]) => pointRadiusShape(spot, radius)),
+      fc
+        .tuple(fc.array(near, { minLength: 2, maxLength: 6 }), width)
+        .map(([places, buffer]) => lineShape(places, buffer)),
+      fc
+        .tuple(fc.tuple(near, near, near), fc.constantFrom(0, 20))
+        .map(([places, buffer]) => polygonShape(places, buffer))
+        .filter(isValidHazardShape),
+    );
+    fc.assert(
+      fc.property(drawn, (shape) => {
+        // The circles a footprint is grown from are drawn with corners, so its edge falls a little inside
+        // the width it's for. What only the last of the width reaches may go either way, in the bay's favor.
+        if (meetsBody(hazardFootprint(shape), BAY)) expect(asked(shape)).toBe(true);
+        else expect(asked(slimmer(shape))).toBe(false);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  /** The same drawing at nine tenths of its width. */
+  const slimmer = (shape: HazardShape): HazardShape => ({
+    ...shape,
+    ...(shape.radiusMeters !== undefined ? { radiusMeters: shape.radiusMeters * 0.9 } : {}),
+    ...(shape.bufferMeters !== undefined ? { bufferMeters: shape.bufferMeters * 0.9 } : {}),
   });
 });

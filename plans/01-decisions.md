@@ -17770,6 +17770,7 @@ report's track with its credit, and its photos by number.
   *on this lake*. The report form says it of an accident in the report being written, without *See above*. With no accident a bay's page
   speaks only for the bay: *No known hazards in this bay. That does not mean the ice is safe — only that nobody has reported one here.*
   The founder approved these words on 2027-01-01. One rule decides them all (`knownHere`).
+  The report form knows of another report's accident, and of the weak spots, since [D760](#d760--a-hazard-is-in-every-bay-its-in-and-the-report-form-knows-what-the-lakes-page-does-b03-extends-d175-amends-d690).
 - **Back from the full map**, the report is where it was read to, and a key goes on from the picture.
 - **Not on it:** put-ins, depth and place names. The full map has them.
 
@@ -18957,6 +18958,30 @@ to "Still true / Not any more", as cautions and notes ask. "Gate locked", "Road 
   the map, hazards too.
 
 **Related:** D745, [`phase-B03`](./phases/B03-skater-web.md) §8.65.
+
+---
+
+## D760 — A hazard is in every bay it's in, and the report form knows what the lake's page does (B03; extends D175, amends D690)
+
+**Decided (2027-01-02, from two faults found while D690's words were looked over; the founder can change it). The founder approved the
+form's words on 2027-01-02.**
+
+- **A bay's list has every hazard with any of it in the bay.** It had the ones whose middle was in it, so a ridge across the mouth was
+  missing from it, and the bay could say that no hazard was known in it. A ridge from one bay into the next is in both lists. The
+  count over the list and the line for an empty one go by the same rule, and so do the spots that are weak every season (D53).
+- **What a hazard is called by is as it was**: one bay, the one its middle is in. That's a name for where it is, in its row, its page, an
+  email and the console, and it was never a list of where it reaches.
+- **What can't be measured is in the list.** One too many is the mistake to make (D3). For the same reason a bay that has been taken off
+  the lake narrows nothing.
+- **The report form says none is known only where the lake's page would.** With no hazard up to ask about, it asks for the lake's weak
+  spots and its accident, on the web and the phone, and `knownHere` decides. It has no row for a weak spot and no notice for an
+  accident, so both are in the words: *No hazards are marked on this lake now, but someone went through the ice. Weak every season:
+  spring / current.* Over a weak spot with no accident it's *No hazards are marked on this lake now. Weak every season: spring / current.*
+- **What hasn't been read is never none.** The form says *Looking up the hazards here…* until all of it is in, and where it can't be, with no
+  signal or a lake that won't load, *We couldn't look up the hazards on this lake, so there may be some that aren't listed here.* The phone
+  said that none was known in both.
+
+**Related:** D3, D53, D175, D503, D690, D695, [`phase-B03`](./phases/B03-skater-web.md) §8.69.
 
 ---
 
