@@ -2,8 +2,12 @@ import { useLayoutEffect, useState } from 'react';
 
 import { useEntryKey } from './panelNavigation';
 
-/** What a card's scroller was called on each history entry it was open at, this page load. */
-const openings = new Map<string, { returnKey: string; name: string }>();
+/**
+ * What a card's scroller was called on each history entry it was open at, this page load. **The entry and the
+ * card**, for the page being left is still up as the address becomes the next one's: kept by the entry alone,
+ * a hazard gone back from wrote over the report's, which then opened at its top.
+ */
+const openings = new Map<string, string>();
 
 /**
  * What the router knows a card's scroller by, in a page's drawer or over its lake: **this opening of this
@@ -16,22 +20,27 @@ const openings = new Map<string, { returnKey: string; name: string }>();
  * lake it was put back before the report had come, and stayed at the top. The card's own name wouldn't do
  * either, as the same report opened again is at its top.
  *
+ * `frame` is which of the two it's in: a report's full map, gone to from its drawer, is opened anew.
  * `leaving`: closed already and still sliding out, so this entry is another page's.
  */
-export function useOpeningName(returnKey: string, leaving = false): string {
+export function useOpeningName(
+  frame: 'card' | 'drawer',
+  returnKey: string,
+  leaving = false,
+): string {
   const entry = useEntryKey();
-  const [opening, setOpening] = useState(() => openingAt(entry, returnKey));
-  const mine = leaving || opening.returnKey === returnKey ? opening : openingAt(entry, returnKey);
+  const card = `${frame}:${returnKey}`;
+  const [opening, setOpening] = useState(() => openingAt(entry, card));
+  const mine = leaving || opening.card === card ? opening : openingAt(entry, card);
   if (mine !== opening) setOpening(mine);
   useLayoutEffect(() => {
-    if (!leaving) openings.set(entry, mine);
+    if (!leaving) openings.set(at(entry, mine.card), mine.name);
   }, [entry, mine, leaving]);
   return mine.name;
 }
 
-function openingAt(entry: string, returnKey: string) {
-  const known = openings.get(entry);
-  return known?.returnKey === returnKey
-    ? known
-    : { returnKey, name: `panel:${returnKey}:${entry}` };
+const at = (entry: string, card: string) => `${entry} ${card}`;
+
+function openingAt(entry: string, card: string) {
+  return { card, name: openings.get(at(entry, card)) ?? `panel:${card}:${entry}` };
 }

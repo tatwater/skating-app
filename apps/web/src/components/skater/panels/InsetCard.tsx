@@ -291,7 +291,7 @@ export function InsetCard({
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [titleId, setTitleId] = useState<string>();
   const place = phone ? sheet.content.to : slot;
-  const opening = useOpeningName(returnKey);
+  const opening = useOpeningName('card', returnKey);
   const { popupRef, armed, registerEscape, onOpenChange, disarm } = useCardMechanics(
     onClose,
     returnKey,

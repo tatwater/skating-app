@@ -139,7 +139,7 @@ export function PanelDrawer({
   const said = useRef({ backTo, label, foot, children });
   if (!leaving) said.current = { backTo, label, foot, children };
   const card = said.current;
-  const scroller = useOpeningName(returnKey, leaving);
+  const scroller = useOpeningName('drawer', returnKey, leaving);
   return (
     <Sheet
       open={begun && !leaving}

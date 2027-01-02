@@ -7,6 +7,7 @@ import {
   Outlet,
   RouterProvider,
   useNavigate,
+  useParams,
   useRouter,
   useRouterState,
 } from '@tanstack/react-router';
@@ -115,7 +116,9 @@ function Reports() {
 
 /** A report or a hazard as a card over its lake, each on its own page, its words arriving as the feed's do. */
 function CardPage() {
-  const { pathname } = useRouterState({ select: (s) => s.location });
+  // Its own address, as a page of the app knows it: still this one while the next is on its way.
+  const { id } = useParams({ strict: false });
+  const pathname = `/card/${id}`;
   return (
     <PanelColumn>
       <InsetCard
@@ -129,6 +132,22 @@ function CardPage() {
         <Latest />
       </InsetCard>
     </PanelColumn>
+  );
+}
+
+/** Latest with that report open over it, before its full map is gone to. */
+function ReportInADrawer() {
+  return (
+    <LatestFrame
+      filters="Filters"
+      aside="Wanted"
+      feed="Posts"
+      report={
+        <PanelDrawer label="Report" backTo="Latest" returnKey="/card/report" onClose={() => {}}>
+          The report
+        </PanelDrawer>
+      }
+    />
   );
 }
 
@@ -166,6 +185,7 @@ function app() {
       page('/reports', Reports),
       page('/columns', Columns),
       page('/card/$id', CardPage),
+      page('/over', ReportInADrawer),
       // A card on its own address, with the page it was opened from drawn again behind it.
       page('/report', () => (
         <section>
@@ -404,6 +424,25 @@ describe('a page’s place', () => {
       await step(1);
       await screen.findByRole('textbox', { name: 'Words on /card/hazard' });
       expect([body()?.scrollTop, snap()]).toEqual([0, phone ? 'half' : 'full']);
+    });
+
+    it('is so on the first Back to a report that was open over Latest before it was on its map', async () => {
+      await go('/over');
+      scroll(document.querySelector('[data-slot="panel-drawer-body"]'), 300);
+      await openCard('report');
+      // On its map it's opened anew: the drawer's place is the drawer's.
+      expect([body()?.scrollTop, snap()]).toEqual([0, 'half']);
+      await raise('full');
+      scroll(body(), 640);
+      await openCard('hazard');
+      await step(-1);
+      await screen.findByRole('textbox', { name: 'Words on /card/report' });
+      expect(snap()).toBe('full');
+      await waitFor(() => expect(body()?.scrollTop).toBe(640));
+      await step(-1);
+      await waitFor(() =>
+        expect(document.querySelector('[data-slot="panel-drawer-body"]')?.scrollTop).toBe(300),
+      );
     });
 
     it('is its top, at half, when it’s opened again', async () => {
