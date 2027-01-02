@@ -62,7 +62,7 @@ export interface AccidentPanelProps {
 }
 
 /**
- * *Someone went through the ice* (D503): one quiet row under the three questions at the top, not one of the counted
+ * *Someone went through the ice* (D503): one quiet row between *Thickness* and *Hazards*, not one of the counted
  * sections, so a report without it looks as it always did. Added, it is the section. Only who went
  * in is ever needed; every other answer can be skipped or come later, and nothing here holds a Post.
  */
@@ -101,17 +101,18 @@ export function AccidentRow({
       data-slot="accident-row"
       className="flex flex-col justify-center border-0 border-b border-solid border-line"
     >
-      <div className="flex min-h-11 items-center gap-(--space-3)">
-        <span className="min-w-0 flex-1 text-row leading-body text-fg1">
-          {ACCIDENT_QUESTIONS.row}
+      <div className="flex min-h-11 items-center gap-(--space-3) py-(--space-1)">
+        <span className="min-w-0 flex-1 text-row leading-body text-fg1 [text-wrap:balance]">
+          {ACCIDENT_WEB_WORDS.row}
         </span>
         <Button
           size="xs"
+          className="shrink-0"
           data-attr="accident-add"
-          aria-label={`${ACCIDENT_QUESTIONS.add}: ${ACCIDENT_QUESTIONS.row}`}
+          aria-label={`${ACCIDENT_WEB_WORDS.add}: ${ACCIDENT_WEB_WORDS.row}`}
           onClick={onAdd}
         >
-          {ACCIDENT_QUESTIONS.add}
+          {ACCIDENT_WEB_WORDS.add}
         </Button>
       </div>
       {pinStays ? (

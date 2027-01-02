@@ -197,6 +197,8 @@ export function ReportPanels({
         <ObservedFromPanel {...props} />
         <HowWasIt {...props} />
       </div>
+      <EndTimePanel {...props} photoEnd={photoEnd} />
+      <ThicknessPanel {...props} />
       <AccidentPanel
         report={report}
         setReport={setReport}
@@ -204,8 +206,6 @@ export function ReportPanels({
         timeZone={timeZone}
         {...accident}
       />
-      <EndTimePanel {...props} photoEnd={photoEnd} />
-      <ThicknessPanel {...props} />
       <HazardsPanel {...props} report={asSeen} />
       <IceAndSurface {...props} />
       <Snow {...props} />

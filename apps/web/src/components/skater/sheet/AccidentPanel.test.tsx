@@ -62,7 +62,7 @@ describe('the row, before anyone went through', () => {
     show(plain());
     expect(screen.queryByText(ACCIDENT_QUESTIONS.emergency)).toBeNull();
     fireEvent.click(
-      screen.getByRole('button', { name: `${ACCIDENT_QUESTIONS.add}: ${ACCIDENT_QUESTIONS.row}` }),
+      screen.getByRole('button', { name: `${ACCIDENT_WEB_WORDS.add}: ${ACCIDENT_WEB_WORDS.row}` }),
     );
     expect(screen.getByText(ACCIDENT_QUESTIONS.emergency)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: ACCIDENT_QUESTIONS.row })).toHaveFocus();

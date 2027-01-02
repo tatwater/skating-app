@@ -25,7 +25,7 @@ const AGAIN_MS = 1000;
 const WHATS_IN_IT = { childList: true, subtree: true };
 
 /** What scrolls this: what does now, or what would once there's more in it. */
-function scrollerOf(el: HTMLElement): HTMLElement | null {
+export function scrollerOf(el: HTMLElement): HTMLElement | null {
   let first: HTMLElement | null = null;
   for (let at: HTMLElement | null = el; at !== null; at = at.parentElement) {
     const { overflowY } = getComputedStyle(at);

@@ -19085,11 +19085,13 @@ of the sheet before *Post*. Each says "Needed to post" until it's answered, so n
 
 ## D784 — *How did you see it?* comes first, in a group of three that never folds, and *When* comes before *Thickness* (B03; amends D187)
 
-**Decided (founder, 2027-01-01, after the demo).** The order on the website is *How did you see it?*, *How was it?*, *Who is it for?*; then *Someone went
-through the ice*, *When*, *Thickness*, *Hazards*, *Ice and surface*, *Snow*, *Access*, *Anything else*.
+**Decided (founder, 2027-01-01, after the demo).** The order on the website is *How did you see it?*, *How was it?*, *Who is it for?*; then *When*,
+*Thickness*, *Did someone fall through the ice?*, *Hazards*, *Ice and surface*, *Snow*, *Access*, *Anything else*.
 
 - **The first question changes what the next two offer**, so it's asked before them.
 - **The three are one group, always open**, with headings of one weight and no line between them.
+- **The accident's row asks, and its button says what it opens** (founder, 2027-01-02): "Did someone fall through the ice?", *Incident debrief*. It had been
+  "Someone went through the ice", *Add*. What's said once it's so is as it was: the opened section, the report, the map and the alerts.
 - **What goes by the order goes by this one**: where *Post* takes somebody, what Tab meets next, and the order the foot names what's missing.
 - **The switch in *Access* reads "Display where I got on the ice"**, and is there once the report has somewhere for it to be about: a track, a put-in, a spot,
   a lot, or a photo that says where it was taken. Where it's off already, it's always there, so nobody's choice is hidden from them.

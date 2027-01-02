@@ -4228,6 +4228,8 @@ changes, and there's nothing to run. Decisions: D783, D784, D785, D786, D787.
 | **The top of the questions** | *How was it?* and *Who is it for?* in one row that folded, then *How did you see it?* | three open questions, *How did you see it?* first |
 | **On the ice, *Post* without how it was or who it's for** | posted | the sheet goes to the one that's missing; each says "Needed to post" beforehand (*R46*) |
 | ***When*** | after *Hazards* | before *Thickness* |
+| **The accident's row** | "Someone went through the ice", *Add*, under *How was it?* | "Did someone fall through the ice?", *Incident debrief*, between *Thickness* and *Hazards* |
+| **A measurement removed while its place is being asked for** | the sheet down at *Hazards* (*R412*) | at *Thickness* |
 | **Opened at 12:30 AM** | the day that had just begun | yesterday, in the ruler and in *When* |
 | **The description** | three lines | 128 px |
 | **The photos** | 10 px under the description, 20 px over the line | 20 px and 20 px |
@@ -4242,6 +4244,7 @@ changes, and there's nothing to run. Decisions: D783, D784, D785, D786, D787.
 - **The space over the photos came out at nothing.** The class that worked it out parsed to no margin at all, and only measuring it in a browser said so
   (`TheWholeSheet.stories.tsx`).
 - **The meter still counts ten**: *How was it?* and *Who is it for?* are one of them, as they are on the phone.
+- **The accident row's words are the website's own now.** The phone app reads core's, which are as they were.
 - **The switch's words are core's**, so Settings and the phone app say "Display where I got on the ice" too.
 
 **Left for the founder:** "Needed to post" is said by the three alone, and not by *When* or by the one thing seen that every report needs.

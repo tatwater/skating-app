@@ -1,7 +1,7 @@
 import {
-  ACCIDENT_QUESTIONS,
   OBSERVED_FROM_LABELS,
   openPostSheet,
+  PLACED_UNSAID_POST,
   SIGHTING_LABELS,
   SKATE_QUALITY_LABELS,
   SUITABILITY_LABELS,
@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { laptopScreen, must, phoneScreen, settled } from '@/components/kit/storyKit';
+import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { resetSheetStoreForTests, setSheet, useSheet } from '@/lib/sheetStore';
 import { cn } from '@/lib/utils';
 import { ReportSheet } from './ReportSheet';
@@ -179,9 +180,9 @@ const ordered = (size: Size): Story => ({
       'How did you see it?',
       'How was it?',
       'Who is it for?',
-      ACCIDENT_QUESTIONS.row,
       'When',
       'Thickness',
+      ACCIDENT_WEB_WORDS.row,
       'Hazards',
       'Ice and surface',
       'Snow',
@@ -270,3 +271,98 @@ const doneFarDown = (size: Size): Story => ({
 });
 export const DoneFarDownAtADesk = doneFarDown('laptop');
 export const DoneFarDownOnAPhone = doneFarDown('phone');
+
+/** A measurement begun in *Thickness*, with its place asked for and no number in it. */
+async function measurementsPlace(inches?: string) {
+  await userEvent.click(sheet().getByRole('button', { name: /^Thickness/ }));
+  await userEvent.click(await sheet().findByRole('button', { name: '+ A measurement' }));
+  const card = await waitFor(() => slot('reading-new'));
+  if (inches !== undefined) await userEvent.type(within(card).getByRole('textbox'), inches);
+  await userEvent.click(within(card).getByRole('button', { name: 'Choose on the lake' }));
+  await waitFor(() => inside(card, '[data-slot="question-head"]'));
+  await new Promise((done) => setTimeout(done, 1200));
+  return card;
+}
+const thickness = () => must(sheet().getByRole('button', { name: /^Thickness/ }));
+const columnOf = (size: Size) =>
+  must(
+    size === 'laptop'
+      ? slot('sheet-sections').closest<HTMLElement>('.overflow-y-auto')
+      : slot('sheet-column'),
+  );
+
+/** Taken off the sheet with its place still being asked for: they're at *Thickness*, and not at what comes next. */
+const removedWhileAsked = (size: Size, inches?: string): Story => ({
+  play: async () => {
+    await openAt(size);
+    const card = await measurementsPlace(inches);
+    const remove = within(card).getByRole('button', { name: 'Remove' });
+    const column = columnOf(size);
+    // Its own row at the top of the column, and the section's off it.
+    await waitFor(async () => {
+      column.scrollTop += box(remove).top - box(column).top - 4;
+      await expect(Math.abs(box(remove).top - box(column).top - 4)).toBeLessThan(2);
+    });
+    await userEvent.click(remove);
+    if (inches !== undefined)
+      await userEvent.click(
+        await within(document.body).findByRole('button', { name: 'Remove reading' }),
+      );
+    await waitFor(() => expect(card).not.toBeInTheDocument());
+    await new Promise((done) => setTimeout(done, 700));
+    const add = sheet().getByRole('button', { name: '+ A measurement' });
+    await expect(box(thickness()).top).toBeGreaterThanOrEqual(box(column).top - 1);
+    await expect(box(add).bottom).toBeLessThanOrEqual(box(slot('sheet-foot')).top + 1);
+  },
+});
+export const RemovedWhileAskedAtADesk = removedWhileAsked('laptop', '4');
+export const RemovedWhileAskedOnAPhone = removedWhileAsked('phone', '4');
+export const RemovedBlankWhileAskedOnAPhone = removedWhileAsked('phone');
+
+/** The accident's row: its button whole and on one line, whatever the question has to do to leave it room. */
+const accidentRow = (size: Size): Story => ({
+  play: async () => {
+    await openAt(size);
+    const row = slot('accident-row');
+    const button = within(row).getByRole('button', {
+      name: `${ACCIDENT_WEB_WORDS.add}: ${ACCIDENT_WEB_WORDS.row}`,
+    });
+    await expect(button).toHaveTextContent(ACCIDENT_WEB_WORDS.add);
+    await expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth + 1);
+    const words = document.createRange();
+    words.selectNodeContents(button);
+    await expect(words.getClientRects()).toHaveLength(1);
+    const asked = within(row).getByText(ACCIDENT_WEB_WORDS.row);
+    await expect(box(asked).right).toBeLessThanOrEqual(box(button).left);
+    await expect(box(button).right).toBeLessThanOrEqual(box(row).right);
+    const lines = box(asked).height / Number.parseFloat(getComputedStyle(asked).lineHeight);
+    await expect(Math.round(lines)).toBeLessThanOrEqual(2);
+  },
+});
+export const AccidentRowAtADesk = accidentRow('laptop');
+export const AccidentRowOnAPhone = accidentRow('phone');
+export const AccidentRowOnANarrowPhone = accidentRow('narrow');
+
+/** A measurement with its place and no number holds *Post*: up to it in *Thickness*, and a line over the buttons. */
+const halfMeasured = (size: Size): Story => ({
+  play: async () => {
+    await openAt(size);
+    const card = await measurementsPlace();
+    await userEvent.click(within(card).getByRole('button', { name: 'North end' }));
+    await userEvent.click(within(card).getByRole('button', { name: 'Done' }));
+    const column = columnOf(size);
+    column.scrollTop = column.scrollHeight;
+    await userEvent.click(sheet().getByRole('button', { name: 'Post' }));
+    await expect(await sheet().findByRole('alert')).toHaveTextContent(PLACED_UNSAID_POST);
+    await expect(slot('sheet-foot')).toContainElement(sheet().getByRole('alert'));
+    await waitFor(async () => {
+      await expect(card.contains(document.activeElement)).toBe(true);
+      const at = box(must(document.activeElement));
+      await expect(at.top).toBeGreaterThanOrEqual(box(column).top - 1);
+      await expect(at.bottom).toBeLessThanOrEqual(box(slot('sheet-foot')).top + 1);
+    });
+    await expect(must(card.closest('[data-slot="sheet-section"]'))).toContainElement(thickness());
+  },
+});
+export const HalfMeasuredAtADesk = halfMeasured('laptop');
+export const HalfMeasuredOnAPhone = halfMeasured('phone');

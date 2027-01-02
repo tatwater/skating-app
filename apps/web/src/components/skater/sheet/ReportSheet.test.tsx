@@ -2901,7 +2901,7 @@ describe('someone went through the ice (D503)', () => {
     const { unmount } = render(<Connected />);
     const words = (name: string) => screen.getByRole('textbox', { name });
     fireEvent.click(
-      screen.getByRole('button', { name: `${ACCIDENT_QUESTIONS.add}: ${ACCIDENT_QUESTIONS.row}` }),
+      screen.getByRole('button', { name: `${ACCIDENT_WEB_WORDS.add}: ${ACCIDENT_WEB_WORDS.row}` }),
     );
     // Before anything that is needed: words nobody has finished are the ones to lose.
     fireEvent.change(words(ACCIDENT_QUESTIONS.whyNote), { target: { value: 'thin by the inl' } });
@@ -2926,12 +2926,12 @@ describe('someone went through the ice (D503)', () => {
   });
 
   it('is asked in the form alone: Quick start has no row of its own, with the section on or off', () => {
-    const addName = `${ACCIDENT_QUESTIONS.add}: ${ACCIDENT_QUESTIONS.row}`;
+    const addName = `${ACCIDENT_WEB_WORDS.add}: ${ACCIDENT_WEB_WORDS.row}`;
     for (const start of [blank(), wentIn({ who: [] }, blank())]) {
       setSheet(start);
       const { unmount } = render(<Connected />);
       const pane = screen.getByRole('region', { name: 'Quick start' });
-      expect(within(pane).queryByText(ACCIDENT_QUESTIONS.row)).toBeNull();
+      expect(within(pane).queryByText(ACCIDENT_WEB_WORDS.row)).toBeNull();
       expect(within(pane).queryByText(ACCIDENT_QUESTIONS.emergency)).toBeNull();
       // Out of reach with the rest of the form until there's a lake.
       expect(screen.queryByRole('button', { name: addName })).toBeNull();

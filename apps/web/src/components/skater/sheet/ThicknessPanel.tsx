@@ -72,6 +72,7 @@ import { TOUCH_FIELD } from './sheetLayout';
 import { useSheetContainer } from './sheetSlots';
 import { ThinIceQuestions } from './ThinIceQuestions';
 import { useComesIntoView } from './useComesIntoView';
+import { scrollerOf } from './useHoldStill';
 import { WhereCards } from './WhereCards';
 
 /**
@@ -211,7 +212,18 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   };
   /** The reading's own *Remove* went with it: on to the way to add another. */
   const afterRemoval = () =>
-    requestAnimationFrame(() => addRef.current?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => {
+      const next = addRef.current;
+      next?.focus({ preventScroll: true });
+      // A reading with its place being asked for is most of the section: gone, it left them at the ones after.
+      const section = next?.closest<HTMLElement>('[data-slot="sheet-section"]');
+      const room = section ? scrollerOf(section)?.clientHeight : undefined;
+      if (section && room !== undefined && section.offsetHeight <= room)
+        section
+          .querySelector('[data-slot="sheet-section-trigger"]')
+          ?.scrollIntoView?.({ block: 'nearest' });
+      next?.scrollIntoView?.({ block: 'nearest' });
+    });
   const closeAdding = () => {
     if (addingKey !== null) dispatch({ type: 'removeReading', key: addingKey });
     setPendingWhere(undefined);
