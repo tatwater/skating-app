@@ -19044,7 +19044,7 @@ founder to change).** A click, a tap, a wobble or what's left of a scroll doesn'
 They begin where the archive does. Between 11 and 9 the lines thin, the plain ones more than the 25 ft ones, and the bands stay as they
 are. It's one number for the web, the phone and the console (`CONTOUR_MIN_ZOOM`). D81 stands: nothing is drawn until a lake is open.
 
-**Not done:** Lake Champlain opens below 9 in every window, and the archive has nothing there. §8.74 has the lakes and the cost.
+**Since:** Lake Champlain opens below 9 in every window, and the archive had nothing there. D790 gives it tiles from 6.
 
 **Related:** D81, D82, [`phase-B03`](./phases/B03-skater-web.md) §8.74.
 
@@ -19057,3 +19057,21 @@ Each choice in search frames it once. It's said in the history entry and never i
 and Back leaves the map as it was left.
 
 **Related:** D242, D780, [`phase-B03`](./phases/B03-skater-web.md) §8.74.
+
+---
+
+## D790 — The biggest lakes have contour tiles from zoom 6 (B03; extends D781)
+
+**Decided (founder, 2027-01-02: build and upload them; the rest is the builder's pick).** Lake Champlain opens between zoom 6 and 8, and
+showed no depths until somebody zoomed in.
+
+- **Only the lakes that open wider than 9 are in the wide tiles**: eleven, counted on the smallest phone. One lake is drawn at a time (D81),
+  and all of them in one tile made it about twenty times as heavy.
+- **Zoom 9 to 14 is the archive's own, byte for byte.** The wide tiles are joined on below it.
+- **Out there the lines come in by the step**: every 100 ft, then every 50 from zoom 7, then the rest from 8. The bands carry the depth.
+  Index lines alone wouldn't thin Champlain, where every line is a multiple of 25.
+- **The console says to zoom in**, and not that a lake has no lines, where only the biggest have tiles.
+
+**Not chosen:** every lake in the wide tiles, which adds 3 MB for lakes nobody sees from there.
+
+**Related:** D81, D82, D781, [`phase-B03`](./phases/B03-skater-web.md) §8.77.
