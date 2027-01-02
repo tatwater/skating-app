@@ -23,7 +23,7 @@ import {
   resolvePx,
   sameColor,
 } from './measure';
-import { closeWithEscape, KICKER, must, openWith, useQuadOpen } from './storyKit';
+import { closeWithEscape, KICKER, must, openWith, settled, useQuadOpen } from './storyKit';
 
 const meta = {
   title: 'Kit/DropdownMenu',
@@ -242,7 +242,7 @@ export const Danger: Story = {
   },
 };
 
-/** A disabled item keeps its place, dimmed; choosing it does nothing and the menu stays. */
+/** A disabled item keeps its place, dimmed, under the pointer too; choosing it does nothing and the menu stays. */
 export const DisabledItem: Story = {
   render: () => <CopyMenu />,
   beforeEach: () => chose.mockClear(),
@@ -253,6 +253,21 @@ export const DisabledItem: Story = {
     await expect(getComputedStyle(all).color).toEqual(
       sameColor(computedColor(all, 'var(--fg-disabled)')),
     );
+    // The pointer lights the row above it, and not this one.
+    const lit = async (el: HTMLElement) => {
+      await userEvent.hover(el, { pointerEventsCheck: 0 });
+      await waitFor(() => expect(el).toHaveAttribute('data-highlighted'));
+      await settled(el);
+      const { backgroundColor, color } = getComputedStyle(el);
+      return { backgroundColor, color };
+    };
+    const unlit = 'rgba(0, 0, 0, 0)';
+    const dim = computedColor(all, 'var(--fg-disabled)');
+    const above = await lit(item('Copy a diagnosis prompt'));
+    await expect(above.backgroundColor).not.toBe(unlit);
+    const under = await lit(all);
+    await expect(under.backgroundColor).toBe(unlit);
+    await expect(under.color).toEqual(sameColor(dim));
     await userEvent.click(all, { pointerEventsCheck: 0 });
     await expect(chose).not.toHaveBeenCalled();
     await expect(popup()).not.toBeNull();

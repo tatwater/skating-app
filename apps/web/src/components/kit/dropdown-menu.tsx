@@ -135,8 +135,9 @@ function DropdownMenuItem({
         ROW,
         'cursor-pointer text-fg1 outline-none select-none',
         'transition-[background-color,color] duration-(--duration-instant) ease-standard',
-        'data-highlighted:bg-lift-08 data-highlighted:text-fg',
-        'data-[variant=danger]:data-highlighted:text-bad',
+        // A row that can't be pressed never lights: lit, it reads as one that can.
+        'not-data-disabled:data-highlighted:bg-lift-08 not-data-disabled:data-highlighted:text-fg',
+        'not-data-disabled:data-[variant=danger]:data-highlighted:text-bad',
         'data-disabled:cursor-default data-disabled:text-fg-disabled',
         className,
       )}
