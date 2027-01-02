@@ -198,8 +198,12 @@ export interface SaidSize {
 const FARTHER_M = 0.5;
 /** And this share of a line's or an area's margin, which is grown a little unevenly along one miles long. */
 const FARTHER_SHARE = 0.01;
-/** How many of its margins long a line with others in it has to be: what lies along it can be four of them wide. */
-const LINE_LEAST = 8;
+/**
+ * How far to each side of a line what's folded into it can go and still lie along it: twice its margin, or twice the
+ * most a ridge is given by itself, which a thinner drawing of one can be kept over. Never more than a quarter of
+ * how long it is.
+ */
+const ASIDE_M = 30;
 /** How close together an outline is looked at between its corners, and the most places along one that are. */
 const LOOKED_AT_M = 5;
 const LOOKED_AT_MOST = 1_000;
@@ -324,12 +328,14 @@ function lineWithOthers(
 ): number | undefined {
   const { geometry } = shape;
   const margin = marginOf(shape);
+  const drawn = drawnExtent(shape) ?? 0;
+  const aside = Math.max(2 * margin, Math.min(ASIDE_M, drawn / 4));
   const { flat, back } = flatMapOf(geometry);
   const [way = []] = flat([geometry.coordinates]);
   const pieces = (outline.type === 'Polygon' ? [outline.coordinates] : outline.coordinates).map(
     (piece) => flat(piece).flat(),
   );
-  const byWay = nearSides(sidesOf([way]), 2 * margin + rounded);
+  const byWay = nearSides(sidesOf([way]), aside + rounded);
   if (!pieces.every((piece) => piece.some((p) => byWay.first(p) || byWay.rest(p))))
     return undefined;
   const sides = sidesOf([way]);
@@ -341,7 +347,7 @@ function lineWithOthers(
     const past = pieces.flat().reduce((most, p) => {
       const [dx, dy] = [p[0] - ex, p[1] - ey];
       const on = dx * hx + dy * hy;
-      if (on <= most || Math.abs(dx * hy - dy * hx) > 2 * margin + rounded) return most;
+      if (on <= most || Math.abs(dx * hy - dy * hx) > aside + rounded) return most;
       // In front of this end, and not beside some other part of a line that comes round again.
       const off = Math.hypot(dx, dy) - rounded;
       return sides.some(([a, b]) => toSegment(p, a, b) < off) ? most : on;
@@ -364,10 +370,11 @@ function lineWithOthers(
         ...(last?.on ?? []).map(back),
       ],
     },
-    bufferMeters: 2 * margin,
+    bufferMeters: aside,
   };
-  const long = ends.reduce((sum, { more }) => sum + more, drawnExtent(shape) ?? 0);
-  return long < LINE_LEAST * margin || goesPast(along, outline, rounded) ? undefined : long;
+  const long = ends.reduce((sum, { more }) => sum + more, drawn);
+  // At least twice as long as all of that is wide.
+  return long < 4 * aside || goesPast(along, outline, rounded) ? undefined : long;
 }
 
 /**

@@ -535,6 +535,13 @@ describe('a hazard with others folded into it', () => {
       [1000, 500],
     ] as [number, number][])
       aLine(said(line(15, [0, 500], [1000, 500], last), line(15, [900, 500], [1500, 500])), 1500);
+    // Whichever of the two was kept: a thin drawing of a ridge, or a wide one of the same.
+    const [thin, thick] = [line(6, [0, 500], [1000, 500]), line(15, [0, 500], [1000, 500])];
+    aLine(said(thick, thin), 1000);
+    expect(said(thin, thick)).toEqual({
+      geometryKind: 'line',
+      extentMeters: expect.closeTo(1030, -1),
+    });
     // Short beside how wide they are together, it's an area, and so is one with no way to go.
     const broad = said(
       line(15, [0, 500], [40, 500]),
@@ -627,7 +634,12 @@ describe('a hazard with others folded into it', () => {
         if (!same) size.geometryKind === 'line' ? lines++ : areas++;
         // One that's still as it was drawn has its own margin round it, as it always had, and a line the margin
         // of what lies along it.
-        const round = size.geometryKind === 'line' ? 3 * margin + 4 : same ? 2 * margin + 4 : 0;
+        const round =
+          size.geometryKind === 'line'
+            ? 2 * margin + Math.max(margin, 15) + 4
+            : same
+              ? 2 * margin + 4
+              : 0;
         expect((size.extentMeters ?? 0) + round).toBeGreaterThanOrEqual(
           shownAcross(outline) * 0.999,
         );
