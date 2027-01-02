@@ -206,7 +206,7 @@ export function AccessPanel({
     api.accessAlerts.forReport,
     useSignedInArgs(readOnly ? { reportId: report.id as Id<'reports'> } : 'skip'),
   );
-  const filedFound = filed ? accessFound(filed) : [];
+  const filedFound = filed ? accessFound(filed, true) : [];
   const conditions = selectedValues(sheet, 'accessConditions');
   const line = Boolean(sheet.scalars.accessNote?.trim());
   const target = putInId !== undefined || parkingAreaId !== undefined;

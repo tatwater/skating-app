@@ -24,7 +24,9 @@
  *
  * **An alert annotates; it never suppresses.** A blocked launch on a lake with three others must not
  * silence the lake in drive-time notifications, for the same reason a hazard never hides a body. Every
- * read here returns alerts *alongside* access points — nothing in this module filters one out.
+ * read here returns alerts *alongside* access points, and none goes missing for being about a blocked one. The
+ * one thing that keeps a finding back is its launch or lot being hidden, and then from everyone but its author
+ * and staff: {@link toldOf}, which every read handing findings to a skater goes through (D770).
  *
  * ## How long a withdrawn claim is kept
  *
@@ -342,7 +344,11 @@ export const vote = mutation({
       throw new ConvexError('Users under 18 cannot vote on access alerts');
     }
     const alert = await ctx.db.get(accessAlertId);
-    if (!alert) throw new ConvexError('Access alert not found');
+    if (
+      !alert ||
+      (!canSeeHidden(profile, alert) && (await atHiddenPlace(ctx, alert, launchNamesRead())))
+    )
+      throw new ConvexError('Access alert not found');
     if (alert.status === 'retracted') {
       throw new ConvexError('This alert is no longer open to votes');
     }
@@ -824,6 +830,57 @@ export interface AccessAlertView {
   expiresAt?: number;
   confirmCount: number;
   denyCount: number;
+  /** A moderator has hidden the launch or lot it's at: whoever is reading this is its author or staff. */
+  hidden?: true;
+}
+
+/** Whether a moderator has hidden the launch or lot a finding is at. `names` is the query's own. */
+async function atHiddenPlace(
+  ctx: QueryCtx,
+  alert: Pick<Doc<'accessAlerts'>, 'putInId' | 'parkingAreaId'>,
+  names: LaunchNamesRead,
+): Promise<boolean> {
+  if (alert.parkingAreaId !== undefined)
+    return (await ctx.db.get(alert.parkingAreaId))?.status === 'hidden';
+  const putIn = alert.putInId === undefined ? null : await ctx.db.get(alert.putInId);
+  if (putIn === null) return false;
+  if (putIn.status === 'hidden') return true;
+  return (await namesOfLake(ctx, putIn.waterBodyId, names)).hides(putIn.coord);
+}
+
+/** {@link atHiddenPlace} for a whole read, which asks of each launch or lot once. */
+function hiddenPlaces(ctx: QueryCtx, names: LaunchNamesRead) {
+  const places = new Map<string, Promise<boolean>>();
+  return (alert: Doc<'accessAlerts'>): Promise<boolean> => {
+    const id = alert.parkingAreaId ?? alert.putInId ?? '';
+    const held = places.get(id) ?? atHiddenPlace(ctx, alert, names);
+    places.set(id, held);
+    return held;
+  };
+}
+
+/** Who still sees a finding at a hidden launch or lot: whoever sees a put-in kept off the map. */
+const canSeeHidden = (
+  viewer: Doc<'profiles'> | null,
+  alert: Pick<Doc<'accessAlerts'>, 'createdByUserId'>,
+): boolean => canSeePutIn(viewer, { authorId: alert.createdByUserId });
+
+/**
+ * Of these findings, the ones whoever is asking is told of: one at a launch or lot a moderator has hidden is
+ * its author's and staff's to see (D770). **The one place that's decided**, for every read that hands a finding
+ * to a skater. Who is asking is read only where something is hidden: the lake's answer is one copy for
+ * everybody until then.
+ */
+async function toldOf(
+  ctx: QueryCtx,
+  alerts: readonly Doc<'accessAlerts'>[],
+  isHidden: ReturnType<typeof hiddenPlaces>,
+): Promise<{ alert: Doc<'accessAlerts'>; hidden: boolean }[]> {
+  const all: { alert: Doc<'accessAlerts'>; hidden: boolean }[] = [];
+  for (const alert of alerts) all.push({ alert, hidden: await isHidden(alert) });
+  if (!all.some(({ hidden }) => hidden)) return all;
+  const viewer = await getCurrentProfile(ctx);
+  return all.filter(({ alert, hidden }) => !hidden || canSeeHidden(viewer, alert));
 }
 
 /**
@@ -964,22 +1021,39 @@ const LIVE_STATUSES = ['active', 'official'] as const;
 const LIVE_PAGES: readonly { status: (typeof LIVE_STATUSES)[number]; kind: AccessAlertKind }[] =
   LIVE_STATUSES.flatMap((status) => ACCESS_ALERT_KINDS.map((kind) => ({ status, kind })));
 
+/** How far past a page's cap it reads for findings at launches that aren't hidden. */
+const LIVE_PAGE_SCAN = 4 * MAX_ACCESS_ROWS_PER_BODY;
+
 async function liveAlertsByBody(
   ctx: QueryCtx,
   waterBodyId: Id<'waterBodies'>,
   now: number,
+  isHidden: ReturnType<typeof hiddenPlaces>,
 ): Promise<Doc<'accessAlerts'>[]> {
   const pages = await Promise.all(
-    LIVE_PAGES.map(({ status, kind }) =>
-      ctx.db
-        .query('accessAlerts')
-        .withIndex('by_water_body_status_kind_expires_at', (q) => {
-          const scoped = q.eq('waterBodyId', waterBodyId).eq('status', status).eq('kind', kind);
-          return status === 'active' ? scoped.gt('expiresAt', now) : scoped;
-        })
-        .order('desc')
-        .take(MAX_ACCESS_ROWS_PER_BODY),
-    ),
+    LIVE_PAGES.map(async ({ status, kind }) => {
+      const read = (most: number) =>
+        ctx.db
+          .query('accessAlerts')
+          .withIndex('by_water_body_status_kind_expires_at', (q) => {
+            const scoped = q.eq('waterBodyId', waterBodyId).eq('status', status).eq('kind', kind);
+            return status === 'active' ? scoped.gt('expiresAt', now) : scoped;
+          })
+          .order('desc')
+          .take(most);
+      const page = await read(MAX_ACCESS_ROWS_PER_BODY);
+      if (page.length < MAX_ACCESS_ROWS_PER_BODY) return page;
+      // A full page with some at a hidden launch: those take nobody else's place in it.
+      const hidden = await Promise.all(page.map(isHidden));
+      if (!hidden.includes(true)) return page;
+      const kept: Doc<'accessAlerts'>[] = [];
+      let shown = 0;
+      for (const alert of await read(LIVE_PAGE_SCAN)) {
+        if (!(await isHidden(alert)) && ++shown > MAX_ACCESS_ROWS_PER_BODY) break;
+        kept.push(alert);
+      }
+      return kept;
+    }),
   );
   return pages.flat();
 }
@@ -1024,7 +1098,7 @@ async function alertAnnotatesBody(
 }
 
 /**
- * Every live alert annotating an access point on this body.
+ * Every live alert annotating an access point on this body, as far as whoever is asking is told ({@link toldOf}).
  *
  * Liveness is re-checked here and not left to the sweep, because **the cron's schedule must never be a
  * visible behavior**: a row whose expiry passed an hour ago stops annotating the moment it passes,
@@ -1044,7 +1118,8 @@ export async function loadLiveAlertsForBody(
   // in, that is a page of expired rows and a locked gate nobody hears about. The range is now scoped
   // by status *and* bounded by the expiry clock, so every row it can return is already live and the
   // cap spends itself on answers. See `liveAlertsByBody`.
-  const direct = await liveAlertsByBody(ctx, waterBodyId, now);
+  const isHidden = hiddenPlaces(ctx, launchNamesRead());
+  const direct = await liveAlertsByBody(ctx, waterBodyId, now, isHidden);
 
   // ── The shared-lot half, and it is not an optimization ────────────────────────────────────────
   //
@@ -1116,7 +1191,13 @@ export async function loadLiveAlertsForBody(
           : 1
         : b.createdAt - a.createdAt || a._creationTime - b._creationTime,
     );
-  return viewsOf(ctx, await lessHiddenSpotLines(ctx, live), waterBodyId);
+  const told = await toldOf(ctx, await lessHiddenSpotLines(ctx, live), isHidden);
+  const views = await viewsOf(
+    ctx,
+    told.map(({ alert }) => alert),
+    waterBodyId,
+  );
+  return views.map((view, i) => (told[i]?.hidden ? { ...view, hidden: true as const } : view));
 }
 
 /** Public: live access alerts for a body. Returns `[]` for an unknown body. */
@@ -1131,8 +1212,9 @@ export const listForBody = query({
 
 /** What one report's author found getting on: `accessAlerts.forReport`. */
 export interface ReportAccessView {
-  /** Each launch or lot, in the order it was filed, with what was found there. */
-  places: { name: string; reasons: string[] }[];
+  /** Each launch or lot, in the order it was filed, with what was found there. `hidden`: a moderator has hidden
+   *  it since, and only the author and staff are told. */
+  places: { name: string; reasons: string[]; hidden?: true }[];
   /** The author's own lines, each once: one line goes with every condition of a report. */
   notes: string[];
   /** The launch they got on at, by name. */
@@ -1152,7 +1234,8 @@ export interface ReportAccessView {
  * retracted one was withdrawn and doesn't.
  *
  * Kept from everyone but the author and staff when the report withholds its put-in: a lot's name says
- * where it is as plainly as the pin does. `null` when there is nothing to say, or nothing to say it of.
+ * where it is as plainly as the pin does. So is what was found at a launch or lot a moderator has hidden since,
+ * with the line written about it. `null` when there is nothing to say, or nothing to say it of.
  */
 export const forReport = query({
   args: { reportId: v.id('reports') },
@@ -1162,7 +1245,10 @@ export const forReport = query({
     if (report === null) return null;
     const sees = canSeePutIn(await getCurrentProfile(ctx), report);
     if (report.showPutIn === false && !sees) return null;
-    const alerts = await lessHiddenSpotLines(ctx, await alertsOfReport(ctx, reportId));
+    const names = launchNamesRead();
+    const found = await lessHiddenSpotLines(ctx, await alertsOfReport(ctx, reportId));
+    const told = await toldOf(ctx, found, hiddenPlaces(ctx, names));
+    const alerts = told.map(({ alert }) => alert);
     const lot =
       report.parkingAreaId === undefined ||
       alerts.some((alert) => alert.parkingAreaId === report.parkingAreaId)
@@ -1170,7 +1256,6 @@ export const forReport = query({
         : await ctx.db.get(report.parkingAreaId);
     const parked = lot?.status === 'visible';
     const launch = report.putInId === undefined ? null : await ctx.db.get(report.putInId);
-    const names = launchNamesRead();
     const gotOn =
       launch?.status === 'visible' &&
       !(await (await namesOfLake(ctx, launch.waterBodyId, names)).hides(launch.coord));
@@ -1184,12 +1269,13 @@ export const forReport = query({
       lake !== undefined && (parked || alerts.some((alert) => alert.parkingAreaId !== undefined))
         ? await (await namesOfLake(ctx, lake, names)).lotNames()
         : new Map<string, string>();
-    const places = new Map<string, { name: string; reasons: string[] }>();
-    for (const alert of alerts) {
+    const places = new Map<string, ReportAccessView['places'][number]>();
+    for (const { alert, hidden } of told) {
       const id = alert.parkingAreaId ?? alert.putInId ?? '';
       const place = places.get(id) ?? {
         name: await alertPlaceName(ctx, alert, names, lots),
         reasons: [],
+        ...(hidden ? { hidden: true as const } : {}),
       };
       if (!place.reasons.includes(alert.reason)) place.reasons.push(alert.reason);
       places.set(id, place);
@@ -1243,7 +1329,7 @@ export interface AccessLeftUp {
 
 /**
  * What stays on the lake's page if the caller deletes this report, for *Delete this report?* to say. Its
- * author's alone. One at a launch or lot that is no longer up is on no page, so it isn't counted.
+ * author's alone. One at a launch or lot that is no longer up is on no page others read, so it isn't counted.
  */
 export const leftByReport = query({
   args: { reportId: v.id('reports') },
@@ -1254,11 +1340,12 @@ export const leftByReport = query({
     if (report === null || viewer?._id !== report.authorId) return null;
     const now = Date.now();
     const left: AccessLeftUp = { count: 0, kept: 0 };
+    const names = launchNamesRead();
     for (const alert of await alertsOfReport(ctx, reportId)) {
       if (!accessAlertIsLive(alert, now)) continue;
       const placeId = alert.parkingAreaId ?? alert.putInId;
       const place = placeId === undefined ? null : await ctx.db.get(placeId);
-      if (place?.status !== 'visible') continue;
+      if (place?.status !== 'visible' || (await atHiddenPlace(ctx, alert, names))) continue;
       left.count += 1;
       if (await pinnedEver(ctx, alert)) left.kept += 1;
     }
@@ -1315,7 +1402,8 @@ export const MY_ALERTS_SCAN = 500;
  * The viewer's own live alerts on this body — the one viewer-specific fact the access drawer needs
  * (D248): on a pinned alert its author alone keeps "It's open". Kept out of `accessForBody` and
  * `listForBody` on purpose: those are the lake page's shared reads, and reading the signed-in person
- * there would cache a copy per viewer and re-run them per viewer on every alert change.
+ * there would cache a copy per viewer and re-run them per viewer on every alert change. (They do only where
+ * something was found at a hidden launch: `toldOf`.)
  *
  * Read by `(author, status)`, each live status capped on its own and `active` bounded by its clock
  * as the per-lake reads are, so **the cap bounds their live alerts, not their history**: settled alert

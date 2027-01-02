@@ -223,6 +223,14 @@ export const ACCESS_KEPT_BACK_WITH_LINE =
 /** And staff, who still see it. */
 export const ACCESS_KEPT_BACK_STAFF = 'The skater keeps this off their report. Only staff see it.';
 
+/** Under what they found at a launch or lot a moderator has hidden since. */
+export const ACCESS_AT_HIDDEN_SPOT =
+  'A moderator has hidden this spot. Only you and our moderators see what you found there.';
+
+/** The same, to staff. */
+export const ACCESS_AT_HIDDEN_SPOT_STAFF =
+  'A moderator has hidden this spot. Only the skater who found this and staff see it.';
+
 /** Beside the line for a spot they placed, in an edit: what was filed elsewhere isn't touched by it. */
 export const ACCESS_FILED_STAYS =
   'Anything you said about a launch or lot when you posted stays as it is, here and on the lake’s page.';

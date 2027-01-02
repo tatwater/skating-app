@@ -11,6 +11,7 @@ import {
   ACCESS_ALERT_TTL_MS,
   ACCESS_NOTE_NEEDED,
   ACCESS_REPORT_REASONS,
+  currentSeason,
   partOfDay,
   seasonEndMs,
   seasonOf,
@@ -21,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { ALERT_ALREADY_PINNED, ALERT_NOT_PINNED } from './accessAlerts';
+import { MAX_ACCESS_ROWS_PER_BODY } from './lib/accessLimits';
 import { OWN_CONTENT_REFUSAL } from './lib/ownContent';
 import schema from './schema';
 
@@ -1426,15 +1428,151 @@ describe('what a report found at its lot (D197)', () => {
   });
 
   test('names a lot by what it is when it has no name, or a moderator has hidden it', async () => {
-    const { t, putInId, parkingAreaId, reportId, file, reader } = await atSharedLot();
+    const { t, author, putInId, parkingAreaId, reportId, file, reader } = await atSharedLot();
     await file('icy_lot');
     await file('plank_needed', putInId);
     await t.run(async (ctx) => {
       await ctx.db.patch(parkingAreaId, { status: 'hidden' });
       await ctx.db.patch(putInId, { status: 'hidden' });
     });
-    const seen = await reader.as.query(api.accessAlerts.forReport, { reportId });
-    expect(seen?.places.map((p) => p.name)).toEqual(['The parking lot', 'The launch']);
+    // Its author's to read, and nobody else's.
+    expect(await reader.as.query(api.accessAlerts.forReport, { reportId })).toBeNull();
+    const seen = await author.as.query(api.accessAlerts.forReport, { reportId });
+    expect(seen?.places).toMatchObject([
+      { name: 'The parking lot', hidden: true },
+      { name: 'The launch', hidden: true },
+    ]);
+  });
+
+  describe('at a launch a moderator has hidden since (D770)', () => {
+    /** A plank at the launch and ice at the lot, from one report, and a way to hide the launch for real. */
+    async function found() {
+      const base = await atSharedLot();
+      const { t, waterBodyId, putInId, file } = base;
+      const plank = await file('plank_needed', putInId);
+      const icy = await file('icy_lot');
+      const mod = await seedUser(t, 'mod', 'moderator');
+      const coord = (await t.run((ctx) => ctx.db.get(putInId)))?.coord;
+      if (coord === undefined) throw new Error('no launch');
+      const hide = () =>
+        mod.as.mutation(api.putIns.hide, { waterBodyId, coord, reason: 'Private land' });
+      return { ...base, plank, icy, mod, hide };
+    }
+
+    test('its author and staff are told, and nobody else, on the lake’s page or the report', async () => {
+      const { t, waterBodyId, putInId, reportId, author, reader, plank, icy, mod, hide } =
+        await found();
+      const gate = await author.as.mutation(api.accessAlerts.create, {
+        targetType: 'put_in',
+        putInId,
+        reason: 'gate_locked',
+        note: 'Behind the red barn',
+      });
+      type Who = Pick<typeof reader, 'as'>;
+      const read = async ({ as }: Who) => ({
+        page: await as.query(api.accessPoints.accessForBody, { waterBodyId }),
+        list: await as.query(api.accessAlerts.listForBody, { waterBodyId }),
+        report: await as.query(api.accessAlerts.forReport, { reportId }),
+      });
+      const stranger: Who = { as: t as unknown as Who['as'] };
+      expect((await read(reader)).page.blockedIds).toEqual([putInId]);
+      await hide();
+      for (const who of [reader, stranger]) {
+        const { page, list, report } = await read(who);
+        expect(page.alerts.map((a) => a.id)).toEqual([icy]);
+        expect(list.map((a) => a.id)).toEqual([icy]);
+        expect(JSON.stringify([page, list, report])).not.toMatch(
+          /red barn|plank_needed|gate_locked/,
+        );
+      }
+      expect((await read(reader)).report?.places).toEqual([
+        { name: 'Church lot', reasons: ['icy_lot'] },
+      ]);
+      for (const who of [author, mod]) {
+        const { page, list, report } = await read(who);
+        for (const alerts of [page.alerts, list])
+          expect(new Map(alerts.map((a) => [a.id, a.hidden]))).toEqual(
+            new Map([
+              [gate, true],
+              [plank, true],
+              [icy, undefined],
+            ]),
+          );
+        expect(report?.places).toContainEqual({
+          name: 'The launch',
+          reasons: ['plank_needed'],
+          hidden: true,
+        });
+        // What they alone are told of stands in nobody's way in.
+        expect(page.blockedIds).toEqual([]);
+      }
+    });
+
+    test('nobody who isn’t told of it can answer it, and its author and staff can', async () => {
+      const { t, author, reader, plank, mod, hide } = await found();
+      const say = (who: Pick<typeof reader, 'as'>, accessAlertId = plank) =>
+        who.as.mutation(api.accessAlerts.vote, { accessAlertId, verdict: 'still_blocked' });
+      await say(reader);
+      await hide();
+      const votes = () => t.run((ctx) => ctx.db.query('accessAlertVotes').collect());
+      const before = await votes();
+      await expect(say(reader)).rejects.toThrow('Access alert not found');
+      expect(await votes()).toEqual(before);
+      await say(author);
+      await say(mod);
+      expect(await votes()).toHaveLength(3);
+    });
+
+    test('it isn’t counted as what stays when the report goes', async () => {
+      const { author, reportId, hide } = await found();
+      const left = () => author.as.query(api.accessAlerts.leftByReport, { reportId });
+      expect(await left()).toEqual({ count: 2, kept: 0 });
+      await hide();
+      expect(await left()).toEqual({ count: 1, kept: 0 });
+    });
+
+    test('any number of them takes no place from what was found at a launch that’s shown', async () => {
+      const { t, waterBodyId, putInId, author, reader, hide } = await found();
+      const gate = (at: Id<'putIns'>, i: number) =>
+        t.run((ctx) =>
+          ctx.db.insert('accessAlerts', {
+            targetType: 'put_in',
+            putInId: at,
+            waterBodyId,
+            reason: 'gate_locked',
+            kind: 'blocker',
+            season: currentSeason(Date.now()),
+            createdByUserId: author.id,
+            createdAt: Date.now(),
+            expiresAt: Date.now() + 86_400_000 + i,
+            status: 'active',
+            confirmCount: 0,
+            denyCount: 0,
+          }),
+        );
+      const shown = await t.run((ctx) =>
+        ctx.db.insert('putIns', {
+          waterBodyId,
+          coord: { lat: 43.99, lng: -72 },
+          source: 'osm',
+          status: 'visible',
+          createdAt: Date.now(),
+        }),
+      );
+      const older = await gate(shown, 0);
+      for (let i = 1; i <= MAX_ACCESS_ROWS_PER_BODY + 5; i++) await gate(putInId, i);
+      await hide();
+      const page = await reader.as.query(api.accessPoints.accessForBody, { waterBodyId });
+      expect(page.alerts.map((a) => a.id)).toContain(older);
+      expect(page.blockedIds).toEqual([shown]);
+    });
+
+    test('a launch that has gone altogether was hidden by nobody', async () => {
+      const { t, putInId, reportId, reader } = await found();
+      await t.run((ctx) => ctx.db.delete(putInId));
+      const report = await reader.as.query(api.accessAlerts.forReport, { reportId });
+      expect(report?.places.map(({ name }) => name)).toEqual(['The launch', 'Church lot']);
+    });
   });
 
   test('says nothing signed out, on a hidden report, or where nothing was found', async () => {
@@ -1492,9 +1630,9 @@ describe('what a report found at its lot (D197)', () => {
     // With no name, it's said by its side of the lake.
     await t.run((ctx) => ctx.db.patch(putInId, { name: undefined }));
     expect((await read())?.gotOnAt).toEqual({ name: 'North side launch' });
-    // One a moderator has hidden since isn't named.
+    // One a moderator has hidden since isn't named, and what was found there isn't said.
     await t.run((ctx) => ctx.db.patch(putInId, { status: 'hidden' }));
-    expect(await read()).not.toHaveProperty('gotOnAt');
+    expect(await read()).toBeNull();
   });
 
   test('a launch kept off the report reaches its author and staff, and nobody else by name or id', async () => {
