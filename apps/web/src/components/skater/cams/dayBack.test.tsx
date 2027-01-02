@@ -28,19 +28,25 @@ const LAKE = { lat: 43.62, lng: -72.13 };
 /** 9 PM at the lake on the boards' day, whatever zone this runs in. */
 const NIGHT = Date.UTC(2027, 0, 17, 2, 0);
 
-/** The pictures the browser was asked for, each answered when a test says. */
-const asked: { src: string; done: () => void; fail: () => void }[] = [];
+/** The pictures the browser was asked for, each answered when a test says: also one already dropped, whose
+ * answer can be on its way by then. */
+const asked: { src: string; stopped: boolean; done: () => void; fail: () => void }[] = [];
 class FakeImage {
   onload = () => {};
   onerror = () => {};
-  #src = '';
-  get src() {
-    return this.#src;
-  }
+  #mine: (typeof asked)[number] | undefined;
   set src(to: string) {
-    this.#src = to;
-    if (to === '') this.onerror();
-    else asked.push({ src: to, done: () => this.onload(), fail: () => this.onerror() });
+    if (to === '') {
+      if (this.#mine) this.#mine.stopped = true;
+      return;
+    }
+    this.#mine = {
+      src: to,
+      stopped: false,
+      done: () => this.onload(),
+      fail: () => this.onerror(),
+    };
+    asked.push(this.#mine);
   }
 }
 
@@ -192,6 +198,7 @@ describe('going back', () => {
     expect(opens().mock.calls).toEqual([[{ pictureId: id(4) }]]);
     const late = asked[0];
     fireEvent.change(slider(), { target: { value: '0' } });
+    expect(late?.stopped).toBe(true);
     await act(async () => late?.done());
     isNewest();
     await wait(SETTLE_MS);
@@ -199,6 +206,36 @@ describe('going back', () => {
     isBackTo(5);
     expect(asked).toHaveLength(2);
     expect(m.toast).not.toHaveBeenCalled();
+  });
+
+  it('one gone past while it loaded can fail unheard', async () => {
+    hold([5, 4]);
+    open();
+    fireEvent.change(slider(), { target: { value: '1' } });
+    await wait(SETTLE_MS);
+    const late = asked[0];
+    fireEvent.change(slider(), { target: { value: '0' } });
+    await act(async () => late?.fail());
+    expect(m.toast).not.toHaveBeenCalled();
+    expect(slider().value).toBe('0');
+    await wait(SETTLE_MS);
+    await loaded();
+    isBackTo(5);
+  });
+
+  it('one gone past before its address came is never downloaded', async () => {
+    hold([5, 4]);
+    open();
+    let answer = (_: { url: string; changedAt: number }) => {};
+    opens().mockImplementationOnce(() => new Promise((done) => (answer = done)));
+    fireEvent.change(slider(), { target: { value: '1' } });
+    await wait(SETTLE_MS);
+    fireEvent.change(slider(), { target: { value: '0' } });
+    await act(async () => answer({ url: 'https://files.example/late', changedAt: at(4) }));
+    expect(asked).toEqual([]);
+    await wait(SETTLE_MS);
+    await loaded();
+    isBackTo(5);
   });
 
   it('asks for a picture’s address once, however often it’s gone back to', async () => {
@@ -348,6 +385,7 @@ describe('a picture that can’t be had', () => {
     fireEvent.change(slider(), { target: { value: '1' } });
     await wait(SETTLE_MS);
     expect(m.toast).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(m.toast.mock.calls[0])).toContain('A lot.');
     isBackTo(5);
     expect(slider().value).toBe('0');
   });
