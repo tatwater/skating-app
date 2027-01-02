@@ -20,7 +20,7 @@ import {
   type InsetCardProps,
   useCardMechanics,
 } from './InsetCard';
-import { useEntryKey } from './panelNavigation';
+import { useOpeningName } from './openingName';
 
 /**
  * Latest's open report (boards 4.5–4.7): the card a page hosts away from its lake, as a drawer from
@@ -103,36 +103,6 @@ export function PanelDrawerHost({
       )}
     </div>
   );
-}
-
-/** What the drawer's scroller was called on each history entry it was open at, this page load. */
-const openings = new Map<string, { returnKey: string; name: string }>();
-
-/**
- * What the router knows the drawer's scroller by: **this opening of this card**, its own on every entry
- * it stays open at, so Back from its map finds it where it was read to.
- *
- * Unnamed, the scroller is known by its spot in the DOM, which is every card's. Latest opens a card
- * without moving the page (`resetScroll: false`), so the place the last card was read to was carried to
- * the next one's entry unseen, and put there on Back: part-way down a report nobody had scrolled. The
- * card's own name wouldn't do either, as the same report opened again is at its top.
- */
-function useOpeningName(returnKey: string, leaving: boolean): string {
-  const entry = useEntryKey();
-  const [opening, setOpening] = useState(() => openingAt(entry, returnKey));
-  const mine = leaving || opening.returnKey === returnKey ? opening : openingAt(entry, returnKey);
-  if (mine !== opening) setOpening(mine);
-  useLayoutEffect(() => {
-    if (!leaving) openings.set(entry, mine);
-  }, [entry, mine, leaving]);
-  return mine.name;
-}
-
-function openingAt(entry: string, returnKey: string) {
-  const known = openings.get(entry);
-  return known?.returnKey === returnKey
-    ? known
-    : { returnKey, name: `panel:${returnKey}:${entry}` };
 }
 
 export function PanelDrawer({

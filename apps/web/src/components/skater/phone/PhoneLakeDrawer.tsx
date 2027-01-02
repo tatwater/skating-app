@@ -103,6 +103,11 @@ export interface PhoneLakeSheetProps {
   onClose?: () => void;
   /** The title inside that names the sheet, where there is one: its id. */
   titleId?: string | undefined;
+  /**
+   * This opening of what it holds (`useOpeningName`): come back to, the sheet is as high as it was left.
+   * Without one it opens at half every time.
+   */
+  opening?: string;
   /** Filled with the way to hand the sheet what a finger does in content carried into it. */
   carriedRef?: RefObject<DrawerForward | null>;
   children: ReactNode;
@@ -174,6 +179,9 @@ function useHalf(host: HTMLElement | null, body: RefObject<HTMLElement | null>) 
   return half;
 }
 
+/** How high each opening's sheet stands, this page load. */
+const heights = new Map<string, PhoneDrawerSnap>();
+
 /** Close reasons that don't close the sheet: the map is live beside it, and Esc steps the ladder. */
 const KEEP_OPEN = new Set<string>(['escape-key', 'outside-press', 'focus-out']);
 
@@ -204,6 +212,7 @@ export function PhoneLakeSheet({
   escapes = true,
   onClose,
   titleId,
+  opening,
   carriedRef,
   children,
 }: PhoneLakeSheetProps) {
@@ -218,9 +227,15 @@ export function PhoneLakeSheet({
   const points = useMemo(() => [half.point, SNAP_POINT.full], [half.point]);
 
   // Every sheet opens at half: the map keeps the top of the screen until the skater asks for more.
+  // One they've come back to is as they left it, and they'd asked for this one.
   useLayoutEffect(() => {
-    useChromeStore.getState().setPhoneDrawerSnap('half');
-  }, []);
+    const left = opening === undefined ? undefined : heights.get(opening);
+    useChromeStore.getState().setPhoneDrawerSnap(left ?? 'half');
+    if (opening === undefined) return;
+    return useChromeStore.subscribe((chrome) => {
+      heights.set(opening, chrome.phoneDrawerSnap);
+    });
+  }, [opening]);
 
   // Back at half the content is back at its top: a finger can't scroll it there.
   // Only when it comes down there: one just opened may hold a place kept from before a turn.
