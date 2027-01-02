@@ -28,7 +28,7 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { MAX_PUT_IN_ROWS_SCANNED } from './accessLimits';
-import { liveLandmarksForBody } from './landmarkRows';
+import { liveLandmarksForBody } from './liveLandmarks';
 import { HIDE_SUPPRESS_METERS } from './putInSuppression';
 
 /**
@@ -70,6 +70,11 @@ export const launchToName = (
   official: row.source === 'official',
   hasLot: row.parkingAreaId !== undefined,
 });
+
+/** Each town's own name and boundary. Plattsburgh the city and the town are both "Plattsburgh launch". */
+const townsToNameBy = (
+  facts: Doc<'bodyGeoFacts'> | null,
+): { name: string; id: Id<'adminAreas'> }[] => (facts?.townEntries ?? []).slice(0, TOWNS_READ);
 
 /** One lake's launches, and what it has to name them by, each read when it's first wanted. */
 export class LakeNames {
@@ -186,7 +191,7 @@ export class LakeNames {
       .first()
       .then((facts) => {
         this.read.rows += 1;
-        return (facts?.townEntries ?? []).slice(0, TOWNS_READ);
+        return townsToNameBy(facts);
       });
     return this.townsRead;
   }

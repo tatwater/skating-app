@@ -35,6 +35,8 @@ const INVENTORY: Record<string, string> = {
     'reads: each pin by its key, named by townName, for the Names tab',
   'bodyPins.ts:townsNear:pinnedTowns':
     'reads: the pinned towns’ boundaries, so the picker never offers one again',
+  'lib/putInNames.ts:townsToNameBy:townEntries':
+    'reads: each entry’s own name and boundary, to call a launch by its town (D756)',
   'waterBodies.ts:setModeratorTownsImpl:pinnedTowns':
     'reads: the pins added and removed, named by townName, for the audit row',
 };

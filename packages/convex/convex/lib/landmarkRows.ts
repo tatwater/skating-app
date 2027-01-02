@@ -29,7 +29,11 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { type AuditReasonOrText, composed, writeAudit } from './audit';
 import { refreshBodyNames } from './bodyNames';
+import { liveLandmarksForBody } from './liveLandmarks';
 import { writePlaceName } from './placeNameRows';
+
+/** Lives in `./liveLandmarks`, which reads only; said here too. */
+export { liveLandmarksForBody } from './liveLandmarks';
 
 type BayCandidates = readonly (SubAreaCandidate<Doc<'waterBodySubAreas'>> & {
   bbox?: Doc<'waterBodySubAreas'>['bbox'];
@@ -49,22 +53,6 @@ export async function landmarksForBody(
     ...(await liveLandmarksForBody(ctx, waterBodyId)),
     ...(await removedLandmarksForBody(ctx, waterBodyId)),
   ];
-}
-
-/**
- * The live rows alone — what the map, a moderator's write checks and the bay retirement read, so a
- * removal never costs them a read (or wakes a subscribed label layer).
- */
-export async function liveLandmarksForBody(
-  ctx: QueryCtx,
-  waterBodyId: Id<'waterBodies'>,
-): Promise<Doc<'bodyLandmarks'>[]> {
-  return ctx.db
-    .query('bodyLandmarks')
-    .withIndex('by_water_body_removed', (q) =>
-      q.eq('waterBodyId', waterBodyId).eq('removedAt', undefined),
-    )
-    .take(MAX_LANDMARKS_PER_BODY);
 }
 
 /**
