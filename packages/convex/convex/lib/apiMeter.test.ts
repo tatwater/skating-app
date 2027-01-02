@@ -181,7 +181,12 @@ describe('the Resend meter through the real send path', () => {
   /** The meter's context backed by the test deployment, so a count is a real row. */
   const meterOf = (t: T): MeterCtx => ({ runMutation: t.mutation }) as unknown as MeterCtx;
 
+  const NOON = D0 + DAY / 2;
+
   beforeEach(() => {
+    // The meter counts by UTC day, so the clock is held: on the real one a run that crosses midnight
+    // UTC counts its sends on two days.
+    vi.useFakeTimers({ toFake: ['Date'], now: NOON });
     vi.stubEnv('RESEND_API_KEY', 're_test');
     vi.stubEnv('RESEND_FROM_EMAIL', 'Gli <updates@example.test>');
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -211,12 +216,37 @@ describe('the Resend meter through the real send path', () => {
     expect(never).not.toHaveBeenCalled();
 
     const counted = await rows(t, RESEND_PROVIDER);
-    expect(counted).toHaveLength(1);
-    expect(counted[0]?.calls).toBe(2);
+    expect(counted.map((r) => [r.dayMs, r.calls])).toEqual([[D0, 2]]);
+  });
+
+  test('sends either side of midnight UTC each count once, on the day Resend took them', async () => {
+    const t = convexTest(schema, modules);
+    const meter = meterOf(t);
+    const accept = () => vi.fn().mockResolvedValue(reply(200));
+    for (const at of [D0 + DAY - 2, D0 + DAY - 1, D0 + DAY]) {
+      vi.setSystemTime(at);
+      vi.stubGlobal('fetch', accept());
+      await sendEmailOutcome({ ...mail, meter });
+    }
+    // Asked just before midnight, accepted just after: the day it was accepted.
+    vi.setSystemTime(D0 + 2 * DAY - 1);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        vi.setSystemTime(D0 + 2 * DAY);
+        return reply(200);
+      }),
+    );
+    await sendEmailOutcome({ ...mail, meter });
+    expect((await rows(t, RESEND_PROVIDER)).map((r) => [r.dayMs, r.calls])).toEqual([
+      [D0, 2],
+      [D0 + DAY, 1],
+      [D0 + 2 * DAY, 1],
+    ]);
   });
 
   test('a 429 retried until it lands counts once, not per attempt', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: NOON });
     const t = convexTest(schema, modules);
     vi.stubGlobal(
       'fetch',
