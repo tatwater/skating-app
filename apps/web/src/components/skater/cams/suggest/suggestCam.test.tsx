@@ -26,7 +26,7 @@ import { SuggestCam } from './SuggestCam';
 import { NoCamsYet, SuggestCamButton } from './SuggestCamButton';
 import { MASCOMA, stillMap } from './suggestMapStill';
 import { type LinkCheck, linkWords, SUGGEST as W } from './suggestWords';
-import { SETTLED_MS } from './useLinkCheck';
+import { SEND_WAITS_MS, SETTLED_MS } from './useLinkCheck';
 
 const LINK = 'youtube.com/watch?v=jB4Iwn2GJS4';
 const have = (over: object = {}): LinkCheck => ({
@@ -208,7 +208,7 @@ describe('the link', () => {
 describe('one we have', () => {
   it('has nothing to send, only the way to it', async () => {
     m.check.mockResolvedValue(have({ off: true }));
-    show(true);
+    const { unmount } = show(true);
     await type(LINK);
     await screen.findByText(/^We have this one/);
     expect(screen.getByRole('dialog', { name: W.another })).toBeInTheDocument();
@@ -218,6 +218,35 @@ describe('one we have', () => {
     expect(suggest).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: W.show }));
     expect(onShow).toHaveBeenCalledWith(have({ off: true }));
+    // Opened again, it starts blank.
+    unmount();
+    show(true);
+    expect(await link()).toHaveValue('');
+  });
+
+  it('is found before it’s sent, however soon that’s pressed', async () => {
+    let answer: (told: LinkCheck) => void = () => {};
+    m.check.mockReturnValueOnce(new Promise((done) => (answer = done)));
+    show();
+    await type(LINK);
+    await send();
+    await act(async () => answer(have()));
+    expect(await screen.findByText(linkWords(have()))).toBeInTheDocument();
+    expect(suggest).not.toHaveBeenCalled();
+    expect(m.check).toHaveBeenCalledOnce();
+  });
+
+  it('is waited for only so long', async () => {
+    m.check.mockReturnValue(new Promise(() => {}));
+    show();
+    await type(LINK);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    fireEvent.click(screen.getByRole('button', { name: W.send }));
+    await act(() => vi.advanceTimersByTimeAsync(SEND_WAITS_MS - 500));
+    expect(suggest).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(600));
+    expect(suggest).toHaveBeenCalledOnce();
   });
 
   it('is found as it’s sent, too', async () => {
@@ -277,6 +306,30 @@ describe('where it is', () => {
     await link();
     expect(screen.queryByText(W.whereHelp)).toBeNull();
     expect(screen.queryByRole('button', { name: W.pin })).toBeNull();
+  });
+
+  it('from a bay, the pin waits in the bay, where the map is', async () => {
+    const surface = mapUp();
+    const near = surface.unproject({ x: 250, y: 180 });
+    render(
+      <PanelColumn>
+        <SuggestCam
+          waterBodyId={'mascoma' as never}
+          another={false}
+          near={{ lat: near.lat, lng: near.lng }}
+          onShow={onShow}
+          onClose={onClose}
+        />
+      </PanelColumn>,
+    );
+    await link();
+    drag(handle(W.pin), [250, 180], [260, 190]);
+    await type(LINK);
+    await send();
+    await waitFor(() => expect(suggest).toHaveBeenCalled());
+    const { point } = suggest.mock.calls[0]?.[0] ?? {};
+    const at = surface.project([point.lng, point.lat]);
+    expect([Math.round(at.x), Math.round(at.y)]).toEqual([260, 190]);
   });
 
   it('dragged and turned, it goes with the link', async () => {

@@ -8,6 +8,8 @@ import type { LinkCheck } from './suggestWords';
 
 /** How long after the last letter a link is looked at: each look can ask YouTube. */
 export const SETTLED_MS = 600;
+/** How long sending one waits for its answer, which YouTube can keep for longer. */
+export const SEND_WAITS_MS = 4_000;
 
 /**
  * What the server says of the link in the box, asked once somebody has stopped typing. Each link is asked
@@ -22,6 +24,19 @@ export function useLinkCheck(waterBodyId: Id<'waterBodies'>, typed: string) {
   const key = addressKey(link) ?? link;
   const [state, setState] = useState<{ of: string; told: LinkCheck | 'looking' } | null>(null);
 
+  const ask = useCallback((): Promise<LinkCheck> => {
+    const asked =
+      asking.current.get(key) ??
+      check({ waterBodyId, address: link })
+        .then((told) => {
+          answers.current.set(key, told);
+          return told;
+        })
+        .finally(() => asking.current.delete(key));
+    asking.current.set(key, asked);
+    return asked;
+  }, [check, waterBodyId, key, link]);
+
   useEffect(() => {
     if (key === '') return;
     const held = answers.current.get(key);
@@ -35,23 +50,26 @@ export function useLinkCheck(waterBodyId: Id<'waterBodies'>, typed: string) {
         return setState({ of: key, told: { did: 'not_a_link' } });
       }
       setState({ of: key, told: 'looking' });
-      const asked = asking.current.get(key) ?? check({ waterBodyId, address: link });
-      asking.current.set(key, asked);
-      asked
-        .then(
-          (told) => {
-            answers.current.set(key, told);
-            if (current) setState({ of: key, told });
-          },
-          () => current && setState(null),
-        )
-        .finally(() => asking.current.delete(key));
+      ask().then(
+        (told) => current && setState({ of: key, told }),
+        () => current && setState(null),
+      );
     }, SETTLED_MS);
     return () => {
       current = false;
       window.clearTimeout(wait);
     };
-  }, [check, waterBodyId, key, link]);
+  }, [ask, key, link]);
+
+  /** What's known of the link as it's sent: its answer, if one is in or comes soon. */
+  const look = useCallback(async (): Promise<LinkCheck | null> => {
+    const held = answers.current.get(key);
+    if (held !== undefined || addressKey(link) === null) return held ?? null;
+    return await Promise.race([
+      ask().catch(() => null),
+      new Promise<null>((done) => window.setTimeout(() => done(null), SEND_WAITS_MS)),
+    ]);
+  }, [ask, key, link]);
 
   /** What sending it found out. */
   const learn = useCallback(
@@ -61,5 +79,5 @@ export function useLinkCheck(waterBodyId: Id<'waterBodies'>, typed: string) {
     },
     [key],
   );
-  return { told: state?.of === key && key !== '' ? state.told : null, learn };
+  return { told: state?.of === key && key !== '' ? state.told : null, learn, look };
 }

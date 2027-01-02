@@ -155,7 +155,7 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
   const hasCams = (cams.lake?.cams.length ?? 0) > 0;
   // Back to the cameras it was asked from, or to the lake where there are none.
   const closeAsk = () =>
-    suggesting && !hasCams ? closeAct() : nav.replace(nav.with({ ask: null }));
+    suggesting && cams.lake?.cams.length === 0 ? closeAct() : nav.replace(nav.with({ ask: null }));
   // Taken down with its form open: the form goes, and doesn't come back by itself if the camera does.
   const orphaned = camsOn && !suggesting && cams.gone && search.ask !== undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, as it goes.
@@ -235,6 +235,7 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
     <SuggestCam
       waterBodyId={lake._id}
       another={hasCams}
+      near={bay?.centroid}
       onShow={({ waterBodyId, cameraId, otherLake }) => {
         opened.current = true;
         nav.push(

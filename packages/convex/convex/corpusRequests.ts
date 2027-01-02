@@ -627,7 +627,6 @@ export const approve = mutation({
   handler: async (ctx, { requestId, note, sameAs }) => {
     const request = await ctx.db.get(requestId);
     if (!request) throw new ConvexError('Request not found');
-    if (request.kind === 'suggest_camera') throw new ConvexError(APPROVED_BY_ADDING);
     // Restoring or taking down a body is the body.remove lever itself (D48), whoever asked for it.
     // The capability, then a decided ask — in the Inbox rule's order and words (`lib/inboxRules`),
     // so the item's levers and this write say one thing (D217, D268).
@@ -637,6 +636,7 @@ export const approve = mutation({
     );
     if (request.status === 'retracted') throw new ConvexError(WITHDRAWN_BY_ASKER);
     if (request.status !== 'open') throw new ConvexError(DECIDED_REFUSAL);
+    if (request.kind === 'suggest_camera') throw new ConvexError(APPROVED_BY_ADDING);
     const now = Date.now();
     // Who may decide it (D289: an ask of their own, here or among those the answer closes) — before
     // the ask's own preconditions and the act, in the Inbox rule's order (B01-5d): a staffer who

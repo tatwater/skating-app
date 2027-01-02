@@ -113,6 +113,7 @@ import {
   syncInboxSource,
 } from './inboxItems';
 import { capabilitiesFor, capabilityRefusal, OWN_FILING_REFUSAL } from './inboxRules';
+import { removeCamera } from './lakeCams/staffWrites';
 import { ownContentRefusal } from './ownContent';
 import { ROW_MAX, type RowKind } from './readBudget';
 import { assertMayDecide, closeRequestPage, closeRow } from './requestDecisions';
@@ -666,33 +667,42 @@ export function requestDecisionRefusal(
 }
 
 /**
- * An admission's body-side row (`set_included_by_request`, naming the request) is blocked by its own
- * handler — reopening the request is its undo — so the request's undo runs it here, with the engine's
- * own checks kept equal (not undone already, not overtaken by a later row on the body, the undoer
- * holding its capability and not on their way out), tagged as that row's undo: the body's flag put
- * back to the `prev` the admission recorded, and its standing with it — a twin shelved again for the
- * reason it was shelved, new water back to what the corpus doesn't keep (`not_in_campaign`).
+ * The engine's own checks, for a row whose handler is blocked because the request's undo runs it: not
+ * undone already, not overtaken by a later row on its target, the undoer holding its capability and not
+ * on their way out.
  */
-async function undoAdmission(call: UndoCall, bodyRow: Doc<'moderationActions'>): Promise<void> {
-  const { ctx, actor, reason } = call;
-  if (await undoRowOf(ctx, bodyRow)) throw new ConvexError('That action has already been undone');
+async function assertUndoneWithRequest(
+  { ctx, actor }: UndoCall,
+  row: Doc<'moderationActions'>,
+): Promise<void> {
+  if (await undoRowOf(ctx, row)) throw new ConvexError('That action has already been undone');
   const newest = await ctx.db
     .query('moderationActions')
-    .withIndex('by_target', (q) =>
-      q.eq('targetType', bodyRow.targetType).eq('targetId', bodyRow.targetId),
-    )
+    .withIndex('by_target', (q) => q.eq('targetType', row.targetType).eq('targetId', row.targetId))
     .order('desc')
     .first();
-  if (newest && newest._id !== bodyRow._id) {
+  if (newest && newest._id !== row._id) {
     throw new ConvexError('Something changed this since; open its history to see what');
   }
-  const capability = undoCapability(UNDO_POLICY.set_included_by_request, 'waterbody');
+  const capability = undoCapability(UNDO_POLICY[row.action], row.targetType);
   if (!hasCapability(actor, capability)) {
     throw new ConvexError('Undoing this takes a role you do not hold.');
   }
   if (isLeaving(actor)) {
     throw new ConvexError('Your account is being deleted, so you can no longer undo.');
   }
+}
+
+/**
+ * An admission's body-side row (`set_included_by_request`, naming the request) is blocked by its own
+ * handler — reopening the request is its undo — so the request's undo runs it here, with the engine's
+ * own checks ({@link assertUndoneWithRequest}), tagged as that row's undo: the body's flag put
+ * back to the `prev` the admission recorded, and its standing with it — a twin shelved again for the
+ * reason it was shelved, new water back to what the corpus doesn't keep (`not_in_campaign`).
+ */
+async function undoAdmission(call: UndoCall, bodyRow: Doc<'moderationActions'>): Promise<void> {
+  const { ctx, actor, reason } = call;
+  await assertUndoneWithRequest(call, bodyRow);
   const waterBodyId = bodyRow.targetId as Id<'waterBodies'>;
   const prev = meta(bodyRow).prev as
     | { includedByRequest: boolean; dormant?: Doc<'waterBodies'>['dormant'] }
@@ -842,6 +852,11 @@ const undoRequestDecision: UndoHandler = {
       if (!bodyRow) throw new ConvexError('The change this approval made no longer exists.');
       if (bodyRow.action === 'set_included_by_request' && meta(bodyRow).requestId === primaryId) {
         await undoAdmission(call, bodyRow);
+      } else if (bodyRow.action === 'add_lake_cam' && meta(bodyRow).requestId === primaryId) {
+        await assertUndoneWithRequest(call, bodyRow);
+        await asUndoOf(ctx, bodyRow._id, () =>
+          removeCamera(ctx, actor, bodyRow.targetId as Id<'lakeCams'>, reason),
+        );
       } else {
         await runUndo(ctx, actor, bodyActionId, reason, writers);
       }

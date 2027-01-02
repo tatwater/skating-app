@@ -582,6 +582,7 @@ export const approveSuggestion = mutation({
       // The lake is the request's, which is the one its senders are told about.
       { ...fields, waterBodyId: request.waterBodyId },
       placement,
+      requestId,
     );
     const added = await ctx.db
       .query('moderationActions')

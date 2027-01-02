@@ -1005,6 +1005,14 @@ describe('the page around them', () => {
       expect(inPane('Know another one?')).toHaveFocus();
     });
 
+    it('closed before the cameras are in, it still goes back to them', () => {
+      const { again } = open([STILL], 'act=cams&ask=suggest');
+      fakes.queries.set('lakeCams:listForBody', undefined);
+      again();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(fakes.location.searchStr).toBe('?act=cams');
+    });
+
     it('counts no camera nobody has seen yet', () => {
       open([STILL], 'act=cams&ask=suggest');
       expect(form()).not.toBeNull();

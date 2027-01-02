@@ -29,9 +29,11 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { APPROVED_BY_ADDING, WITHDRAWN_BY_ASKER } from './corpusRequests';
 import { ALREADY_SENT, NOT_A_LINK, TOO_MANY_OPEN } from './lakeCamsAsks';
-import { contributorsBetween, firstContributionAt } from './lib/contributions';
+import { redactAgedContent } from './lib/contentPurge';
+import { contributorsBetween, firstContributionAt, PASSED_OVER } from './lib/contributions';
 import { DECIDED_REFUSAL } from './lib/inboxRules';
 import { syncMapRowOfBody } from './lib/mapRows';
+import { ADDED_ON_REQUEST } from './lib/undoHandlersCameras';
 import schema from './schema';
 import { mergeBodyInto } from './waterBodies';
 
@@ -618,6 +620,28 @@ describe('what YouTube said of it', () => {
   });
 });
 
+describe('somebody who leaves', () => {
+  test('takes what they wrote with it, and the link and its place stay', async () => {
+    const { t, ana, send, requests } = await world();
+    const point = { lat: 44.51, lng: -73.02 };
+    await send(PAGE, { point, name: 'My roof', note: 'Ask at the blue house' });
+    const redact = async (final: boolean) => {
+      let cursor: string | undefined;
+      do {
+        const from = cursor !== undefined ? { cursor } : {};
+        const pass = await t.run((ctx) => redactAgedContent(ctx, ana.id, NOW, { final, ...from }));
+        cursor = pass.cursor;
+      } while (cursor !== undefined);
+    };
+    await redact(false);
+    expect((await requests())[0]).toMatchObject({ note: 'Ask at the blue house' });
+    await redact(true);
+    const [request] = await requests();
+    expect(request).not.toHaveProperty('note');
+    expect(request?.camera).toEqual({ address: PAGE, point });
+  });
+});
+
 describe('staff’s answer', () => {
   const FIELDS = {
     name: 'The library',
@@ -664,7 +688,7 @@ describe('staff’s answer', () => {
   });
 
   test('yes makes it a contribution of everyone who sent it, on the day they did', async () => {
-    const { t, mod, ana, ben, approve, requestId, requests, cams } = await sent();
+    const { t, mod, ana, ben, approve, requests, cams } = await sent();
     const week = () =>
       t.run(async (ctx) => [
         ...(await contributorsBetween(ctx, NOW - 1, NOW + 60_000, 100)).people,
@@ -674,36 +698,90 @@ describe('staff’s answer', () => {
     expect(await week()).toEqual([]);
     expect(await first()).toBeNull();
     vi.setSystemTime(NOW + 3 * 86_400_000);
-    const { actionId, cameraId } = await approve();
+    const { cameraId } = await approve();
     expect(new Set(await week())).toEqual(new Set([ana.id, ben.id]));
     expect(await first()).toBe(sentAt);
     // The owner has it taken down: the suggestion was still a good one.
     await mod.as.mutation(api.lakeCamsStaff.takeDown, { cameraId, how: 'asked' });
     expect((await cams())[0]?.ownerNo).toBeDefined();
     expect(await first()).toBe(sentAt);
-    const undo = async () => {
-      const [down] = await t.run((ctx) =>
-        ctx.db
-          .query('moderationActions')
-          .filter((q) => q.eq(q.field('action'), 'take_down_lake_cam'))
-          .collect(),
-      );
-      await mod.as.mutation(api.lakeCamsStaff.undoTakeDown, {
-        actionId: down?._id as Id<'moderationActions'>,
-      });
-      await mod.as.mutation(api.undo.run, { actionId, reason: 'Wrong lake' });
-    };
-    await undo();
-    expect(await week()).toEqual([]);
-    await mod.as.mutation(api.corpusRequests.decline, { requestId, note: 'It shows a porch.' });
-    expect(await week()).toEqual([]);
+  });
+
+  test('a yes taken back, or a no, is nobody’s contribution', async () => {
+    const { t, mod, ana, approve, requestId } = await sent();
+    const first = () => t.run((ctx) => firstContributionAt(ctx, ana.id));
+    const { actionId } = await approve();
+    expect(await first()).not.toBeNull();
+    await mod.as.mutation(api.undo.run, { actionId, reason: 'Wrong lake' });
     expect(await first()).toBeNull();
+    await mod.as.mutation(api.corpusRequests.decline, { requestId, note: 'It shows a porch.' });
+    expect(await first()).toBeNull();
+  });
+
+  test('ten still waiting don’t hide when somebody first contributed', async () => {
+    const { t, send, ana, mirror } = await world();
+    for (let i = 0; i < MAX_OPEN_CAMERA_SUGGESTIONS_PER_USER; i++) {
+      await send(`https://library.example/cam-${i}`);
+    }
+    const ask = (createdAt: number) =>
+      t.run((ctx) =>
+        ctx.db.insert('waterBodyRequests', {
+          kind: 'activate',
+          status: 'open',
+          requesterId: ana.id,
+          waterBodyId: mirror,
+          coord: { lat: 44.5, lng: -73 },
+          createdAt,
+        }),
+      );
+    await ask(NOW + 60_000);
+    const first = () => t.run((ctx) => firstContributionAt(ctx, ana.id));
+    expect(await first()).toBe(NOW + 60_000);
+    // Only so many are passed over: then it can't be told.
+    await t.run(async (ctx) => {
+      for (let i = 0; i < PASSED_OVER; i++) {
+        await ctx.db.insert('waterBodyRequests', {
+          kind: 'suggest_camera',
+          status: 'declined',
+          requesterId: ana.id,
+          waterBodyId: mirror,
+          coord: { lat: 44.5, lng: -73 },
+          createdAt: NOW - 1_000 + i,
+        });
+      }
+    });
+    expect(await first()).toBe('unknown');
   });
 
   test('a camera staff add by hand is nobody’s contribution', async () => {
     const { t, mod, mirror } = await world();
     await mod.as.mutation(api.lakeCamsStaff.add, { waterBodyId: mirror, ...FIELDS });
     expect(await t.run((ctx) => firstContributionAt(ctx, mod.id))).toBeNull();
+  });
+
+  test('the camera’s own row can’t be undone alone, which would leave them told it’s up', async () => {
+    const { t, mod, approve, cams, requests } = await sent();
+    const { actionId } = await approve();
+    const added = await t.run(async (ctx) =>
+      (await ctx.db.query('moderationActions').collect()).find((r) => r.action === 'add_lake_cam'),
+    );
+    const own = { actionId: added?._id as Id<'moderationActions'>, reason: 'Wrong lake' };
+    await expect(mod.as.mutation(api.undo.run, own)).rejects.toThrow(ADDED_ON_REQUEST);
+    expect(await cams()).toHaveLength(1);
+    await mod.as.mutation(api.undo.run, { actionId, reason: 'Wrong lake' });
+    expect(await cams()).toEqual([]);
+    expect((await requests()).map((r) => r.status)).toEqual(['open', 'open']);
+  });
+
+  test('once the camera has changed, the yes can’t be taken back', async () => {
+    const { mod, approve, cams, requests } = await sent();
+    const { actionId, cameraId } = await approve();
+    await mod.as.mutation(api.lakeCamsStaff.takeDown, { cameraId, how: 'asked' });
+    await expect(mod.as.mutation(api.undo.run, { actionId, reason: 'Wrong lake' })).rejects.toThrow(
+      'Something changed this since',
+    );
+    expect(await cams()).toHaveLength(1);
+    expect((await requests()).map((r) => r.status)).toEqual(['approved', 'approved']);
   });
 
   test('no needs a note, which the skater reads, and adds nothing', async () => {

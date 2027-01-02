@@ -2,7 +2,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCheck, faCircleInfo, faLink, faVideo } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { MAX_CAMERA_ADDRESS_CHARS, MAX_REQUEST_NOTE_LENGTH } from '@skating/core';
+import { type LatLng, MAX_CAMERA_ADDRESS_CHARS, MAX_REQUEST_NOTE_LENGTH } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { useId, useState } from 'react';
 
@@ -39,6 +39,8 @@ export interface SuggestCamProps {
   waterBodyId: Id<'waterBodies'>;
   /** The lake has a camera already, so this is *another one*. */
   another: boolean;
+  /** The open bay's middle: the map is on the bay, and the lake's own could be miles out of view. */
+  near?: LatLng | undefined;
   onShow: (camera: FoundCam) => void;
   /** Sent or closed. */
   onClose: () => void;
@@ -48,11 +50,11 @@ export interface SuggestCamProps {
  * *Know a camera here?* (boards 4.2, 4.3): a link, and if they like, where it is and a word about it. One
  * we have says so, and there's nothing to send.
  */
-export function SuggestCam({ waterBodyId, another, onShow, onClose }: SuggestCamProps) {
+export function SuggestCam({ waterBodyId, another, near, onShow, onClose }: SuggestCamProps) {
   const suggest = useMutation(api.lakeCamsAsks.suggest);
   const body = useQuery(api.waterBodies.get, { waterBodyId });
   const [fields, write, forget] = useKeptAsk(`suggest:${waterBodyId}`, BLANK);
-  const { told, learn } = useLinkCheck(waterBodyId, fields.link);
+  const { told, learn, look } = useLinkCheck(waterBodyId, fields.link);
   const [busy, setBusy] = useState(false);
   const room = useRoomToWrite(MAX_REQUEST_NOTE_LENGTH);
   const open = useOpen();
@@ -63,7 +65,7 @@ export function SuggestCam({ waterBodyId, another, onShow, onClose }: SuggestCam
   const covered = useChromeStore((s) => s.phoneDrawerSnap === 'full') && phone;
 
   const lake = body?.available ? body.body : null;
-  const start = lake === null ? null : (lake.interiorPoint ?? lake.centroid);
+  const start = lake === null ? null : (near ?? lake.interiorPoint ?? lake.centroid);
   const answer = told === 'looking' ? null : told;
   const ours = answer?.did === 'have_it' ? answer : null;
   const settled = ours !== null || answer?.did === 'known';
@@ -74,6 +76,9 @@ export function SuggestCam({ waterBodyId, another, onShow, onClose }: SuggestCam
     setBusy(true);
     const { point, bearingDeg } = fields;
     try {
+      // Sent before its answer was in: only YouTube can say that a new stream is a camera we have.
+      const found = await look();
+      if (found?.did === 'have_it' || found?.did === 'known') return learn(found);
       const done = await sending(
         'camera',
         suggest({
@@ -101,7 +106,11 @@ export function SuggestCam({ waterBodyId, another, onShow, onClose }: SuggestCam
         size="sm"
         className="ml-auto"
         data-attr="cam-suggest-show"
-        onClick={() => onShow(ours)}
+        onClick={() => {
+          // There's nothing to send of this one, so the next starts blank.
+          forget();
+          onShow(ours);
+        }}
       >
         {W.show}
       </Button>
