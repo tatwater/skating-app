@@ -10,7 +10,7 @@ export function SuggestCamButton({ another, onOpen }: { another: boolean; onOpen
       data-attr="cam-suggest"
       data-panel-trigger="cam:suggest"
       onClick={onOpen}
-      className="max-md:min-h-11"
+      className="max-md:h-11"
     >
       {another ? W.another : W.first}
     </Button>
