@@ -18465,15 +18465,19 @@ track. A photo the app had put on the map from the photo's own location still sh
   The photos stay, and every other photo keeps its spot. Without this, closing an account would have shown a spot that was hidden
   while it was open. Nothing worked out from the track is kept, only that the photos were looked at; where they weren't, a reader
   gets the spots picked by hand and no others. From then on staff don't see the spots that came off either.
-- **A launch taken off in an edit takes the line about it along** (D742): the line was hidden and shown with that spot, and is about it. The
-  form says so before saving, and that marking the spot again keeps it. It goes the same whether an app says so or is from before this.
+- **A launch taken off in an edit takes the line about it along, a lot picked or not** (D742; the founder, the same day): the line was hidden
+  and shown with that spot, and is about it. With a lot picked the form says, before saving, in words he approved: "You took off the spot you
+  placed, so saving leaves your line about it off this report. Mark the spot again to keep it." It goes the same whether an app says so or is
+  from before this.
 - **With no launch, lot or track known, every spot the app placed is held back.** The report's point is then the lake's own default,
   where nobody got on, so no photo can be said to be far enough away, and somebody who left the launch out to keep it private
   would have had no cover. D478 fails closed the same way. It goes too for a launch, a lot or a track the report names that has
   since been deleted, and for a launch its author took off in an edit: the old spot is off the report, not kept as where they got on.
   A watch skate that was only ever kept without its points isn't a track deleted, and goes by the launch they picked.
-- **The words by the switch name each place that's measured from**, so nobody who gave only a lot takes the launch to be covered. They're
-  short, and may hide more than they say but never less: that every photo goes with no launch, lot or path, and that a photo already posted
+- **The words by the switch are the founder's ruling** (the same day): "Turn this off for private property, or a launch you'd rather not
+  advertise. Your report still names the lake, but other people won't see where you got on or parked, the ends of your path, or where photos
+  near those were taken. A spot you pick yourself for a photo still shows." They name each place that's measured from, so nobody who gave only
+  a lot takes the launch to be covered. They're short, and may hide more than they say but never less: that every photo goes with no launch, lot or path, and that a photo already posted
   can't say its spot was picked, are in the privacy notice alone. Said by the switch, a tester had to read it three times, and took
   "from now on" to hide a spot picked earlier. Beside a map those words are only a tip, so with the switch off one line of it is printed.
 - **While the account stands it's decided when a report is read, and nothing is erased.** It goes for reports already posted, and for a launch hidden in
