@@ -184,6 +184,9 @@ describe('parsePayload (the typed boundary over notifications.payload)', () => {
       kind: 'flag_resolved',
       resolution: 'dismissed',
     });
+    expect(
+      parsePayload('content_flag_resolved', { resolution: 'dismissed', stillOff: true }),
+    ).toEqual({ kind: 'flag_resolved', resolution: 'dismissed', stillOff: true });
     expect(parsePayload('bounty_request', { bountyId: 'b', waterBodyId: 'w' })).toEqual({
       kind: 'bounty_request',
       bountyId: 'b',

@@ -27,6 +27,19 @@ export const VIDEO_TRUST_MS = 3 * HOUR;
  */
 export const NEW_CAMERA_MS = DAY;
 
+// --- A day back (day.ts)
+/** How long an earlier picture is kept, and served. The founder's: it always holds the last afternoon. */
+export const DAY_KEEP_MS = DAY;
+/** One picture is kept from each half hour, and from each hour where it's a heavy one. */
+export const DAY_EVERY_MS = 30 * MINUTE;
+export const DAY_EVERY_HEAVY_MS = HOUR;
+/** A picture file over this is heavy: somebody going back through a day of them is on a phone. */
+export const DAY_HEAVY_BYTES = 400_000;
+/** The most earlier pictures one camera has: any 24 hours touch this many half hours of the clock. */
+export const MAX_DAY_PICTURES = DAY_KEEP_MS / DAY_EVERY_MS + 1;
+/** Dusk, and dawn: how long after the sun has set we say it's dark there, and before it rises we stop. */
+export const DARK_AFTER_SUNSET_MS = 30 * MINUTE;
+
 // --- How the checker behaves (visits.ts, pace.ts, trouble.ts)
 /** How often we visit an owner's server, unless the camera's row says otherwise, and its bounds. */
 export const DEFAULT_CHECK_EVERY_MS = 10 * MINUTE;
@@ -34,6 +47,11 @@ export const DEFAULT_CHECK_EVERY_MS = 10 * MINUTE;
 export const ROAD_FEED_EVERY_MS = 30 * MINUTE;
 export const MIN_CHECK_EVERY_MS = 5 * MINUTE;
 export const MAX_CHECK_EVERY_MS = DAY;
+/**
+ * A camera's usual wait doubles each time its server turns us away, up to this, until it sends a picture.
+ * What may pass by itself, a timeout or an error, never starts this, and doesn't end it.
+ */
+export const MAX_TURNED_AWAY_WAIT_MS = DAY;
 /**
  * A picture file smaller than this is taken for blank or black, since nothing here decodes one
  * (D449). A guess from the file alone: a large black picture can pass it.

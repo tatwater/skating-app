@@ -31,6 +31,7 @@ import {
 import {
   bountyAnsweredEmail,
   bountyRequestEmail,
+  camStillOffEmail,
   digestEmail,
   flagReviewedEmail,
   hudClock,
@@ -472,7 +473,9 @@ export function notificationEmailContent(
       });
     }
     case 'content_flag_resolved':
-      return flagReviewedEmail({ stamp, resolution: view.resolution, label, links });
+      return view.stillOff === true
+        ? camStillOffEmail({ stamp, label, links })
+        : flagReviewedEmail({ stamp, resolution: view.resolution, label, links });
     case 'moderator_decision': {
       const copy = decisionCopy(view);
       const lake = view.body?.name;

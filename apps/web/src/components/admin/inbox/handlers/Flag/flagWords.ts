@@ -21,6 +21,7 @@ export const REASON_HEAD = {
   no_public_access: 'No public access',
   not_their_photo: 'Not their photo',
   other: 'Other',
+  its_back: 'Says it’s back',
   wrong_place: 'In the wrong place',
   points_another_way: 'Points another way',
   not_this_lake: 'Doesn’t show this lake',

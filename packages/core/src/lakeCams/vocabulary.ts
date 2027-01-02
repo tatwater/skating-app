@@ -30,6 +30,8 @@ export type OwnerNoSource = (typeof OWNER_NO_SOURCES)[number];
 
 /** What somebody may say is wrong with a camera. `my_camera` opens the owner's form, never a flag. */
 export const CAMERA_FLAG_REASONS = [
+  /** One that's off and that we can't check is on again. News and not a complaint. */
+  'its_back',
   'wrong_place',
   'points_another_way',
   'not_this_lake',
@@ -67,7 +69,7 @@ export const LOOK_FAILURES = [
   'timed_out',
   /** It answered with an error. */
   'refused',
-  /** It answered that we may not have it, or with a page that asks for proof of being a person. */
+  /** It answered that we may not have it or ask too often, or with a page that asks for proof of being a person. */
   'turned_away',
   /** Its address, or where that sent us, is one we never ask: private, local, or not on the web. */
   'bad_address',

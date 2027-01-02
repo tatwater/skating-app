@@ -52,7 +52,7 @@ feasibility pass before it's even a legal question · 🟢 cleared · ⏸ dorman
 | L18 | Donations vs. app-store billing rules | Q14 | ⛔ | choose the vehicle; a link-out avoids the store's cut and review |
 | L19 | Email compliance — unsubscribe, sender identity, postal address | D174, Q10 | 🟡 | one-click unsubscribe built; the lawyer confirms the rest |
 | L20 | Google OAuth verification for the Photos Picker; Play's photo-permission policy | D207 | 🟡 | unverified-app screen and Google's 100-user cap for the alpha; verification with the store registration; Android holds no photo permission |
-| L21 | Lake cameras: YouTube's terms and player rules, the New England road data agreement, other people's pictures shown until they object | D731, D738, Q10 | 🟡 | YouTube's lines in the terms and the privacy notice; the lawyer's answer, asked with the other open questions. Not a gate (the founder, 2027-01-01) |
+| L21 | Lake cameras: YouTube's terms and player rules, the New England road data agreement, other people's pictures shown until they object | D731, D738, D759, Q10 | 🟡 | YouTube's lines in the terms and the privacy notice; the lawyer's answer, asked with the other open questions. Not a gate (the founder, 2027-01-01) |
 
 ---
 
@@ -335,8 +335,8 @@ Phase B10 shows public cameras that look at a lake. Three things decide what we 
   them. They can end it without notice.
 - **Everyone else's still pictures.** We copy a picture from its owner's site and serve it again, unless its
   owner or its terms say no.
-- **Live guardrail, to ship with the first cameras:** the credit and a link to the owner on every camera; only
-  the newest picture kept; a way to ask that needs no account; the picture down before anyone proves anything;
+- **Live guardrail, to ship with the first cameras:** the credit and a link to the owner on every camera; the newest
+  picture and the day before it kept, never more (D759); a way to ask that needs no account; every picture down before anyone proves anything;
   the "no" kept on the camera's row (D731). Nothing from a list of unsecured cameras.
 - [ ] YouTube's lines in `TERMS.md` and `PRIVACY.md`, before the first YouTube camera shows. Written
   2027-01-01. The founder approved the wording as written that day, and asking everyone to accept again. It
@@ -349,10 +349,12 @@ Phase B10 shows public cameras that look at a lake. Three things decide what we 
 > Gli is a free app, run by one person, for people who skate on natural ice. We show still pictures
 > from public lake webcams, such as a marina's or a resort's, on that lake's page. Our server copies the newest
 > picture from the owner's own public web page every few minutes and shows it to our users, with the owner's
-> name and a link to their site, and deletes the one before it. We choose the cameras ourselves. We leave out
+> name and a link to their site. We keep the last 24 hours of pictures, about one each half hour, so people can see what the
+> lake looked like before dark, and delete each one after that. We choose the cameras ourselves. We leave out
 > any whose owner or website terms forbid it, but where we find no terms either way we show the picture without
 > asking first, and take it down as soon as the owner asks. Is that an acceptable copyright and terms-of-use
 > risk in New York and New England; does taking pictures down on request protect us at all, given that we
 > and not our users pick them; and is there anything we should change, such as asking each owner
 > first, showing a smaller picture, loading it straight from the owner's site instead of copying it, or what we
-> do about people who happen to be in view?
+> do about people who happen to be in view? Does holding a day of pictures rather than one change the copyright risk, does it change
+> anything about those people, and is a day short enough?

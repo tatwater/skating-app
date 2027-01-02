@@ -1,3 +1,4 @@
+import { api } from '@skating/convex/api';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -468,6 +469,9 @@ describe('a camera we only link to', () => {
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     expect(link).toHaveAccessibleName(/opens in a new tab/);
+    expect(pane()).toHaveTextContent(
+      'You can see this one on the owner’s site. It opens in a new tab.',
+    );
   });
 
   it('has the owner’s site beside a picture too', () => {
@@ -486,6 +490,14 @@ describe('a camera that’s off', () => {
     fireEvent.click(row);
     expect(pane()).toHaveTextContent('This camera is off. Last seen December 28.');
     expect(pane()).not.toHaveTextContent('One view');
+  });
+
+  it('that we never look at isn’t said to come back by itself', () => {
+    open([{ ...OFF, kind: 'youtube', checked: false }]);
+    expect(pane()).toHaveTextContent(
+      'We can’t check this one ourselves. If it’s back, let us know.',
+    );
+    expect(pane()).not.toHaveTextContent(/keep checking|by itself/);
   });
 
   it('only until its first picture can be dated is new, and nowhere called off', () => {
@@ -736,7 +748,7 @@ describe('full screen', () => {
   it('still says how old a picture is, whose it is, and goes on when the picture does', () => {
     open([{ ...ROAD, shows: LAST.shows }]);
     press('Full screen');
-    expect(large()).toHaveTextContent('Last picture, 5:00 AM · 7 hours ago');
+    expect(large()).toHaveTextContent('Last picture, 5:00 AM7 hours ago');
     expect(large()).toHaveTextContent('can’t show how thick');
     expect(large()).toHaveTextContent(ROAD.credit as string);
     expect(large()).toHaveTextContent('Enfield, NH · from State road cameras');
@@ -758,6 +770,40 @@ describe('full screen', () => {
     go(`/water/mascoma${at('cam1')}`);
     expect(large()).toBeNull();
     expect(pane()).toHaveTextContent(STILL.name);
+  });
+
+  it('a phone turned on its side stays on the earlier picture somebody went back to', async () => {
+    vi.stubGlobal(
+      'Image',
+      class {
+        onload = () => {};
+        set src(_: string) {
+          queueMicrotask(() => this.onload());
+        }
+      },
+    );
+    convexReact.useMutation(api.lakeCams.openEarlier).mockResolvedValue({
+      url: 'https://files.example/nine',
+      changedAt: BOARD_NOON - 3 * HOUR,
+    });
+    fakes.queries.set('lakeCams:listEarlier', [
+      { _id: 'nine', changedAt: BOARD_NOON - 3 * HOUR, gotAt: BOARD_NOON - 3 * HOUR },
+    ]);
+    onAPhone();
+    const { again } = open([STILL]);
+    press('Earlier picture');
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)));
+    expect(pane()).toHaveTextContent('Earlier today, 9:00 AM3 hours ago');
+    mediaIs();
+    again();
+    expect(pane()).toHaveTextContent('Earlier today, 9:00 AM3 hours ago');
+    expect(within(pane()).getByRole('img', { name: /An earlier view/ })).toHaveAttribute(
+      'src',
+      'https://files.example/nine',
+    );
+    // What somebody went back to is in no address and no event.
+    expect(JSON.stringify([fakes.push.mock.calls, fakes.replace.mock.calls])).not.toContain('nine');
+    expect(JSON.stringify(fakes.capture.mock.calls)).not.toContain('nine');
   });
 
   it('is there for every camera on the card, so its arrows never move', () => {

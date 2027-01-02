@@ -80,6 +80,8 @@ export const cameraFields = {
   name: v.string(),
   place: v.optional(v.string()),
   source: cameraSource,
+  /** A link's alone: the picture it showed before, so that address is known for this camera. Never asked for. */
+  pictureWas: v.optional(v.string()),
   pageUrl: v.optional(v.string()),
   /** Why the page must not be linked. Staff still see it. */
   noLink: v.optional(v.string()),
@@ -93,6 +95,8 @@ export const cameraFields = {
   noDirection: v.optional(v.string()),
   /** It shows little of the lake. */
   weakView: v.optional(v.boolean()),
+  /** Skaters get its newest picture and no day back. */
+  newestOnly: v.optional(v.boolean()),
   /** How often its picture changes, as measured or as its source states (core's `checkEveryMs`). */
   expectedEveryMs: v.optional(v.number()),
   /** How often its owner's server is visited, where staff chose. */

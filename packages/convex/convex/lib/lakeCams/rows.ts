@@ -28,15 +28,39 @@ import {
   YOUTUBE_SEARCHES_WITH_STAFF,
   youTubeDataIsDue,
 } from '@skating/core';
+import { internal } from '../../_generated/api';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { apiCallDayMs } from '../apiMeter';
 import { closeFlagsUnder, openFlagsOn } from '../inboxFlags';
 import { mapRowFor } from '../mapRows';
 import { deleteStoredBlob } from '../storageBlobs';
+import { dropDay, heldDay, isServed, keepForTheDay } from './day';
 
 /** The units spent on YouTube, in `externalApiCalls`. Searches are counted on their channels. */
 export const YOUTUBE_PROVIDER = 'youtube';
+
+/** Whether skaters have a day back of this camera: a picture we may show, on a lake they see. */
+export async function hasADay(ctx: QueryCtx, camera: Doc<'lakeCams'> | null): Promise<boolean> {
+  return (
+    camera !== null &&
+    camera.source.kind === 'still' &&
+    camera.newestOnly !== true &&
+    cameraStanding(rightsOf(camera)) === 'play' &&
+    camera.waterBodyId !== undefined &&
+    (await showsCams(ctx, camera.waterBodyId))
+  );
+}
+
+/** The earlier pictures skaters may go back to now, oldest first. */
+export async function earlierOf(
+  ctx: QueryCtx,
+  camera: Doc<'lakeCams'> | null,
+  now: number,
+): Promise<Doc<'lakeCamDay'>[]> {
+  if (camera === null || !(await hasADay(ctx, camera))) return [];
+  return (await heldDay(ctx, camera._id, now)).filter((row) => isServed(row, now));
+}
 
 /** What `cameraStanding` and `cameraMark` ask of a row. */
 export function rightsOf(
@@ -211,7 +235,7 @@ export function checksOf(
 
 /**
  * **Leave to visit a camera's owner, taken before the visit**, so the schedule and a staff press can't
- * both go: one visit an interval, whoever asks. `cameraIds` are the cameras the one visit answers for,
+ * both go: one visit an interval, whoever asks (`who` only matters to a server that turns us away). `cameraIds` are the cameras the one visit answers for,
  * which is a road feed's whole network and otherwise just this one. `at` is when to go: later than now
  * when its server was asked moments ago, or is promised to another camera first; more than `patience` from
  * now, it's refused and stays due. Refused for a camera we may not show or may not fetch, whose address is
@@ -221,13 +245,14 @@ export async function claimVisit(
   ctx: MutationCtx,
   cameraId: Id<'lakeCams'>,
   now: number,
+  who: 'schedule' | 'staff',
   patience = Number.POSITIVE_INFINITY,
 ): Promise<
   { go: true; cameraIds: Id<'lakeCams'>[]; at: number } | { go: false; nextAt: number | null }
 > {
   const camera = await ctx.db.get(cameraId);
   if (camera === null || !mayVisit(camera)) return { go: false, nextAt: null };
-  const { rows, nextAt } = await visitTogether(ctx, camera, now);
+  const { rows, nextAt } = await visitTogether(ctx, camera, now, who);
   if (nextAt !== null) return { go: false, nextAt };
   const at = await serverTurn(ctx, camera, now);
   if (at - now > patience) return { go: false, nextAt: at };
@@ -282,8 +307,48 @@ async function serverTurn(ctx: QueryCtx, camera: Doc<'lakeCams'>, now: number): 
 export const mayVisit = (camera: Doc<'lakeCams'>): boolean =>
   cameraStanding(rightsOf(camera)) === 'play' && isChecked(camera.source);
 
-/** The cameras one visit answers for, and when it may next be made: `null` for now. */
-export async function visitTogether(ctx: QueryCtx, camera: Doc<'lakeCams'>, now: number) {
+/** Whether a camera is off until somebody tells us: shown as off, and one we never check. */
+export const offTillWeHear = (camera: Doc<'lakeCams'>): boolean => {
+  const standing = cameraStanding(rightsOf(camera));
+  return standing === 'link'
+    ? camera.saidOff !== undefined
+    : standing === 'play' && !mayVisit(camera);
+};
+
+/**
+ * How often the server of these cameras, which share a visit, has turned us away since it last sent a picture.
+ * It sends them while any of them gets one. Otherwise it's the longest run of noes: one added since, or that
+ * failed some other way, says nothing of them. A picture of one ends the run of all (`endNoesTogether`).
+ */
+function timesTurnedAway(rows: readonly (Doc<'lakeCamChecks'> | null)[]): number {
+  if (rows.some((checks) => checks?.recent.at(-1)?.ok === true)) return 0;
+  return Math.max(0, ...rows.map((checks) => checks?.turnedAway ?? 0));
+}
+
+/**
+ * A picture of one camera says its server lets us in, for every camera that shares its visit. One that's
+ * offline gets none of its own, and would keep an old count for the next "no" to add to.
+ */
+export async function endNoesTogether(ctx: MutationCtx, camera: Doc<'lakeCams'>): Promise<void> {
+  const shared = sharedVisitKey(camera.source);
+  if (shared === null) return;
+  for (const c of await allCams(ctx)) {
+    if (sharedVisitKey(c.source) !== shared) continue;
+    const checks = await checksOf(ctx, c._id);
+    if (checks?.turnedAway) await ctx.db.patch(checks._id, { turnedAway: undefined });
+  }
+}
+
+/**
+ * The cameras one visit answers for, and when it may next be made: `null` for now. The schedule leaves a
+ * server that turns us away alone for longer (core's `visitEveryMs`), and a staff press doesn't.
+ */
+export async function visitTogether(
+  ctx: QueryCtx,
+  camera: Doc<'lakeCams'>,
+  now: number,
+  who: 'schedule' | 'staff',
+) {
   const shared = sharedVisitKey(camera.source);
   const together =
     shared === null
@@ -296,9 +361,14 @@ export async function visitTogether(ctx: QueryCtx, camera: Doc<'lakeCams'>, now:
   const visits = rows.flatMap(({ checks }) => checks?.visitedAt ?? []);
   const last = visits.length > 0 ? Math.max(...visits) : undefined;
   // Due when any of them is: one that staff look at daily mustn't hold back the rest.
-  const nexts = rows.flatMap(({ c }) => (mayVisit(c) ? [nextVisitAt(last, c, now) ?? 0] : []));
+  const turnedAway = timesTurnedAway(
+    rows.flatMap(({ c, checks }) => (mayVisit(c) ? [checks] : [])),
+  );
+  const nexts = rows.flatMap(({ c }) =>
+    mayVisit(c) ? [nextVisitAt(last, c, now, who === 'staff' ? 0 : turnedAway) ?? 0] : [],
+  );
   const nextAt = Math.min(...nexts);
-  return { rows, nextAt: nextAt > now && nexts.length > 0 ? nextAt : null };
+  return { rows, turnedAway, nextAt: nextAt > now && nexts.length > 0 ? nextAt : null };
 }
 
 const DAY_MS = 86_400_000;
@@ -449,7 +519,7 @@ export async function deleteFiles(
 }
 
 /**
- * **Put up a new picture**, in place of the last, which is deleted. Asks the camera's rights again in
+ * **Put up a new picture**, in place of the last, which joins the day back or is deleted. Asks the camera's rights again in
  * this transaction: one taken down while its picture was being fetched keeps nothing, and the new file
  * goes too. Returns whether it was kept.
  */
@@ -468,13 +538,17 @@ export async function keepPicture(
   }
   const state = await stateOf(ctx, cameraId);
   const old = state?.pictureFileId;
+  const replaced = old !== undefined && old !== picture.fileId;
+  const stays =
+    replaced && (await keepForTheDay(ctx, camera, { ...state, fileId: old }, picture.changedAt));
   const owed = await deleteFiles(ctx, [
     ...(state?.filesOwed ?? []),
-    ...(old !== undefined && old !== picture.fileId ? [old] : []),
+    ...(replaced && !stays ? [old] : []),
   ]);
   const next = {
     pictureFileId: picture.fileId,
     changedAt: picture.changedAt,
+    gotAt: old === picture.fileId ? state?.gotAt : Date.now(),
     firstPictureAt: picture.changedAt === undefined ? picture.firstAt : undefined,
     usualIntervalMs: (await checksOf(ctx, cameraId))?.usualIntervalMs,
     filesOwed: owed.length > 0 ? owed : undefined,
@@ -485,9 +559,9 @@ export async function keepPicture(
 }
 
 /**
- * **Take a camera's picture and video down.** The file is deleted in this transaction; its address
- * then answers nothing, for anyone who has it. One that storage won't delete leaves every reader at
- * once all the same, and is owed (`filesOwed`) until the checker's retry. What YouTube told us goes
+ * **Take a camera's pictures and video down**, its day back with the newest. Every file is deleted in this
+ * transaction; its address then answers nothing, for anyone who has it. One that storage won't delete
+ * leaves every reader at once all the same, and is owed (`filesOwed`, {@link dropDay}) until a retry. What YouTube told us goes
  * too, and the map's word that it's on (`onSince`). Keeps when it was last seen.
  * Returns whether every file is gone.
  */
@@ -495,7 +569,8 @@ export async function dropPicture(ctx: MutationCtx, cameraId: Id<'lakeCams'>): P
   const camera = await ctx.db.get(cameraId);
   if (camera?.onSince !== undefined) await ctx.db.patch(cameraId, { onSince: undefined });
   const state = await stateOf(ctx, cameraId);
-  if (state === null) return true;
+  const dayGone = await dropDay(ctx, cameraId);
+  if (state === null) return dayGone;
   const owed = await deleteFiles(ctx, [
     ...(state.filesOwed ?? []),
     ...(state.pictureFileId !== undefined ? [state.pictureFileId] : []),
@@ -508,15 +583,19 @@ export async function dropPicture(ctx: MutationCtx, cameraId: Id<'lakeCams'>): P
     ...(seen.length > 0 ? { lastSeenAt: Math.max(...seen) } : {}),
     ...(owed.length > 0 ? { filesOwed: owed } : {}),
   });
-  return owed.length === 0;
+  return owed.length === 0 && dayGone;
 }
 
-/** Why {@link deleteCamera} kept a camera, in words for whoever asked. */
+/** How long after a deletion storage refused we ask it again. */
+const OWED_AGAIN_MS = [10, 60, 6 * 60].map((minutes) => minutes * 60_000);
+
+/** Why {@link deleteCamera} kept a camera, in words for whoever asked: it’s being fetched. */
 export class PictureInTheWay extends Error {}
 
 /**
  * **Delete a camera for good**, and remember that it was (`lakeCamsGone`), so a later load
- * can't bring it back. Its picture goes first: one that storage won't delete stops the whole thing.
+ * can't bring it back. Its pictures go with it. One that storage won't delete is never served again, and
+ * its row stays behind to find it by: the day's for the hourly cleanup, the newest's for `gone.ts`.
  * For a row that should never have been here; an owner's "no" or a hidden camera keeps its row.
  *
  * **Every open flag on it closes as handled**, so nobody is left with one that points at nothing: the
@@ -539,11 +618,13 @@ export async function deleteCamera(
     );
   }
   if (!(await dropPicture(ctx, cameraId))) {
-    throw new PictureInTheWay(
-      'Its picture couldn’t be deleted just now, so the camera is still here. Try again.',
-    );
+    // No row of it is left for a look to try again from, and the daily pass could be a day away.
+    for (const ms of OWED_AGAIN_MS) {
+      await ctx.scheduler.runAfter(ms, internal.lakeCamsChecker.eraseGone, {});
+    }
   }
-  const state = await stateOf(ctx, cameraId);
+  const left = await stateOf(ctx, cameraId);
+  const state = left?.filesOwed === undefined ? left : null;
   // The day counts and old spells past these bounds are left: they name nobody, and no read finds them.
   const troubles = await ctx.db
     .query('lakeCamTroubles')

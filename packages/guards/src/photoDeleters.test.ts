@@ -85,6 +85,7 @@ const NOT_PHOTO_BLOBS: Record<string, string> = {
   'lib/lakeCams/looks.ts:recordPicture':
     'a lake cam’s new picture, when the camera came down meanwhile',
   'lib/lakeCams/looks.ts:retryOwed': 'a lake cam’s old picture, refused at its first delete',
+  'lib/lakeCams/day.ts:erase': 'a lake cam’s earlier picture, past its day or taken down',
   'lib/lakeCams/files.ts:deleteLeftBehind': 'a lake cam’s picture a cut-off run never wrote down',
   'lib/groupShares.ts:deleteOrphanMapFiles':
     'a group share’s map file no share lists (the send’s, refused at its first delete), retried',

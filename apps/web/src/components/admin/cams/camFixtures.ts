@@ -36,6 +36,7 @@ export function staffCam(
     openTroubles: 0,
     openFlags: 0,
     notCheckedYet: true,
+    saysBack: false,
     needsALook: false,
     stands: {
       point: { lat: 43.6241, lng: -72.1358 },
@@ -75,6 +76,7 @@ export function staffCam(
       _id,
       name,
     },
+    earlierPictures: 31,
     recent: [],
     troubles: [],
     usualIntervalMs: HOUR / 6,
@@ -85,6 +87,7 @@ export function staffCam(
     movedTo: null,
     certificateEndsAt: null,
     nextAt: null,
+    turnedAway: null,
     uptime: 0.98,
     people: [{ userId: STAFF_ID, displayName: 'Jo Marsh' }],
     servedAt: CAM_NOW,

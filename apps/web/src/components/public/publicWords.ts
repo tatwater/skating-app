@@ -86,6 +86,7 @@ export const SUPPORT = {
   camera: [
     `If one of the lake cameras on Gli is yours and you’d rather it weren’t here, email ${SUPPORT_EMAIL} and say which one. You don’t need an account.`,
     'We’ll take its picture or video down first, then write back to check it’s yours. Writing from an address at the camera’s own site is quickest. You don’t have to prove anything for us to take it down.',
+    'If it sends still pictures, we keep about a day of them so people can see what the lake looked like before dark. Taking it down deletes every one.',
     'Skaters can still see that there’s a camera, with a link to your site. If you’d rather we didn’t link to it either, say so and we’ll take that down too.',
   ],
   dataHeading: 'Your data',

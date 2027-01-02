@@ -484,7 +484,13 @@ export type ActorPayload =
       count: number;
     }
   | { kind: 'hazard_lifecycle'; hazardId: Id<'hazards'>; phase: HazardLifecyclePhase }
-  | { kind: 'flag_resolved'; flagId: Id<'contentFlags'>; resolution: 'actioned' | 'dismissed' }
+  | {
+      kind: 'flag_resolved';
+      flagId: Id<'contentFlags'>;
+      resolution: 'actioned' | 'dismissed';
+      /** What was dismissed said a lake cam is back: nothing was "left up". */
+      stillOff?: true;
+    }
   | {
       kind: 'bounty_request';
       bountyId: Id<'bounties'>;
@@ -660,15 +666,18 @@ export async function settleTrigger(
     }
     case 'flag_resolved': {
       const standing: FlagDecision[] = [];
+      const saidBack = new Set<Id<'contentFlags'>>();
       for (const decided of flagDecisions(trigger)) {
         const flag = await ctx.db.get(decided.flagId);
         if (flag?.status === decided.resolution && !(await decisionUndone(ctx, flag))) {
           standing.push(decided);
+          if (flag.reason === 'its_back') saidBack.add(flag._id);
         }
       }
       if (standing.length === 0) return null;
       const { flagId, resolution } = flagsResolved(standing);
-      return { kind: 'flag_resolved', flagId, resolution };
+      const stillOff = resolution === 'dismissed' && saidBack.has(flagId);
+      return { kind: 'flag_resolved', flagId, resolution, ...(stillOff && { stillOff }) };
     }
     case 'bounty_request': {
       const bounty = await ctx.db.get(trigger.bountyId);

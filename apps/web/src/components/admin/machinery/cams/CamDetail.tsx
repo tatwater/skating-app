@@ -20,7 +20,13 @@ import {
 import { cn } from '@/lib/utils';
 import { CamPlayer, placesToSee } from '../../cams/CamPicture';
 import type { StaffCam, StaffCamRow } from '../../cams/camTypes';
-import { HIDDEN_WORDS, OWNER_NO_WORDS, PERMISSION_WORDS, placedWords } from '../../cams/camWords';
+import {
+  dayWords,
+  HIDDEN_WORDS,
+  OWNER_NO_WORDS,
+  PERMISSION_WORDS,
+  placedWords,
+} from '../../cams/camWords';
 import type { CheckNow } from '../../cams/checkNow';
 import { InspectorFrame, InspectorHeadEnd } from '../../inspector/InspectorFrame';
 import { clockSeconds, dayMonthYear } from '../../shell/timeWords';
@@ -77,6 +83,7 @@ export function CamDetail({
   const { ownerNo, hidden, permission, pin, privateHome } = camera;
   const state = camState(cam, at);
   const f = camFigures(cam, at, timeZone);
+  const day = dayWords(cam);
   const matter = matterWords(cam, at, timeZone);
   const nameOf = (id: string) => cam.people.find((p) => p.userId === id)?.displayName ?? null;
   const may = takeDown !== undefined;
@@ -160,11 +167,13 @@ export function CamDetail({
             sub={opensRank(cams, cam)}
           />
         </StatGrid>
-        {cam.openFlags > 0 && (
-          <Note data-slot="cam-flagged" tone="warn">
-            {cam.openFlags === 1
-              ? 'There’s an open flag on it. '
-              : `There are ${cam.openFlags} open flags on it. `}
+        {(cam.openFlags > 0 || cam.saysBack) && (
+          <Note data-slot="cam-flagged" {...(cam.openFlags > 0 && { tone: 'warn' })}>
+            {cam.openFlags === 0
+              ? 'A skater says it’s back. '
+              : cam.openFlags === 1
+                ? 'There’s an open flag on it. '
+                : `There are ${cam.openFlags} open flags on it. `}
             {flagsLink !== null && (
               <Button
                 variant="link"
@@ -215,6 +224,7 @@ export function CamDetail({
                     ),
                 },
                 { label: 'Type', value: typeWords(cam) },
+                ...(day === null ? [] : [{ label: 'Day back', value: day }]),
                 { label: 'Owner', value: camera.ownerName ?? 'We don’t know' },
                 {
                   label: 'Allowed',

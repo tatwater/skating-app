@@ -11,7 +11,7 @@ import { expectNoSidewaysScroll, must, phoneScreen } from '../../../kit/storyKit
 import { LakeSidebar } from '../../lake/LakeSidebar';
 import { StoryRouter } from '../../panels/storyRouter';
 import { SkaterFrame } from '../../SkaterFrame';
-import { cam, LINK_ONLY, RESORT } from './camAskFixtures';
+import { cam, LINK_OFF, LINK_ONLY, RESORT } from './camAskFixtures';
 import type { LakeCamView } from './camAskWords';
 import { FlagCard } from './FlagCard';
 import { OwnerCard } from './OwnerCard';
@@ -115,9 +115,9 @@ const owner = (camera: LakeCamView, accountAddress = 'frontdesk@example.com') =>
     )}
   </BesideTheLake>
 );
-const flag = (client?: ConvexReactClient) => (
+const flag = (client?: ConvexReactClient, camera = RESORT) => (
   <BesideTheLake {...(client ? { client } : {})}>
-    {(close) => <FlagCard cam={RESORT} onDone={close} onClose={close} onMine={fn()} />}
+    {(close) => <FlagCard cam={camera} onDone={close} onClose={close} onMine={fn()} />}
   </BesideTheLake>
 );
 
@@ -149,6 +149,19 @@ export const WhatsWrong: Story = {
     const reason = within(found).getByText('It shows somebody’s home').getBoundingClientRect();
     await expect(mine.left).toBeCloseTo(reason.left, 0);
     await expect(mine.top).toBeGreaterThan(reason.bottom);
+  },
+};
+
+/** One that's off and that we can't check: a skater can say it's back, before anything else. */
+export const ItsBack: Story = {
+  render: () => flag(undefined, LINK_OFF),
+  play: async () => {
+    const found = await card('What’s wrong?');
+    await overTheLake(found);
+    const back = within(found).getByRole('radio', { name: 'It’s back' });
+    await expect(within(found).getAllByRole('radio')[0]).toBe(back);
+    await userEvent.click(back);
+    await expect(within(found).getByRole('button', { name: 'Send' })).toBeEnabled();
   },
 };
 
@@ -217,6 +230,11 @@ const onAPhone =
 /** On a phone, a sheet over the map. */
 export const WhatsWrongOnAPhone: Story = {
   render: () => flag(),
+  tags: ['!dev'],
+  play: onAPhone('What’s wrong?'),
+};
+export const ItsBackOnAPhone: Story = {
+  render: () => flag(undefined, LINK_OFF),
   tags: ['!dev'],
   play: onAPhone('What’s wrong?'),
 };

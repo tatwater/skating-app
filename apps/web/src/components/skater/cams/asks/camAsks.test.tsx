@@ -24,8 +24,15 @@ import { forgetAccountScoped } from '@/lib/accountScoped';
 import { PanelColumn } from '../../panels/InsetCard';
 import { CamFlagForm } from './CamFlagForm';
 import { CamOwnerForm } from './CamOwnerForm';
-import { cam, LINK_ONLY, RESORT } from './camAskFixtures';
-import { CAM_REASONS, FLAG_FORM, OWNER_FORM, ownerAsk, whoseCamera } from './camAskWords';
+import { cam, LINK_OFF, LINK_ONLY, RESORT } from './camAskFixtures';
+import {
+  CAM_REASONS,
+  FLAG_FORM,
+  OWNER_FORM,
+  ownerAsk,
+  reasonsFor,
+  whoseCamera,
+} from './camAskWords';
 
 const onDone = vi.fn();
 const onClose = vi.fn();
@@ -111,6 +118,50 @@ describe('the words', () => {
     expect(whoseCamera(cam({ ownerName: null, name: 'Town beach', pageUrl: null }))).toBe(
       'Town beach',
     );
+  });
+});
+
+describe('“It’s back”', () => {
+  const back = () => screen.queryByRole('radio', { name: 'It’s back' });
+
+  it('is offered only of one that’s off and that we don’t check', () => {
+    const offered = (camera: typeof RESORT) => reasonsFor(camera).includes('its_back');
+    expect([RESORT, LINK_ONLY, LINK_OFF].map(offered)).toEqual([false, false, true]);
+  });
+
+  it('comes first, “It’s my camera” stays last, and it has a thank-you of its own', async () => {
+    const flag = mutation('lakeCamsAsks:flag');
+    show(CamFlagForm, LINK_OFF);
+    const radios = await screen.findAllByRole('radio');
+    expect(radios).toHaveLength(5);
+    expect(radios[0]).toBe(back());
+    const mine = screen.getByRole('button', { name: 'It’s my camera' });
+    for (const radio of radios)
+      expect(radio.compareDocumentPosition(mine)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    await userEvent.click(radios[0] as HTMLElement);
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(flag).toHaveBeenCalledWith({ cameraId: LINK_OFF._id, reason: 'its_back' });
+    await waitFor(() => expect(said()).toEqual([FLAG_FORM.sentBack]));
+  });
+
+  it('isn’t sent of one that came on while they were writing, and the note stays', async () => {
+    const flag = mutation('lakeCamsAsks:flag');
+    const { rerender } = show(CamFlagForm, LINK_OFF);
+    await userEvent.click(await screen.findByRole('radio', { name: 'It’s back' }));
+    await userEvent.type(screen.getByRole('textbox'), 'Since noon');
+    rerender(
+      <PanelColumn>
+        <CamFlagForm
+          cam={{ ...LINK_OFF, shows: LINK_ONLY.shows }}
+          onDone={onDone}
+          onClose={onClose}
+        />
+      </PanelColumn>,
+    );
+    expect(back()).toBeNull();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(screen.getByRole('textbox')).toHaveValue('Since noon');
+    expect(flag).not.toHaveBeenCalled();
   });
 });
 

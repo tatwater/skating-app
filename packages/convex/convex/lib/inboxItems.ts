@@ -210,7 +210,9 @@ async function flagFacts(reads: InboxReads, ctx: QueryCtx, f: Doc<'contentFlags'
     facet = body?.publicAccess?.verdict === 'open' ? 'disputes' : 'new';
   } else {
     kind = 'flag';
-    key = `flag:${lane}:${f.targetType}:${f.targetId}`;
+    // A camera said to be back is its own question: one answer never closes a complaint about it too.
+    const ask = f.reason === 'its_back' ? `:${f.reason}` : '';
+    key = `flag:${lane}:${f.targetType}:${f.targetId}${ask}`;
     facet = flagFacet(lane, f.targetType);
   }
   let decision: InboxDecision | undefined;

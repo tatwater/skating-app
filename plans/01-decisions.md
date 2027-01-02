@@ -18394,6 +18394,10 @@ sends it again.
 
 - **The same goes for one that was already dark when we found it,** as long as it looks at a lake.
 - **The checker keeps trying,** and it comes back by itself. Only staff remove one for good.
+- **Only where we check it** (2027-01-02, the governor). A camera we link to, or can't check, comes back when staff say so, and
+  nothing a skater reads promises more.
+- **A skater can say one of those is back** (2027-01-02, the founder). "It's back" is in *Something's wrong* there, first. Staff get it in
+  the Inbox and decide, and it never counts as trouble with the camera.
 - **A camera with no lake in view is kept for staff only,** with the reason, so a suggestion of it is
   recognized.
 
@@ -18963,6 +18967,29 @@ to "Still true / Not any more", as cautions and notes ask. "Gate locked", "Road 
 
 ---
 
+## D759 — A picture camera can be looked back through for a day, and then it's erased (B10; amends D738)
+
+**Decided (2027-01-01, founder; the governor and the build picked how).** After dark a lake camera shows nothing useful, and the
+afternoon is what people want to see. So each picture a newer one replaces is kept for 24 hours.
+
+- **Every picture camera,** one from each half hour or, where a picture is over 400 KB, each hour. Staff can set any one to its
+  newest only, which erases what's held. It's the picture we already had, so the owner's server isn't asked any more often.
+- **24 hours,** because it always holds the last afternoon. 12 loses it by early morning, and 48 begins to be a collection.
+  Nothing past it is listed or given out, even with the cleanup late. An address given just before works until the file is deleted,
+  within the hour. The newest keeps its own three days (D733).
+- **The takedown is all of them, in one step.** So is hiding a camera, a "no", deleting it, or a new address. If one can't be deleted, none
+  is served, and it's tried again.
+- **It always opens on the newest,** and an earlier picture never looks like now: its own time in a bar turned inside out, and a line that
+  the lake may be different now (D3). The map's mark, the list and the lake's page go by the newest alone.
+- **Signed in only, one picture at a time, with a limit for each person.** No download of a day, no playing it, no picking a date.
+- **Not for video.** YouTube's own bar goes back about 12 hours, and storing its pictures isn't allowed. A line of ours about that bar is
+  held by the founder.
+- **Nothing loads straight from an owner's site:** we couldn't say how old it is, and a takedown couldn't reach it.
+
+**Related:** D3, D449, D731, D733, D738, [`phase-B10`](./phases/B10-lake-cams.md) §15.
+
+---
+
 ## D760 — A hazard is in every bay it's in, and the report form knows what the lake's page does (B03; extends D175, amends D690)
 
 **Decided (2027-01-02, from two faults found while D690's words were looked over; the founder can change it). The founder approved the
@@ -18984,6 +19011,22 @@ form's words on 2027-01-02.**
   said that none was known in both.
 
 **Related:** D3, D53, D175, D503, D690, D695, [`phase-B03`](./phases/B03-skater-web.md) §8.69.
+
+---
+
+## D761 — A server that turns us away is asked half as often each time, down to once a day (B10)
+
+**Decided (2027-01-02, the governor).** Asking a server that has said no again and again, at the same pace, is what its
+filters are there to stop.
+
+- **A camera's usual wait doubles after each time we're turned away,** up to a day. Only a picture puts it back to its own pace.
+- **"Too many requests" (429) counts.** It's the plainest way a server can ask us to slow down. How long it asks for
+  (`Retry-After`) isn't read yet.
+- **A timeout or an error doesn't count,** so an ordinary bad day keeps today's pace.
+- **Cameras that share one visit share the wait,** and a picture of any of them ends it for all.
+- ***Check now* ignores the added wait,** and staff see in Machinery that we've slowed down, and why.
+
+**Related:** D732, D741, [`phase-B10`](./phases/B10-lake-cams.md) §1.4.
 
 ---
 

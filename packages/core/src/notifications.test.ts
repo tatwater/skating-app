@@ -141,6 +141,19 @@ describe('describeNotification', () => {
     expect(d.target).toBeNull();
   });
 
+  it('a camera said to be back, that isn’t, was never “left up”', () => {
+    const d = describeNotification({
+      ...base,
+      type: 'content_flag_resolved',
+      resolution: 'dismissed',
+      stillOff: true,
+    });
+    expect(d).toEqual({
+      title: 'We looked at the camera you said was back, and it’s still off',
+      target: null,
+    });
+  });
+
   it('a single report in a named bay says the bay, with the lake in parentheses (A09)', () => {
     expect(
       describeNotification({

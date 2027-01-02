@@ -1535,6 +1535,19 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     record: 'every',
   },
 
+  // A camera's earlier pictures, each at 24 hours (B10 §15). On both: dev keeps some too.
+  {
+    name: 'erase old camera pictures',
+    schedule: { every: { hours: 1 } },
+    kind: 'mutation',
+    fn: internal.lakeCamsChecker.eraseOldPictures,
+    args: {},
+    pipeline: 'lakeCams',
+    runsOn: 'both',
+    retention: CRON_RETENTION,
+    record: 'every',
+  },
+
   /**
    * The backbone's records past their `keepUntil` — tick rows (35 days), run rows (30, the imagery
    * and weather archive jobs' 200) and the cron lines of `runEvents` (30) — deleted a page at a time, one table after the

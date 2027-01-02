@@ -107,6 +107,34 @@ export function addressKey(text: string): string | null {
   return `${host}${port}${path}${params.length > 0 ? `?${query}` : ''}`;
 }
 
+/** Names a page gives the time, or the made-up number, it puts after a picture so that a browser asks again. */
+const TIME_NAME =
+  /^(_|_?ts?|cache|cachebuster|cb|dummy|nc|nocache|r|rand|random|refresh|reload|rnd|time|timestamp|v)$/i;
+/** What's under such a name: any long number, or a fraction. */
+const MADE_UP = /^(\d{9,}(\.\d+)?|0?\.\d+)$/;
+/** With no name, a time since 2014 in seconds or milliseconds, or a fraction. Any other may be a camera's own. */
+const BARE_TIME = /^(1[4-9]\d{8}(\d{3})?(\.\d+)?|0?\.\d+)$/;
+/** A time in milliseconds is one under any name. */
+const MILLISECONDS = /^1[4-9]\d{11}$/;
+
+function isTime([name, value]: [string, string]): boolean {
+  if (value === '') return BARE_TIME.test(name);
+  return MILLISECONDS.test(value) || (TIME_NAME.test(name) && MADE_UP.test(value));
+}
+
+/** A picture's key without the time its page put after it. Anything else there may say which camera it is. */
+export function keyWithoutTime(key: string): string {
+  const [path = key, query] = key.split('?');
+  if (query === undefined) return key;
+  const params = [...new URLSearchParams(query)].filter((param) => !isTime(param));
+  return params.length === 0 ? path : `${path}?${new URLSearchParams(params)}`;
+}
+
+function pictureKey(url: string): string | null {
+  const key = addressKey(url);
+  return key === null ? null : keyWithoutTime(key);
+}
+
 /** Where a camera's picture or video comes from, as stored on its row. */
 export type CameraSource =
   | {
@@ -162,17 +190,18 @@ export function mayBeSameStream(a: CameraSource, b: CameraSource): boolean {
 
 /**
  * The key that says two rows are the same camera. `null` when the source doesn't single one out: a page
- * can hold several, and so can a channel whose stream we have no words for.
+ * can hold several, and so can a channel whose stream we have no words for. A link that used to show a
+ * picture (`pictureWas`) is still known by that. A time after a picture's address doesn't count.
  */
-export function cameraSourceKey(source: CameraSource): string | null {
-  if (source.kind === 'link') return null;
+export function cameraSourceKey(source: CameraSource, pictureWas?: string): string | null {
+  if (source.kind === 'link') return pictureWas === undefined ? null : pictureKey(pictureWas);
   if (source.kind === 'youtube') {
     const channel = `youtube:channel/${source.channelId}`;
     if (source.onlyStream === true) return channel;
     const wanted = streamWords(source.matchWords);
     return wanted.length > 0 ? `${channel}#${wanted.join('|')}` : null;
   }
-  if (source.from === 'address') return addressKey(source.url);
+  if (source.from === 'address') return pictureKey(source.url);
   return source.from === 'usgs'
     ? `usgs:${source.cameraId.trim()}`
     : `vermont_roads:${foldCameraText(source.netId)}/${foldCameraText(source.id)}`;

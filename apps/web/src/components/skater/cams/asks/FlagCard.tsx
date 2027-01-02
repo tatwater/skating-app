@@ -26,13 +26,12 @@ import {
   CAM_REASONS,
   type CamAskProps,
   type CamFlagReason,
+  reasonsFor,
   FLAG_FORM as W,
   whoseCamera,
 } from './camAskWords';
 import { useKeptAsk } from './keptAsks';
 import { useOpen } from './useOpen';
-
-const REASONS = Object.keys(CAM_REASONS) as CamFlagReason[];
 
 interface FlagWords {
   reason: CamFlagReason | null;
@@ -48,11 +47,15 @@ interface Told {
   sentAt: number;
 }
 
-/** The four reasons, the way to the owner's own form, and the note. */
+/** The reasons, the way to the owner's own form, and the note. */
 export function FlagCard({ cam, onDone, onClose, onMine }: CamAskProps & { onMine: () => void }) {
   const flag = useMutation(api.lakeCamsAsks.flag);
   const retract = useMutation(api.contentFlags.retract);
-  const [{ reason, note }, write, forget] = useKeptAsk(`flag:${cam._id}`, BLANK);
+  const [kept, write, forget] = useKeptAsk(`flag:${cam._id}`, BLANK);
+  const reasons = reasonsFor(cam);
+  const { note } = kept;
+  // One they picked while it was off isn't there to send once it's on.
+  const reason = kept.reason !== null && reasons.includes(kept.reason) ? kept.reason : null;
   const [busy, setBusy] = useState<'send' | string | null>(null);
   const [now] = useState(() => Date.now());
   const open = useOpen();
@@ -78,7 +81,7 @@ export function FlagCard({ cam, onDone, onClose, onMine }: CamAskProps & { onMin
         flag({ cameraId: cam._id, reason, ...(words === '' ? {} : { note: words }) }),
       );
       forget();
-      toast({ title: W.sent });
+      toast({ title: reason === 'its_back' ? W.sentBack : W.sent });
       if (open.current) onDone();
     } catch (error) {
       if (!toastServerRefusal(error)) toast({ title: W.notSent, tone: 'bad' });
@@ -160,7 +163,7 @@ export function FlagCard({ cam, onDone, onClose, onMine }: CamAskProps & { onMin
           value={reason}
           onValueChange={(value) => write({ reason: value as CamFlagReason })}
         >
-          {REASONS.map((r) => (
+          {reasons.map((r) => (
             <RadioRow
               key={r}
               value={r}

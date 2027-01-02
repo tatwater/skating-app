@@ -155,6 +155,7 @@ export const HEALTH_FAMILY_OF: Readonly<Record<string, HealthFamily>> = {
   // Lake cams (B10 §6).
   'check lake cams': 'lakeCams',
   'erase old youtube data': 'lakeCams',
+  'erase old camera pictures': 'lakeCams',
   // Machinery: the backbone's own upkeep, on Health.
   'retry parked recurring work': 'machinery',
   'prune cron records': 'machinery',
@@ -225,6 +226,7 @@ export const HEALTH_TITLE_OF: Readonly<Record<string, string>> = {
   'find bodies missing geometry': 'Find bodies missing geometry',
   'check lake cams': 'Check lake cams',
   'erase old youtube data': 'Erase old YouTube data',
+  'erase old camera pictures': 'Erase old camera pictures',
   'retry parked recurring work': 'Retry parked recurring work',
   'prune cron records': 'Prune cron records',
 };

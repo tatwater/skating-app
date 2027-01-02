@@ -2,7 +2,6 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faChevronLeft,
   faChevronRight,
-  faClock,
   faExpand,
   faFlag,
   faXmark,
@@ -12,17 +11,11 @@ import { Button } from '@/components/kit/button';
 import { cn } from '@/lib/utils';
 import { CamDrawing, type LakeOutline } from './CamDrawing';
 import { CamFullScreen } from './CamFullScreen';
-import { CamShows, Says, SiteLink } from './CamParts';
-import {
-  AGE_TONE,
-  agoWords,
-  creditWords,
-  ONE_VIEW,
-  offWord,
-  pictureWhen,
-  whereWords,
-} from './camWords';
+import { CamAge, CamShows, type OpenCam, Says, SiteLink } from './CamParts';
+import { creditWords, ONE_VIEW, offWord, whereWords } from './camWords';
+import { DayLine } from './DayLine';
 import { SuggestCamButton } from './suggest/SuggestCamButton';
+import type { DayBack } from './useDayBack';
 import type { LakeCamView } from './useLakeCams';
 import { useLiveStart } from './useLiveStart';
 
@@ -73,10 +66,13 @@ export function HeadButton({
   attr,
   onClick,
   ref,
+  disabled = false,
 }: {
   label: string;
   icon: typeof faXmark;
   attr: string;
+  /** At an end. It keeps the focus, for the way back. */
+  disabled?: boolean;
   onClick: () => void;
   ref?: Ref<HTMLButtonElement>;
 }) {
@@ -87,6 +83,8 @@ export function HeadButton({
       size="icon-sm"
       aria-label={label}
       data-attr={attr}
+      disabled={disabled}
+      focusableWhenDisabled={disabled}
       onClick={onClick}
       className="max-md:size-btn"
     >
@@ -122,6 +120,8 @@ export interface CamViewerProps {
   cam: LakeCamView;
   outline: LakeOutline | null;
   now: number;
+  /** Its last day of pictures, held by the page as `large` is. */
+  back?: DayBack | undefined;
   phone?: boolean;
   place?: CamPlace;
   onAsk: (kind: CamAskKind) => void;
@@ -133,10 +133,17 @@ export interface CamViewerProps {
   onClose: () => void;
 }
 
+/** The way back through its day, where there's anything to go back to. */
+export function CamDay({ cam: { shows }, back, now, className }: OpenCam & { className?: string }) {
+  if (shows.as !== 'picture' || !back || back.earlier.length === 0) return null;
+  return <DayLine back={back} newestAt={shows.changedAt} now={now} className={className} />;
+}
+
 export function CamViewer({
   cam,
   outline,
   now,
+  back,
   phone = false,
   place,
   onAsk,
@@ -159,7 +166,7 @@ export function CamViewer({
   const where = whereWords(cam, !live);
   const isOff = shows.as === 'off' && offWord(shows) === 'Off';
   const site = isOff || shows.as === 'link' ? null : cam.pageUrl;
-  const open = { cam, outline, now, picture, onBroken: setBroken, start, live };
+  const open = { cam, outline, now, picture, onBroken: setBroken, back, start, live };
 
   return (
     <>
@@ -213,27 +220,9 @@ export function CamViewer({
         >
           {large ? <CamDrawing cam={cam} outline={outline} /> : <CamShows {...open} />}
         </div>
-        {picture !== null && (
-          <p
-            data-slot="cam-age"
-            data-age={picture.age}
-            className={cn(
-              'm-0 flex min-h-8.5 shrink-0 items-baseline gap-x-(--space-2) bg-raise px-(--space-4) py-(--space-1_5) font-(family-name:--family-mono) text-mono-sm leading-snug font-medium text-fg max-md:px-(--space-5)',
-              AGE_TONE[picture.age],
-            )}
-          >
-            <FontAwesomeIcon
-              icon={faClock}
-              aria-hidden="true"
-              className={cn('h-3', picture.age === 'fresh' && 'text-fg2')}
-            />
-            {/* Where both don't fit on a line, how long ago starts the next one, under the words. */}
-            <span className="flex min-w-0 flex-1 flex-wrap justify-between gap-x-(--space-3)">
-              <span>{pictureWhen(picture, now)}</span>
-              <span>{agoWords(picture.changedAt, now)}</span>
-            </span>
-          </p>
-        )}
+        <CamAge {...open} />
+        {/* Under the full screen there's one day's line, and it's that one's. */}
+        {!large && <CamDay {...open} />}
 
         <div className="flex flex-col gap-(--space-3) p-(--space-4) max-md:px-(--space-5)">
           <div className="flex items-start gap-(--space-3)">

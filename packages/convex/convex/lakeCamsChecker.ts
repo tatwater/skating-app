@@ -36,6 +36,7 @@ import {
 } from './_generated/server';
 import { recordApiCall } from './lib/apiMeter';
 import { requireCapability } from './lib/auth';
+import { eraseGoneBy } from './lib/lakeCams/day';
 import { clearGone, GONE_TABLES } from './lib/lakeCams/gone';
 import {
   CAMS_A_PASS,
@@ -109,14 +110,17 @@ export const due = internalQuery({
     const turns: Turn[] = [];
     for (const camera of cams.page) {
       if (!mayVisit(camera)) continue;
-      const visitedAt = (await checksOf(ctx, camera._id))?.visitedAt;
-      if (nextVisitAt(visitedAt, camera, now) !== null) continue;
       const { _id: cameraId, source } = camera;
+      const { visitedAt, turnedAway } = (await checksOf(ctx, cameraId)) ?? {};
+      const shared = sharedVisitKey(source);
+      // How long a shared visit waits goes by all of its cameras: `claim` reads them, and may still say no.
+      const noes = shared === null ? turnedAway : 0;
+      if (nextVisitAt(visitedAt, camera, now, noes) !== null) continue;
       turns.push({
         cameraId,
         kind: source.kind,
         visitedAt: visitedAt ?? 0,
-        shared: sharedVisitKey(source),
+        shared,
       });
     }
     return { turns, next: cams.isDone ? null : cams.continueCursor };
@@ -155,7 +159,7 @@ export const claim = internalMutation({
     const claimed: Id<'lakeCams'>[] = [];
     let at = now;
     for (const id of cameraIds) {
-      const visit = await claimVisit(ctx, id, now, patience);
+      const visit = await claimVisit(ctx, id, now, 'schedule', patience);
       if (!visit.go) continue;
       claimed.push(...visit.cameraIds);
       at = Math.max(at, visit.at);
@@ -756,7 +760,7 @@ export type CheckNowAnswer =
 
 /**
  * **Check a camera now**, for staff. Presses may come in a row: each takes its turn at its owner's
- * server. What one finds is on the camera's row once the look is over (staff's `get` says `checking`).
+ * server. One the schedule has slowed down for, since its server turns us away, is asked all the same. What one finds is on the camera's row once the look is over (staff's `get` says `checking`).
  */
 export const checkNow = mutation({
   args: { cameraId: v.id('lakeCams') },
@@ -769,7 +773,7 @@ export const checkNow = mutation({
       throw new ConvexError('YouTube cameras can’t be checked here: there is no YouTube key yet.');
     }
     const now = Date.now();
-    const visit = await claimVisit(ctx, cameraId, now);
+    const visit = await claimVisit(ctx, cameraId, now, 'staff');
     if (!visit.go) {
       const { nextAt } = visit;
       if (nextAt === null) return { started: false, why: 'never_checked', nextAt };
@@ -804,6 +808,24 @@ export const eraseOldYouTube = internalMutation({
       await ctx.scheduler.runAfter(0, internal.lakeCamsChecker.eraseOldYouTube, { from: next });
     } else {
       await ctx.scheduler.runAfter(0, internal.lakeCamsChecker.eraseGone, {});
+    }
+    return null;
+  },
+});
+
+/**
+ * {@link eraseGoneBy}, hourly and on every deployment: dev keeps pictures too, from a staff press. No
+ * reader waits for it, since each asks what hasn't gone by now.
+ */
+export const eraseOldPictures = internalMutation({
+  args: { from: v.optional(v.object({ cursor: v.string(), now: v.number() })) },
+  handler: async (ctx, { from }): Promise<null> => {
+    const now = from?.now ?? Date.now();
+    const cursor = await eraseGoneBy(ctx, now, from?.cursor ?? null);
+    if (cursor !== null) {
+      await ctx.scheduler.runAfter(0, internal.lakeCamsChecker.eraseOldPictures, {
+        from: { cursor, now },
+      });
     }
     return null;
   },

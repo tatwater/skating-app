@@ -344,6 +344,43 @@ describe('one we have', () => {
     expect(await both(w, url)).toMatchObject({ did: 'have_it', cameraId, off: 'comes_back' });
   });
 
+  test('one we never look at is off, and isn’t said to come back by itself', async () => {
+    const w = await world();
+    const channel = `youtube.com/channel/${CHANNEL}`;
+    // Its channel is known and its stream isn't, so nothing looks for it.
+    const source: Row['source'] = { kind: 'youtube', channelId: CHANNEL, matchWords: [] };
+    const cameraId = await camera(w.t, { waterBodyId: w.mirror, source });
+    expect(await both(w, channel)).toMatchObject({ cameraId, off: 'said_off' });
+    await w.t.run((ctx) =>
+      ctx.db.insert('lakeCamStates', { cameraId, lastSeenAt: NOW - 86_400_000 }),
+    );
+    expect(await both(w, channel)).toMatchObject({ cameraId, off: 'said_off' });
+    // With words to look for it by, we do.
+    await w.t.run((ctx) =>
+      ctx.db.patch(cameraId, { source: { ...source, matchWords: ['mirror lake'] } }),
+    );
+    expect(await both(w, channel)).toMatchObject({ cameraId, off: 'comes_back' });
+  });
+
+  test('a link, by the picture it showed before, on whichever lake it is', async () => {
+    const w = await world();
+    const cameraId = await camera(w.t, {
+      waterBodyId: w.other,
+      pageUrl: PAGE,
+      pageKey: 'library.example/webcam',
+      pictureWas: 'https://library.example/cam.jpg',
+      sourceKey: 'library.example/cam.jpg',
+    });
+    expect(await both(w, 'https://library.example/cam.jpg?1735800000')).toMatchObject({ cameraId });
+    expect(await both(w, 'http://www.library.example/cam.jpg')).toEqual({
+      did: 'have_it',
+      cameraId,
+      waterBodyId: w.other,
+      otherLake: 'Lake Placid',
+      off: null,
+    });
+  });
+
   test('by its page or channel on this lake only, since either can hold several cameras', async () => {
     const w = await world();
     const page = { pageUrl: PAGE, pageKey: 'library.example/webcam' };
@@ -354,6 +391,7 @@ describe('one we have', () => {
     expect(await w.check(PAGE)).toEqual({ did: 'new', looks: 'page' });
     await w.t.run((ctx) => ctx.db.patch(elsewhere, { waterBodyId: w.mirror }));
     expect(await both(w, PAGE)).toMatchObject({ did: 'have_it', cameraId: elsewhere, off: null });
+    expect(await both(w, `${PAGE}?1735800000`)).toMatchObject({ cameraId: elsewhere });
     // Staff found it off, and nobody knows when it last worked.
     const saidOff = { at: NOW, byUserId: w.mod.id };
     await w.t.run((ctx) => ctx.db.patch(elsewhere, { saidOff }));
@@ -380,6 +418,10 @@ describe('one we have', () => {
     const hidden = { reason: 'owner_wants_no_link', at: NOW } as const;
     const id = await camera(w.t, { ...still, waterBodyId: w.mirror, hidden });
     expect(await both(w, url)).toEqual({ did: 'known' });
+    // Nor by a time its page put after it, which says no more than the address alone.
+    for (const time of ['1735800000', 't=1735800000123']) {
+      expect(await both(w, `${url}?${time}`)).toEqual({ did: 'known' });
+    }
     // On no lake, or on one taken off the map: staff's alone too.
     await w.t.run((ctx) => ctx.db.patch(id, { hidden: undefined, waterBodyId: undefined }));
     expect(await both(w, url)).toEqual({ did: 'known' });
@@ -706,6 +748,25 @@ describe('staff’s answer', () => {
     expect((await requests()).map((r) => r.status)).toEqual(['open', 'open']);
   });
 
+  test('can’t be yes to the picture of a camera that’s a link now, and says which it is', async () => {
+    const url = 'https://library.example/cam.jpg';
+    const { t, other, mod, approve, requestId } = await sent(`${url}?1735800000`);
+    // It was sent in before staff made the camera a link.
+    const cameraId = await camera(t, {
+      name: 'The reading room',
+      waterBodyId: other,
+      pictureWas: url,
+      sourceKey: 'library.example/cam.jpg',
+    });
+    for (const typed of [url, `${url}?1735800000`]) {
+      await expect(
+        approve({ source: { kind: 'still', from: 'address', url: typed } }),
+      ).rejects.toThrow('We already have that camera: The reading room.');
+    }
+    const seen = await mod.as.query(api.lakeCamsAsks.suggestion, { requestId });
+    expect(seen?.onFile).toMatchObject([{ cameraId }]);
+  });
+
   test('yes makes it a contribution of everyone who sent it, on the day they did', async () => {
     const { t, mod, ana, ben, approve, requests, cams } = await sent();
     const week = () =>
@@ -842,6 +903,32 @@ describe('staff’s answer', () => {
     // As a link it may go up: no picture, no player.
     await approve({ pageUrl: PAGE });
     expect((await cams()).map((c) => c.source.kind)).toEqual(['youtube', 'link']);
+  });
+
+  test.each([
+    ['whose owner said no', { ownerNo: { how: 'asked', at: NOW } }, ' Its owner said no'],
+    ['staff hid', { hidden: { reason: 'owner_wants_no_link', at: NOW } }, ' It’s hidden'],
+  ] as const)('a picture %s is still that with a time after its address', async (_, row, why) => {
+    const url = 'https://library.example/cam.jpg';
+    const timed = `${url}?1735800000`;
+    const { t, mod, requestId, approve, cams, other } = await sent(timed);
+    const id = await camera(t, {
+      name: 'Their cam',
+      waterBodyId: other,
+      source: { kind: 'still', from: 'address', url },
+      sourceKey: 'library.example/cam.jpg',
+      ...row,
+    });
+    const read = await mod.as.query(api.lakeCamsAsks.suggestion, { requestId });
+    expect(read?.onFile).toMatchObject([{ cameraId: id }]);
+    const was = await cams();
+    for (const typed of [url, timed]) {
+      const source = { kind: 'still', from: 'address', url: typed } as const;
+      await expect(approve({ source })).rejects.toThrow(
+        `We already have that camera: Their cam.${why}`,
+      );
+    }
+    expect(await cams()).toEqual(was);
   });
 
   test('a pin one of them placed is read, whoever asked last', async () => {

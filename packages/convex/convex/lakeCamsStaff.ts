@@ -15,6 +15,7 @@ import {
   cameraShows,
   cameraStanding,
   cameraUptime,
+  checkEveryMs,
   hasUncheckedPlacement,
   isBeingChecked,
   isChecked,
@@ -25,17 +26,21 @@ import {
   OWNER_NO_SOURCES,
   SCOPE_ALL,
   shakiestGuess,
+  visitEveryMs,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { mutation, type QueryCtx, query } from './_generated/server';
+import { cronJobRunsHere } from './cronJobs';
 import { requireCapability } from './lib/auth';
 import {
   allCams,
   camsOfBody,
   checksOf,
+  earlierOf,
   factsFrom,
   mayVisit,
+  offTillWeHear,
   rightsOf,
   stateOf,
   visitTogether,
@@ -221,7 +226,10 @@ export interface StaffCamRow {
   /** Opens in the last seven days, today's so far among them. Never who. */
   opensThisWeek: number;
   openTroubles: number;
+  /** Of what skaters say is wrong with it. One that says it's back is `saysBack`. */
   openFlags: number;
+  /** It's off, and a skater says it's back. News, and no trouble. */
+  saysBack: boolean;
   /** A guess at its place is still to check. */
   notCheckedYet: boolean;
   needsALook: boolean;
@@ -290,18 +298,26 @@ const openTroublesOf = (ctx: QueryCtx, id: Id<'lakeCams'>) =>
     .withIndex('by_camera_ended', (q) => q.eq('cameraId', id).eq('endedAt', undefined))
     .take(50);
 
-async function openFlagsOn(ctx: QueryCtx, id: Id<'lakeCams'>): Promise<number> {
-  let open = 0;
+async function openFlagsOn(
+  ctx: QueryCtx,
+  id: Id<'lakeCams'>,
+): Promise<Pick<StaffCamRow, 'openFlags' | 'saysBack'>> {
+  let openFlags = 0;
+  let saysBack = false;
   for (const status of OPEN_FLAG_STATUSES) {
     const rows = await ctx.db
       .query('contentFlags')
       .withIndex('by_target_status_reason', (q) =>
         q.eq('targetType', CAMERA_FLAG_TARGET).eq('targetId', id).eq('status', status),
       )
+      // From the last reason back: `its_back` is the first, so however many say that, a complaint is counted.
+      .order('desc')
       .take(FLAGS_COUNTED);
-    open += rows.length;
+    const wrong = rows.filter(({ reason }) => reason !== 'its_back').length;
+    openFlags += wrong;
+    saysBack ||= rows.length > wrong;
   }
-  return open;
+  return { openFlags, saysBack };
 }
 
 /**
@@ -326,7 +342,7 @@ async function staffRows(
       const state = await stateOf(ctx, _id);
       const shown = cameraStanding(rightsOf(camera)) === 'play';
       const troubles = await openTroublesOf(ctx, _id);
-      const openFlags = await openFlagsOn(ctx, _id);
+      const { openFlags, saysBack } = await openFlagsOn(ctx, _id);
       const pace: CameraPace =
         shown && source.kind === 'still'
           ? cameraPace(state?.changedAt, state?.usualIntervalMs, now)
@@ -343,6 +359,7 @@ async function staffRows(
         opensThisWeek: opens(_id),
         openTroubles: troubles.length,
         openFlags,
+        saysBack: saysBack && offTillWeHear(camera),
         notCheckedYet: hasUncheckedPlacement(camera),
         needsALook: needsALook({ openFlags, pace, unchecked, troubles }, now),
         stands:
@@ -424,6 +441,8 @@ export interface StaffCam extends StaffCamRow {
    * isn't known (`ageKnown: false`) or it's too old. Never one we may not show: those are deleted.
    */
   storedPicture: { url: string; ageKnown: boolean } | null;
+  /** Earlier pictures skaters can go back to now. Always 0 where it's its newest only. */
+  earlierPictures: number;
   /** The newest looks, newest last. Empty for YouTube, which keeps no history. */
   recent: Doc<'lakeCamChecks'>['recent'];
   /** Its spells of trouble, newest first. */
@@ -446,6 +465,11 @@ export interface StaffCam extends StaffCamRow {
   canCheck: boolean;
   /** When it may next be checked; `null` is now, where `canCheck`. */
   nextAt: number | null;
+  /**
+   * Its server keeps telling us no, so the schedule asks it only now and then: how
+   * often now, and when next (`null` where the schedule doesn't run). `null` at its own pace.
+   */
+  turnedAway: { everyMs: number; asksAt: number | null } | null;
   /** The share of the last 30 days it was up. Always `null` for YouTube, and for one nobody checks. */
   uptime: number | null;
   /** The staff its row names: who added it, placed it, took it down. */
@@ -480,6 +504,7 @@ export const get = query({
       ...row,
       camera,
       storedPicture: await storedPicture(ctx, camera, state),
+      earlierPictures: (await earlierOf(ctx, camera, now)).length,
       recent: youTube ? [] : (checks?.recent ?? []),
       troubles: spells
         .filter((s) => !youTube || s.endedAt === undefined)
@@ -497,7 +522,8 @@ export const get = query({
       movedTo: checks?.movedTo ?? null,
       certificateEndsAt: checks?.certificateEndsAt ?? null,
       canCheck,
-      nextAt: canCheck ? (await visitTogether(ctx, camera, now)).nextAt : null,
+      nextAt: canCheck ? (await visitTogether(ctx, camera, now, 'staff')).nextAt : null,
+      turnedAway: canCheck ? await slowedFor(ctx, camera, now) : null,
       uptime:
         canCheck && spells.length < SPELLS_READ
           ? cameraUptime(
@@ -511,6 +537,20 @@ export const get = query({
     };
   },
 });
+
+async function slowedFor(
+  ctx: QueryCtx,
+  camera: Doc<'lakeCams'>,
+  now: number,
+): Promise<StaffCam['turnedAway']> {
+  const { rows, turnedAway: times, nextAt } = await visitTogether(ctx, camera, now, 'schedule');
+  // A shared visit is made at the pace of whichever camera in it is looked at most often.
+  const visited = rows.flatMap(({ c }) => (mayVisit(c) ? [c] : []));
+  const everyMs = Math.min(...visited.map((c) => visitEveryMs(c, times)));
+  // One looked at once a day anyway can't be slowed down.
+  if (everyMs <= Math.min(...visited.map(checkEveryMs))) return null;
+  return { everyMs, asksAt: cronJobRunsHere('check lake cams') ? (nextAt ?? now) : null };
+}
 
 async function storedPicture(
   ctx: QueryCtx,

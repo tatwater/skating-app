@@ -151,3 +151,17 @@ export const PLACE_FLAGS = cameraItem('i_cam_place', 'contentFlags', [
   flag(3, 'points_another_way', 'It looks north.'),
   flag(4, 'not_this_lake', 'That’s Lake Fairlee.'),
 ]);
+
+/** One we only link to, marked off. */
+export const MOREY_OFF: StaffCam = {
+  ...MOREY_CAM,
+  kind: 'link',
+  canCheck: false,
+  storedPicture: null,
+  lastSeenAt: null,
+  shows: { as: 'off', lastSeenAt: null },
+  camera: { ...MOREY_CAM.camera, source: { kind: 'link' }, saidOff: { at: BOARD_NOW } },
+};
+export const BACK_FLAG = cameraItem('i_cam_back', 'contentFlags', [
+  flag(5, 'its_back', 'I could see the dock on it this morning.'),
+]);

@@ -6,17 +6,17 @@
 import {
   addressKey,
   type CameraShows,
-  type CameraStanding,
   cameraShows,
   cameraStanding,
   isCamerasStream,
+  keyWithoutTime,
   parseYouTubeAddress,
   youTubeDataIsDue,
 } from '@skating/core';
 import type { Infer } from 'convex/values';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
-import { allCams, factsOf, rightsOf, showsCams, stateOf } from './rows';
+import { allCams, factsOf, mayVisit, rightsOf, showsCams, stateOf } from './rows';
 import type { suggestedStream } from './validators';
 
 type Camera = Doc<'lakeCams'>;
@@ -30,8 +30,8 @@ export type HaveIt = {
   /** The lake it's on, where that isn't the one they're on. */
   otherLake: string | null;
   /**
-   * It's off now: one we check comes back by itself, and one staff said is off waits for them. `null`
-   * where it's on, or where nobody has seen it working yet, which says nothing of it.
+   * It's off now: one we check comes back by itself, and any other waits for somebody to say so. `null`
+   * where it's on, or where we check one nobody has seen working yet, which says nothing of it.
    */
   off: 'comes_back' | 'said_off' | null;
 };
@@ -41,6 +41,9 @@ export type Recognized = HaveIt | { did: 'known' };
 type Clue = { address: string } | { channelId: string; title: string; embeddable: boolean };
 
 const channelKey = (channelId: string) => `youtube:channel/${channelId}`;
+
+/** As the keys on a camera's row are: a time after a picture's address doesn't count. */
+const withoutTime = (key: string | null) => (key === null ? null : keyWithoutTime(key));
 
 /** The cameras a clue could be. A page or a channel can hold several, so those count only on this lake. */
 async function matches(ctx: QueryCtx, clue: Clue, here: Id<'waterBodies'>): Promise<Camera[]> {
@@ -58,7 +61,7 @@ async function matches(ctx: QueryCtx, clue: Clue, here: Id<'waterBodies'>): Prom
           pageKey === channelKey(clue.channelId)),
     );
   }
-  const key = addressKey(clue.address);
+  const key = withoutTime(addressKey(clue.address));
   const named = parseYouTubeAddress(clue.address);
   const sure = cams.filter((c) => c.sourceKey === key);
   if (named?.names === 'video') {
@@ -77,10 +80,9 @@ async function matches(ctx: QueryCtx, clue: Clue, here: Id<'waterBodies'>): Prom
   return [...sure, ...near];
 }
 
-function offOf(standing: CameraStanding, shows: CameraShows): HaveIt['off'] {
+function offOf(camera: Camera, shows: CameraShows): HaveIt['off'] {
   if (shows.as !== 'off') return null;
-  // A link is off only on staff's word.
-  if (standing === 'link') return 'said_off';
+  if (!mayVisit(camera)) return 'said_off';
   return shows.lastSeenAt === null ? null : 'comes_back';
 }
 
@@ -106,9 +108,7 @@ export async function recognize(
       otherLake: waterBodyId === here ? null : ((await ctx.db.get(waterBodyId))?.name ?? null),
       // A stream is a clue only while YouTube says it's live, which is newer than our last look.
       off:
-        'address' in clue
-          ? offOf(standing, cameraShows(await factsOf(ctx, camera, now), now))
-          : null,
+        'address' in clue ? offOf(camera, cameraShows(await factsOf(ctx, camera, now), now)) : null,
     };
   }
   return { did: 'known' };
@@ -131,7 +131,7 @@ export async function onFile(
   address: string,
   stream: SuggestedStream | null,
 ): Promise<OnFile[]> {
-  const key = addressKey(address);
+  const key = withoutTime(addressKey(address));
   if (key === null) return [];
   const named = parseYouTubeAddress(address);
   const channelId = stream?.channelId ?? (named?.names === 'channel' ? named.channelId : undefined);

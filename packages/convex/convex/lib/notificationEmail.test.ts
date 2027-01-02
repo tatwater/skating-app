@@ -549,6 +549,15 @@ describe('notificationEmailContent', () => {
     expectFooter(c, 'content_flag_resolved');
     expect(buttons(c)).toEqual([]);
     expect(cautions(c)).toHaveLength(1);
+    const off = must(
+      notificationEmailContent(
+        { ...base, type: 'content_flag_resolved', resolution: 'dismissed', stillOff: true },
+        plain,
+        opts,
+      ),
+    );
+    expect(off.subject).toBe('We looked at the camera you said was back, and it’s still off');
+    expectFooter(off, 'content_flag_resolved');
     // A row the re-read dropped (no detail) sends nothing, verdicts included.
     const flag = { ...base, type: 'content_flag_resolved', resolution: 'dismissed' } as const;
     expect(notificationEmailContent(flag, null, opts)).toBeNull();

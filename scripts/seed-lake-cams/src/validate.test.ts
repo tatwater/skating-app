@@ -459,6 +459,19 @@ describe('each rule', () => {
     expect(problems).toContain(`again: the same camera as ${first.key}`);
   });
 
+  test('refuses a link whose old picture is another camera’s, or no address', () => {
+    const list = read();
+    const link = list.cameras.find((c) => c.source.type === 'page') as Camera;
+    const still = list.cameras.find((c) => c.source.type === 'picture') as Camera;
+    const url = still.source.type === 'picture' ? still.source.url : '';
+    Object.assign(link.source, { pictureWas: url });
+    expect(validateList(list).join('\n')).toContain('the same camera as');
+    Object.assign(link.source, { pictureWas: 'cam.jpg' });
+    expect(validateList(list)).toEqual([
+      `${link.key}: the picture it used to show needs a full address`,
+    ]);
+  });
+
   test('refuses an incomplete staff-only row', () => {
     const list = read();
     list.notGoingIn = [

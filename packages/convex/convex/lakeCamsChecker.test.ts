@@ -31,6 +31,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import type { CheckNowAnswer } from './lakeCamsChecker';
 import { cameraFileType } from './lib/lakeCams/files';
 import { GONE_TABLES } from './lib/lakeCams/gone';
+import { type PictureLook, recordPicture } from './lib/lakeCams/looks';
 import type { Got } from './lib/lakeCams/request';
 import {
   checksOf,
@@ -365,9 +366,9 @@ describe('a picture camera', () => {
     expect(await files(t)).toHaveLength(1);
   });
 
-  test('keeps one file: each new picture deletes the last', async () => {
+  test('of its newest only keeps one file: each new picture deletes the last', async () => {
     const t = harness();
-    const id = await showing(t);
+    const id = await showing(t, still('resort'), { newestOnly: true });
     const first = (await files(t))[0]?._id;
     askFor.mockResolvedValue(sends(png(3)));
     await run(t, EVERY);
@@ -611,7 +612,8 @@ describe('a picture camera', () => {
             expect(now.changedAt).toBe(before?.at);
             expect(now.age).toBe(pictureAge(before?.at, Date.now()));
           }
-          expect((await files(t)).length).toBe(got.length > 0 ? 1 : 0);
+          const earlier = await t.run((ctx) => ctx.db.query('lakeCamDay').collect());
+          expect((await files(t)).length).toBe(got.length > 0 ? 1 + earlier.length : 0);
         }
       }),
       { numRuns: 15 },
@@ -807,7 +809,7 @@ describe('a run cut off halfway', () => {
 
   test('a picture storage won’t delete is owed, and tried again at the next look', async () => {
     const t = harness();
-    const id = await showing(t);
+    const id = await showing(t, still('resort'), { newestOnly: true });
     storage.refuses = true;
     askFor.mockResolvedValue(sends(png(3)));
     await run(t, EVERY);
@@ -884,6 +886,40 @@ describe('a whole run', () => {
     await add(t, road('B'), { checkEveryMs: DAY });
     await run(t, 30 * MIN);
     expect(askFor.mock.calls.length).toBeGreaterThan(asked);
+  });
+
+  test('a picture from a road network ends its run of noes for a camera that’s offline too', async () => {
+    const t = harness();
+    const road = (id: string) =>
+      ({ kind: 'still', from: 'vermont_roads', netId: 'Vermont', id }) as const;
+    const [up, offline] = [await add(t, road('A')), await add(t, road('B'))];
+    const elsewhere = await add(t, still('resort'));
+    await run(t);
+    const noes = async (id: Id<'lakeCams'>) => (await rows(t, id)).checks?.turnedAway;
+    const look = (cameraId: Id<'lakeCams'>, id: string, got: PictureLook['got']) =>
+      t.run((ctx) =>
+        recordPicture(ctx, { cameraId, source: road(id), at: Date.now(), ms: 1, got }),
+      );
+    const no = { ok: false, why: 'turned_away' } as const;
+    await t.run(async (ctx) => {
+      for (const id of [up, offline, elsewhere]) {
+        const checks = await ctx.db
+          .query('lakeCamChecks')
+          .filter((q) => q.eq(q.field('cameraId'), id))
+          .unique();
+        if (checks) await ctx.db.patch(checks._id, { turnedAway: 3 });
+      }
+    });
+    await look(up, 'A', { ok: true, hash: 'x', bytes: 1, width: 1, height: 1 });
+    expect([await noes(up), await noes(offline), await noes(elsewhere)]).toEqual([
+      undefined,
+      undefined,
+      3,
+    ]);
+    // So the next "no", weeks on, is a first one for both.
+    for (const [id, name] of [[up, 'A'] as const, [offline, 'B'] as const])
+      await look(id, name, no);
+    expect([await noes(up), await noes(offline)]).toEqual([1, 1]);
   });
 
   test('a server promised to many presses is left for later, and the rest get their look', async () => {
@@ -1646,8 +1682,8 @@ describe('a look that failed', () => {
 
   test.each([
     ['turned_away', 403],
+    ['turned_away', 429],
     ['refused', 404],
-    ['refused', 429],
   ] as const)('%s (%i) isn’t asked again', async (why, status) => {
     const t = harness();
     await add(t, still('resort'));
@@ -1655,6 +1691,52 @@ describe('a look that failed', () => {
     await run(t);
     expect(askFor).toHaveBeenCalledTimes(1);
   });
+
+  test('a server that turns us away is left twice as long each time, till it sends a picture', async () => {
+    const t = harness();
+    const id = await showing(t);
+    const start = Date.now();
+    let asked: number[] = [];
+    const answers = (got: Awaited<ReturnType<typeof askFor>>) =>
+      askFor.mockReset().mockImplementation(async () => {
+        asked.push(Math.round((Date.now() - start) / MIN));
+        return got;
+      });
+    /** When it was asked, in minutes since the first picture. */
+    const looksFor = async (minutes: number) => {
+      asked = [];
+      for (let i = 0; i < minutes; i += 10) await run(t, EVERY);
+      return asked;
+    };
+    answers({ ok: false, why: 'turned_away', answer: { status: 403 } });
+    expect(await looksFor(70)).toEqual([10, 30, 70]);
+    expect((await rows(t, id)).checks?.turnedAway).toBe(3);
+    expect((await rows(t, id)).troubles).toEqual([]);
+    expect(await looksFor(80)).toEqual([150]);
+    expect((await rows(t, id)).troubles).toMatchObject([{ trouble: 'dark' }]);
+    // Another kind of failure makes the wait no longer, and no shorter.
+    answers({ ok: false, why: 'refused', answer: { status: 404 } });
+    expect(await looksFor(320)).toEqual([310, 470]);
+    expect((await rows(t, id)).checks?.turnedAway).toBe(4);
+    answers(sends(png(3)));
+    expect(await looksFor(190)).toEqual([630, 640, 650, 660]);
+    expect((await rows(t, id)).checks?.turnedAway).toBeUndefined();
+  });
+
+  test.each(['timed_out', 'refused'] as const)(
+    'a camera that fails with %s keeps its pace',
+    async (why) => {
+      const t = harness();
+      const id = await add(t, still('resort'));
+      askFor.mockResolvedValue({ ok: false, why, answer: { status: 404 } });
+      for (let i = 0; i < 5; i++) {
+        const before = askFor.mock.calls.length;
+        await run(t, EVERY);
+        expect(askFor.mock.calls.length).toBeGreaterThan(before);
+      }
+      expect((await rows(t, id)).checks?.turnedAway).toBeUndefined();
+    },
+  );
 
   test('a camera taken down before its retry isn’t asked again', async () => {
     const t = harness();
@@ -1932,6 +2014,31 @@ describe('check now', () => {
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     return done;
   };
+
+  test('asks a server that has been turning us away, which the schedule leaves alone', async () => {
+    const t = harness();
+    await person(t, 'moderator');
+    const id = await add(t, still('resort'));
+    askFor.mockResolvedValue({ ok: false, why: 'turned_away', answer: { status: 403 } });
+    for (let i = 0; i < 3; i++) await run(t, EVERY);
+    expect(askFor).toHaveBeenCalledTimes(2);
+    const last = (await rows(t, id)).checks?.visitedAt as number;
+    await run(t, EVERY);
+    expect(askFor).toHaveBeenCalledTimes(2);
+    const staff = () =>
+      t.withIdentity({ subject: 'moderator' }).query(api.lakeCamsStaff.get, { cameraId: id });
+    expect(await staff()).toMatchObject({
+      nextAt: null,
+      turnedAway: { everyMs: 40 * MIN, asksAt: last + 40 * MIN },
+    });
+    // On dev only a press asks.
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    expect(await staff()).toMatchObject({ turnedAway: { asksAt: null } });
+    askFor.mockResolvedValue(sends(png(1)));
+    expect(await press(t, id)).toMatchObject({ started: true });
+    expect(askFor).toHaveBeenCalledTimes(3);
+    expect(await staff()).toMatchObject({ turnedAway: null });
+  });
 
   test('looks at once, on dev too, and only once an interval', async () => {
     const t = harness();

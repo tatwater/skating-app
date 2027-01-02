@@ -6,7 +6,8 @@
  * {@link change} is the one way a camera's row is written here, and it holds the two rules that matter
  * most, whatever calls it:
  * - an owner's "no" comes off only with their recorded yes, or by undoing the row that recorded it;
- * - a camera that may not play keeps no picture: it's deleted in the same transaction.
+ * - a camera that may not play keeps no picture, and one set to its newest only keeps no other: they're
+ *   deleted in the same transaction.
  */
 
 import {
@@ -32,6 +33,7 @@ import {
 } from '../audit';
 import { resolveSurvivor } from '../bodies';
 import type { latLng } from '../validators';
+import { dropDay } from './day';
 import { type CameraFields, readCamera, readPlacement } from './fields';
 import {
   allCams,
@@ -62,6 +64,7 @@ export const cameraEdits = {
   source: v.optional(cameraFields.source),
   waterBodyId: orNull(v.id('waterBodies')),
   place: orNull(v.string()),
+  pictureWas: orNull(v.string()),
   pageUrl: orNull(v.string()),
   noLink: orNull(v.string()),
   ownerName: orNull(v.string()),
@@ -71,6 +74,7 @@ export const cameraEdits = {
   noPin: orNull(v.string()),
   noDirection: orNull(v.string()),
   weakView: orNull(v.boolean()),
+  newestOnly: orNull(v.boolean()),
   expectedEveryMs: orNull(v.number()),
   checkEveryMs: orNull(v.number()),
   toConfirm: orNull(v.string()),
@@ -171,7 +175,9 @@ async function clashRefusal(
         ? ' It’s hidden from skaters.'
         : twin.ownerNo !== undefined
           ? ' Its owner said no, so it’s shown as a link.'
-          : '';
+          : twin.pictureWas !== undefined
+            ? ' It’s a link, and we don’t ask for its picture.'
+            : '';
     return `We already have that camera: ${twin.name}.${but}`;
   }
   // One that showed the same thing already isn't asked again: its name can be put right.
@@ -226,7 +232,7 @@ interface Say {
 
 /**
  * Patch a camera and write its audit row, or do neither when nothing would change (`null`). A camera
- * that may not play afterwards, or whose source moved, loses its picture here.
+ * that may not play afterwards, or whose source moved, loses every picture we hold of it here.
  */
 async function change(
   ctx: MutationCtx,
@@ -258,7 +264,7 @@ async function change(
   if (stops) {
     await dropPicture(ctx, camera._id);
     await endTroubles(ctx, camera, now);
-  }
+  } else if (after.newestOnly === true) await dropDay(ctx, camera._id);
   if (moved) await forgetChecks(ctx, camera._id);
   return writeAudit(ctx, {
     actorId: actor._id,
@@ -380,6 +386,12 @@ export async function editCamera(
       return value === null || value === undefined ? [] : [[key, value]];
     }),
   ) as CameraFields;
+  // One made a link is still known by its picture, or somebody could send that in and we'd ask for it again.
+  // An undo doesn't come by here: it puts back what was there, so an address pasted by mistake isn't kept.
+  const { source } = camera;
+  if (edits.pictureWas === undefined && source.kind === 'still' && source.from === 'address') {
+    typed.pictureWas = source.url;
+  }
   await change(ctx, actor, camera, await readEdit(ctx, camera, typed), {
     action: 'edit_lake_cam',
     reason: composed`Edited ${camera.name}`,
@@ -414,7 +426,7 @@ async function readEdit(ctx: MutationCtx, camera: Camera, typed: CameraFields): 
     }
   }
   const after: Camera = { ...camera, ...patch };
-  if (changed('source', 'pageUrl', 'permission', 'name')) {
+  if (changed('source', 'pictureWas', 'pageUrl', 'permission', 'name')) {
     const clash = await clashRefusal(ctx, after, camera);
     if (clash !== null) refuse(clash);
   }
@@ -689,6 +701,12 @@ export async function sayCameraOn(
 ): Promise<void> {
   const camera = await cameraOr(ctx, cameraId);
   if (camera.saidOff === undefined) refuse('That one isn’t marked off.');
+  const { saidOff: _, ...rights } = rightsOf(camera);
+  if (camera.hidden === undefined && cameraStanding(rights) === 'hidden') {
+    refuse(
+      'There’s no page of it we can link to, so skaters would lose sight of it. Add one first.',
+    );
+  }
   await change(
     ctx,
     actor,

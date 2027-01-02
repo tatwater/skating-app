@@ -6,6 +6,7 @@ import type {
   OwnerNoSource,
   Placed,
 } from '@skating/core';
+import type { StaffCam } from './camTypes';
 
 /** What staff read about taking a lake cam down, in the Inbox and on the lake's page alike. */
 
@@ -40,7 +41,7 @@ export function takeDownFacts(standing: CameraStanding, hasLink: boolean): TakeD
       label: 'Now',
       value:
         standing === 'play'
-          ? 'Picture stops, our copy is deleted'
+          ? 'Picture stops, our copies are deleted'
           : 'We don’t show its picture, and now we never will',
     },
     {
@@ -65,7 +66,7 @@ export function hideFacts(
       label: 'Now',
       value:
         standing === 'play'
-          ? 'The mark and the link go, our copy is deleted'
+          ? 'The mark and the link go, our copies are deleted'
           : 'The mark and the link go',
     },
     { label: 'Stays', value: 'Staff still see it here, so we know it if somebody suggests it' },
@@ -102,4 +103,18 @@ export function placedWords(placed: Placed, nameOf: (userId: string) => string |
     return `From ${PUBLISHERS[publisher] ?? publisher}`;
   }
   return `Checked by ${nameOf(placed.byUserId) ?? 'staff'}`;
+}
+
+/** What skaters can go back through, or `null` for a camera that has no pictures of ours to keep. */
+export function dayWords(
+  cam: Pick<StaffCam, 'kind' | 'canCheck' | 'earlierPictures'> & {
+    camera: Pick<StaffCam['camera'], 'newestOnly'>;
+  },
+): string | null {
+  if (cam.kind !== 'still' || !cam.canCheck) return null;
+  if (cam.camera.newestOnly === true) return 'Its newest picture only';
+  const n = cam.earlierPictures;
+  return n === 0
+    ? 'No earlier pictures yet'
+    : `${n} earlier ${n === 1 ? 'picture' : 'pictures'}, from the last day`;
 }

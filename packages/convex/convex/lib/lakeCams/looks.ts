@@ -13,6 +13,7 @@ import {
   MAX_KEPT_CHECKS,
   pictureChangedAt,
   stillTroubles,
+  turnedAwayAfter,
   usualIntervalMs,
   withChange,
   youTubeDataIsDue,
@@ -22,7 +23,7 @@ import type { MutationCtx } from '../../_generated/server';
 import { deleteStoredBlob } from '../storageBlobs';
 import { deleteLeftBehind, isCameraFile } from './files';
 import type { Answer } from './request';
-import { checksOf, factsOf, keepPicture, mayVisit, stateOf } from './rows';
+import { checksOf, endNoesTogether, factsOf, keepPicture, mayVisit, stateOf } from './rows';
 import type { StreamLook } from './youtube';
 
 /** A look at a stream, over or not. Only an `ended` one goes on, to a search. */
@@ -180,6 +181,7 @@ export async function recordPicture(ctx: MutationCtx, look: PictureLook): Promis
   }
 
   const failuresInARow = got.ok ? 0 : checks.failuresInARow + 1;
+  const turnedAway = turnedAwayAfter(checks.turnedAway ?? 0, got.ok ? undefined : got.why);
   // Of the look `why` is about, or of the first when the second worked. Never one's words by the other's reason.
   const answer = got.ok ? look.retried?.answer : got.answer;
   const usual = usualIntervalMs(changes) ?? undefined;
@@ -214,6 +216,7 @@ export async function recordPicture(ctx: MutationCtx, look: PictureLook): Promis
   await ctx.db.patch(checks._id, {
     lastCheckedAt: at,
     failuresInARow,
+    turnedAway: turnedAway || undefined,
     recent,
     changes,
     usualIntervalMs: usual,
@@ -221,6 +224,7 @@ export async function recordPicture(ctx: MutationCtx, look: PictureLook): Promis
     storing: storingWithout(checks, look),
     ...(got.ok ? { movedTo: look.movedTo, certificateEndsAt: look.certificateEndsAt } : {}),
   });
+  if (got.ok) await endNoesTogether(ctx, camera);
   await settleTroubles(ctx, camera, troubles, at, darkSince);
   return { turned: await settleMark(ctx, cameraId, at), stored };
 }

@@ -16,7 +16,7 @@ import { ConvexError } from 'convex/values';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { patchBody } from '../test/bodyFixtures';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { QueryCtx } from './_generated/server';
 import { type StaffCamList, list as staffList } from './lakeCamsStaff';
@@ -454,6 +454,40 @@ describe('edit', () => {
     );
   });
 
+  test.each([
+    ['whose owner said no', { ownerNo: { how: 'asked', at: NOW } }, ' Its owner said no'],
+    ['staff hid', { hidden: { reason: 'owner_wants_no_link', at: NOW } }, ' It’s hidden'],
+  ] as const)('refuses a picture %s, whatever time is after its address', async (_, row, why) => {
+    const { t, body, as } = await start();
+    const url = 'https://library.example/cam.jpg';
+    const source = (time = '') => ({ kind: 'still', from: 'address', url: url + time }) as const;
+    // It was added with a time of its own, too.
+    const { cameraId } = await as.mutation(
+      api.lakeCamsStaff.add,
+      fresh(body, { name: 'Their cam', source: source('?1735700000') }),
+    );
+    await t.run((ctx) => ctx.db.patch(cameraId, row));
+    for (const time of ['', '?1735800000', '?t=1735800000123']) {
+      await expect(
+        as.mutation(
+          api.lakeCamsStaff.add,
+          fresh(body, { name: 'New', pageUrl: 'https://elsewhere.example/', source: source(time) }),
+        ),
+      ).rejects.toThrow(`We already have that camera: Their cam.${why}`);
+    }
+  });
+
+  test('a link to a picture itself is known by it, whatever time is after its address', async () => {
+    const { t, body, as } = await start();
+    const at = (time: string) =>
+      fresh(body, { source: LINK, pageUrl: `https://library.example/cam.jpg?${time}` });
+    const { cameraId } = await as.mutation(api.lakeCamsStaff.add, at('1735700000'));
+    expect((await read(t, cameraId)).pageKey).toBe('library.example/cam.jpg');
+    await expect(as.mutation(api.lakeCamsStaff.add, at('1735800000'))).rejects.toThrow(
+      /already have that camera/,
+    );
+  });
+
   test('refuses an edit into a camera we have', async () => {
     const { t, body, as } = await start();
     await as.mutation(api.lakeCamsStaff.add, fresh(body));
@@ -461,6 +495,64 @@ describe('edit', () => {
     await expect(
       as.mutation(api.lakeCamsStaff.edit, { cameraId: id, source: STILL }),
     ).rejects.toThrow(/already have that camera/);
+  });
+
+  test('one made a link is still known by its picture, till it shows that again', async () => {
+    const { t, body, as } = await start();
+    await as.mutation(api.lakeCamsStaff.add, fresh(body));
+    const [row] = await t.run((ctx) => ctx.db.query('lakeCams').collect());
+    const id = row?._id as Cam;
+    const key = row?.sourceKey as string;
+    expect(key).toEqual(expect.any(String));
+    const edit = (args: Omit<FunctionArgs<typeof api.lakeCamsStaff.edit>, 'cameraId'>) =>
+      as.mutation(api.lakeCamsStaff.edit, { cameraId: id, ...args });
+    await edit({ source: LINK });
+    expect(await read(t, id)).toMatchObject({
+      source: LINK,
+      pictureWas: 'http://raw.example/cam.jpg',
+      sourceKey: key,
+    });
+    await expect(
+      as.mutation(api.lakeCamsStaff.add, fresh(body, { name: 'Again', pageUrl: undefined })),
+    ).rejects.toThrow('It’s a link, and we don’t ask for its picture.');
+    // Another edit leaves it, and its undo takes the picture's address back as its source.
+    await edit({ name: 'The old marina' });
+    expect((await read(t, id)).sourceKey).toBe(key);
+    await undo(t, as, id);
+    await edit({ source: STILL });
+    const again = await read(t, id);
+    expect(again).toMatchObject({ source: STILL, sourceKey: key });
+    expect(again.pictureWas).toBeUndefined();
+    await undo(t, as, id);
+    expect(await read(t, id)).toMatchObject({
+      source: LINK,
+      pictureWas: 'http://raw.example/cam.jpg',
+      sourceKey: key,
+    });
+    await expect(edit({ pictureWas: 'not an address' })).rejects.toThrow(/isn’t a web address/);
+    await edit({ pictureWas: null });
+    expect((await read(t, id)).sourceKey).toBeUndefined();
+  });
+
+  test('another camera’s picture put on a link by mistake is gone once that’s undone', async () => {
+    const { t, body, as } = await start();
+    const id = await put(t, camera(body, { source: LINK, sourceKey: undefined }));
+    await as.mutation(api.lakeCamsStaff.edit, { cameraId: id, source: STILL });
+    await undo(t, as, id);
+    const back = await read(t, id);
+    expect([back.source, back.pictureWas, back.sourceKey]).toEqual([LINK, undefined, undefined]);
+  });
+
+  test('one old picture is never two links’', async () => {
+    const { t, body, as } = await start();
+    const link = { source: LINK, sourceKey: undefined };
+    const a = await put(t, camera(body, link));
+    const b = await put(t, camera(body, { ...link, name: 'B', pageUrl: undefined }));
+    const pictureWas = 'http://raw.example/img/cam@2x.jpg';
+    await as.mutation(api.lakeCamsStaff.edit, { cameraId: a, pictureWas });
+    await expect(as.mutation(api.lakeCamsStaff.edit, { cameraId: b, pictureWas })).rejects.toThrow(
+      /already have that camera/,
+    );
   });
 });
 
@@ -1005,6 +1097,16 @@ describe('off and on, for a link', () => {
     expect(await shows(t, body)).toEqual(['off']);
   });
 
+  test('on again is refused where there’s no page to link to: it would vanish', async () => {
+    const { t, body, as } = await start();
+    const id = await put(t, camera(body, { source: LINK, pageUrl: undefined, saidOff: { at: 5 } }));
+    expect(await shows(t, body)).toEqual(['off']);
+    await expect(as.mutation(api.lakeCamsStaff.sayOn, { cameraId: id })).rejects.toThrow(
+      'no page of it we can link to',
+    );
+    expect(await shows(t, body)).toEqual(['off']);
+  });
+
   test('also for a picture its site won’t let a machine fetch, which shows as a link', async () => {
     const { t, body, as } = await start();
     const source = { ...STILL, robotsDisallowed: true } as Row['source'];
@@ -1052,24 +1154,25 @@ describe('remove', () => {
     await expect(undo(t, as, id)).rejects.toThrow();
   });
 
-  test('a picture storage won’t delete keeps the camera, in plain words', async () => {
+  test('a picture storage won’t delete goes with the camera all the same, and is found again', async () => {
     const { t, body, mod } = await start();
     const id = await put(t, camera(body));
-    await picture(t, id);
-    await expect(
-      t.run((ctx) =>
-        removeCamera(
-          {
-            ...ctx,
-            storage: { ...ctx.storage, delete: () => Promise.reject(new Error('down')) },
-          } as never,
-          { _id: mod },
-          id,
-        ),
+    const file = await picture(t, id);
+    await t.run((ctx) =>
+      removeCamera(
+        {
+          ...ctx,
+          storage: { ...ctx.storage, delete: () => Promise.reject(new Error('down')) },
+        } as never,
+        { _id: mod },
+        id,
       ),
-    ).rejects.toThrow(/the camera is still here. Try again/);
-    expect(await read(t, id)).not.toBeNull();
-    expect(await audit(t, id)).toEqual([]);
+    );
+    expect(await read(t, id)).toBeNull();
+    expect(await state(t, id)).toMatchObject({ filesOwed: [file] });
+    await t.mutation(internal.lakeCamsChecker.eraseGone, {});
+    expect(await state(t, id)).toBeNull();
+    expect(await fileIsThere(t, file)).toBe(false);
   });
 
   test('one whose picture is on its way says so, and any other failure says what it is', async () => {

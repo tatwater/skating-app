@@ -21,6 +21,8 @@ import {
   searchWaitMs,
   serverFreeAt,
   sharedVisitKey,
+  turnedAwayAfter,
+  visitEveryMs,
   visitHost,
   youTubeDataIsDue,
 } from './visits';
@@ -59,6 +61,38 @@ describe('visits to an owner', () => {
         },
       ),
     );
+  });
+  it('are twice as far apart each time a server turns us away, up to a day', () => {
+    const MIN = 60_000;
+    const next = (turnedAway: number, every?: number) =>
+      (nextVisitAt(NOW, { source: still, checkEveryMs: every }, NOW, turnedAway) as number) - NOW;
+    expect([0, 1, 2, 3, 7].map((n) => next(n))).toEqual([10, 20, 40, 80, 1280].map((m) => m * MIN));
+    expect([8, 9, 5_000].map((n) => next(n))).toEqual([DAY, DAY, DAY]);
+    expect(next(1, 30 * MIN)).toBe(60 * MIN);
+    expect(next(3, DAY)).toBe(DAY);
+    expect(nextVisitAt(NOW - 20 * MIN, { source: still }, NOW, 1)).toBeNull();
+  });
+  it('are never closer than its own pace, nor more than a day apart, however often it says no', () => {
+    fc.assert(
+      fc.property(fc.nat({ max: 5_000 }), fc.integer({ min: 0, max: 2 * DAY }), (times, every) => {
+        const camera = { source: still, checkEveryMs: every };
+        const wait = visitEveryMs(camera, times);
+        expect(wait).toBeGreaterThanOrEqual(checkEveryMs(camera));
+        expect(wait).toBeLessThanOrEqual(DAY);
+        expect(visitEveryMs(camera, times + 1)).toBeGreaterThanOrEqual(wait);
+      }),
+    );
+  });
+  it('slow down only for a server that turns us away, and only a picture ends that', () => {
+    const counted = (...looks: Parameters<typeof turnedAwayAfter>[1][]) =>
+      looks.reduce<number>((n, look) => turnedAwayAfter(n, look), 0);
+    const no = 'turned_away' as const;
+    expect(counted(no, no, 'timed_out', no)).toBe(3);
+    expect(counted(no, no, undefined)).toBe(0);
+    expect(counted(no, no, 'feed_says_off', no)).toBe(3);
+    for (const other of ['timed_out', 'no_answer', 'refused'] as const) {
+      expect(counted(...Array.from({ length: 20 }, () => other))).toBe(0);
+    }
   });
   it('are never made for a link, a picture robots may not fetch, or a stream we have no words for', () => {
     expect([still, road, stream].map(isChecked)).toEqual([true, true, true]);

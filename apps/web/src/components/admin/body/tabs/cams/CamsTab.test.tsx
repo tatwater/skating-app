@@ -291,6 +291,33 @@ describe('editing one', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull());
   });
 
+  it('sets a picture camera to its newest only and back, and asks it of no stream', async () => {
+    open(BEACH);
+    expect(screen.getByText('31 earlier pictures, from the last day')).toBeInTheDocument();
+    fireEvent.click(button(/^Edit/));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Show only its newest picture/ }));
+    fireEvent.click(button(/^Save/));
+    await waitFor(() => expect(sent('edit')).toEqual([{ cameraId: BEACH._id, newestOnly: true }]));
+    cleanup();
+
+    const only = { ...BEACH, camera: { ...BEACH.camera, newestOnly: true } };
+    cams = [only];
+    open(only);
+    expect(screen.getByText('Its newest picture only')).toBeInTheDocument();
+    fireEvent.click(button(/^Edit/));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Show only its newest picture/ }));
+    fireEvent.click(button(/^Save/));
+    await waitFor(() =>
+      expect(sent('edit').at(-1)).toEqual({ cameraId: BEACH._id, newestOnly: null }),
+    );
+    cleanup();
+
+    cams = [LIVE];
+    open(LIVE);
+    fireEvent.click(button(/^Edit/));
+    expect(screen.queryByRole('checkbox', { name: /newest picture/ })).toBeNull();
+  });
+
   it('clears why we don’t link to a page, and asks it of no other camera', async () => {
     const warned = { ...BEACH, camera: { ...BEACH.camera, noLink: 'A bad certificate' } };
     cams = [warned];
@@ -455,6 +482,10 @@ describe('down, hidden, off and gone', () => {
     cams = [{ ...LINK, camera: { ...LINK.camera, saidOff: { at: CAM_NOW } } }];
     draw();
     expect(screen.getByText(`${dayMonthYear(CAM_NOW)}, by staff`)).toBeInTheDocument();
+    expect(screen.queryByText('One says it’s back')).toBeNull();
+    cams = cams.map((cam) => ({ ...cam, saysBack: true }));
+    draw();
+    expect(screen.getByText('One says it’s back')).toBeInTheDocument();
     await waitFor(() => expect(button(/It’s on again/)).toBeEnabled());
     fireEvent.click(button(/It’s on again/));
     await waitFor(() => expect(sent('sayOn')).toHaveLength(1));

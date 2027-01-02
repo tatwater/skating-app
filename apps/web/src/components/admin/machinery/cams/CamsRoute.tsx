@@ -22,6 +22,7 @@ import {
   CAMS_PATH,
   type CamsSearch,
   camsHref,
+  LAKE_CAM_JOB_TABS,
   LAKE_CAM_JOBS,
   type LakeCamJob,
 } from '../camsSearch';
@@ -114,7 +115,7 @@ export function CamsRoute() {
         tabs={LAKE_CAM_JOBS}
         onJobChange={(next) => go({ ...here, job: next as LakeCamJob }, true)}
         pipeline="Lake cams"
-        labelOf={(name) => (name === LAKE_CAM_JOBS[0] ? 'Check' : 'Erase')}
+        labelOf={(name) => LAKE_CAM_JOB_TABS[name as LakeCamJob]}
       />
     </>
   );
@@ -176,7 +177,7 @@ function LoadedCam({
   const may = can('body.cameras');
   const { flag } = useConsoleReadSet({
     flag:
-      cam.openFlags > 0 && can('inbox.read')
+      (cam.openFlags > 0 || cam.saysBack) && can('inbox.read')
         ? read(api.lakeCamsAsks.openFlag, { cameraId: cam._id })
         : null,
   }).reads;

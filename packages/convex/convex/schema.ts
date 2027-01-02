@@ -4730,7 +4730,7 @@ export default defineSchema({
     saidOff: v.optional(v.object({ at: v.number(), byUserId: v.optional(v.id('profiles')) })),
     /** Since when it has shown a picture or a video; absent while it shows neither. The checker's. */
     onSince: v.optional(v.number()),
-    /** Core's `cameraSourceKey`: two rows with one key are one camera. */
+    /** Core's `cameraSourceKey`: two rows with one key are one camera. A link's is its old picture's. */
     sourceKey: v.optional(v.string()),
     /** Core's `addressKey` of `pageUrl`. Several cameras may share a page. */
     pageKey: v.optional(v.string()),
@@ -4759,10 +4759,12 @@ export default defineSchema({
     /** When our check last saw the stream live: ours, so it outlives the one above. Written at most
      *  hourly while it stays live. */
     confirmedAt: v.optional(v.number()),
-    /** The newest picture, cleaned. The last one is deleted as this is written: never an archive. */
+    /** The newest picture, cleaned. The last one joins the day back (`lakeCamDay`) or is deleted as this is written. */
     pictureFileId: v.optional(v.id('_storage')),
     /** When the picture last changed (core's `pictureChangedAt`): never simply when we fetched it. */
     changedAt: v.optional(v.number()),
+    /** When we first had this picture: after looks that failed, hours past `changedAt`. */
+    gotAt: v.optional(v.number()),
     /**
      * The usual time between changes, copied from `lakeCamChecks` as the picture is written
      * (`keepPicture`): staff's list reads a camera's pace here, so it doesn't re-run at every look.
@@ -4777,6 +4779,24 @@ export default defineSchema({
   }).index('by_camera', ['cameraId']),
 
   /**
+   * **A picture camera's day back** (B10 §15): its earlier pictures, one row each, at most a day of them
+   * (core's `joinsTheDay`). Apart from `lakeCamStates`, so a lake's open page doesn't re-run for one.
+   * Deleting a row's file is part of every takedown (`dropPicture`).
+   */
+  lakeCamDay: defineTable({
+    cameraId: v.id('lakeCams'),
+    fileId: v.id('_storage'),
+    /** When it changed, as `lakeCamStates.changedAt` said while it was the newest. */
+    changedAt: v.number(),
+    /** When we first had it: later than `changedAt` by as long as the looks between them failed. */
+    gotAt: v.number(),
+    /** When it's erased, and from when no reader serves it. `0`: storage wouldn't delete it, and it's owed. */
+    goesAt: v.number(),
+  })
+    .index('by_camera_goes', ['cameraId', 'goesAt'])
+    .index('by_goes', ['goesAt']),
+
+  /**
    * The checker's own notes on a camera, one row each, rewritten at every look. Staff read it; no
    * skater's query may. Bounded by its lists' caps (core's `MAX_KEPT_CHECKS`, `MAX_KEPT_CHANGES`).
    *
@@ -4789,6 +4809,8 @@ export default defineSchema({
     visitedAt: v.optional(v.number()),
     lastCheckedAt: v.optional(v.number()),
     failuresInARow: v.number(),
+    /** How often its server has turned us away since its last picture (core's `turnedAwayAfter`). Absent: not once. */
+    turnedAway: v.optional(v.number()),
     /** The newest looks, newest last. */
     recent: v.array(cameraCheck),
     /** When the picture changed, newest last, and the usual time between (core's `usualIntervalMs`). */

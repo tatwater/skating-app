@@ -206,7 +206,11 @@ export function validateList(list: CameraList): string[] {
   };
   for (const camera of list.cameras) {
     problems.push(...cameraProblems(camera).map((p) => `${camera.key}: ${p}`));
-    sameAs(camera.key, cameraSourceKey(sourceOf(camera.source)));
+    const was = camera.source.type === 'page' ? camera.source.pictureWas : undefined;
+    sameAs(camera.key, cameraSourceKey(sourceOf(camera.source), was));
+    if (was !== undefined && !isWebAddress(was)) {
+      problems.push(`${camera.key}: the picture it used to show needs a full address`);
+    }
   }
   for (const row of list.notGoingIn) {
     const say = (p: string) => problems.push(`${row.key}: ${p}`);

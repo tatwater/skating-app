@@ -18,14 +18,26 @@ import {
   cameraStanding,
   type LatLng,
   LIMITS,
+  limitRefusal,
   shownPlacement,
 } from '@skating/core';
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { mutation, type QueryCtx, query } from './_generated/server';
 import { getCurrentProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
-import { allCams, camsOfBody, factsOf, rightsOf, showsCams } from './lib/lakeCams/rows';
+import { isServed } from './lib/lakeCams/day';
+import {
+  allCams,
+  camsOfBody,
+  earlierOf,
+  factsFrom,
+  hasADay,
+  mayVisit,
+  rightsOf,
+  showsCams,
+  stateOf,
+} from './lib/lakeCams/rows';
 import { tryTakeLimit } from './lib/limits';
 import { mapRowFor } from './lib/mapRows';
 
@@ -48,6 +60,10 @@ export interface LakeCamView {
   facing: CameraFacing | null;
   /** All it can ever show is its owner's page: its picture or video was taken down, or never allowed. */
   onlyALink: boolean;
+  /** We look at it ourselves, so one that's off comes back by itself. */
+  checked: boolean;
+  /** When we first had the picture it shows, which tells whether that's from before dark. */
+  gotAt: number | null;
   /** What may be drawn. Aged on an open page with core's `cameraShowsNow`. */
   shows: Exclude<CameraShows, { as: 'hidden' }>;
 }
@@ -74,7 +90,8 @@ async function viewOf(
   camera: Doc<'lakeCams'>,
   now: number,
 ): Promise<LakeCamView | null> {
-  const facts = await factsOf(ctx, camera, now);
+  const state = await stateOf(ctx, camera._id);
+  const facts = await factsFrom(ctx, camera, state, now);
   const shows = cameraShows(facts, now);
   if (shows.as === 'hidden' || camera.waterBodyId === undefined) return null;
   return {
@@ -88,6 +105,8 @@ async function viewOf(
     pageUrl: cameraLink(camera),
     ...shownPlacement(camera),
     onlyALink: cameraStanding(facts) === 'link',
+    checked: mayVisit(camera),
+    gotAt: shows.as === 'picture' ? (state?.gotAt ?? null) : null,
     shows,
   };
 }
@@ -141,6 +160,66 @@ export const listMarks = query({
   },
 });
 
+/** An earlier picture there is to go back to. */
+export interface EarlierPicture {
+  _id: Id<'lakeCamDay'>;
+  /** When it changed, as the newest one's time was said while it was up. */
+  changedAt: number;
+  /** When we first had it, which tells whether it's from before dark. */
+  gotAt: number;
+}
+
+/**
+ * **The last day of one camera's pictures, by their times alone**, oldest first and without the newest.
+ * Asked for the camera that's open and never with the lake's list, so a lake's page doesn't re-run for
+ * it. Nothing for a signed-out caller. An open page drops each at 24 hours itself (core's
+ * `earlierPictures`); one that's taken down leaves this answer at once, and the page with it.
+ */
+export const listEarlier = query({
+  args: { cameraId: v.id('lakeCams') },
+  handler: async (ctx, { cameraId }): Promise<EarlierPicture[]> => {
+    if ((await getCurrentProfile(ctx)) === null) return [];
+    const held = await earlierOf(ctx, await ctx.db.get(cameraId), Date.now());
+    return held.map(({ _id, changedAt, gotAt }) => ({ _id, changedAt, gotAt }));
+  },
+});
+
+/**
+ * **One earlier picture's address**, with the time that belongs to it, or `null` once it's gone. A
+ * mutation for the limit alone: it's how many a person looks at, over all cameras, counted by the clock's
+ * ten minutes as {@link countOpen}'s are, so nothing kept says which camera, which picture or when.
+ */
+export const openEarlier = mutation({
+  args: { pictureId: v.id('lakeCamDay') },
+  handler: async (ctx, { pictureId }): Promise<{ url: string; changedAt: number } | null> => {
+    const profile = await getCurrentProfile(ctx);
+    if (profile === null) return null;
+    const row = await ctx.db.get(pictureId);
+    const now = Date.now();
+    if (row === null || !isServed(row, now)) return null;
+    if (!(await hasADay(ctx, await ctx.db.get(row.cameraId)))) return null;
+    const refusal = await tryTakeLimit(
+      ctx,
+      profile,
+      'cameraEarlier',
+      1,
+      clockWindow('cameraEarlier', now),
+    );
+    if (refusal !== null) {
+      // Worked out from the window's start, its words would always be the whole window's wait.
+      throw new ConvexError(limitRefusal('cameraEarlier', refusal.retryAt, now));
+    }
+    const url = await ctx.storage.getUrl(row.fileId);
+    return url === null ? null : { url, changedAt: row.changedAt };
+  },
+});
+
+/** The start of the clock's window `now` is in: what a limit keeps in place of the moment. */
+function clockWindow(action: 'cameraOpen' | 'cameraEarlier', now: number): number {
+  const { windowMs } = LIMITS[action];
+  return Math.floor(now / windowMs) * windowMs;
+}
+
 const DAY_MS = 86_400_000;
 
 /**
@@ -172,8 +251,7 @@ export const countOpen = mutation({
       await ctx.db.insert('lakeCamOpens', { cameraId, day, count: 1 });
       return null;
     }
-    const { windowMs } = LIMITS.cameraOpen;
-    const window = Math.floor(now / windowMs) * windowMs;
+    const window = clockWindow('cameraOpen', now);
     if ((await tryTakeLimit(ctx, profile, 'cameraOpen', 1, window)) !== null) return null;
     await ctx.db.patch(today._id, { count: today.count + 1 });
     return null;

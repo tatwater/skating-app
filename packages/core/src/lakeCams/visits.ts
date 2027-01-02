@@ -9,6 +9,7 @@ import {
   LOOK_TAKES_MS,
   MAX_CHECK_EVERY_MS,
   MAX_SEARCH_WAIT_MS,
+  MAX_TURNED_AWAY_WAIT_MS,
   MIN_CHECK_EVERY_MS,
   ROAD_FEED_EVERY_MS,
   SAME_HOST_GAP_MS,
@@ -16,6 +17,7 @@ import {
   TINY_PICTURE_BYTES,
   YOUTUBE_KEEP_MS,
 } from './settings';
+import type { LookFailure } from './vocabulary';
 
 /** What the pace of a camera's visits is read from. */
 export interface VisitPace {
@@ -65,14 +67,32 @@ export function searchWaitMs(unsettled: number): number {
   return Math.min(MAX_SEARCH_WAIT_MS, SEARCH_WAIT_MS * 2 ** Math.max(0, unsettled - 1));
 }
 
-/** When a camera may next be visited, or `null` for now. One visit an interval, whoever asks. */
+/**
+ * How often its server has turned us away since it last sent a picture, after one more look. Another failure
+ * neither adds to that nor ends it, and nor does its feed saying it's off.
+ */
+export function turnedAwayAfter(before: number, failure: LookFailure | undefined): number {
+  if (failure === undefined) return 0;
+  return failure === 'turned_away' ? before + 1 : before;
+}
+
+/** {@link checkEveryMs}, doubled for each time its server has turned us away, up to a day. */
+export function visitEveryMs(camera: VisitPace, turnedAway: number): number {
+  return Math.min(MAX_TURNED_AWAY_WAIT_MS, checkEveryMs(camera) * 2 ** turnedAway);
+}
+
+/**
+ * When a camera may next be visited, or `null` for now. One visit an interval, whoever asks. `turnedAway` is
+ * the count that slows the schedule; a staff press gives none.
+ */
 export function nextVisitAt(
   visitedAt: number | undefined,
   camera: VisitPace,
   now: number,
+  turnedAway = 0,
 ): number | null {
   if (visitedAt === undefined) return null;
-  const next = visitedAt + checkEveryMs(camera);
+  const next = visitedAt + visitEveryMs(camera, turnedAway);
   return now < next ? next : null;
 }
 

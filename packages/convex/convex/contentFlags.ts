@@ -28,7 +28,7 @@ import { CAMERA_REASONS, FLAG_REASONS, FLAG_TARGET_TYPES } from './lib/enums';
 import { holdMoved, refreshEraseClock } from './lib/eraseClock';
 import { subjectOfTarget } from './lib/flagSubject';
 import { fileMember, flagSource, leaveMember } from './lib/inboxItems';
-import { rightsOf } from './lib/lakeCams/rows';
+import { offTillWeHear, rightsOf } from './lib/lakeCams/rows';
 import { takeLimit } from './lib/limits';
 import { flagBodyId, openFlagLike, ownOpenFlags } from './lib/openFlags';
 import { photoVisible } from './lib/photoAccess';
@@ -52,6 +52,8 @@ export const ONLY_A_PHOTO = 'Only a photo can be flagged as not theirs.';
 /** What's said when a reason doesn't go with what's flagged: a page out of date, never a person's pick. */
 export const NOT_A_REASON_FOR_IT =
   'That reason doesn’t go with this. Reload the page and try again.';
+/** “It's back” of a camera that's on, or that comes back by itself. */
+export const CAMERA_NOT_OFF = 'Thanks, but we already have that one on, or we check it ourselves.';
 
 const isCameraReason = (reason: Doc<'contentFlags'>['reason']): boolean =>
   (CAMERA_REASONS as readonly string[]).includes(reason);
@@ -143,6 +145,10 @@ export async function fileFlag(ctx: MutationCtx, args: FlagArgs): Promise<Id<'co
     cameraStanding(rightsOf(target as Doc<'lakeCams'>)) === 'hidden'
   ) {
     throw new ConvexError(NOTHING_TO_FLAG);
+  }
+  // One that's on isn't back, and one we check comes back by itself.
+  if (args.reason === 'its_back' && !offTillWeHear(target as Doc<'lakeCams'>)) {
+    throw new ConvexError(CAMERA_NOT_OFF);
   }
 
   // ── The A06f re-reporting gate ────────────────────────────────────────────────────────────────

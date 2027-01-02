@@ -13,6 +13,7 @@ export const RESORT = {
   pin: null,
   facing: null,
   onlyALink: false,
+  checked: true,
   shows: { as: 'off', lastSeenAt: null },
 } as unknown as LakeCamView;
 
@@ -22,5 +23,13 @@ export const LINK_ONLY = cam({
   _id: 'cam-link' as LakeCamView['_id'],
   kind: 'link',
   onlyALink: true,
+  checked: false,
   shows: { as: 'link', url: 'https://www.lakemoreyresort.com/webcam' },
+});
+
+/** A link staff marked off: nobody but a skater can tell us it's back. */
+export const LINK_OFF = cam({
+  ...LINK_ONLY,
+  _id: 'cam-link-off' as LakeCamView['_id'],
+  shows: { as: 'off', lastSeenAt: null },
 });

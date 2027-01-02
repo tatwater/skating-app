@@ -4,7 +4,7 @@
  */
 
 import { calendarDaysBetween, yearIfOld } from '@skating/core';
-import { clockLabel, dayInSentence } from '../panels/panelTime';
+import { clockLabel, dayInSentence, dayLabel } from '../panels/panelTime';
 import type { CamShowing, LakeCamView } from './useLakeCams';
 
 const MINUTE = 60_000;
@@ -40,6 +40,24 @@ export function pictureWhen(picture: CamShowing<'picture'>, now: number): string
   return picture.age === 'fresh' ? `Picture changed ${when}` : `Last picture, ${when}`;
 }
 
+/** When an earlier picture is from, as its bar says it: "Earlier today, 4:00 PM", "Yesterday, 4:00 PM". */
+export function backWhen(at: number, now: number): string {
+  const day = dayLabel(at, now);
+  return `${day === 'Today' ? 'Earlier today' : day}, ${clockLabel(at)}`;
+}
+
+/** A stop on the day's line, as a screen reader hears it: "yesterday 4:00 PM", "Newest, 7:00 PM". */
+export const stopWords = (at: number, now: number, isNewest: boolean): string =>
+  isNewest ? `Newest, ${timeWords(at, now)}` : timeWords(at, now);
+
+/** Under the slider while the picture it's on isn't up yet: its time, and that it isn't. */
+export const goingWords = (at: number, now: number, getting: boolean): string =>
+  `${getting ? 'Getting' : 'Go to'} ${timeWords(at, now)}`;
+
+/** What a screen reader is told an earlier picture is. */
+export const earlierAlt = (name: string, at: number, now: number): string =>
+  `An earlier view from ${name}. ${backWhen(at, now)}, ${agoWords(at, now)}.`;
+
 /** What an old picture may mean, or `null` for one that isn't. */
 export function oldPictureWords(picture: CamShowing<'picture'>, now: number): string | null {
   if (picture.age === 'fresh') return null;
@@ -62,21 +80,22 @@ function lastSeenDay(at: number, now: number): string {
 }
 
 /**
- * A camera that's off: that it is, and that we're still looking, unless it's one we only link to and can't.
+ * A camera that's off: that it is, and that we're still looking, unless it's one we never check: a link, a
+ * picture its site rules out, a stream we have no words for.
  * One just added is said to be that, and never off.
  */
 export function offWords(
   { lastSeenAt, newUntil }: CamShowing<'off'>,
   now: number,
-  kind: LakeCamView['kind'],
+  checked: LakeCamView['checked'],
 ): { off: string; next: string } {
-  if (kind === 'link') {
+  if (!checked) {
     return {
       off:
         lastSeenAt === null
           ? 'This camera is off.'
           : `This camera is off. Last seen ${lastSeenDay(lastSeenAt, now)}.`,
-      next: 'We can’t check this one ourselves. If it’s back on, let us know.',
+      next: 'We can’t check this one ourselves. If it’s back, let us know.',
     };
   }
   // Not off as far as we know: its first picture is here, and could be years old.

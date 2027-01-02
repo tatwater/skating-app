@@ -1,5 +1,5 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faArrowUpRightFromSquare } from '@fortawesome/sharp-light-svg-icons';
+import { faArrowUpRightFromSquare, faClock } from '@fortawesome/sharp-light-svg-icons';
 import { faPlay } from '@fortawesome/sharp-solid-svg-icons';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/kit/button';
@@ -8,7 +8,18 @@ import { clockLabel } from '../panels/panelTime';
 import { INK_PRIMARY } from '../styles';
 import { CamDrawing, type LakeOutline } from './CamDrawing';
 import { CamPlayer } from './CamPlayer';
-import { AGE_TONE, offWords, oldPictureWords, pictureAlt, siteOf } from './camWords';
+import {
+  AGE_TONE,
+  agoWords,
+  backWhen,
+  earlierAlt,
+  offWords,
+  oldPictureWords,
+  pictureAlt,
+  pictureWhen,
+  siteOf,
+} from './camWords';
+import type { DayBack } from './useDayBack';
 import type { CamShowing, LakeCamView } from './useLakeCams';
 import type { LiveStart } from './useLiveStart';
 
@@ -22,14 +33,28 @@ export interface OpenCam {
   /** Its picture, if it has one that loads. */
   picture: CamShowing<'picture'> | null;
   onBroken: (url: string) => void;
+  /** Its last day of pictures, and the earlier one that's up in place of the newest. */
+  back?: DayBack | undefined;
   start: LiveStart;
   /** Playing, or about to: said from the start, so its words don't change under a reader. */
   live: boolean;
 }
 
 /** What goes in the camera's place: the player, the picture, or our drawing with what there is to press. */
-export function CamShows({ cam, outline, now, picture, onBroken, start }: OpenCam) {
+export function CamShows({ cam, outline, now, picture, onBroken, back, start }: OpenCam) {
   const { shows } = cam;
+  if (back?.shown) {
+    const { _id, url, changedAt } = back.shown;
+    return (
+      <img
+        key={_id}
+        src={url}
+        alt={earlierAlt(cam.name, changedAt, now)}
+        onError={back.lost}
+        className="block size-full object-contain"
+      />
+    );
+  }
   if (picture !== null) {
     return (
       <img
@@ -68,6 +93,62 @@ export function CamShows({ cam, outline, now, picture, onBroken, start }: OpenCa
         </SiteLink>
       )}
     </OnDrawing>
+  );
+}
+
+/**
+ * How old the picture on screen is, under it and never on it. An earlier one's is turned inside out, so
+ * nobody takes it for the newest at a glance.
+ */
+export function CamAge({ picture, back, now, className }: OpenCam & { className?: string }) {
+  const earlier = back?.shown ?? null;
+  const at = earlier?.changedAt ?? picture?.changedAt;
+  if (at === undefined) return null;
+  return (
+    <p
+      data-slot="cam-age"
+      data-age={earlier === null ? picture?.age : 'earlier'}
+      className={cn(
+        'm-0 flex min-h-8.5 shrink-0 items-baseline gap-x-(--space-2) px-(--space-4) py-(--space-1_5) font-(family-name:--family-mono) text-mono-sm leading-snug font-medium max-md:px-(--space-5)',
+        earlier === null
+          ? cn('bg-raise text-fg', picture && AGE_TONE[picture.age])
+          : 'bg-fg text-bg',
+        className,
+      )}
+    >
+      <FontAwesomeIcon
+        icon={faClock}
+        aria-hidden="true"
+        className={cn('h-3', earlier === null && picture?.age === 'fresh' && 'text-fg2')}
+      />
+      {/* Where both don't fit on a line, how long ago starts the next one, under the words. */}
+      <span className="flex min-w-0 flex-1 flex-wrap justify-between gap-x-(--space-3)">
+        <span>{earlier === null && picture ? pictureWhen(picture, now) : backWhen(at, now)}</span>
+        <span>{agoWords(at, now)}</span>
+      </span>
+    </p>
+  );
+}
+
+/** One line of ours and the one thing to press about it. */
+function Ask({
+  says,
+  attr,
+  onClick,
+  children,
+}: {
+  says: string;
+  attr: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-(--space-4) gap-y-(--space-2)">
+      <p className="m-0 text-row leading-normal text-fg">{says}</p>
+      <Button size="sm" data-attr={attr} onClick={onClick} className="max-md:h-11">
+        {children}
+      </Button>
+    </div>
   );
 }
 
@@ -135,8 +216,39 @@ export function SiteLink({
   );
 }
 
+/** What there is to say about what's on screen: an earlier picture's own line, or the camera's. */
+export function Says(open: OpenCam) {
+  const { back } = open;
+  if (back?.shown) {
+    return (
+      <Ask
+        says="You’re looking back. The lake may be different now."
+        attr="cams-day-newest"
+        onClick={() => back.move(null, 'now')}
+      >
+        Back to newest
+      </Ask>
+    );
+  }
+  const lit = back?.lit;
+  return (
+    <>
+      <SaysNow {...open} />
+      {back && lit && (
+        <Ask
+          says="It’s dark there now."
+          attr="cams-day-sunset"
+          onClick={() => back.move(lit._id, 'now')}
+        >
+          See it before sunset
+        </Ask>
+      )}
+    </>
+  );
+}
+
 /** What there is to say about the state it's in. */
-export function Says({ cam: { shows, ownerName, kind }, now, picture, live }: OpenCam) {
+function SaysNow({ cam: { shows, ownerName, checked }, now, picture, live }: OpenCam) {
   const line = 'm-0 text-row leading-normal';
   switch (shows.as) {
     case 'picture': {
@@ -164,11 +276,11 @@ export function Says({ cam: { shows, ownerName, kind }, now, picture, live }: Op
     case 'link':
       return (
         <p className={cn(line, 'text-fg1')}>
-          This one only plays on the owner’s own site, so it opens in a new tab.
+          You can see this one on the owner’s site. It opens in a new tab.
         </p>
       );
     case 'off': {
-      const { off, next } = offWords(shows, now, kind);
+      const { off, next } = offWords(shows, now, checked);
       return (
         <>
           <p className="m-0 text-body leading-normal text-fg">{off}</p>

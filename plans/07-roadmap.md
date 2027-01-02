@@ -1172,19 +1172,18 @@ one directory behind an interface any watch maker can use.
 - B09-7 (*Quick start* for everyone, and connecting a watch from the report sheet, #325): *Connect* pressed in the sheet and followed through a real maker sign-in, then the draft found again from *New report* → [plan §26](./phases/B09-garmin-connection.md)
 
 ## Phase B10 — Lake cams: see the lake before you drive to it
-🟡 **In progress** 2027-01-01 · [plan](./phases/B10-lake-cams.md) · D731 D732 D733 D734 D735 D736 D737 D738 D739 D740 D741 D752
+🟡 **In progress** 2027-01-01 · [plan](./phases/B10-lake-cams.md) · D731 D732 D733 D734 D735 D736 D737 D738 D739 D740 D741 D752 D759 D761
 
 Public cameras that look at a lake, shown on the lake's page in our own viewer and marked on the map with
 the way each one points. Live video plays in YouTube's own player. Still pictures come from USGS, Vermont's
-road cameras and the owners' own sites, and we keep only the newest. Anything with no explicit "no" from
+road cameras and the owners' own sites, and we keep the newest and the day before it. Anything with no explicit "no" from
 its owner is shown, and comes down when its owner asks; one we may not show opens its owner's site. Every
 picture carries its age, turns amber at six hours and red at a day, and comes off at three days. The app
 never reads a picture for ice. Staff add cameras by hand, and one is marked on the map only once its place
 is checked. A checker watches each one, and a camera that goes dark stays listed, marked off. Skaters can
 suggest one. At launch 34 show in full, 9 are links and 13 are marked off. The phase closes when the
-website has it. Built so far: the foundation, the checker, what skaters see and ask, and the console's
-screens: a lake's cameras, *Place cameras*, the Inbox and Machinery's *Lake cams*. A skater can suggest
-a camera, and staff add it from the Inbox. Nothing shows until cameras are loaded.
+website has it. Built so far: the foundation, the checker, what skaters see, ask and suggest, a picture
+camera's last day to look back through, and the console's screens. Nothing shows until cameras are loaded.
 
 #### Deferred
 - ⚪ **Lake cams on the phone** — waits on the mobile build, which comes much later (founder, 2027-01-01); the boards and notes are kept → [plan §9](./phases/B10-lake-cams.md)
