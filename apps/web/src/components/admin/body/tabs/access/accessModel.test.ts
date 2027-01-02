@@ -108,6 +108,7 @@ describe('accessFrom', () => {
         alerts: [
           { id: 'a', reason: 'gate_locked', parkingAreaId: 'lot', official: false },
           { id: 'b', reason: 'mystery', putInId: 'nope', official: true },
+          { id: 'c', reason: 'gate_locked', putInId: 'gone', official: false, hidden: true },
         ],
       },
       rulingFrom(undefined, 'wb1', 'hidden'),
@@ -127,6 +128,12 @@ describe('accessFrom', () => {
     expect(data.alerts).toEqual([
       { id: 'a', label: 'Gate locked', on: 'Dam lot', official: false },
       { id: 'b', label: 'mystery', on: null, official: true },
+      {
+        id: 'c',
+        label: 'Gate locked',
+        on: 'A hidden spot: only its author and staff see this',
+        official: false,
+      },
     ]);
     expect(data.postedRule).toBeNull();
     expect(data.lots).toEqual([{ id: 'lot', name: 'Dam lot', at: { lat: 3, lng: 3 } }]);

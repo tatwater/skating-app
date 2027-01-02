@@ -1317,7 +1317,8 @@ export const accessForBody = query({
       // only** (A10 / D197): a condition — a plank, a muddy launch — rides the same row and is shown
       // beside the launch, but it never demotes it.
       blockedIds: alerts
-        .filter((a) => !isAccessCondition(a.reason))
+        // One its author and staff alone are told of stands in nobody's way in: the order is everyone's.
+        .filter((a) => a.hidden === undefined && !isAccessCondition(a.reason))
         .flatMap((a) => [a.putInId ?? a.parkingAreaId, a.shownAt])
         .filter((id): id is NonNullable<typeof id> => id !== undefined),
       alerts,
