@@ -2,10 +2,12 @@ import { describe, expect, test } from 'vitest';
 import {
   CERTIFICATE_WARN_MS,
   DARK_AFTER_FAILURES,
+  DARK_AFTER_MS,
   PICTURE_LAST_MS,
   SIZE_CHANGED_FOR_MS,
 } from './settings';
-import { type StillLook, stillTroubles } from './trouble';
+import { type StillLook, stillTroubles, worthARetry } from './trouble';
+import { LOOK_FAILURES } from './vocabulary';
 
 const NOW = Date.UTC(2027, 0, 1);
 const look = (extra: Partial<StillLook> = {}) =>
@@ -49,6 +51,37 @@ describe('a look that got none', () => {
     const failed = (failuresInARow: number) => look({ failure: 'timed_out', failuresInARow });
     expect(failed(DARK_AFTER_FAILURES - 1)).toEqual({ dark: false });
     expect(failed(DARK_AFTER_FAILURES)).toEqual({ dark: true });
+  });
+
+  test('isn’t dark while it gave a picture not long ago, however many looks failed', () => {
+    const failed = (ago?: number) =>
+      look({
+        failure: 'not_a_picture',
+        failuresInARow: 20,
+        ...(ago !== undefined ? { lastPictureAt: NOW - ago } : {}),
+      }).dark;
+    expect(failed(DARK_AFTER_MS - 1)).toBe(false);
+    expect(failed(DARK_AFTER_MS)).toBe(true);
+    expect(failed()).toBe(true);
+  });
+
+  test('is tried again only where a bad moment may be why', () => {
+    expect(LOOK_FAILURES.filter((why) => worthARetry(why))).toEqual([
+      'no_answer',
+      'timed_out',
+      'not_a_picture',
+      'cut_off',
+      'tiny_file',
+    ]);
+    expect([500, 503, 408, 404, 403, 429].map((s) => worthARetry('refused', s))).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect(worthARetry('turned_away', 503)).toBe(false);
   });
 
   test('a tiny file and a bad certificate are troubles of their own at once', () => {
