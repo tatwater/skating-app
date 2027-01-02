@@ -67,6 +67,7 @@ import {
   type RunStage,
 } from '@skating/run-log';
 import type { MultiPolygon, Polygon } from 'geojson';
+import { boundariesPath, readBoundaries } from './boundariesFile';
 import { nhdExtractArgs, osmExportArgs, osmFilterArgs, threeDhpExtractArgs } from './extract';
 // **`./gnisSource`, never `./gnisArchive`.** That module runs its `main()` at import, so importing a
 // constant from it re-ran the entire five-state GNIS download as a side effect of starting a merge —
@@ -365,25 +366,6 @@ function loadGnis(): Map<string, GnisPoint[]> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Where the region mask comes from — **`build-region`'s local file first** (A07a second audit).
- *
- * The mask decides tens of thousands of exclusions and used to have **no producer at all**: the only
- * instruction for building it was a sentence inside this file's own error message telling the
- * operator to hand-page `adminAreas:listBoundariesForClip` into a scratch file. That route also cost
- * fidelity twice over — TIGER outlines are simplified on the way *into* Convex to fit the
- * 8,192-element array cap (Maine's is 18,932 vertices raw), so the corpus was being clipped against a
- * coarsened copy of a boundary we already hold verbatim on disk.
- *
- * `pnpm --filter @skating/admin-areas build-region` now writes `boundaries.ndjson` beside the two
- * masks it already produced, from the same TIGER archive, at full fidelity. The Convex export stays
- * as a fallback so an existing scratch file keeps working, and it is the *second* choice on purpose.
- */
-function boundariesPath(): string {
-  const built = join(dirname(DOWNSTATE_FILE), 'boundaries.ndjson');
-  return existsSync(built) ? built : join(SCRATCH, 'boundaries.ndjson');
-}
-
-/**
  * The 3DEP archive, by coordinate key — the tidal referee's evidence (D104).
  *
  * Lives in `scripts/lake-depth`, which is where the fetcher that wrote it lives, and is read here
@@ -408,24 +390,24 @@ function loadElevationArchive(): Map<string, number> {
   return out;
 }
 
-/** The five states, as states and counties — the mask the merged corpus is clipped to. */
+/**
+ * The five states, as states and counties — the mask the merged corpus is clipped to.
+ *
+ * Where the region mask comes from — **`build-region`'s local file first** (A07a second audit).
+ *
+ * The mask decides tens of thousands of exclusions and used to have **no producer at all**: the only
+ * instruction for building it was a sentence inside this file's own error message telling the
+ * operator to hand-page `adminAreas:listBoundariesForClip` into a scratch file. That route also cost
+ * fidelity twice over — TIGER outlines are simplified on the way *into* Convex to fit the
+ * 8,192-element array cap (Maine's is 18,932 vertices raw), so the corpus was being clipped against a
+ * coarsened copy of a boundary we already hold verbatim on disk.
+ *
+ * `pnpm --filter @skating/admin-areas build-region` now writes `boundaries.ndjson` beside the two
+ * masks it already produced, from the same TIGER archive, at full fidelity. The Convex export stays
+ * as a fallback so an existing scratch file keeps working, and it is the *second* choice on purpose.
+ */
 function loadBoundaries(): (Boundary & { name: string; level: string })[] {
-  const file = boundariesPath();
-  if (!existsSync(file)) {
-    throw new Error(
-      `missing ${file} — build it first:\n` +
-        '  pnpm --filter @skating/admin-areas build-region\n' +
-        '(legacy fallback: convex run adminAreas:listBoundariesForClip, paged into ' +
-        '.scratch/merge/boundaries.ndjson)',
-    );
-  }
-  const out: (Boundary & { name: string; level: string })[] = [];
-  for (const line of readFileSync(file, 'utf8').split('\n')) {
-    const t = line.trim();
-    if (t.length === 0) continue;
-    out.push(JSON.parse(t) as Boundary & { name: string; level: string });
-  }
-  return out;
+  return readBoundaries<Boundary & { name: string; level: string }>();
 }
 
 /** Where `scripts/admin-areas` writes the rows it loads into `adminAreas` (`fetch-states`). */

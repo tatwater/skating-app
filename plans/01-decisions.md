@@ -19229,3 +19229,36 @@ Each choice in search frames it once. It's said in the history entry and never i
 and Back leaves the map as it was left.
 
 **Related:** D242, D780, [`phase-B03`](./phases/B03-skater-web.md) §8.74.
+
+---
+
+## D788 — An imported launch on an island no road leads to is taken off (B03; extends D509)
+
+**Decided (founder, 2027-01-02).** A skater follows a launch's pin, and a dock on an island out in the lake can't be driven or walked to. The
+import refuses one, and takes off the ones already loaded, as it does a closed launch. It takes off 41 of 3,492.
+
+- **An island is a hole in a lake's water on OpenStreetMap.** It has access when a road, a track, a path, a bridge or a causeway leads to
+  shore, straight or by way of other islands. A private road counts: who may use it is a different question.
+- **What we can't tell stays, and is named in the run's output**: an island within 50 m of land that does have access, where the map may be
+  missing a bridge, and anywhere outside the states whose roads we read.
+- **Four are taken off by name**: two on Eighth Lake, two on Province Island in Lake Memphremagog. Each is in `CUT_OFF_BY_NAME` with what
+  was seen there.
+- **Islands in the sea aren't judged.** Martha's Vineyard, Nantucket and Isle au Haut keep their ponds' launches.
+- **Only the import's own launches.** One that came from a report or was placed by staff is never looked at. One of the import's with a
+  photo, a report, an alert or a staff change stays, and is listed for staff (D509).
+
+**Not chosen:** a moderator's hide, which also hides everything within 150 m; or a list of the 41, which the next import would outgrow.
+
+**Related:** D143, D509, D789, [`phase-B03`](./phases/B03-skater-web.md) §8.76.
+
+---
+
+## D789 — A ferry across the lake a launch is on isn't a way to it (B03; extends D788)
+
+**Decided (founder, 2027-01-02).** An island whose only link is a ferry across the same lake the launch is on counts as having no access:
+when there's ice to skate on, that ferry isn't crossing it. That's Frye Island on Sebago Lake, and 7 launches.
+
+- **A launch on a pond on the island keeps it, if a ferry lands there.** The pond can be frozen while the ferry still runs. One that only
+  passes the island doesn't land there, however close it comes.
+
+**Related:** D788, [`phase-B03`](./phases/B03-skater-web.md) §8.76.

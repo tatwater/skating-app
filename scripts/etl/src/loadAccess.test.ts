@@ -175,7 +175,10 @@ describe.each(STAGES)('the access load: $stage', ({ stage, kind, mutation }) => 
     expect(finish?.coverage).toEqual(
       expect.objectContaining({
         omissions: [
-          { reason: 'no launch by its own tags: private, closed, or the lake itself', count: 10 },
+          {
+            reason: 'no launch: private, closed, the lake itself, or on an island no road leads to',
+            count: 10,
+          },
           { reason: 'out on the water, reaching no shore', count: 60 },
         ],
       }),
