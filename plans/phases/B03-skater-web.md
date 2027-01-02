@@ -3949,6 +3949,7 @@ the report is stamped with (`bayNames`), so nothing more is read.
 **Not done.** A card's second sighting, in a bay that is neither shaded nor the report's own, still says "part of the lake", or only
 "north end" for the north of that bay: its name would be a read more. Back from a report just posted still opens an empty *New report*.
 Jumping two entries at once in the history, between two openings of one report, mixes up how far each was read.
+A lake's own card, raised on a phone, comes back at half height after a report is opened from it.
 **Not tried:** a real phone.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
