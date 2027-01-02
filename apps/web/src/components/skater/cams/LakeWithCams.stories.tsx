@@ -307,7 +307,13 @@ export const TakenDown: Story = lakeStory(MANY, 'act=cams&cam=gone');
 export const Asking: Story = lakeStory([STILL], 'act=cams&cam=cam1&ask=wrong');
 
 /** Any one of them by its id, from the controls: a picture, a stream, a link, a road camera, one that's off. */
-const EVERY = [...MANY, camera({ ...LAST, _id: 'last' }), camera({ ...OLD, _id: 'old' })];
+const EVERY = [
+  ...MANY,
+  camera({ ...LAST, _id: 'last' }),
+  camera({ ...OLD, _id: 'old' }),
+  // Staff marked it off, and nothing of ours looks for it to come back.
+  camera({ ...OFF, _id: 'off-link', kind: 'link', checked: false }),
+];
 export const AnyOneOpen: StoryObj<{ cam: string }> = {
   args: { cam: 'cam1' },
   argTypes: { cam: { control: 'select', options: EVERY.map(({ _id }) => _id) } },

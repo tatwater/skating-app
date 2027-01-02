@@ -491,10 +491,9 @@ describe('a camera that’s off', () => {
 
   it('that we never look at isn’t said to come back by itself', () => {
     open([{ ...OFF, kind: 'youtube', checked: false }]);
-    expect(pane()).toHaveTextContent(
-      'We can’t check this one ourselves. If it’s back on, let us know.',
-    );
-    expect(pane()).not.toHaveTextContent(/keep checking|by itself/);
+    expect(pane()).toHaveTextContent('We can’t check this one ourselves.');
+    // No form of ours takes that it's back on.
+    expect(pane()).not.toHaveTextContent(/keep checking|by itself|let us know/);
   });
 
   it('only until its first picture can be dated is new, and nowhere called off', () => {
