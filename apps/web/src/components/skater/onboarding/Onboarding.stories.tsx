@@ -4,6 +4,7 @@ import {
   type NameParts,
   ONBOARDING_COPY,
   receiptLine,
+  TERMS,
   TERMS_HASHES,
   termsChangeNote,
   termsChangesSince,
@@ -474,6 +475,33 @@ export const TermsChangedNarrowPhone: Story = {
       root.style.fontSize = '200%';
       await expect(size()).toBeCloseTo(before * 2, 1);
       await expectWhatChanged(canvasElement);
+    } finally {
+      root.style.removeProperty('font-size');
+    }
+  },
+};
+
+/**
+ * The terms hold an address longer than a narrow phone's line at larger text. It breaks, so the page
+ * never scrolls sideways; its words are the terms' own.
+ */
+export const TermsLargerTextNarrowPhone: Story = {
+  ...phone,
+  render: () => <Terms phone narrow />,
+  play: async ({ canvasElement }) => {
+    const body = must(canvasElement.querySelector<HTMLElement>('[data-slot="entry-body"]'));
+    const text = must(body.querySelector<HTMLElement>('[data-slot="terms-text"]'));
+    const address = TERMS.sections
+      .flatMap((s) => s.blocks.map((b) => b.text))
+      .find((words) => words.includes('https://')) as string;
+    await expect(text).toHaveTextContent(address);
+    const root = document.documentElement;
+    try {
+      for (const size of ['100%', '150%', '200%']) {
+        root.style.fontSize = size;
+        await expect(body.scrollWidth, size).toBeLessThanOrEqual(body.clientWidth);
+        await expect(text.scrollWidth, size).toBeLessThanOrEqual(text.clientWidth);
+      }
     } finally {
       root.style.removeProperty('font-size');
     }

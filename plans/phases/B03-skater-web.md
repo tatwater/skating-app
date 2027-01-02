@@ -3772,6 +3772,9 @@ the page.
   or never will.
 - **An acceptance reaches the profile before its own answer does.** The line is read from the profile as it was before *Record
   acceptance*, so it doesn't vanish from above the terms in the moment before the receipt.
+- **The terms scrolled sideways on a narrow phone at larger text**, from before this. The address of YouTube's terms had nowhere to
+  break: 392 px of page on a 320 px phone at 150%. A word longer than its line breaks now, here and on the terms' public page, and so
+  does the line that says it's the end. The terms' words don't change.
 
 **Not tried:** a signed-in app, or a real phone. The phone app has no tests that draw a screen; the rule it shares with the web is core's.
 
